@@ -1,7 +1,8 @@
 # REMusic App
 
 Flutter 外壳。M0 完成「音乐解锁」页，M1 完成「音乐库」（导入 / 搜索 / 排序 / 详情），
-M2 完成播放器（后台播放 / 通知栏 / 队列 / 收藏 / 断点续播）。
+M2 完成播放器（后台播放 / 通知栏 / 队列 / 收藏 / 断点续播），
+M3 完成整套界面与设计系统（墨色底 + 暖金强调，深浅双主题）。
 
 ## 跑起来
 
@@ -70,7 +71,7 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 | `lib/feature/library/` | 音乐库页、导入控制器、曲目详情面板 |
 | `lib/feature/player/` | 迷你播放条、全屏播放页、队列、播放控制器 |
 | `lib/feature/unlock/` | 解密页与状态控制器 |
-| `lib/core/widgets/` | 跨页面复用的纯展示组件（`TrackCover`） |
+| `lib/core/widgets/` | 跨页面复用的纯展示组件（`TrackCover` / `EmptyState` / `SegmentedFilters` / `Pressable`） |
 | `test/support/` | 合成音频样本（ID3 / FLAC），给探测层测试用 |
 
 分层约定：`packages/media_unlock` 不认识 Flutter；`data/` 不认识 Widget（`TrackDraft` 刻意不依赖 drift）；`feature/` 不碰文件系统。
@@ -110,6 +111,45 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 - 原文件删掉：记录标 `missing`；下次扫描时连记录带缓存一起回收（普通曲目只标 missing 不删）
 - 缺密钥的文件（QQ 新版 STag / MusicEx）报「需密钥 N」，不算失败
 - 缓存目录里只清「16 位十六进制 + 音频扩展名」且不再被引用的文件，别的东西一个都不碰
+
+## 界面（M3）
+
+### 设计系统
+
+`lib/app/theme.dart` 一个文件搞定：`ColorScheme` + 字号阶梯 + 各组件主题 + 一个
+`AppTokens` 主题扩展（背景/卡片/发丝线/次级文字/金色淡底）。
+
+- **墨色底 + 单一暖金强调**：这个 App 的主界面是一条条歌名，背景一花就跟文字抢注意力；
+  只有「正在播放」和主动作用金色，其余全是灰阶
+- **用发丝线而不是阴影分层**：深色下的阴影几乎看不见，反而会把界面弄脏
+- **正文不小于 15px**，标题字重拉开层次，大标题收字距
+- 深浅两套主题共用同一套 token，组件里只写 `context.tokens.xxx`，不写死颜色
+- `context.tokens` 在拿不到扩展时会按亮度回退到内置调色板 —— 页面被别的
+  `MaterialApp` 包住（测试、预览）也不会崩
+
+### 四个界面
+
+| 界面 | 组成 |
+|---|---|
+| 音乐库 | 大标题 + 统计、搜索框、分段筛选（全部/收藏/最近）、可点排序标签、当前曲目高亮、长按菜单 |
+| 播放页 | 封面派生色背景渐变、大封面（Hero 过渡）、进度拖动、随机/循环、队列弹层、收藏 |
+| 迷你播放条 | 圆角卡片 + 72×40 封面 + 播放/下一首 + 底部细进度线，点开播放页 |
+| 解锁 | 输入卡片、结果统计标签、逐文件状态行、底部主按钮 |
+
+### 怎么在没有真机的情况下看界面
+
+`test/ui_preview_test.dart` 会把页面渲染成 PNG 存到 `app/preview/`：
+
+```bash
+cd app
+UI_PREVIEW=1 flutter test test/ui_preview_test.dart   # 出图：library-dark/light、home-dark、player-dark
+flutter test test/ui_layout_test.dart                 # 只有断言：360×640 / 393×852 / 430×932 三档不溢出
+```
+
+出图走 `RenderRepaintBoundary.toImage()`，必须放在 `tester.runAsync()` 里
+（放在 fake async 里会一直等不到光栅化，表现是测试挂几分钟最后超时）。
+测试环境默认字体是全方块，预览里会临时加载系统的 `Deng.ttf` 当默认字体；
+图标仍然显示成方块 —— 那是测试字体里没有 Material Icons，真机上正常。
 
 ## 播放器（M2）
 
@@ -193,6 +233,14 @@ just_audio + audio_session
 
 - ✅ 扫描目录 → 批量解密 → 落盘 → 进度回报
 - ✅ 解密在独立 isolate 跑，不卡 UI
+
+**M3 · 界面**
+
+- ✅ 一套设计 token（墨色底 + 暖金、发丝线分层、字号阶梯），深浅双主题
+- ✅ 音乐库 / 播放页 / 迷你播放条 / 解锁页四块界面全部重排
+- ✅ 统一空态、筛选、标签、图标按钮等公共组件
+- ✅ 三档屏幕尺寸的布局守门测试（360×640 / 393×852 / 430×932，防溢出）
+- ✅ 离线出图工具：没有真机也能看到界面渲染结果
 
 **M2 · 播放器**
 

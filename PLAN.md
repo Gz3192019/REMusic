@@ -155,8 +155,9 @@ MusicFree 插件 = 一个 CommonJS 模块，导出 `search` / `getMediaSource` /
 | **M1 本地库** | 权限 → 扫描 → tag → 库/搜索/排序/详情（封面、专辑视图、播放队列顺延到 M2） | 1000 首导入 <30s | ✅ **完成**（实测 311 ms） |
 | **M1.5 自动扫描 + 加密入库** | 启动自动同步（默认目录 + 已保存目录）、增量跳过未变文件、加密音乐自动解密入库、缓存回收 | 加密样本字节级对拍通过；增量二次扫描秒回 | ✅ **完成** |
 | **M2 播放器** | just_audio/audio_service → 后台播放 → 队列/随机/循环 → 收藏与断点续播 | 通知栏/锁屏可控；冷启动恢复上次队列与位置 | ✅ **完成**（40 项测试全绿） |
+| **M3 界面与设计系统** | 设计 token（墨色 + 暖金 / 发丝线 / 字号阶梯）→ 四块界面重排 → 公共组件 → 布局守门测试 | 三档屏幕不溢出；深浅主题一致 | ✅ **完成** |
 | **M2.5 插件沙箱** | QuickJS → shim → 插件管理 → 搜/播/词 | 官方插件通过率 ≥90% | 待办 |
-| **M3 体验** | 歌词、动效、主题、缓存、解密页 | 歌词偏差 <200ms | 待办 |
+| **M4 体验深化** | 歌词、封面图、动效打磨、缓存策略 | 歌词偏差 <200ms | 待办 |
 | **M4 扩展** | iOS、Subsonic/WebDAV、NCM/KGM 解密 | 侧载可用 | 按需 |
 
 **解密模块提前到 M0.5 的原因**：它是唯一可能"做不出来"的部分，其他都只是"做得慢不慢"。先消灭不确定性。
@@ -182,7 +183,7 @@ REmusic/
 │  ├─ lib/
 │  │  ├─ main.dart
 │  │  ├─ app/                   app / router（ShellRoute）/ shell（底部导航）/ theme
-│  │  ├─ core/                  formatters / paths
+│  │  ├─ core/                  formatters / paths / widgets（共用展示组件）
 │  │  ├─ data/
 │  │  │  ├─ db/                 ✅ drift：tracks / music_folders / player_sessions + 查询
 │  │  │  ├─ player/             ✅ PlaybackService（audio_service）/ 媒体条目映射
@@ -194,7 +195,8 @@ REmusic/
 │  │     ├─ unlock/             ✅ 解密页 + 控制器
 │  │     ├─ player/             ✅ 播放页 + 迷你条 + 队列 + 播放控制器
 │  │     └─ settings/
-│  └─ test/                     ✅ 40 项（含 1000 首导入基准）+ 合成样本
+│  └─ test/                     ✅ 48 项（含 1000 首导入基准、三档屏尺寸布局守门）+ 合成样本
+│     └─ ui_preview_test.dart   🛠 UI_PREVIEW=1 时把界面渲染成 PNG（app/preview/）
 └─ PLAN.md
 ```
 
