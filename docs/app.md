@@ -253,6 +253,27 @@ just_audio + audio_session
   `ForegroundServiceStartNotAllowedException`
 - 拔耳机 / 蓝牙断开自动暂停；来电等打断交给 just_audio 的 interruption 处理
 
+### 联网补齐（v0.7.0）
+
+本地查不到封面/歌词时，按「歌名 + 艺术家」调 QQ 音乐的公开接口补齐（借鉴 Gzmusic）：
+
+- `data/art/net_art_source.dart`：`search(title, artist)` 拿 songmid/albummid →
+  `fetchCoverBytes`（三档 CDN 兜底）/ `fetchLyric`（base64 LRC）
+- 封面：`CoverRepository` 加 `netArtEnabled` 回调，coverState=1 且 title 非空时联网，
+  下载到原缓存目录并落库 coverState=2；失败不重写 coverState，下次还试
+- 歌词：`LyricsRepository` 加 `lookupTrack` 回调按路径回库查 title/artist，
+  联网 LRC 缓存到 `lyrics/net_<hash>.lrc`；翻译 LRC 按时间戳合并成双语
+- 开关存 Prefs（`net_art` / `net_lyric`），每次取最新值，关掉下一首立刻不联网
+
+### 播放周边（v0.7.0）
+
+- **速度**：`PlaybackService.setSpeed` + `speedStream`，六档
+- **睡眠定时**：`PlayerController.startSleepTimer/cancelSleepTimer`，到点 `pause`
+- **队列移除**：`PlaybackService.removeAt` 用 just_audio 的 `removeAudioSourceAt`
+  （0.10.6 没有 `removeQueueItemAt`），删当前曲目先 seekToNext/Previous
+- **从库中删除**：`LibraryRepository.deleteTrack` 只删记录不动文件
+  （unlocked 副本连文件删），删除前若正在播这首先 next
+
 ### 导入流程
 
 `LibraryRepository.importFolder()` 是一条 `Stream<ImportProgress>`：
@@ -285,6 +306,12 @@ just_audio + audio_session
 
 - ✅ 扫描目录 → 批量解密 → 落盘 → 进度回报
 - ✅ 解密在独立 isolate 跑，不卡 UI
+
+**M4.1 · 联网补齐 + 播放周边（v0.7.0）**
+
+- ✅ 修底栏切换溢出（tab 页不再自带 bottomNavigationBar）
+- ✅ 联网补齐封面/歌词（QQ 音乐公开接口，三档 CDN 兜底，失败静默）
+- ✅ 播放速度 6 档、睡眠定时、队列移除单曲、从库中删除
 
 **M4 · 界面重做（沉浸封面 + 动态取色）**
 
@@ -334,10 +361,11 @@ just_audio + audio_session
 **未做**
 
 - ⬜ 歌单（自建列表）；收藏和播放历史已用 `tracks` 上的字段实现
-- ⬜ 倍速 / 定时关闭 / 均衡器
+- ✅ 倍速 / 定时关闭（v0.7.0 已做：6 档速度 + 睡眠定时）
+- ⬜ 均衡器 / 音效（just_audio 的 AudioPipeline 已具备，待做）
+- ⬜ 插件音源（M2.5：QuickJS 沙箱 + MusicFree 插件协议）
 - ✅ 播放页封面图（M4 已做：内嵌封面提取 + 主色量化 + 磁盘缓存）
-- ⬜ 歌词在线获取（目前只读本地 .lrc 和内嵌歌词）
+- ✅ 歌词在线获取（v0.7.0 已做：QQ 音乐接口）
 - ⬜ 页面级 widget 测试（drift 流 + 文件 IO 在 fake async 下推不动，只保留了冒烟测试）
-- ⬜ 封面图显示（列表用首字色块，避免 1000 行列表解码图片卡滚动）
 - ⬜ 真机实测（本机没有连设备，只有构建产物与桌面端测试）
 
