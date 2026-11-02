@@ -1,0 +1,133 @@
+# REMusic App
+
+Flutter 外壳。M0 完成「音乐解锁」页，M1 完成「音乐库」（导入 / 搜索 / 排序 / 详情）。
+M2 才接播放器。
+
+## 跑起来
+
+工具都在 `worktool/`，不在项目里。开一个 Git Bash，先加载环境：
+
+```bash
+cd D:/Github/workhome/REmusic
+source scripts/env.sh
+export PATH="$PWD/.scratch/bin:$PATH"   # 用 wrapper 版 flutter，见下方说明
+cd app
+flutter test                # 业务层单测，不需要真机
+flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
+```
+
+平台工程（`android/` `ios/`）已生成，包名 `com.remusic.remusic`。
+
+## 这台机器上的坑（换机时可跳过）
+
+这套 Flutter 是 zip 解压到 `worktool/` 的，遇到一串非典型问题，都已在 `scripts/env.sh`、`scripts/flutter` 和 `app/android/gradle.properties` 里绕开：
+
+1. **中文路径会废掉 shader 编译**
+   `impellerc` 用 ANSI API 处理路径，`开发环境/` 这层中文被编成乱码，
+   报 `'#include' : Included file not found. for header name: flutter/runtime_effect.glsl`。
+   → 已建 junction `D:/Github/worktool/flutter-sdk` 指向真实 SDK，全程走 ASCII 路径。
+
+2. **PATH 里第一个 git 启动被拒**
+   Dart 的 `CreateProcess` 打开 WorkBuddy 自带的 PortableGit 返回「拒绝访问」，
+   `flutter_tools` 一启动就死在 `git log`，表现为反复重建快照。
+   → 把 `worktool/开发环境/PortableGit` 前置到 PATH。
+
+3. **代理劫持 localhost 的 WebSocket**
+   宿主设了 `http_proxy=http://127.0.0.1:13264`，`flutter_tester` 连本机端口也走代理，
+   报 `Invalid WebSocket upgrade request`。
+   → `NO_PROXY=localhost,127.0.0.1,::1`。
+
+4. **JVM 进程在 `C:\Users\itgua` 下建 `*.lock` 全被拒**
+   从 `native-platform.dll.lock`、`registry.bin.lock`、`debug.keystore.lock`
+   一路撞过来，表现形式各不相同（native 库加载失败、daemon 起不来、签名校验失败）。
+   → `GRADLE_USER_HOME`、`TMP/TEMP`、`ANDROID_USER_HOME` 全部搬到项目内。
+   注意**只设 `ANDROID_USER_HOME`**，再设旧的 `ANDROID_SDK_HOME` 会多拼一层 `.android`，
+   AGP 直接报 `Could not create AndroidLocationsBuildService`。
+
+5. **Gradle 下载撞代理证书**
+   `PKIX path building failed`。`dl.google.com` 和 Maven Central 直连都通，
+   构建时清掉 `http_proxy` 等变量即可；Gradle wrapper 本身也改成了本地包。
+
+6. **Kotlin 守护进程写 tsmarker 被拒**
+   `AccessDeniedException: AppData\Local\kotlin\daemon\*.tmp`
+   → `kotlin.compiler.execution.strategy=in-process`，不走独立守护进程。
+
+另外 `flutter.bat` 每次启动都会比对 `flutter_tools.stamp` 与 HEAD，不一致就重建快照。
+这个 SDK 的 mtime 全丢了，永远不一致 —— 我前期就是这样积出了 **483 个 `.old` 备份、20 GB**（已清）。
+`scripts/flutter` 直接调用已编译好的 `flutter_tools.snapshot`，跳过这个检查，**不要再用 `flutter.bat`**。
+
+## 目录
+
+| 路径 | 职责 |
+|---|---|
+| `lib/app/` | 根 Widget、路由（ShellRoute + 底部导航）、主题 |
+| `lib/core/` | 纯函数与工具（格式化、路径归一化），不依赖业务 |
+| `lib/data/db/` | Drift 表结构、迁移、查询（`tracks` / `music_folders`） |
+| `lib/data/library/` | 目录扫描（独立 isolate）、标签探测、导入编排、目录选择与权限 |
+| `lib/data/unlock/` | 扫描目录、调度解密、回报进度。**唯一直接依赖 `media_unlock` 的地方** |
+| `lib/feature/library/` | 音乐库页、导入控制器、Riverpod provider |
+| `lib/feature/unlock/` | 解密页与状态控制器 |
+| `test/support/` | 合成音频样本（ID3 / FLAC），给探测层测试用 |
+
+分层约定：`packages/media_unlock` 不认识 Flutter；`data/` 不认识 Widget（`TrackDraft` 刻意不依赖 drift）；`feature/` 不碰文件系统。
+
+## 音乐库（M1）
+
+### 数据模型
+
+`tracks` 表主键是**文件路径**（本地音乐的身份就是路径，天然去重）：
+
+- 标签：`title` / `artist` / `album` / `albumArtist` / `genre` / `trackNumber` / `discNumber` / `year`
+- 播放相关：`durationMs` / `bitrate` / `sampleRate` / `codec` / `sizeBytes`
+- 库管理：`folder`（所在目录）、`missing`（文件已消失，不删记录）、`addedAt`（首次入库，重复扫描不覆盖）、`fileModifiedAt`
+- 搜索：`searchKey` 一列存「标题 + 艺术家 + 专辑 + 文件名」的小写拼接，单列 `LIKE` 比三列 `OR` 快，也不必上 FTS5
+- 索引：`artist` / `album` / `added_at` / `folder`
+
+### 导入流程
+
+`LibraryRepository.importFolder()` 是一条 `Stream<ImportProgress>`：
+
+1. 读该目录已有记录的 `路径 → 首次入库时间`（用于保留 `addedAt`）；
+2. `LibraryScanner` 在**独立 isolate** 里遍历目录 + 逐个读标签，边扫边回传 `ScanFound`；
+3. 每 128 首批量 `insertOrReplace` 写库；`addedAt` 用第 1 步取到的旧值；
+4. 扫描结束，把「本次没见到」的路径标 `missing`（不删记录）；
+5. 进度回调节流（每 40 首或 150 ms 一次），避免每首一次 `setState` 拖死列表。
+
+### 标签读取
+
+用 `audio_metadata_reader`：按**文件头**嗅探容器（`ID3` / `fLaC` / `ftyp` / `OggS` / `RIFF`），
+只 seek 读头部块，不把整个文件读进内存，也不解码音频。
+读失败不算失败 —— 标题回退到文件名，`艺术家 - 标题` 形式的文件名会拆开当标签用。
+
+收录的扩展名：`mp3 flac m4a m4b aac ogg oga opus wav ape wv aif aiff`（按扩展名筛，因为遍历几万文件的目录时逐文件嗅探太慢）。
+
+### Android 权限
+
+- `READ_MEDIA_AUDIO`（Android 13+）/ `READ_EXTERNAL_STORAGE`（≤12，`maxSdkVersion=32`）
+- 进页面不申请，点「添加音乐目录」时才申请；拒绝会提示去系统设置，并保留「手动输入路径」兜底
+- 目录选择用 `file_picker` 的 `getDirectoryPath()`；部分机型 SAF 解析不出真实路径，同样回落到手输
+
+## 现状
+
+**M0 · 解锁**
+
+- ✅ 扫描目录 → 批量解密 → 落盘 → 进度回报
+- ✅ 解密在独立 isolate 跑，不卡 UI
+
+**M1 · 音乐库**
+
+- ✅ 底部导航（音乐库 / 解锁）
+- ✅ 目录选择器 + 运行时权限申请，失败可手输路径
+- ✅ 扫描入库（Drift / SQLite），重复导入不产生副本、保留首次入库时间
+- ✅ 搜索（标题 / 艺术家 / 专辑 / 文件名，忽略大小写）、5 种排序
+- ✅ 曲目详情（编码 / 码率 / 采样率 / 大小 / 路径）
+- ✅ 目录管理（移除只删记录，不动文件）、下拉重新扫描、文件消失自动标 `missing`
+- ✅ `flutter analyze` 零告警，`flutter test` 21 → 24 项通过
+- ✅ **1000 首导入 311 ms**（验收线 30 s；样本是合成的最小 FLAC，真实大文件会更慢，但只读头部块）
+
+**未做**
+
+- ⬜ 播放器、通知栏控制、后台播放（M2）
+- ⬜ 封面图显示（列表用首字色块，避免 1000 行列表解码图片卡滚动）
+- ⬜ 真机实测（本机没有连设备，只有构建产物与桌面端测试）
+
