@@ -1,7 +1,7 @@
 # REMusic App
 
-Flutter 外壳。M0 完成「音乐解锁」页，M1 完成「音乐库」（导入 / 搜索 / 排序 / 详情）。
-M2 才接播放器。
+Flutter 外壳。M0 完成「音乐解锁」页，M1 完成「音乐库」（导入 / 搜索 / 排序 / 详情），
+M2 完成播放器（后台播放 / 通知栏 / 队列 / 收藏 / 断点续播）。
 
 ## 跑起来
 
@@ -62,11 +62,15 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 |---|---|
 | `lib/app/` | 根 Widget、路由（ShellRoute + 底部导航）、主题 |
 | `lib/core/` | 纯函数与工具（格式化、路径归一化），不依赖业务 |
-| `lib/data/db/` | Drift 表结构、迁移、查询（`tracks` / `music_folders`） |
+| `lib/data/db/` | Drift 表结构、迁移、查询（`tracks` / `music_folders` / `player_sessions`） |
 | `lib/data/library/` | 目录扫描（独立 isolate）、标签探测、导入编排、目录选择与权限 |
+| `lib/data/player/` | 播放引擎（just_audio + audio_service）、媒体条目映射、启动引导 |
+| `lib/data/providers.dart` | 数据库与仓储的 provider（音乐库和播放器共用） |
 | `lib/data/unlock/` | 扫描目录、调度解密、回报进度。**唯一直接依赖 `media_unlock` 的地方** |
-| `lib/feature/library/` | 音乐库页、导入控制器、Riverpod provider |
+| `lib/feature/library/` | 音乐库页、导入控制器、曲目详情面板 |
+| `lib/feature/player/` | 迷你播放条、全屏播放页、队列、播放控制器 |
 | `lib/feature/unlock/` | 解密页与状态控制器 |
+| `lib/core/widgets/` | 跨页面复用的纯展示组件（`TrackCover`） |
 | `test/support/` | 合成音频样本（ID3 / FLAC），给探测层测试用 |
 
 分层约定：`packages/media_unlock` 不认识 Flutter；`data/` 不认识 Widget（`TrackDraft` 刻意不依赖 drift）；`feature/` 不碰文件系统。
@@ -107,6 +111,56 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 - 缺密钥的文件（QQ 新版 STag / MusicEx）报「需密钥 N」，不算失败
 - 缓存目录里只清「16 位十六进制 + 音频扩展名」且不再被引用的文件，别的东西一个都不碰
 
+## 播放器（M2）
+
+### 分层
+
+```
+界面（feature/player）
+   ↓ 只调命令、只读 StreamProvider
+PlayerController   记录播放次数、保存断点、启动恢复
+   ↓
+PlaybackService extends BaseAudioHandler（通知栏 / 锁屏 / 耳机 / 蓝牙都走它）
+   ↓
+just_audio + audio_session
+```
+
+所有播放控制**必须**写在 `PlaybackService` 里：从通知栏点的「下一首」和界面点的
+「下一首」走的是同一份代码，行为不会分叉。
+
+### 队列
+
+点列表里任意一首 → 整个**当前可见列表**成为队列，从这首开始播。
+所以「当前播放队列」和「用户看到的那一屏」永远一致，不会出现「播着播着跳到看不见的歌」。
+
+- 随机播放用 just_audio 内建的 shuffle order：自动播下一首、通知栏下一首都遵守同一份随机顺序
+- 上一首：播了 3 秒以上先回开头（防误触），3 秒内才真的切上一首
+- 顺序播放且到最后一首：停在结尾并把位置归零，不会静默回到第一首
+
+### 记录与断点
+
+- 真的开始出声才计一次播放（`play_count + 1`、`last_played_at = now`），只加载不播不算
+- 播放中每 5 秒、以及每次暂停/切歌，把「队列 + 当前曲目 + 位置」写进 `player_sessions`（单行 JSON）
+- 队列最多存 500 首（当前曲目往后），避免几千首的 JSON 每 5 秒重写一次
+- 冷启动时还原队列与位置但不自动播放；库里已经没有的曲目自动跳过，队列顺势收缩
+
+### 收藏与筛选
+
+`tracks.favorite` / `favorite_at` / `play_count` / `last_played_at` 四列是**用户数据**。
+扫描写库用的是 `insertOrReplace`（整行覆盖），所以 `_draftToCompanion` 会把旧行里这四列
+原样搬回去 —— 否则重新扫描一次收藏就全没了。有专门的单测盯着这条。
+
+列表上方三个筛选：全部 / 收藏 / 最近播放（固定按最后播放时间倒序，不跟随排序菜单）。
+
+### 后台播放
+
+- `AndroidManifest.xml`：`WAKE_LOCK` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK`
+  + `AudioService`（`foregroundServiceType="mediaPlayback"`）+ `MediaButtonReceiver`
+- `MainActivity` 继承 `AudioServiceActivity`，复用同一个 FlutterEngine（否则通知栏点进来会起第二个播放器）
+- `androidStopForegroundOnPause: false`：暂停时不降级前台服务，避开 Android 12+ 从通知栏恢复播放时的
+  `ForegroundServiceStartNotAllowedException`
+- 拔耳机 / 蓝牙断开自动暂停；来电等打断交给 just_audio 的 interruption 处理
+
 ### 导入流程
 
 `LibraryRepository.importFolder()` 是一条 `Stream<ImportProgress>`：
@@ -128,6 +182,8 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 ### Android 权限
 
 - `READ_MEDIA_AUDIO`（Android 13+）/ `READ_EXTERNAL_STORAGE`（≤12，`maxSdkVersion=32`）
+- `MANAGE_EXTERNAL_STORAGE`：加密文件的 mime 不是 `audio/*`，只有它能按路径直读
+- 播放相关：`WAKE_LOCK` / `FOREGROUND_SERVICE` / `FOREGROUND_SERVICE_MEDIA_PLAYBACK`
 - 进页面不申请，点「添加音乐目录」时才申请；拒绝会提示去系统设置，并保留「手动输入路径」兜底
 - 目录选择用 `file_picker` 的 `getDirectoryPath()`；部分机型 SAF 解析不出真实路径，同样回落到手输
 
@@ -137,6 +193,16 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 
 - ✅ 扫描目录 → 批量解密 → 落盘 → 进度回报
 - ✅ 解密在独立 isolate 跑，不卡 UI
+
+**M2 · 播放器**
+
+- ✅ 后台播放，通知栏 / 锁屏 / 耳机按键 / 蓝牙控制（audio_service MediaSession）
+- ✅ 迷你播放条 + 全屏播放页（进度拖动、上一首/下一首、随机、顺序/列表/单曲循环）
+- ✅ 播放队列弹层，点任意一首直接跳过去
+- ✅ 收藏 / 最近播放筛选，播放次数与最后播放时间入库
+- ✅ 断点续播：冷启动接着上次的队列和位置（不自动播）
+- ✅ 播放失败（文件被删/损坏）弹提示，不中断队列
+- ✅ 40 项测试全绿
 
 **M1.5 · 自动扫描 + 加密文件**
 
@@ -158,8 +224,9 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 
 **未做**
 
-- ⬜ 播放器、通知栏控制、后台播放（M2）
-- ⬜ 收藏 / 歌单 / 播放历史（数据层还没建表）
+- ⬜ 歌单（自建列表）；收藏和播放历史已用 `tracks` 上的字段实现
+- ⬜ 倍速 / 定时关闭 / 均衡器
+- ⬜ 播放页封面图（现在还是首字色块，需要读内嵌封面并做缓存）
 - ⬜ 页面级 widget 测试（drift 流 + 文件 IO 在 fake async 下推不动，只保留了冒烟测试）
 - ⬜ 封面图显示（列表用首字色块，避免 1000 行列表解码图片卡滚动）
 - ⬜ 真机实测（本机没有连设备，只有构建产物与桌面端测试）

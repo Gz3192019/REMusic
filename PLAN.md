@@ -154,7 +154,8 @@ MusicFree 插件 = 一个 CommonJS 模块，导出 `search` / `getMediaSource` /
 | **M0 骨架** | 环境打通 → 平台工程生成 → 解密页跑通 → APK 构建 | `flutter analyze` 零告警；`flutter test` 3 项通过；`app-debug.apk` 已产出（`dist/`） | ✅ **完成** |
 | **M1 本地库** | 权限 → 扫描 → tag → 库/搜索/排序/详情（封面、专辑视图、播放队列顺延到 M2） | 1000 首导入 <30s | ✅ **完成**（实测 311 ms） |
 | **M1.5 自动扫描 + 加密入库** | 启动自动同步（默认目录 + 已保存目录）、增量跳过未变文件、加密音乐自动解密入库、缓存回收 | 加密样本字节级对拍通过；增量二次扫描秒回 | ✅ **完成** |
-| **M2 播放器 + 插件沙箱** | just_audio/audio_service → 后台播放 → QuickJS shim → 插件管理 | 通知栏可控；官方插件通过率 ≥90% | 待办 |
+| **M2 播放器** | just_audio/audio_service → 后台播放 → 队列/随机/循环 → 收藏与断点续播 | 通知栏/锁屏可控；冷启动恢复上次队列与位置 | ✅ **完成**（40 项测试全绿） |
+| **M2.5 插件沙箱** | QuickJS → shim → 插件管理 → 搜/播/词 | 官方插件通过率 ≥90% | 待办 |
 | **M3 体验** | 歌词、动效、主题、缓存、解密页 | 歌词偏差 <200ms | 待办 |
 | **M4 扩展** | iOS、Subsonic/WebDAV、NCM/KGM 解密 | 侧载可用 | 按需 |
 
@@ -183,16 +184,17 @@ REmusic/
 │  │  ├─ app/                   app / router（ShellRoute）/ shell（底部导航）/ theme
 │  │  ├─ core/                  formatters / paths
 │  │  ├─ data/
-│  │  │  ├─ db/                 ✅ drift：tracks / music_folders + 查询
+│  │  │  ├─ db/                 ✅ drift：tracks / music_folders / player_sessions + 查询
+│  │  │  ├─ player/             ✅ PlaybackService（audio_service）/ 媒体条目映射
 │  │  │  ├─ library/            ✅ 扫描 isolate / 标签探测 / 导入编排 / 目录选择
 │  │  │  ├─ unlock/             ✅ unlock_service（封装 MediaUnlocker）
 │  │  │  └─ source/             local / plugin（M2）
 │  │  └─ feature/
-│  │     ├─ library/            ✅ 音乐库页 + provider
+│  │     ├─ library/            ✅ 音乐库页 + provider + 曲目详情
 │  │     ├─ unlock/             ✅ 解密页 + 控制器
-│  │     ├─ player/             M2
+│  │     ├─ player/             ✅ 播放页 + 迷你条 + 队列 + 播放控制器
 │  │     └─ settings/
-│  └─ test/                     ✅ 24 项（含 1000 首导入基准）+ 合成样本
+│  └─ test/                     ✅ 40 项（含 1000 首导入基准）+ 合成样本
 └─ PLAN.md
 ```
 
@@ -214,6 +216,9 @@ dependencies:
   audio_metadata_reader: ^1.8.1 # 标签 / 时长，按文件头嗅探、只读头部块
   file_picker: ^13.3.1          # 目录选择
   permission_handler: ^13.0.2   # READ_MEDIA_AUDIO
+  just_audio: ^0.10.6           # 播放（ExoPlayer / AVPlayer）
+  audio_service: ^0.18.19       # MediaSession：通知栏 / 锁屏 / 耳机按键
+  audio_session: ^0.2.4         # 声明「音乐播放器」，处理打断/拔耳机
   path: ^1.9.1
   media_unlock: { path: packages/media_unlock }
 dev_dependencies:
@@ -222,7 +227,12 @@ dev_dependencies:
   flutter_lints: ^5.0.0
 ```
 
-M2 才开始引入：`just_audio` / `audio_service` / `audio_session` / `flutter_js` / `dio` / `cached_network_image`。
+M2.5 插件沙箱才引入：`flutter_js` / `dio` / `cached_network_image`。
+
+**播放器接入的注意点**（踩过）：`MainActivity` 必须继承 `AudioServiceActivity`，
+清单里要有 `AudioService`（`foregroundServiceType="mediaPlayback"`）和 `MediaButtonReceiver`；
+`androidStopForegroundOnPause` 设成 false，否则 Android 12+ 从通知栏恢复播放会抛
+`ForegroundServiceStartNotAllowedException`。
 
 **桌面端跑数据库测试的注意点**：`sqlite3` 3.x 用 Dart native assets 现场编译 SQLite，
 `flutter test` 在 Windows 上不需要额外 DLL，也别再写 `open.overrideFor(...)`（那个 API 已经没有了）。
