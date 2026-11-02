@@ -274,6 +274,33 @@ just_audio + audio_session
 - **从库中删除**：`LibraryRepository.deleteTrack` 只删记录不动文件
   （unlocked 副本连文件删），删除前若正在播这首先 next
 
+### 音效（v0.8.0）
+
+基于 just_audio 的 `AudioPipeline` + `setPitch`：
+
+- **淡入淡出**：`PlaybackService` 里用「定时逼近音量」实现（just_audio 无内置 fade），
+  播放从 0 淡入、暂停先淡到 0 再 pause；`_fadeSeq` 代数计数让连续点按时旧 fade 作废
+- **音调**：`setPitch`（0.5~2.0x）
+- **均衡器 / 响度增强**：`AudioPipeline(androidAudioEffects: [AndroidEqualizer(), AndroidLoudnessEnhancer()])`
+  注入 `AudioPlayer` 构造；均衡器频段异步读取（真机才 ready，桌面超时返回 null）
+- UI：`feature/player/audio_effects.dart`（DraggableScrollableSheet），入口在播放页右上
+  调音图标 + 设置 → 播放
+
+### 在线音乐源（v0.8.0 · M2.5）
+
+MusicFree 协议插件 + QuickJS 沙箱：
+
+- **市场**：`data/source/plugin_market.dart` 拉 `maotoumao/MusicFreePlugins` 的 `plugins.json`
+  （GitHub raw + gitee 镜像双源）；`plugin_repository.dart` 下载 / 安装 / 开关，JS 存
+  应用缓存 `plugins/<name>.js`，元数据存 Drift `plugins` 表（schema v5）
+- **沙箱**：`data/source/js_sandbox.dart` 用 `quickjs_engine`（fork flutter_js、QuickJS-NG 2026），
+  CommonJS shim（注入 module/exports）+ `evaluate` → `handlePromise`（drain 微任务等 resolve）；
+  单插件独立 runtime + 15s 超时
+- **音源**：`data/source/plugin_source.dart` 聚合启用插件，search / getMediaUrl / getLyric
+- **在线播放**：`mediaItemOfOnline` 把播放 URL 当 MediaItem.id；`PlaybackService._audioSourceOf`
+  按 id 前缀 `http(s)` 路由到 `AudioSource.uri`，否则 `AudioSource.file`
+- UI：`feature/source/{plugin_market_page,source_search_page}.dart`
+
 ### 导入流程
 
 `LibraryRepository.importFolder()` 是一条 `Stream<ImportProgress>`：
@@ -362,8 +389,8 @@ just_audio + audio_session
 
 - ⬜ 歌单（自建列表）；收藏和播放历史已用 `tracks` 上的字段实现
 - ✅ 倍速 / 定时关闭（v0.7.0 已做：6 档速度 + 睡眠定时）
-- ⬜ 均衡器 / 音效（just_audio 的 AudioPipeline 已具备，待做）
-- ⬜ 插件音源（M2.5：QuickJS 沙箱 + MusicFree 插件协议）
+- ✅ 均衡器 / 音效（v0.8.0 已做：AudioPipeline + setPitch）
+- ✅ 插件音源（v0.8.0 已做：QuickJS 沙箱 + MusicFree 协议 + 插件市场）
 - ✅ 播放页封面图（M4 已做：内嵌封面提取 + 主色量化 + 磁盘缓存）
 - ✅ 歌词在线获取（v0.7.0 已做：QQ 音乐接口）
 - ⬜ 页面级 widget 测试（drift 流 + 文件 IO 在 fake async 下推不动，只保留了冒烟测试）
