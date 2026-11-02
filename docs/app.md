@@ -83,6 +83,30 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 - 搜索：`searchKey` 一列存「标题 + 艺术家 + 专辑 + 文件名」的小写拼接，单列 `LIKE` 比三列 `OR` 快，也不必上 FTS5
 - 索引：`artist` / `album` / `added_at` / `folder`
 
+### 自动扫描（M1.5）
+
+打开「音乐库」就自动同步一次，不需要先点任何按钮：
+
+1. 申请权限（`READ_MEDIA_AUDIO`；加密文件还需要 `MANAGE_EXTERNAL_STORAGE`）
+2. 扫描计划 = 数据库里已保存的目录 ∪ 本机存在的默认音乐目录
+   （`Music` / `Download` / `qqmusic` / `kgmusic` / `cloudmusic` / `MIUI/music` …，见 `scan_targets.dart`）
+3. 被父目录覆盖的子目录会被去掉，避免同一批文件解析两遍
+4. 逐个目录扫描；页面顶部横幅显示「第 x/y 个目录 + 进度 + 新增/更新/未变/需密钥」
+
+**增量**：每个文件比对「大小 + 修改时间(秒)」，没变就跳过解析 —— 第二次进入 App 基本是秒开。
+指纹在库里：普通曲目用自身路径，加密文件用**加密文件**的路径（见 `KnownFile`）。
+
+### 加密文件自动解锁（M1.5）
+
+扫描时不再区分明文和加密：扩展名落在 `allUnlockExtensions`（mflac/mgg/qmcflac/ncm/kgm/vpr/xm…）
+里的文件会先解密到 `<应用支持目录>/unlocked/`，再当普通曲目入库。
+
+- 缓存文件名 = `FNV-1a64(原路径|大小|修改时间)` + 音频扩展名 → 原文件一变就自然失效，不需要版本号
+- 库里的记录带 `source='unlocked'` + `origin_path/origin_size/origin_mtime_sec`
+- 原文件删掉：记录标 `missing`；下次扫描时连记录带缓存一起回收（普通曲目只标 missing 不删）
+- 缺密钥的文件（QQ 新版 STag / MusicEx）报「需密钥 N」，不算失败
+- 缓存目录里只清「16 位十六进制 + 音频扩展名」且不再被引用的文件，别的东西一个都不碰
+
 ### 导入流程
 
 `LibraryRepository.importFolder()` 是一条 `Stream<ImportProgress>`：
@@ -91,7 +115,7 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 2. `LibraryScanner` 在**独立 isolate** 里遍历目录 + 逐个读标签，边扫边回传 `ScanFound`；
 3. 每 128 首批量 `insertOrReplace` 写库；`addedAt` 用第 1 步取到的旧值；
 4. 扫描结束，把「本次没见到」的路径标 `missing`（不删记录）；
-5. 进度回调节流（每 40 首或 150 ms 一次），避免每首一次 `setState` 拖死列表。
+5. 进度回调节流（每 40 个文件或 150 ms 一次），避免每个文件一次 `setState` 拖死列表。
 
 ### 标签读取
 
@@ -114,6 +138,13 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 - ✅ 扫描目录 → 批量解密 → 落盘 → 进度回报
 - ✅ 解密在独立 isolate 跑，不卡 UI
 
+**M1.5 · 自动扫描 + 加密文件**
+
+- ✅ 启动自动同步（默认目录 + 已保存目录），增量跳过未变文件
+- ✅ 加密音乐自动解密入库（QQ 音乐 / 网易云 / 酷狗 / 喜马拉雅），字节级对拍官方样本
+- ✅ 解密缓存自动回收、缺密钥单独计数
+- ✅ 33 项测试全绿（数据层 / 加密链路 / 1000 首基准 / 页面冒烟）
+
 **M1 · 音乐库**
 
 - ✅ 底部导航（音乐库 / 解锁）
@@ -128,6 +159,8 @@ flutter build apk --debug   # 产物 build/app/outputs/flutter-apk/app-debug.apk
 **未做**
 
 - ⬜ 播放器、通知栏控制、后台播放（M2）
+- ⬜ 收藏 / 歌单 / 播放历史（数据层还没建表）
+- ⬜ 页面级 widget 测试（drift 流 + 文件 IO 在 fake async 下推不动，只保留了冒烟测试）
 - ⬜ 封面图显示（列表用首字色块，避免 1000 行列表解码图片卡滚动）
 - ⬜ 真机实测（本机没有连设备，只有构建产物与桌面端测试）
 
