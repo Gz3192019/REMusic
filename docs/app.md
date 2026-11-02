@@ -301,6 +301,23 @@ MusicFree 协议插件 + QuickJS 沙箱：
   按 id 前缀 `http(s)` 路由到 `AudioSource.uri`，否则 `AudioSource.file`
 - UI：`feature/source/{plugin_market_page,source_search_page}.dart`
 
+### 洛雪音源（v0.9.0）
+
+洛雪（LX Music）的音源拆成两层，本版完整移植：
+
+- **搜索（内置五平台，纯 Dart）**：`data/source/lx_searchers.dart`。洛雪脚本本身不含搜索，
+  搜索是内置源在 App 侧实现的；这里把网易云 / QQ / 酷我 / 酷狗 / 咪咕五个公开搜索接口
+  移植成 Dart（全部明文 GET、无加密）。酷我的 `r.s` 返回单引号字面量，用状态机转标准 JSON。
+  取流所需字段（tx 的 songmid/strMediaMid、mg 的 copyrightId）随结果存进 `OnlineMusicItem.raw`。
+- **取流（洛雪脚本沙箱）**：`data/source/lx_sandbox.dart` 用 QuickJS 跑用户导入的洛雪脚本，
+  注入完整 `globalThis.lx`：事件机制（on/send）、回调式 `request`（Dart `HttpClient`）、
+  `utils.crypto`（MD5/AES/RSA，`lx_crypto.dart` 用 `crypto`+`pointycastle` 实现）、
+  `utils.zlib`（inflate/deflate）、`utils.buffer`。Dart 闭包通过 `setToGlobalObject` 注入，
+  `Uint8List` ↔ `ArrayBuffer` 双向自动转换。
+- **整合**：`data/source/lx_source.dart` 统一入口（搜索走 Dart，取流走沙箱），脚本存
+  `支持目录/lx_source/source.js`；`feature/source/lx_source_page.dart` 提供脚本导入 + 聚合搜索 UI。
+- 搜索与取流解耦：没导入脚本也能搜（只差播放），导入脚本后补上取流。
+
 ### 导入流程
 
 `LibraryRepository.importFolder()` 是一条 `Stream<ImportProgress>`：
@@ -391,6 +408,7 @@ MusicFree 协议插件 + QuickJS 沙箱：
 - ✅ 倍速 / 定时关闭（v0.7.0 已做：6 档速度 + 睡眠定时）
 - ✅ 均衡器 / 音效（v0.8.0 已做：AudioPipeline + setPitch）
 - ✅ 插件音源（v0.8.0 已做：QuickJS 沙箱 + MusicFree 协议 + 插件市场）
+- ✅ 洛雪音源（v0.9.0 已做：内置五平台搜索 + 自定义源脚本取流的 globalThis.lx 沙箱桥）
 - ✅ 播放页封面图（M4 已做：内嵌封面提取 + 主色量化 + 磁盘缓存）
 - ✅ 歌词在线获取（v0.7.0 已做：QQ 音乐接口）
 - ⬜ 页面级 widget 测试（drift 流 + 文件 IO 在 fake async 下推不动，只保留了冒烟测试）
