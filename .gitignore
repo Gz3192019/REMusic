@@ -1,0 +1,39 @@
+# 工具链（本地下载的 SDK / 参考实现，不入库）
+.tools/
+
+# Dart / Flutter 构建缓存（本地环境特定，不入库）
+.dart_tool/
+.packages
+build/
+.flutter-plugins-dependencies
+*.iml
+.idea/
+
+# 本地构建状态 / 缓存（随时可重建，不入库）
+.gradle_home/     # Gradle 缓存，见 scripts/build_android.sh
+.pub_cache/       # PUB_CACHE
+.android_home/    # ANDROID_USER_HOME
+.tmp/             # TMP/TEMP 重定向目标
+.toolstate/       # flutter_tools 的 %APPDATA% 状态
+.scratch/         # 临时脚本、构建日志
+logs/
+
+# Android：本地路径与构建产物
+**/local.properties   # 含本机 SDK 路径
+**/.gradle/
+**/.cxx/
+
+# 日志
+*.log
+
+# 交付物（APK 不入源码库）
+dist/
+
+# 历史遗留
+.flutter_home/
+.staging/
+.scratch_pub/
+
+# 系统
+Thumbs.db
+desktop.ini

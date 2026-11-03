@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# 直接调用已编译好的 flutter_tools.snapshot，绕开 flutter.bat 的 stamp 检查。
+#
+# 为什么需要：flutter.bat 每次启动都比对 bin/cache/flutter_tools.stamp 与当前 HEAD，
+# 不一致就重建快照。这个 SDK 是 zip 解压来的、mtime 全丢，stamp 永远是旧值，
+# 于是每次都要重建几分钟。快照本身是好的，直接跑即可。
+#
+# 注意：必须用 ASCII 路径的 junction（flutter-sdk），否则 shader 编译挂掉，
+# 详见 scripts/env.sh 的注释。
+set -e
+FR_W="D:/Github/worktool/flutter-sdk"
+export FLUTTER_ROOT="$FR_W"
+exec "$FR_W/bin/cache/dart-sdk/bin/dart.exe" \
+  --packages="$FR_W/packages/flutter_tools/.dart_tool/package_config.json" \
+  "$FR_W/bin/cache/flutter_tools.snapshot" "$@"

@@ -1,0 +1,10 @@
+name: media_unlock
+description: QQ 音乐 QMC 加密文件解密核心库（纯 Dart，零第三方依赖）
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dev_dependencies:
+  test: ^1.25.0

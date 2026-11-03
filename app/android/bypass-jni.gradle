@@ -1,0 +1,17 @@
+// 把 jni 插件的原生编译目录（.cxx）从 C 盘 Pub Cache 重定向到项目内 D 盘，
+// 避免在沙箱可写目录之外写入。
+// 注：AGP 的 externalNativeBuild 默认把 .cxx 建在插件模块的 android/.cxx
+// （jni-1.1.1/android/.cxx，位于 C 盘），这里用 buildStagingDirectory 改到 D 盘。
+subprojects {
+    if (name == "jni") {
+        afterEvaluate {
+            android {
+                externalNativeBuild {
+                    cmake {
+                        buildStagingDirectory = file("D:/Github/workhome/REmusic/build/jni-native/.cxx")
+                    }
+                }
+            }
+        }
+    }
+}
