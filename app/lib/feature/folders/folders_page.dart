@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../core/design/tokens.dart';
+import '../../core/widgets/collapsing_header.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/pressable.dart';
 import '../library/library_controller.dart';
@@ -18,7 +19,6 @@ class FoldersPage extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final AppColors c = context.c;
     final List<FolderGroup> groups = ref.watch(folderGroupsProvider);
     final bool loading = ref.watch(allTracksProvider).valueOrNull == null;
 
@@ -32,29 +32,25 @@ class FoldersPage extends ConsumerWidget {
             parent: BouncingScrollPhysics(),
           ),
           slivers: <Widget>[
-            SliverToBoxAdapter(
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(
-                  Insets.page,
-                  MediaQuery.paddingOf(context).top + 18,
-                  Insets.page,
-                  6,
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text('文件夹', style: context.t.displaySmall),
-                    const SizedBox(height: 6),
-                    Text(
-                      groups.isEmpty
-                          ? '还没有扫描到任何目录'
-                          : '${groups.length} 个目录 · '
-                              '${groups.fold<int>(0, (int s, FolderGroup g) => s + g.count)} 首',
-                      style: context.t.bodyMedium
-                          ?.copyWith(color: c.textTertiary),
-                    ),
-                  ],
-                ),
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: CollapsingHeader(
+                title: '文件夹',
+                subtitle: groups.isEmpty
+                    ? '还没有扫描到任何目录'
+                    : '${groups.length} 个目录 · '
+                        '${groups.fold<int>(0, (int s, FolderGroup g) => s + g.count)} 首',
+                topPadding: MediaQuery.paddingOf(context).top,
+                actions: <Widget>[
+                  SoftIconButton(
+                    icon: Icons.create_new_folder_outlined,
+                    tooltip: '添加音乐目录',
+                    onTap: () => ref
+                        .read(importControllerProvider.notifier)
+                        .addFolderInteractive(context),
+                  ),
+                  const SizedBox(width: 8),
+                ],
               ),
             ),
             const SliverToBoxAdapter(child: ScanBanner()),

@@ -105,9 +105,10 @@ class ImportController extends StateNotifier<ImportState> {
   final LibraryRepository _repo;
   StreamSubscription<ImportProgress>? _sub;
 
-  /// 一次导入的完成信号。取消扫描时也必须 complete，
-  /// 否则 `await importFolder(...)` 会永远挂着（调用方再也走不到下一句）。
-  Completer<void>? _pending;
+  /// 当前这次导入的完成信号。取消扫描或 dispose 时也必须 complete，
+  /// 否则 `_importOne` 里的 `await done.future` 会永远挂着，
+  /// `state.running` 再也不会归 false（后续扫描全被 `_run` 静默丢弃）。
+  Completer<_FolderResult>? _done;
 
   bool _autoSynced = false;
 
@@ -210,7 +211,7 @@ class ImportController extends StateNotifier<ImportState> {
 
   Future<_FolderResult> _importOne(String root) async {
     final Completer<_FolderResult> done = Completer<_FolderResult>();
-    _pending = Completer<void>();
+    _done = done;
 
     _sub = _repo.importFolder(root).listen(
       (ImportProgress p) {
@@ -249,7 +250,7 @@ class ImportController extends StateNotifier<ImportState> {
     );
 
     final _FolderResult result = await done.future;
-    _pending = null;
+    _done = null;
     return result;
   }
 
@@ -286,8 +287,13 @@ class ImportController extends StateNotifier<ImportState> {
   Future<void> cancel() async {
     await _sub?.cancel();
     _sub = null;
-    if (_pending != null && !_pending!.isCompleted) _pending!.complete();
-    _pending = null;
+    // 取消订阅后 listen 不会再发 done/failed 事件，必须在这里把
+    // _importOne 正在等待的那个 Completer 收掉，否则 await 永久挂起。
+    final Completer<_FolderResult>? done = _done;
+    if (done != null && !done.isCompleted) {
+      done.complete(const _FolderResult());
+    }
+    _done = null;
     state = state.copyWith(running: false, message: '已取消扫描');
   }
 
@@ -388,7 +394,11 @@ class ImportController extends StateNotifier<ImportState> {
   @override
   void dispose() {
     _sub?.cancel();
-    if (_pending != null && !_pending!.isCompleted) _pending!.complete();
+    final Completer<_FolderResult>? done = _done;
+    if (done != null && !done.isCompleted) {
+      done.complete(const _FolderResult());
+    }
+    _done = null;
     super.dispose();
   }
 }

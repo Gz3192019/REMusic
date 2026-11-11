@@ -1,7 +1,7 @@
 name: remusic
 description: 本地音乐播放器 + 加密音乐解锁（自用）
 publish_to: none
-version: 0.10.8+19
+version: 0.10.17+28
 
 environment:
   sdk: ">=3.4.0 <4.0.0"
@@ -34,6 +34,9 @@ dependencies:
   # 洛雪音源桥：lx.utils.crypto（MD5/AES/RSA）与 zlib
   crypto: ^3.0.6
   pointycastle: ^3.9.1
+
+  # 外观：用户选壁纸/图片后做 Material You 量化取色
+  material_color_utilities: ^0.13.0
 
 dev_dependencies:
   flutter_test:

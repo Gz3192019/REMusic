@@ -6,7 +6,10 @@ import 'package:just_audio/just_audio.dart'
 import '../../core/design/tokens.dart';
 import '../../core/widgets/pressable.dart';
 import '../../data/player/playback_service.dart';
+import '../settings/spatial_settings.dart';
 import 'player_controller.dart';
+import 'sound_effect_controller.dart';
+import 'sound_presets.dart';
 
 /// 均衡器预设。统一 10 段目标增益（dB），按实际频段数等比采样：
 /// 设备只有 5 段就用 0/2/4/6/8 号位置，12 段就线性插值。
@@ -36,10 +39,11 @@ const List<EqPreset> kEqPresets = <EqPreset>[
   EqPreset('人声增强', <double>[-2, -2, -1, 2, 4, 4, 3, 1, 0, -1]),
 ];
 
-/// 音效面板：淡入淡出 / 音调 / 响度增强 / 均衡器。
+/// 音效面板：一键音效广场 / 淡入淡出 / 音调 / 响度 / 均衡器 / 低音 / 空间。
 ///
 /// 用一个可拖动的底栏承载，往下滑能看到全部；均衡器频段数量因设备而异，
-/// 进来时按需拉一次参数。
+/// 进来时按需拉一次参数。一键预设会同时改 EQ、响度和原生效果链，
+/// 改完再拉一次参数，手动滑杆才不会停在旧位置。
 Future<void> showAudioEffectsSheet(BuildContext context) {
   return showModalBottomSheet<void>(
     context: context,
@@ -71,14 +75,24 @@ class _AudioEffectsSheetState extends ConsumerState<_AudioEffectsSheet> {
     }
   }
 
-  Future<AndroidEqualizerParameters?> _loadEq(PlayerController controller) async {
+  Future<AndroidEqualizerParameters?> _loadEq(
+      PlayerController controller) async {
     final PlaybackService? service = ref.read(playbackServiceProvider);
     final params = await service?.equalizerParameters();
     if (params == null) return null;
     if (!mounted) return params;
     // 用当前频段增益初始化滑条，避免一进来先显示全 0。
-    _bandGains ??= <double>[for (final b in params.bands) b.gain];
+    _bandGains ??= <double>[for (final AndroidEqualizerBand b in params.bands) b.gain];
     return params;
+  }
+
+  /// 一键预设改过 EQ 之后重拉一次参数，让手动滑杆跟上新曲线。
+  void _refreshEq() {
+    if (!mounted) return;
+    setState(() {
+      _bandGains = null;
+      _eqFuture = _loadEq(ref.read(playerControllerProvider));
+    });
   }
 
   @override
@@ -86,17 +100,18 @@ class _AudioEffectsSheetState extends ConsumerState<_AudioEffectsSheet> {
     final AppColors c = context.c;
     return DraggableScrollableSheet(
       expand: false,
-      initialChildSize: 0.78,
-      maxChildSize: 0.94,
+      initialChildSize: 0.86,
+      maxChildSize: 0.96,
       minChildSize: 0.5,
       builder: (BuildContext ctx, ScrollController scroll) {
         return Column(
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(Insets.page, 8, Insets.page, 8),
+              padding:
+                  const EdgeInsets.fromLTRB(Insets.page, 8, Insets.page, 8),
               child: Row(
                 children: <Widget>[
-                  Text('音效与均衡器', style: ctx.t.titleLarge),
+                  Text('音效', style: ctx.t.titleLarge),
                   const Spacer(),
                   Text(
                     '实时生效',
@@ -111,6 +126,7 @@ class _AudioEffectsSheetState extends ConsumerState<_AudioEffectsSheet> {
                 controller: scroll,
                 padding: const EdgeInsets.only(bottom: 32),
                 children: <Widget>[
+                  _PresetGallery(onApplied: _refreshEq),
                   _FadeSection(),
                   _PitchSection(),
                   _LoudnessSection(),
@@ -121,13 +137,205 @@ class _AudioEffectsSheetState extends ConsumerState<_AudioEffectsSheet> {
                       setState(() => _bandGains?[i] = v);
                     },
                   ),
-                  const _SpatialNote(),
+                  const _SpatialSection(),
                 ],
               ),
             ),
           ],
         );
       },
+    );
+  }
+}
+
+// ------------------------------------------------------------ 一键音效广场
+
+const Map<String, IconData> _kPresetIcons = <String, IconData>{
+  'original': Icons.waves_rounded,
+  'galaxy': Icons.auto_awesome_rounded,
+  'vocal': Icons.record_voice_over_rounded,
+  'cinema': Icons.theaters_rounded,
+  'bass': Icons.graphic_eq_rounded,
+  'live': Icons.celebration_rounded,
+  'hifi': Icons.high_quality_rounded,
+  'pop': Icons.music_note_rounded,
+  'rock': Icons.bolt_rounded,
+  'jazz': Icons.local_bar_rounded,
+  'classical': Icons.menu_book_rounded,
+  'electronic': Icons.blur_on_rounded,
+  'dance': Icons.celebration_rounded,
+  'folk': Icons.spa_rounded,
+  'blues': Icons.album_rounded,
+  'hiphop': Icons.mic_rounded,
+  'light': Icons.waves_rounded,
+  'metal': Icons.bolt_rounded,
+  'rnb': Icons.headphones_rounded,
+  'headphone': Icons.headphones_rounded,
+  'speaker': Icons.speaker_rounded,
+  'car': Icons.directions_car_rounded,
+  'concert': Icons.celebration_rounded,
+  'theater': Icons.theaters_rounded,
+  'bathroom': Icons.blur_on_rounded,
+  'ktv': Icons.mic_rounded,
+  'sleep': Icons.bedtime_rounded,
+  'workout': Icons.fitness_center_rounded,
+  'study': Icons.menu_book_rounded,
+};
+
+IconData _iconOf(String key) => _kPresetIcons[key] ?? Icons.graphic_eq_rounded;
+
+/// 音效广场：按「精选 / 流派 / 场景」分组，点一张卡就切整套效果链。
+class _PresetGallery extends ConsumerStatefulWidget {
+  const _PresetGallery({required this.onApplied});
+
+  final VoidCallback onApplied;
+
+  @override
+  ConsumerState<_PresetGallery> createState() => _PresetGalleryState();
+}
+
+class _PresetGalleryState extends ConsumerState<_PresetGallery> {
+  String _group = kSoundGroups.first;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors c = context.c;
+    final SoundEffectState current = ref.watch(soundEffectProvider);
+    final String status = current.isCustom
+        ? '当前：自定义'
+        : '当前：${current.preset!.name} · 点选即生效';
+
+    return _SectionCard(
+      title: '音效广场',
+      subtitle: status,
+      children: <Widget>[
+        const SizedBox(height: 12),
+        Wrap(
+          spacing: 8,
+          children: <Widget>[
+            for (final String g in kSoundGroups)
+              _ChoiceChip(
+                label: g,
+                selected: _group == g,
+                onTap: () => setState(() => _group = g),
+              ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        LayoutBuilder(
+          builder: (BuildContext context, BoxConstraints constraints) {
+            final double cardWidth = (constraints.maxWidth - 10) / 2;
+            return Wrap(
+              spacing: 10,
+              runSpacing: 10,
+              children: <Widget>[
+                for (final SoundPreset p in kSoundPresets)
+                  if (p.group == _group)
+                    SizedBox(
+                      width: cardWidth,
+                      child: _PresetCard(
+                        preset: p,
+                        selected: current.presetId == p.id,
+                        onTap: () async {
+                          await ref
+                              .read(soundEffectProvider.notifier)
+                              .apply(p);
+                          widget.onApplied();
+                        },
+                      ),
+                    ),
+              ],
+            );
+          },
+        ),
+        const SizedBox(height: 10),
+        Text(
+          '预设会同时切换均衡器、响度、低音增强、虚拟环绕与混响；'
+          '下面任意手动调整都会切到「自定义」。',
+          style: context.t.bodySmall?.copyWith(
+            color: c.textTertiary,
+            fontSize: 11.5,
+            height: 1.5,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _PresetCard extends StatelessWidget {
+  const _PresetCard({
+    required this.preset,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final SoundPreset preset;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors c = context.c;
+    return Pressable(
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: Motion.quick,
+        curve: Motion.standard,
+        height: 74,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+        decoration: BoxDecoration(
+          color: selected ? c.accentSoft : c.surfaceHigh,
+          borderRadius: Radii.card,
+          border: Border.all(
+            color: selected
+                ? c.accent.withValues(alpha: 0.65)
+                : c.hairline,
+            width: selected ? 1.2 : 1,
+          ),
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(
+              _iconOf(preset.icon),
+              size: 20,
+              color: selected ? c.accent : c.textSecondary,
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: <Widget>[
+                  Text(
+                    preset.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.t.titleSmall?.copyWith(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: selected ? c.accent : c.text,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    preset.subtitle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: context.t.bodySmall?.copyWith(
+                      color: c.textTertiary,
+                      fontSize: 10.5,
+                      height: 1.25,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_circle_rounded, size: 16, color: c.accent),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -208,8 +416,10 @@ class _PitchSection extends ConsumerWidget {
                 max: 2.0,
                 divisions: 30,
                 label: '${pitch.toStringAsFixed(2)}x',
-                onChanged: (double v) =>
-                    ref.read(playerControllerProvider).setPitch(v),
+                onChanged: (double v) {
+                  ref.read(playerControllerProvider).setPitch(v);
+                  ref.read(soundEffectProvider.notifier).markCustom();
+                },
               ),
             ),
             SizedBox(
@@ -230,13 +440,15 @@ class _PitchSection extends ConsumerWidget {
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              Text('低', style: context.t.bodySmall?.copyWith(color: c.textTertiary)),
+              Text('低',
+                  style: context.t.bodySmall?.copyWith(color: c.textTertiary)),
               TextButton(
                 onPressed: () =>
                     ref.read(playerControllerProvider).setPitch(1.0),
                 child: const Text('还原'),
               ),
-              Text('高', style: context.t.bodySmall?.copyWith(color: c.textTertiary)),
+              Text('高',
+                  style: context.t.bodySmall?.copyWith(color: c.textTertiary)),
             ],
           ),
         ),
@@ -273,10 +485,13 @@ class _LoudnessSection extends ConsumerWidget {
                 label: '+${gain.toStringAsFixed(1)} dB',
                 onChanged: (double v) {
                   ref.read(playerControllerProvider).setLoudnessGain(v);
+                  ref.read(soundEffectProvider.notifier).markCustom();
                   if (v > 0) {
                     ref.read(playerControllerProvider).setLoudnessEnabled(true);
                   } else {
-                    ref.read(playerControllerProvider).setLoudnessEnabled(false);
+                    ref
+                        .read(playerControllerProvider)
+                        .setLoudnessEnabled(false);
                   }
                 },
               ),
@@ -317,12 +532,21 @@ class _EqualizerSection extends ConsumerStatefulWidget {
 }
 
 class _EqualizerSectionState extends ConsumerState<_EqualizerSection> {
-  bool _enabled = false;
+  // 一键音效包也走均衡器，所以面板打开时默认按「已启用」显示；
+  // 选中「原声」会由下面的 listen 关掉。
+  bool _enabled = true;
 
   @override
   Widget build(BuildContext context) {
     final AppColors c = context.c;
     final PlayerController controller = ref.read(playerControllerProvider);
+    ref.listen<SoundEffectState>(soundEffectProvider,
+        (SoundEffectState? prev, SoundEffectState next) {
+      final SoundPreset? p = next.preset;
+      if (p != null && p.eqEnabled != _enabled) {
+        setState(() => _enabled = p.eqEnabled);
+      }
+    });
     if (!controller.equalizerAvailable) {
       return _SectionCard(
         title: '均衡器',
@@ -400,6 +624,7 @@ class _EqualizerSectionState extends ConsumerState<_EqualizerSection> {
                     onChanged: (double v) {
                       widget.onBandChanged(i, v);
                       controller.setEqualizerBandGain(i, v);
+                      ref.read(soundEffectProvider.notifier).markCustom();
                     },
                   ),
               ],
@@ -413,6 +638,7 @@ class _EqualizerSectionState extends ConsumerState<_EqualizerSection> {
   void _applyPreset(PlayerController controller, EqPreset preset) {
     final Future<AndroidEqualizerParameters?>? eq = widget.eqFuture;
     if (eq == null) return;
+    ref.read(soundEffectProvider.notifier).markCustom();
     eq.then((AndroidEqualizerParameters? params) {
       if (params == null) return;
       final List<double> gains = preset.forBands(params.bands.length);
@@ -501,44 +727,109 @@ class _BandSlider extends StatelessWidget {
 
 // ---------------------------------------------------------------- 通用小组件
 
-/// 杜比 / DTS / 空间音效的说明条。
-///
-/// 这些是系统级音效（由设备厂商在系统设置里提供），Android 没有开放给第三方
-/// App 调用的公开 API，just_audio 也只暴露了均衡器 + 响度增强两种效果。
-/// 这里如实说明，并给出近似替代（响度增强 + 人声/重低音预设）。
-class _SpatialNote extends StatelessWidget {
-  const _SpatialNote();
+/// 原生效果链：Virtualizer（双耳虚拟环绕）+ PresetReverb（环境混响）+
+/// BassBoost（低音增强）。杜比/DTS 是解码授权，普通 App 拿不到；
+/// 但这三个是 AOSP 标准接口，挂在全局输出 session 0 即可生效。
+class _SpatialSection extends ConsumerWidget {
+  const _SpatialSection();
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final AppColors c = context.c;
-    return Container(
-      margin: const EdgeInsets.fromLTRB(Insets.page, 14, Insets.page, 0),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: c.surface,
-        borderRadius: Radii.card,
-        border: Border.all(color: c.hairline),
+    final SpatialSettings s = ref.watch(spatialSettingsProvider);
+    final bool available =
+        ref.watch(spatialAvailableProvider).valueOrNull ?? false;
+
+    void touched() => ref.read(soundEffectProvider.notifier).markCustom();
+
+    return _SectionCard(
+      title: '空间与低音',
+      subtitle: available
+          ? '虚拟环绕 + 环境混响 + 低音增强（系统 AudioEffect，实时生效）'
+          : '这台设备/系统没有暴露 AudioEffect 效果；开关仍可设置，但不会出声',
+      trailing: _MiniSwitch(
+        value: s.enabled,
+        onChanged: (bool v) {
+          ref.read(spatialSettingsProvider.notifier).setEnabled(v);
+          touched();
+        },
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Icon(Icons.surround_sound_rounded, size: 18, color: c.textTertiary),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '关于杜比 / DTS / 空间音效：这些是系统级音效，由设备厂商在系统设置里'
-              '提供，第三方应用无法直接调用。可用上方「响度增强 + 重低音 / 人声增强」'
-              '预设获得近似的增强效果。',
+      children: <Widget>[
+        Text('声场预设', style: context.t.bodySmall),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: <Widget>[
+            for (final SpatialPreset p in SpatialPreset.all)
+              _ChoiceChip(
+                label: p.label,
+                selected: s.enabled && s.presetId == p.id && s.reverb < 0,
+                onTap: () {
+                  ref
+                      .read(spatialSettingsProvider.notifier)
+                      .setPreset(p.id);
+                  touched();
+                },
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: <Widget>[
+            Text('环绕强度', style: context.t.bodySmall),
+            const Spacer(),
+            Text(
+              '${(s.strength / 10).round()}%',
               style: context.t.bodySmall?.copyWith(
-                color: c.textTertiary,
-                fontSize: 11.5,
-                height: 1.5,
+                color: c.accent,
+                fontFeatures: kTabularFigures,
               ),
             ),
+          ],
+        ),
+        Slider(
+          value: s.strength / 1000,
+          onChanged: (double v) {
+            ref
+                .read(spatialSettingsProvider.notifier)
+                .setStrength((v * 1000).round());
+            touched();
+          },
+        ),
+        const SizedBox(height: 4),
+        Row(
+          children: <Widget>[
+            Text('低音增强', style: context.t.bodySmall),
+            const Spacer(),
+            Text(
+              '${(s.bass / 10).round()}%',
+              style: context.t.bodySmall?.copyWith(
+                color: c.accent,
+                fontFeatures: kTabularFigures,
+              ),
+            ),
+          ],
+        ),
+        Slider(
+          value: s.bass / 1000,
+          onChanged: (double v) {
+            ref
+                .read(spatialSettingsProvider.notifier)
+                .setBass((v * 1000).round());
+            touched();
+          },
+        ),
+        Text(
+          '说明：效果作用于系统全局输出（audioSession 0），戴耳机时最明显；'
+          '关闭开关即可完全释放。不同 ROM 的实现强度会有差异。',
+          style: context.t.bodySmall?.copyWith(
+            color: c.textTertiary,
+            fontSize: 11.5,
+            height: 1.5,
           ),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

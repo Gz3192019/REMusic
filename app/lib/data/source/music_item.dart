@@ -33,6 +33,34 @@ class OnlineMusicItem {
   /// 插件返回的完整原始对象，原样保存。
   final Map<String, dynamic> raw;
 
+  /// 榜单缓存 / 自定义榜单 JSON 用的序列化。
+  /// [raw] 原样保留：取流脚本要吃回完整 musicInfo，不能只存展示字段。
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'platform': platform,
+        'id': id,
+        'title': title,
+        'artist': artist,
+        'album': album,
+        'artwork': artwork,
+        'durationMs': durationMs,
+        'raw': raw,
+      };
+
+  factory OnlineMusicItem.fromJson(Map<String, dynamic> json) {
+    return OnlineMusicItem(
+      platform: (json['platform'] as String?) ?? '',
+      id: (json['id'] as String?) ?? '',
+      title: (json['title'] as String?) ?? '未知歌曲',
+      artist: (json['artist'] as String?) ?? '',
+      album: (json['album'] as String?) ?? '',
+      artwork: (json['artwork'] as String?) ?? '',
+      durationMs: (json['durationMs'] as num?)?.round() ?? 0,
+      raw: json['raw'] is Map
+          ? Map<String, dynamic>.from(json['raw'] as Map)
+          : <String, dynamic>{},
+    );
+  }
+
   /// 从 MusicFree 插件返回的条目 JSON 构造。
   ///
   /// MusicFree 的 search 返回 `IUserAuth`，字段松散（有的叫 title、有的叫 name，
@@ -55,7 +83,8 @@ class OnlineMusicItem {
     final String album = pick(<String>['album', 'albumname', 'al']);
 
     // 封面：MusicFree 有时给 artwork、有时给 artworkUrl、有时在 art 对象里。
-    String artwork = pick(<String>['artwork', 'artworkUrl', 'cover', 'coverUrl']);
+    String artwork =
+        pick(<String>['artwork', 'artworkUrl', 'cover', 'coverUrl']);
     if (artwork.isEmpty) {
       final Object? art = json['art'];
       if (art is Map) {

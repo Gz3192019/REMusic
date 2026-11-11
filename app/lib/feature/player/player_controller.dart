@@ -1,15 +1,24 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../data/art/cover_repository.dart';
 import '../../data/db/app_database.dart';
 import '../../data/library/library_repository.dart';
 import '../../data/player/media_item_mapper.dart';
 import '../../data/player/playback_service.dart';
 import '../../data/providers.dart';
+
+/// 在线音源的 MediaItem 用播放 URL 当 id（见 media_item_mapper.dart），
+/// 本地曲目则是文件路径。断点续播只认后者。
+bool _isOnlineId(String id) {
+  final Uri? uri = Uri.tryParse(id);
+  return uri != null && (uri.scheme == 'http' || uri.scheme == 'https');
+}
 
 /// 播放引擎实例。由 `main()` 初始化后 override；
 /// 为 null 表示当前环境没有后台播放能力（桌面 / 测试），UI 就隐藏播放器。
@@ -124,6 +133,7 @@ final Provider<PlayerController> playerControllerProvider =
   final PlayerController controller = PlayerController(
     ref.watch(playbackServiceProvider),
     ref.watch(libraryRepositoryProvider),
+    ref.watch(coverRepositoryProvider),
   );
   ref.onDispose(controller.dispose);
   return controller;
@@ -135,11 +145,14 @@ final Provider<PlayerController> playerControllerProvider =
 /// 本类管「听了一次要记进库」「进度要存下来」「启动要接着上次放」，
 /// 界面只调用这里的命令、只看上面的 StreamProvider。
 class PlayerController {
-  PlayerController(this._service, this._repo) {
+  PlayerController(this._service, this._repo, this._coverRepo) {
     final PlaybackService? service = _service;
     if (service == null) return;
     _itemSub = service.currentItem.listen((MediaItem? item) {
-      if (item != null) _recordIfPlaying(item.id);
+      if (item != null) {
+        _recordIfPlaying(item.id);
+        unawaited(_enrichOne(item.id));
+      }
     });
     _stateSub = service.playbackState.listen((PlaybackState state) {
       if (state.playing) {
@@ -157,6 +170,7 @@ class PlayerController {
 
   final PlaybackService? _service;
   final LibraryRepository _repo;
+  final CoverRepository _coverRepo;
 
   StreamSubscription<MediaItem?>? _itemSub;
   StreamSubscription<PlaybackState>? _stateSub;
@@ -325,9 +339,30 @@ class PlayerController {
 
   // ---------------------------------------------------------------- 内部
 
+  /// 给正在播放的那首补通知栏封面。每次切歌（currentItem 变化）都会触发。
+  ///
+  /// 本地歌曲建立队列时 artUri 是空的（封面要现场提取 / 联网补齐，只有 UI
+  /// 真显示时才会生成封面文件），所以通知栏一开始是默认图标。这里等封面
+  /// 文件就绪后把 `artUri` 回填给 MediaItem，通知栏 / 锁屏立刻换成正确封面。
+  /// 在线歌曲自带 artUri，这里不处理。
+  Future<void> _enrichOne(String id) async {
+    final PlaybackService? service = _service;
+    if (service == null || _disposed) return;
+    if (id.startsWith('http://') || id.startsWith('https://')) return;
+    try {
+      final CoverInfo info = await _coverRepo.load(id);
+      final String? bytesPath = info.bytesPath;
+      if (bytesPath == null) return;
+      if (!File(bytesPath).existsSync()) return;
+      await service.setArtworkFor(id, Uri.file(bytesPath));
+    } catch (_) {
+      // 封面没有就算了，通知栏退回默认图标，不影响播放。
+    }
+  }
+
   /// 只有在真的开始播的时候才记一次，避免「加载了但没播」也加播放次数。
   void _recordIfPlaying(String? path) {
-    if (path == null || _service?.playing != true) return;
+    if (path == null || _isOnlineId(path) || _service?.playing != true) return;
     if (_recordedPath == path) return;
     _recordedPath = path;
     unawaited(_repo.recordPlay(path));
@@ -339,11 +374,27 @@ class PlayerController {
     if (service == null || _disposed) return;
     if (!force && !service.playing) return;
 
-    final List<MediaItem> items = service.items;
-    if (items.isEmpty) return;
-    final int index = (service.currentIndex ?? 0).clamp(0, items.length - 1);
+    final List<MediaItem> all = service.items;
+    if (all.isEmpty) return;
+    final int index = (service.currentIndex ?? 0).clamp(0, all.length - 1);
 
-    final int from = index > 0 ? index - 1 : 0;
+    // 在线歌的 id 是播放 URL，本地库里查不到。若原样写进 session，
+    // restore() 的 tracksByPaths 会整批跳过，本地断点被静默清掉。
+    // 因此在线条目一律不进断点；当前正在播在线歌时连位置也不写。
+    if (_isOnlineId(all[index].id)) return;
+    final List<MediaItem> items = <MediaItem>[
+      for (final MediaItem item in all)
+        if (!_isOnlineId(item.id)) item,
+    ];
+    if (items.isEmpty) return;
+
+    int localIndex = 0;
+    for (int i = 0; i < index; i++) {
+      if (!_isOnlineId(all[i].id)) localIndex++;
+    }
+    localIndex = localIndex.clamp(0, items.length - 1);
+
+    final int from = localIndex > 0 ? localIndex - 1 : 0;
     final int to = (from + _maxSavedQueue) < items.length
         ? from + _maxSavedQueue
         : items.length;
@@ -353,7 +404,7 @@ class PlayerController {
         for (final MediaItem item in items.sublist(from, to))
           QueueEntry.fromMediaItem(item).toJson(),
       ],
-      'i': index - from,
+      'i': localIndex - from,
       'p': service.position.inMilliseconds,
     });
 

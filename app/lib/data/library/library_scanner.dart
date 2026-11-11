@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 
 import 'audio_files.dart';
+import 'ekey_store.dart' show ekeyStorePath, loadEkeyStore;
 import 'encrypted_files.dart';
 import 'track_draft.dart';
 import 'track_probe.dart';
@@ -342,6 +343,10 @@ void _scanFiles(
   required List<KnownFile> known,
   required void Function(List<Object?>) send,
 }) {
+  // 密钥库与解密缓存同目录，就在本 isolate 里同步读一次，
+  // 避免把整张表塞进 isolate 启动参数。文件不存在时是空表。
+  final Map<String, String> ekeys = loadEkeyStore(ekeyStorePath(cacheDir));
+
   final List<String> files = <String>[];
   try {
     _walk(Directory(root), files, 0);
@@ -376,13 +381,20 @@ void _scanFiles(
     }
     final int size = stat.size;
     final int mtimeSec = stat.modified.millisecondsSinceEpoch ~/ 1000;
-    final bool encrypted = isEncryptedPath(path);
+    bool encrypted = isEncryptedPath(path);
+    if (!encrypted && isSupportedAudioPath(path)) {
+      // 被彻底改名成 .flac / .mp3 的 QMC 文件：文件名看不出来，尾部还在。
+      encrypted = looksLikeEncryptedTail(path);
+    }
 
     final KnownFile? cached = knownByKey[path];
     if (cached != null &&
         cached.size == size &&
         cached.mtimeSec == mtimeSec &&
-        (!encrypted || File(cached.path).existsSync())) {
+        // 加密文件的库记录必须指向缓存产物。若以前被误当明文直接入库
+        // （cached.path == 原路径），即使大小时间没变也要重扫一次。
+        (!encrypted ||
+            (cached.path != path && File(cached.path).existsSync()))) {
       send(<Object?>['unchanged', seq, total, cached.path]);
       continue;
     }
@@ -400,6 +412,7 @@ void _scanFiles(
         cacheDir: cacheDir,
         size: size,
         mtimeSec: mtimeSec,
+        ekeys: ekeys,
       );
       switch (attempt) {
         case UnlockedTrack(:final TrackDraft draft):

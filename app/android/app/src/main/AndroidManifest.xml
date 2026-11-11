@@ -18,8 +18,12 @@
          不引入任何用户登录态、不做账号体系，纯只读 GET。 -->
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <!-- 空间音效：AudioEffect.Virtualizer / PresetReverb 挂在全局输出 session 0，
+         普通权限，声明即可，不需要运行时申请。 -->
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS"/>
     <application
         android:label="remusic"
+        android:enableOnBackInvokedCallback="true"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

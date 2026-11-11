@@ -65,12 +65,54 @@ class Radii {
   static const BorderRadius card = BorderRadius.all(Radius.circular(md));
   static const BorderRadius sheet =
       BorderRadius.vertical(top: Radius.circular(xl));
+
+  /// 反馈类表面的「气泡」圆角语法：三角圆、靠来源那一侧的角收小成尾角。
+  /// 借自 Telegram 的聊天气泡 —— 方向不靠箭头、不靠描边，只靠形状暗示。
+  /// 用于 SnackBar、扫描提示、错误横幅、歌词高亮行等「系统在对用户说话」的表面。
+  static const double bubble = 13;
+  static const double tail = 4;
+
+  static const BorderRadius bubbleIncoming = BorderRadius.only(
+    topLeft: Radius.circular(bubble),
+    topRight: Radius.circular(bubble),
+    bottomRight: Radius.circular(bubble),
+    bottomLeft: Radius.circular(tail),
+  );
+
+  static const BorderRadius bubbleOutgoing = BorderRadius.only(
+    topLeft: Radius.circular(bubble),
+    topRight: Radius.circular(bubble),
+    bottomRight: Radius.circular(tail),
+    bottomLeft: Radius.circular(bubble),
+  );
+}
+
+/// 把强调色的色相「染」进一个中性色。
+///
+/// 主题色不是只给按钮用：背景、卡片、分割线、文字都借同一个色相，
+/// 只是各自权重不同。饱和度压得很低、亮度只微调，保证文字对比度不被破坏；
+/// [strength] 由用户在「主题色 → 背景染色」里调，0 就是原来的纯中性色。
+Color _tintNeutral(Color base, Color accent, double strength, bool dark) {
+  if (strength <= 0) return base;
+  final HSLColor a = HSLColor.fromColor(accent);
+  final HSLColor b = HSLColor.fromColor(base);
+  // 深色底亮度只有 0.03，只借色相不改亮度的话肉眼几乎看不出染色；
+  // 所以深色把亮度抬一档、浅色压一档，饱和度也按方向分别取。
+  final double lightness =
+      (b.lightness + (dark ? 0.028 : -0.020)).clamp(0.0, 1.0);
+  final Color tinted = b
+      .withHue(a.hue)
+      .withSaturation(dark ? 0.32 : 0.20)
+      .withLightness(lightness)
+      .toColor();
+  return Color.lerp(base, tinted, strength.clamp(0.0, 1.0)) ?? base;
 }
 
 /// 语义化颜色。组件里一律用 `context.c.xxx`，不写死色值。
 ///
 /// 底色不谈「深浅主题各一套」，而是同一套语义：`bg` 是页面底、
 /// `surface` 是浮起来的一层、`hairline` 是分界线。
+/// 明暗只决定这些中性色的深浅，色相由 [tint] 从强调色统一注入。
 @immutable
 class AppColors extends ThemeExtension<AppColors> {
   const AppColors({
@@ -125,47 +167,55 @@ class AppColors extends ThemeExtension<AppColors> {
   /// 弹层后面的压暗层。
   final Color scrim;
 
-  static AppColors dark(Accent accent) => AppColors(
-        isDark: true,
-        bg: const Color(0xFF07080A),
-        bgElevated: const Color(0xFF0D0F12),
-        surface: const Color(0xFF12141A),
-        surfaceHigh: const Color(0xFF1A1D24),
-        hairline: const Color(0x14FFFFFF),
-        hairlineStrong: const Color(0x26FFFFFF),
-        text: const Color(0xFFF3F4F6),
-        textSecondary: const Color(0xFF9CA1AA),
-        textTertiary: const Color(0xFF676C75),
-        accent: accent.primary,
-        onAccent: accent.onPrimary,
-        accentSoft: accent.soft,
-        accentGlow: accent.glow,
-        accentWash: accent.wash,
-        accentDeep: accent.deep,
-        danger: const Color(0xFFE4695A),
-        scrim: const Color(0xB3000000),
-      );
+  static AppColors dark(Accent accent, {double tint = 0}) {
+    Color t(Color base, double weight) =>
+        _tintNeutral(base, accent.primary, tint * weight, true);
+    return AppColors(
+      isDark: true,
+      bg: t(const Color(0xFF07080A), 0.92),
+      bgElevated: t(const Color(0xFF0D0F12), 0.90),
+      surface: t(const Color(0xFF12141A), 0.88),
+      surfaceHigh: t(const Color(0xFF1A1D24), 0.88),
+      hairline: t(const Color(0x14FFFFFF), 0.45),
+      hairlineStrong: t(const Color(0x26FFFFFF), 0.45),
+      text: t(const Color(0xFFF3F4F6), 0.16),
+      textSecondary: t(const Color(0xFF9CA1AA), 0.24),
+      textTertiary: t(const Color(0xFF676C75), 0.28),
+      accent: accent.primary,
+      onAccent: accent.onPrimary,
+      accentSoft: accent.soft,
+      accentGlow: accent.glow,
+      accentWash: accent.wash,
+      accentDeep: accent.deep,
+      danger: const Color(0xFFE4695A),
+      scrim: const Color(0xB3000000),
+    );
+  }
 
-  static AppColors light(Accent accent) => AppColors(
-        isDark: false,
-        bg: const Color(0xFFF7F5F1),
-        bgElevated: const Color(0xFFFDFCFA),
-        surface: const Color(0xFFFFFFFF),
-        surfaceHigh: const Color(0xFFFFFFFF),
-        hairline: const Color(0xFFE6E1D8),
-        hairlineStrong: const Color(0xFFD3CCC0),
-        text: const Color(0xFF14161A),
-        textSecondary: const Color(0xFF5A6069),
-        textTertiary: const Color(0xFF8B9099),
-        accent: accent.primary,
-        onAccent: accent.onPrimary,
-        accentSoft: accent.soft,
-        accentGlow: accent.glow,
-        accentWash: accent.wash,
-        accentDeep: accent.deep,
-        danger: const Color(0xFFC0453A),
-        scrim: const Color(0x66000000),
-      );
+  static AppColors light(Accent accent, {double tint = 0}) {
+    Color t(Color base, double weight) =>
+        _tintNeutral(base, accent.primary, tint * weight, false);
+    return AppColors(
+      isDark: false,
+      bg: t(const Color(0xFFF7F5F1), 0.92),
+      bgElevated: t(const Color(0xFFFDFCFA), 0.90),
+      surface: t(const Color(0xFFFFFFFF), 0.88),
+      surfaceHigh: t(const Color(0xFFFFFFFF), 0.88),
+      hairline: t(const Color(0xFFE6E1D8), 0.45),
+      hairlineStrong: t(const Color(0xFFD3CCC0), 0.45),
+      text: t(const Color(0xFF14161A), 0.16),
+      textSecondary: t(const Color(0xFF5A6069), 0.24),
+      textTertiary: t(const Color(0xFF8B9099), 0.28),
+      accent: accent.primary,
+      onAccent: accent.onPrimary,
+      accentSoft: accent.soft,
+      accentGlow: accent.glow,
+      accentWash: accent.wash,
+      accentDeep: accent.deep,
+      danger: const Color(0xFFC0453A),
+      scrim: const Color(0x66000000),
+    );
+  }
 
   @override
   AppColors copyWith({

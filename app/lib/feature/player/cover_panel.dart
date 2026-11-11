@@ -37,9 +37,8 @@ class CoverPanel extends ConsumerWidget {
         Duration.zero;
     final bool playing = ref.watch(playingProvider).valueOrNull ?? false;
 
-    final String artist = (item.artist ?? '').trim().isEmpty
-        ? '未知艺术家'
-        : item.artist!.trim();
+    final String artist =
+        (item.artist ?? '').trim().isEmpty ? '未知艺术家' : item.artist!.trim();
 
     return Transform.translate(
       offset: Offset(0, dragOffset),
@@ -57,7 +56,8 @@ class CoverPanel extends ConsumerWidget {
                 title: item.title,
                 size: coverSize,
                 radius: 26,
-                heroTag: 'mini:${item.id}',
+                // 不挂 Hero：返回时封面必须和背景走同一条时间轴，
+                // 单独飞行的 Hero 会与页面转场叠加成「抽搐」。
                 glow: true,
               ),
               const SizedBox(height: 30),
@@ -164,15 +164,18 @@ class _Controls extends ConsumerWidget {
     final bool shuffle = ref.watch(shuffleProvider).valueOrNull ?? false;
     final PlayerRepeat repeat =
         ref.watch(repeatProvider).valueOrNull ?? PlayerRepeat.off;
+    // 引擎层已保证互斥；这里再兜一次底，避免两条异步流错位时
+    // 「随机」和「循环」两个按钮同时亮着（用户看到的就是能同时开）。
+    final bool shuffleActive = shuffle && repeat == PlayerRepeat.off;
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceEvenly,
       children: <Widget>[
         SoftIconButton(
           icon: Icons.shuffle_rounded,
-          active: shuffle,
+          active: shuffleActive,
           onTap: controller.toggleShuffle,
-          tooltip: '随机播放',
+          tooltip: shuffleActive ? '随机播放（已开，循环已关）' : '随机播放（与循环互斥）',
         ),
         _SkipButton(forward: false, onTap: controller.previous),
         _PlayButton(playing: playing, onTap: controller.toggle),
@@ -183,7 +186,7 @@ class _Controls extends ConsumerWidget {
               : Icons.repeat_rounded,
           active: repeat != PlayerRepeat.off,
           onTap: controller.cycleRepeat,
-          tooltip: repeat.label,
+          tooltip: '${repeat.label}（与随机互斥）',
         ),
       ],
     );

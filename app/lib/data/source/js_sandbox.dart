@@ -121,11 +121,15 @@ class JsSandbox {
   }
 
   /// 拿真实播放地址。返回 null 表示拿不到。
-  Future<String?> getMediaUrl(OnlineMusicItem item) async {
+  ///
+  /// [type] 是 MusicFree 规范的品质档（standard / higher / exhigh /
+  /// lossless / hires），默认 standard，下载时可传更高品质。
+  Future<String?> getMediaUrl(OnlineMusicItem item,
+      {String type = 'standard'}) async {
     final JsEvalResult? res = await _callAsync(
       '(async () => {'
       '  const r = await globalThis.__mf_plugin.getMediaSource('
-      '${jsonEncode(item.raw)}, "standard");'
+      '${jsonEncode(item.raw)}, ${jsonEncode(type)});'
       '  return JSON.stringify(r);'
       '})()',
     );

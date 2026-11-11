@@ -42,11 +42,15 @@ class PluginSource {
   }
 
   /// 拿播放地址。委托给 [item.platform] 对应的插件。
-  Future<String?> getMediaUrl(OnlineMusicItem item) async {
+  ///
+  /// [type] 是 MusicFree 品质档（standard / higher / exhigh / lossless / hires），
+  /// 默认 standard，下载时可传更高品质。
+  Future<String?> getMediaUrl(OnlineMusicItem item,
+      {String type = 'standard'}) async {
     final JsSandbox? sandbox = await _sandboxByName(item.platform);
     if (sandbox == null) return null;
     try {
-      return await sandbox.getMediaUrl(item);
+      return await sandbox.getMediaUrl(item, type: type);
     } catch (e) {
       debugPrint('插件 ${item.platform} 取源失败：$e');
       return null;

@@ -125,8 +125,21 @@ class _LyricsPanelState extends ConsumerState<LyricsPanel> {
             duration: Motion.normal,
             curve: Motion.standard,
             height: _heightOf(line),
-            padding: const EdgeInsets.symmetric(horizontal: Insets.page),
+            // 高亮行不再只是「字变粗」：给它一个气泡（左下收尾角）+
+            // 左侧 2px 引用竖条，和 SnackBar / 提示横幅是同一套语法。
+            margin: const EdgeInsets.symmetric(horizontal: 10),
+            padding: const EdgeInsets.symmetric(horizontal: Insets.page - 10),
             alignment: Alignment.centerLeft,
+            decoration: BoxDecoration(
+              color: c.accent.withValues(alpha: active ? 0.08 : 0),
+              borderRadius: Radii.bubbleIncoming,
+              border: Border(
+                left: BorderSide(
+                  color: active ? c.accent : Colors.transparent,
+                  width: 2,
+                ),
+              ),
+            ),
             child: AnimatedDefaultTextStyle(
               duration: Motion.normal,
               curve: Motion.standard,
@@ -190,7 +203,9 @@ class _PlainLyrics extends StatelessWidget {
             child: Text(
               line.text,
               style: context.t.bodyLarge?.copyWith(
-                color: line.text.trim().isEmpty ? Colors.transparent : c.textSecondary,
+                color: line.text.trim().isEmpty
+                    ? Colors.transparent
+                    : c.textSecondary,
                 height: 1.6,
               ),
             ),

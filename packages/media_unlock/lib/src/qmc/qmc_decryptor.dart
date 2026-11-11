@@ -1,6 +1,7 @@
 /// 解密主流程：判定容器 → 取密钥 → 选密码 → 解密 → 嗅探真实格式。
 library;
 
+import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -9,6 +10,7 @@ import 'cipher.dart';
 import 'constants.dart';
 import 'ekey.dart';
 import 'footer.dart';
+import 'keystream_recovery.dart';
 
 class QmcException implements Exception {
   const QmcException(this.message, {this.code});
@@ -76,18 +78,29 @@ class QmcDecryptor {
         if (footer.size > data.length) {
           throw const QmcException('尾部长度超过文件长度，文件可能已损坏');
         }
-        final master = ekeyDecrypt(keyStr);
-        log.add('主密钥长度: ${master.length} 字节（${master.length <= mapKeyMaxLen ? 'Map' : 'RC4'}）');
-        final cipher = makeCipher(master);
-        final audio = Uint8List.sublistView(data, 0, data.length - footer.size);
-        final out = cipher.decrypt(audio, 0);
-        var ext = detectAudioExtension(out);
-        if (ext == 'bin') {
-          ext = _fallbackExt(extHint, footer);
-          log.add('警告: 解密结果未识别为音频，可能是旧密钥或文件损坏，按 $ext 输出');
+        final DecryptResult? ok =
+            _tryKeyVariants(data, footer, keyStr, log);
+        if (ok != null) return ok;
+        // 所有密钥形态都没解出音频头：不再把乱码当成音频写出，
+        // 只按扩展名兜底返回原始密文，让调用方的标签探测去判死。
+        final audio =
+            Uint8List.sublistView(data, 0, data.length - footer.size);
+        // EKey 不对不等于文件解不开：MapCipher 文件仍可尝试无密钥恢复。
+        final KeystreamRecoveryResult? recovered =
+            tryRecoverQmcKeystream(audio);
+        if (recovered != null) {
+          log.addAll(recovered.log);
+          return DecryptResult(
+            bytes: recovered.bytes,
+            extension: recovered.extension,
+            footer: footer,
+            log: log,
+          );
         }
+        final ext = _fallbackExt(extHint, footer);
+        log.add('警告: EKey 与该容器不匹配，按 $ext 兜底，可能仍无法播放');
         return DecryptResult(
-          bytes: out,
+          bytes: audio,
           extension: ext,
           footer: footer,
           log: log,
@@ -107,9 +120,27 @@ class QmcDecryptor {
         );
       }
 
+      // 老版 QQ 音乐的 STag / MusicEx 常把密钥留在客户端本地库里，但
+      // 如果是 MapCipher（128 字节循环密钥流），可以从明文零填充反推密钥流。
+      if (data.length > footer.size) {
+        final Uint8List audio =
+            Uint8List.sublistView(data, 0, data.length - footer.size);
+        final KeystreamRecoveryResult? recovered =
+            tryRecoverQmcKeystream(audio);
+        if (recovered != null) {
+          log.addAll(recovered.log);
+          return DecryptResult(
+            bytes: recovered.bytes,
+            extension: recovered.extension,
+            footer: footer,
+            log: log,
+          );
+        }
+      }
+
       throw QmcException(
         '这个文件没有内嵌解密密钥（${footer.type.label} 格式），'
-        '密钥只存在 QQ 音乐服务端或客户端本地库里。\n'
+        '自动密钥流恢复也未通过音频结构校验。\n'
         '${footer.mediaMid != null ? 'media_mid: ${footer.mediaMid}\n' : ''}'
         '${footer.mediaFilename != null ? '文件名: ${footer.mediaFilename}\n' : ''}'
         '如果手机端下载过同一首歌，可以用它导出的密钥库补上；'
@@ -122,6 +153,16 @@ class QmcDecryptor {
     final out = qmc1Transform(data, 0, v1StaticKey);
     final ext = detectAudioExtension(out);
     if (ext == 'bin') {
+      final KeystreamRecoveryResult? recovered =
+          tryRecoverQmcKeystream(data);
+      if (recovered != null) {
+        log.addAll(recovered.log);
+        return DecryptResult(
+          bytes: recovered.bytes,
+          extension: recovered.extension,
+          log: log,
+        );
+      }
       throw const QmcException(
         '不是可识别的 QMC 文件（静态密钥解完不是音频）。\n'
         '可能原因：文件未下载完整、已被其它工具处理过，或格式暂不支持。',
@@ -130,6 +171,70 @@ class QmcDecryptor {
     }
     log.add('按 v1 静态密钥解密成功');
     return DecryptResult(bytes: out, extension: ext, log: log);
+  }
+
+  /// 老版 QQ 音乐（尤其 `.mflac0` / `.mgg0`）的 EKey 封装并不统一：
+  ///   * 标准：EncV2 双层 TEA 或 V1 单层 TEA（`ekeyDecrypt`）
+  ///   * 部分客户端 / 导出工具：EKey 本身就是主密钥的 base64
+  ///   * 尾部还可能是误判，文件其实是纯 v1 静态密钥加密
+  /// 逐个试，谁解出真实音频头就用谁；都失败才返回 null。
+  DecryptResult? _tryKeyVariants(
+    Uint8List data,
+    FooterInfo footer,
+    String keyStr,
+    List<String> log,
+  ) {
+    final Uint8List audio =
+        Uint8List.sublistView(data, 0, data.length - footer.size);
+    final List<Uint8List> masters = <Uint8List>[];
+
+    try {
+      masters.add(ekeyDecrypt(keyStr));
+    } catch (e) {
+      log.add('EKey 标准封装解不开: $e');
+    }
+
+    try {
+      String t = keyStr.trim().replaceAll('-', '+').replaceAll('_', '/');
+      final int pad = (4 - t.length % 4) % 4;
+      if (pad > 0) t += '=' * pad;
+      final Uint8List raw = Uint8List.fromList(base64.decode(t));
+      if (raw.length >= 8 && raw.length <= 2048) masters.add(raw);
+    } catch (e) {
+      log.add('EKey 不是裸主密钥: $e');
+    }
+
+    for (final Uint8List master in masters) {
+      try {
+        final Uint8List out = makeCipher(master).decrypt(audio, 0);
+        final String ext = detectAudioExtension(out);
+        if (ext != 'bin') {
+          log.add('主密钥 ${master.length} 字节'
+              '（${master.length <= mapKeyMaxLen ? 'Map' : 'RC4'}），解出 $ext');
+          return DecryptResult(
+            bytes: out,
+            extension: ext,
+            footer: footer,
+            log: log,
+          );
+        }
+      } catch (e) {
+        log.add('主密钥解密失败: $e');
+      }
+    }
+
+    final Uint8List v1 = qmc1Transform(data, 0, v1StaticKey);
+    final String v1ext = detectAudioExtension(v1);
+    if (v1ext != 'bin') {
+      log.add('EKey 与容器都不匹配，按 v1 静态密钥解出 $v1ext');
+      return DecryptResult(
+        bytes: v1,
+        extension: v1ext,
+        footer: footer,
+        log: log,
+      );
+    }
+    return null;
   }
 
   /// 解密磁盘上的一个文件，把结果写到 [outputDir]，返回输出文件路径。

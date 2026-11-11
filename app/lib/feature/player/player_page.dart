@@ -1,3 +1,4 @@
+import 'dart:async' show unawaited;
 import 'dart:ui' show lerpDouble;
 
 import 'package:audio_service/audio_service.dart';
@@ -37,7 +38,7 @@ class PlayerPage extends ConsumerStatefulWidget {
 }
 
 class _PlayerPageState extends ConsumerState<PlayerPage>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   final PageController _pages = PageController();
   int _page = 0;
 
@@ -56,18 +57,65 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
   double _dragY = 0;
   bool get _animating => _swipe.isAnimating;
 
+  /// 顶栏下拉收起：跟手位移 + 松手回弹，和系统预测式返回并存。
+  /// 手势只挂在顶栏区域，不与封面区的「上下滑换歌」抢手势。
+  double _dismissY = 0;
+  double _dismissFrom = 0;
+
+  /// 一旦决定 pop，内部跟手 transform 立刻撤掉，把整页交给路由转场。
+  /// 否则「下拉的位移」和「路由 reverse 的位移」会叠在同一个封面上，
+  /// 看起来就是一帧快一帧慢的抽搐。
+  bool _popping = false;
+  late final AnimationController _dismiss = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 220),
+  );
+
   @override
   void initState() {
     super.initState();
     _swipe.addListener(_onSwipeTick);
+    _dismiss.addListener(() {
+      final double t = Motion.decelerate.transform(_dismiss.value);
+      setState(() => _dismissY = _dismissFrom * (1 - t));
+    });
   }
 
   @override
   void dispose() {
     _swipe.removeListener(_onSwipeTick);
     _swipe.dispose();
+    _dismiss.dispose();
     _pages.dispose();
     super.dispose();
+  }
+
+  void _onDismissUpdate(DragUpdateDetails details) {
+    if (_dismiss.isAnimating) _dismiss.stop();
+    setState(
+        () => _dismissY = (_dismissY + details.delta.dy).clamp(0.0, 900.0));
+  }
+
+  void _onDismissEnd(DragEndDetails details) {
+    final double h = MediaQuery.sizeOf(context).height;
+    if (_dismissY > h * 0.14 || (details.primaryVelocity ?? 0) > 650) {
+      unawaited(_finishDismiss());
+      return;
+    }
+    _dismissFrom = _dismissY;
+    _dismiss.forward(from: 0);
+  }
+
+  Future<void> _finishDismiss() async {
+    if (_dismiss.isAnimating) _dismiss.stop();
+    setState(() {
+      _popping = true;
+      _dismissY = 0;
+      _dismissFrom = 0;
+    });
+    final bool popped = await Navigator.of(context).maybePop();
+    // 被拦截（一般不会）时恢复跟手能力，别把页面卡在「已收起」状态。
+    if (!popped && mounted) setState(() => _popping = false);
   }
 
   double _screenHeight() => MediaQuery.sizeOf(context).height;
@@ -166,65 +214,102 @@ class _PlayerPageState extends ConsumerState<PlayerPage>
       );
     }
 
-    return Scaffold(
-      body: ArtBackdrop(
-        imagePath: cover?.bytesPath,
-        accent: cover?.accent,
-        child: SafeArea(
-          child: Column(
-            children: <Widget>[
-              _TopBar(item: item),
-              _PageDots(
-                page: _page,
-                onChanged: (int value) => _pages.animateToPage(
-                  value,
-                  duration: Motion.normal,
-                  curve: Motion.emphasized,
-                ),
+    // 下拉收起时，背景（ArtBackdrop）与前景（封面 + 控件）挂在同一个
+    // transform 节点上。之前只包了 Column，背景钉在原地，于是返回时
+    // 「封面走了、背景没走」；现在两者共享位移 / 缩放 / 淡出，
+    // 与系统预测式返回的整页缩放是同一种手感。
+    final double screenH = MediaQuery.sizeOf(context).height;
+    final double t = (_dismissY / (screenH * 0.42)).clamp(0.0, 1.0);
+    final Widget stage = ArtBackdrop(
+      imagePath: cover?.bytesPath,
+      accent: cover?.accent,
+      child: SafeArea(
+        child: Column(
+          children: <Widget>[
+            GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onVerticalDragUpdate: _onDismissUpdate,
+              onVerticalDragEnd: _onDismissEnd,
+              onVerticalDragCancel: () {
+                _dismissFrom = _dismissY;
+                _dismiss.forward(from: 0);
+              },
+              child: _TopBar(item: item),
+            ),
+            _PageDots(
+              page: _page,
+              onChanged: (int value) => _pages.animateToPage(
+                value,
+                duration: Motion.normal,
+                curve: Motion.emphasized,
               ),
-              Expanded(
-                child: PageView(
-                  controller: _pages,
-                  onPageChanged: (int value) => setState(() => _page = value),
-                  children: <Widget>[
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onVerticalDragUpdate: _onDragUpdate,
-                      onVerticalDragEnd: _onDragEnd,
-                      child: LayoutBuilder(
-                        builder:
-                            (BuildContext context, BoxConstraints constraints) {
-                          // 封面留出上下控件的位置，宽屏上也不超过 340。
-                          final double side =
-                              constraints.maxWidth - Insets.page * 2;
-                          // 封面尽量大：它是这一屏的视觉核心，
-                          // 留白交给上下 Spacer，而不是把封面缩小。
-                          final double coverSize = side < 360 ? side : 360;
-                          return CoverPanel(
-                            item: item,
-                            coverSize: coverSize,
-                            dragOffset: _dragY,
-                          );
-                        },
-                      ),
+            ),
+            Expanded(
+              child: PageView(
+                controller: _pages,
+                onPageChanged: (int value) =>
+                    setState(() => _page = value),
+                children: <Widget>[
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onVerticalDragUpdate: _onDragUpdate,
+                    onVerticalDragEnd: _onDragEnd,
+                    child: LayoutBuilder(
+                      builder: (BuildContext context,
+                          BoxConstraints constraints) {
+                        // 封面留出上下控件的位置，宽屏上也不超过 340。
+                        final double side =
+                            constraints.maxWidth - Insets.page * 2;
+                        // 封面尽量大：它是这一屏的视觉核心。
+                        // 但小屏（360×640）只按宽度算会把下面的控件挤出屏幕，
+                        // 所以再按可用高度收一次；宽屏上这个上限不会生效。
+                        final double widthCap = side < 360 ? side : 360;
+                        final double heightCap = constraints.maxHeight * 0.55;
+                        final double coverSize =
+                            widthCap < heightCap ? widthCap : heightCap;
+                        return CoverPanel(
+                          item: item,
+                          coverSize: coverSize,
+                          dragOffset: _dragY,
+                        );
+                      },
                     ),
-                    LyricsPanel(path: item.id, active: _page == 1),
-                  ],
-                ),
+                  ),
+                  LyricsPanel(path: item.id, active: _page == 1),
+                ],
               ),
-              _BottomBar(
-                item: item,
-                onShowLyrics: () => _pages.animateToPage(
-                  1,
-                  duration: Motion.normal,
-                  curve: Motion.emphasized,
-                ),
+            ),
+            _BottomBar(
+              item: item,
+              onShowLyrics: () => _pages.animateToPage(
+                1,
+                duration: Motion.normal,
+                curve: Motion.emphasized,
               ),
-            ],
+            ),
+          ],
+        ),
+      ),
+    );
+
+    // 决定 pop 之后，内部 transform 立即撤掉，整页只由路由转场驱动。
+    if (_popping) {
+      return Scaffold(backgroundColor: c.bg, body: stage);
+    }
+
+    return Scaffold(
+      backgroundColor: c.bg,
+      body: Transform.translate(
+        offset: Offset(0, _dismissY),
+        child: Transform.scale(
+          scale: 1 - t * 0.055,
+          alignment: Alignment.center,
+          child: Opacity(
+            opacity: 1 - t * 0.32,
+            child: stage,
           ),
         ),
       ),
-      backgroundColor: c.bg,
     );
   }
 }
@@ -354,7 +439,7 @@ class _BottomBar extends ConsumerWidget {
           Pressable(
             onTap: () => _showQueue(context, ref),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
                 color: c.surface,
                 borderRadius: BorderRadius.circular(Radii.pill),
@@ -362,7 +447,8 @@ class _BottomBar extends ConsumerWidget {
               ),
               child: Row(
                 children: <Widget>[
-                  Icon(Icons.queue_music_rounded, size: 16, color: c.textSecondary),
+                  Icon(Icons.queue_music_rounded,
+                      size: 16, color: c.textSecondary),
                   const SizedBox(width: 6),
                   Text(
                     '播放队列',
@@ -468,7 +554,8 @@ class _QueueSheet extends ConsumerWidget {
         return Column(
           children: <Widget>[
             Padding(
-              padding: const EdgeInsets.fromLTRB(Insets.page, 0, Insets.page, 8),
+              padding:
+                  const EdgeInsets.fromLTRB(Insets.page, 0, Insets.page, 8),
               child: Row(
                 children: <Widget>[
                   Text('播放队列', style: context.t.titleLarge),
@@ -644,7 +731,8 @@ class _SpeedButton extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Padding(
-                padding: const EdgeInsets.fromLTRB(Insets.page, 12, Insets.page, 8),
+                padding:
+                    const EdgeInsets.fromLTRB(Insets.page, 12, Insets.page, 8),
                 child: Row(
                   children: <Widget>[
                     Text('播放速度', style: ctx.t.titleMedium),
@@ -664,11 +752,10 @@ class _SpeedButton extends ConsumerWidget {
                         ? Icons.radio_button_checked
                         : Icons.radio_button_unchecked,
                     size: 18,
-                    color: (v - speed).abs() < 0.01
-                        ? c.accent
-                        : c.textTertiary,
+                    color: (v - speed).abs() < 0.01 ? c.accent : c.textTertiary,
                   ),
-                  title: Text('${v.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '')}x'),
+                  title: Text(
+                      '${v.toStringAsFixed(2).replaceAll(RegExp(r'\.?0+$'), '')}x'),
                   onTap: () {
                     ref.read(playerControllerProvider).setSpeed(v);
                     Navigator.of(ctx).pop();
@@ -753,7 +840,8 @@ class _SleepButton extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Padding(
-                padding: const EdgeInsets.fromLTRB(Insets.page, 12, Insets.page, 8),
+                padding:
+                    const EdgeInsets.fromLTRB(Insets.page, 12, Insets.page, 8),
                 child: Text('睡眠定时', style: ctx.t.titleMedium),
               ),
               Divider(color: c.hairline, height: 1),

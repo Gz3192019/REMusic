@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../core/design/tokens.dart';
 import '../../core/formatters.dart';
+import '../../core/widgets/collapsing_header.dart';
 import '../../core/widgets/cover.dart';
 import '../../core/widgets/empty_state.dart';
 import '../../core/widgets/pressable.dart';
@@ -42,13 +43,64 @@ class LibraryHomePage extends ConsumerWidget {
       body: RefreshIndicator(
         onRefresh: () =>
             ref.read(importControllerProvider.notifier).rescanAll(),
-        edgeOffset: 96,
+        edgeOffset: MediaQuery.paddingOf(context).top + 168,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(
             parent: BouncingScrollPhysics(),
           ),
           slivers: <Widget>[
-            SliverToBoxAdapter(child: _Header(stats: stats)),
+            SliverPersistentHeader(
+              pinned: true,
+              delegate: CollapsingHeader(
+                title: '音乐库',
+                subtitle: _greeting(),
+                topPadding: MediaQuery.paddingOf(context).top,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    _StatChip(value: '${stats.trackCount}', label: '首'),
+                    const SizedBox(width: 14),
+                    _StatChip(
+                      value: formatTotalDuration(stats.totalDurationMs),
+                      label: '',
+                    ),
+                  ],
+                ),
+                actions: <Widget>[
+                  SoftIconButton(
+                    icon: Icons.search,
+                    tooltip: '搜索',
+                    onTap: () => context.push('/search'),
+                  ),
+                  const SizedBox(width: 2),
+                  PopupMenuButton<String>(
+                    icon: Icon(Icons.more_horiz, color: c.textSecondary),
+                    color: c.isDark ? c.bgElevated : c.surface,
+                    onSelected: (String value) async {
+                      final ImportController controller =
+                          ref.read(importControllerProvider.notifier);
+                      switch (value) {
+                        case 'scan':
+                          await controller.rescanAll();
+                        case 'add':
+                          await controller.addFolderInteractive(context);
+                        case 'settings':
+                          context.go('/settings');
+                      }
+                    },
+                    itemBuilder: (BuildContext ctx) =>
+                        const <PopupMenuEntry<String>>[
+                      PopupMenuItem<String>(
+                          value: 'scan', child: Text('重新扫描全部')),
+                      PopupMenuItem<String>(
+                          value: 'add', child: Text('添加音乐目录')),
+                      PopupMenuItem<String>(
+                          value: 'settings', child: Text('设置')),
+                    ],
+                  ),
+                ],
+              ),
+            ),
             const SliverToBoxAdapter(child: ScanBanner()),
             if (loading)
               const SliverToBoxAdapter(child: _HomeSkeleton())
@@ -71,10 +123,33 @@ class LibraryHomePage extends ConsumerWidget {
                 ),
               )
             else ...<Widget>[
+              // 「全部歌曲 / 网络歌单」是进入内容的两条主路径，放在折叠大标题
+              // 下的第一屏：不必先滚过「继续听」和整片专辑才能找到全部曲目。
+              SliverToBoxAdapter(
+                child: Reveal(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(
+                      Insets.page,
+                      18,
+                      Insets.page,
+                      0,
+                    ),
+                    child: Column(
+                      children: <Widget>[
+                        _AllSongsCard(count: stats.trackCount),
+                        const SizedBox(height: 10),
+                        const _ChartsCard(),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
               if (shelf.isNotEmpty)
                 SliverToBoxAdapter(
                   child: Reveal(
-                    child: _RecentShelf(tracks: shelf, isPlayed: recent.isNotEmpty),
+                    delay: const Duration(milliseconds: 40),
+                    child: _RecentShelf(
+                        tracks: shelf, isPlayed: recent.isNotEmpty),
                   ),
                 ),
               if (albums.isNotEmpty)
@@ -84,17 +159,6 @@ class LibraryHomePage extends ConsumerWidget {
                     child: _AlbumGrid(albums: albums),
                   ),
                 ),
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    Insets.page,
-                    8,
-                    Insets.page,
-                    0,
-                  ),
-                  child: _AllSongsCard(count: stats.trackCount),
-                ),
-              ),
               SliverToBoxAdapter(
                 child: SizedBox(
                   height: 140 + MediaQuery.paddingOf(context).bottom,
@@ -109,93 +173,13 @@ class LibraryHomePage extends ConsumerWidget {
   }
 }
 
-class _Header extends ConsumerWidget {
-  const _Header({required this.stats});
-
-  final LibraryStats stats;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final AppColors c = context.c;
-    final TextTheme t = context.t;
-    final String greeting = _greeting();
-
-    return Padding(
-      padding: EdgeInsets.fromLTRB(
-        Insets.page,
-        MediaQuery.paddingOf(context).top + 14,
-        Insets.page,
-        18,
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            children: <Widget>[
-              Expanded(
-                child: Text(
-                  greeting,
-                  style: t.bodyMedium?.copyWith(color: c.textTertiary),
-                ),
-              ),
-              SoftIconButton(
-                icon: Icons.search,
-                tooltip: '搜索',
-                onTap: () => context.push('/search'),
-              ),
-              const SizedBox(width: 6),
-              PopupMenuButton<String>(
-                icon: Icon(Icons.more_horiz, color: c.textSecondary),
-                color: c.isDark ? c.bgElevated : c.surface,
-                onSelected: (String value) async {
-                  final ImportController controller =
-                      ref.read(importControllerProvider.notifier);
-                  switch (value) {
-                    case 'scan':
-                      await controller.rescanAll();
-                    case 'add':
-                      await controller.addFolderInteractive(context);
-                    case 'settings':
-                      context.go('/settings');
-                  }
-                },
-                itemBuilder: (BuildContext ctx) => const <PopupMenuEntry<String>>[
-                  PopupMenuItem<String>(value: 'scan', child: Text('重新扫描全部')),
-                  PopupMenuItem<String>(value: 'add', child: Text('添加音乐目录')),
-                  PopupMenuItem<String>(value: 'settings', child: Text('设置')),
-                ],
-              ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text('音乐库', style: t.displaySmall),
-          const SizedBox(height: 8),
-          Row(
-            children: <Widget>[
-              _StatChip(
-                value: '${stats.trackCount}',
-                label: '首',
-              ),
-              const SizedBox(width: 14),
-              _StatChip(
-                value: formatTotalDuration(stats.totalDurationMs),
-                label: '',
-              ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-
-  String _greeting() {
-    final int hour = DateTime.now().hour;
-    if (hour < 5) return '夜深了';
-    if (hour < 11) return '早上好';
-    if (hour < 14) return '中午好';
-    if (hour < 18) return '下午好';
-    return '晚上好';
-  }
+String _greeting() {
+  final int hour = DateTime.now().hour;
+  if (hour < 5) return '夜深了';
+  if (hour < 11) return '早上好';
+  if (hour < 14) return '中午好';
+  if (hour < 18) return '下午好';
+  return '晚上好';
 }
 
 class _StatChip extends StatelessWidget {
@@ -218,7 +202,8 @@ class _StatChip extends StatelessWidget {
         ),
         if (label.isNotEmpty) ...<Widget>[
           const SizedBox(width: 3),
-          Text(label, style: context.t.bodySmall?.copyWith(color: c.textTertiary)),
+          Text(label,
+              style: context.t.bodySmall?.copyWith(color: c.textTertiary)),
         ],
       ],
     );
@@ -235,6 +220,10 @@ class _RecentShelf extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final double cardWidth = 148;
+    // 两行文字的高度要跟着系统字号走：写死 cardWidth + 62 在
+    // 大字体（1.5x）下会把卡片底部裁掉几个像素。
+    final double textScale = MediaQuery.textScalerOf(context).scale(1);
+    final double shelfHeight = cardWidth + 13 + 49 * textScale;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -244,9 +233,11 @@ class _RecentShelf extends ConsumerWidget {
           subtitle: isPlayed ? '从上次听到的地方接着来' : null,
           actionLabel: '全部',
           onAction: () => context.push('/songs'),
+          // 上面现在是两张入口卡，标题要留口气；默认 top=0 会贴住卡片。
+          padding: const EdgeInsets.fromLTRB(Insets.page, 22, Insets.page, 12),
         ),
         SizedBox(
-          height: cardWidth + 62,
+          height: shelfHeight,
           child: ListView.separated(
             scrollDirection: Axis.horizontal,
             padding: const EdgeInsets.symmetric(horizontal: Insets.page),
@@ -413,16 +404,29 @@ class _AlbumCard extends ConsumerWidget {
   }
 }
 
-class _AllSongsCard extends StatelessWidget {
-  const _AllSongsCard({required this.count});
+/// 首页两张入口卡共用的底板。
+///
+/// 之前「网络歌单」用渐变底 + 实色图标块，「全部歌曲」用纯色底 + 淡色
+/// 图标块，并排时看着像两类不同控件。现在卡片底色、图标底、图标色、
+/// 边框、圆角、字号全部由这一处决定，不会再各写一套配色。
+class _EntryCard extends StatelessWidget {
+  const _EntryCard({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+  });
 
-  final int count;
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final AppColors c = context.c;
     return Pressable(
-      onTap: () => context.push('/songs'),
+      onTap: onTap,
       child: Container(
         padding: const EdgeInsets.symmetric(
           horizontal: Insets.lg,
@@ -442,17 +446,17 @@ class _AllSongsCard extends StatelessWidget {
                 color: c.accentSoft,
                 borderRadius: BorderRadius.circular(Radii.sm),
               ),
-              child: Icon(Icons.queue_music, color: c.accent, size: 22),
+              child: Icon(icon, color: c.accent, size: 22),
             ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: <Widget>[
-                  Text('全部歌曲', style: context.t.titleMedium),
+                  Text(title, style: context.t.titleMedium),
                   const SizedBox(height: 3),
                   Text(
-                    '$count 首 · 可搜索、排序、按收藏筛选',
+                    subtitle,
                     style: context.t.bodySmall?.copyWith(color: c.textTertiary),
                   ),
                 ],
@@ -464,6 +468,33 @@ class _AllSongsCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// 网络歌单入口：本地库之外的一条发现路径。
+class _ChartsCard extends StatelessWidget {
+  const _ChartsCard();
+
+  @override
+  Widget build(BuildContext context) => _EntryCard(
+        icon: Icons.auto_awesome_rounded,
+        title: '网络歌单',
+        subtitle: '猜你喜欢 · 每日热歌 · 每日三十首',
+        onTap: () => context.push('/charts'),
+      );
+}
+
+class _AllSongsCard extends StatelessWidget {
+  const _AllSongsCard({required this.count});
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) => _EntryCard(
+        icon: Icons.queue_music,
+        title: '全部歌曲',
+        subtitle: '$count 首 · 可搜索、排序、按收藏筛选',
+        onTap: () => context.push('/songs'),
+      );
 }
 
 class _HomeSkeleton extends StatelessWidget {

@@ -77,7 +77,11 @@ bool _isBase64Text(List<int> s) {
         (c >= 0x30 && c <= 0x39) || // 0-9
         c == 0x2B || // +
         c == 0x2F || // /
-        c == 0x3D; // =
+        c == 0x2D || // -（URL-safe，老版 Android 客户端会用）
+        c == 0x5F || // _（URL-safe）
+        c == 0x3D || // =
+        c == 0x20 || // 空格
+        c == 0x0A || c == 0x0D; // 导出工具带的换行
     if (!ok) return false;
   }
   return true;
@@ -120,11 +124,9 @@ FooterInfo? parseFooter(Uint8List tail) {
       payload.sublist(payload.length - payloadLen),
       allowMalformed: true,
     );
-    final parts = csv.split(',');
-    if (parts.length != 3) throw const FooterParseException('STag CSV 格式错误');
-    if (parts[1] != '2') {
-      throw FooterParseException('STag 版本不支持: ${parts[1]}');
-    }
+    final parts = csv.split(',').map((String s) => s.trim()).toList();
+    // 老版 QQ 音乐的 STag 会多带一两个字段（音质 / 时间截），只取前三个。
+    if (parts.length < 3) throw const FooterParseException('STag CSV 格式错误');
     final rid = int.tryParse(parts[0]);
     if (rid == null) throw FooterParseException('STag ID 非法: ${parts[0]}');
     return FooterInfo(
@@ -145,16 +147,17 @@ FooterInfo? parseFooter(Uint8List tail) {
     }
     final csvBytes = payload.sublist(payload.length - payloadLen);
     final csv = utf8.decode(csvBytes, allowMalformed: true);
-    final parts = csv.split(',');
-    if (parts.length != 3) throw const FooterParseException('QTag CSV 格式错误');
+    final parts = csv.split(',').map((String s) => s.trim()).toList();
+    // 老版 Android/PC 客户端的 QTag 有 3 段与 4 段两种 CSV，
+    // 版本字段也不总是 '2'；这里只要求「密钥 + id + 版本」三段在。
+    if (parts.length < 3) throw const FooterParseException('QTag CSV 格式错误');
     final ekey = parts[0];
     final rid = int.tryParse(parts[1]);
-    if (parts[2] != '2') {
-      throw FooterParseException('QTag 版本不支持: ${parts[2]}');
-    }
-    if (rid == null) throw FooterParseException('QTag ID 非法: ${parts[1]}');
     if (!_isBase64Text(ekey.codeUnits)) {
       throw const FooterParseException('QTag EKey 非法');
+    }
+    if (ekey.length < 16) {
+      throw const FooterParseException('QTag EKey 过短');
     }
     return FooterInfo(
       size: payloadLen + 8,
@@ -201,7 +204,7 @@ FooterInfo? parseFooter(Uint8List tail) {
   var ekeyBytes = payload.sublist(payload.length - payloadLen);
   final zero = ekeyBytes.indexOf(0);
   if (zero >= 0) ekeyBytes = ekeyBytes.sublist(0, zero);
-  if (ekeyBytes.isEmpty || !_isBase64Text(ekeyBytes)) return null;
+  if (ekeyBytes.length < 16 || !_isBase64Text(ekeyBytes)) return null;
   return FooterInfo(
     size: payloadLen + 4,
     type: FooterType.pcV1Legacy,

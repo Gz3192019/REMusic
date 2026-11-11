@@ -3,7 +3,7 @@ import 'dart:io' show Platform;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:audio_session/audio_session.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show immutable, kIsWeb;
 import 'package:just_audio/just_audio.dart';
 
 import '../library/audio_files.dart';
@@ -40,6 +40,44 @@ enum PlayerRepeat {
         LoopMode.all => PlayerRepeat.all,
         LoopMode.one => PlayerRepeat.one,
       };
+}
+
+/// 播放模式的互斥状态机（纯 Dart，不碰 just_audio，方便单测）。
+///
+/// 循环与随机是「同一件事的两种播放顺序」，只能有一个生效：
+/// - 切到任意循环档（列表/单曲）→ 随机关掉；
+/// - 打开随机 → 循环退回顺序；
+/// - 关掉随机 / 循环回到顺序 → 另一个保持关闭。
+/// 从通知栏 / 蓝牙下发的 setRepeatMode / setShuffleMode 也走这里，
+/// 不会出现「界面互斥、系统按键却把两个都打开」。
+@immutable
+class PlayModeState {
+  const PlayModeState(this.repeat, this.shuffle);
+
+  final PlayerRepeat repeat;
+  final bool shuffle;
+
+  /// 不变量：循环与随机不会同时为真。
+  bool get mutuallyExclusive => repeat == PlayerRepeat.off || !shuffle;
+
+  PlayModeState cycleRepeat() {
+    final PlayerRepeat next = switch (repeat) {
+      PlayerRepeat.off => PlayerRepeat.all,
+      PlayerRepeat.all => PlayerRepeat.one,
+      PlayerRepeat.one => PlayerRepeat.off,
+    };
+    return PlayModeState(next, false);
+  }
+
+  PlayModeState toggleShuffle() {
+    final bool next = !shuffle;
+    return PlayModeState(next ? PlayerRepeat.off : repeat, next);
+  }
+
+  PlayModeState withRepeat(PlayerRepeat value) => PlayModeState(value, false);
+
+  PlayModeState withShuffle(bool value) =>
+      PlayModeState(value ? PlayerRepeat.off : repeat, value);
 }
 
 /// 播放引擎。
@@ -164,9 +202,8 @@ class PlaybackService extends BaseAudioHandler with QueueHandler, SeekHandler {
     bool autoplay = true,
   }) async {
     if (items.isEmpty) return;
-    final int safeIndex = index < 0
-        ? 0
-        : (index >= items.length ? items.length - 1 : index);
+    final int safeIndex =
+        index < 0 ? 0 : (index >= items.length ? items.length - 1 : index);
 
     queue.add(items);
     mediaItem.add(items[safeIndex]);
@@ -305,36 +342,39 @@ class PlaybackService extends BaseAudioHandler with QueueHandler, SeekHandler {
     await super.stop();
   }
 
+  PlayModeState get _mode => PlayModeState(repeat, shuffle);
+
+  /// 把模式一次性写进引擎。先设 loop 再设 shuffle，避免中间态被
+  /// shuffleModeEnabledStream 抢先推给 MediaSession。
+  Future<void> _applyMode(PlayModeState mode) async {
+    await _player.setLoopMode(mode.repeat.loopMode);
+    await _player.setShuffleModeEnabled(mode.shuffle);
+  }
+
   @override
   Future<void> setRepeatMode(AudioServiceRepeatMode repeatMode) async {
     final PlayerRepeat next = switch (repeatMode) {
       AudioServiceRepeatMode.one => PlayerRepeat.one,
-      AudioServiceRepeatMode.all || AudioServiceRepeatMode.group => PlayerRepeat.all,
+      AudioServiceRepeatMode.all ||
+      AudioServiceRepeatMode.group =>
+        PlayerRepeat.all,
       AudioServiceRepeatMode.none => PlayerRepeat.off,
     };
-    await _player.setLoopMode(next.loopMode);
+    await _applyMode(_mode.withRepeat(next));
   }
 
   @override
   Future<void> setShuffleMode(AudioServiceShuffleMode shuffleMode) async {
-    await _player.setShuffleModeEnabled(
-      shuffleMode != AudioServiceShuffleMode.none,
+    await _applyMode(
+      _mode.withShuffle(shuffleMode != AudioServiceShuffleMode.none),
     );
   }
 
   // ------------------------------------------------------------ 界面用的开关
 
-  Future<void> cycleRepeat() async {
-    final PlayerRepeat next = switch (repeat) {
-      PlayerRepeat.off => PlayerRepeat.all,
-      PlayerRepeat.all => PlayerRepeat.one,
-      PlayerRepeat.one => PlayerRepeat.off,
-    };
-    await _player.setLoopMode(next.loopMode);
-  }
+  Future<void> cycleRepeat() async => _applyMode(_mode.cycleRepeat());
 
-  Future<void> toggleShuffle() =>
-      _player.setShuffleModeEnabled(!_player.shuffleModeEnabled);
+  Future<void> toggleShuffle() async => _applyMode(_mode.toggleShuffle());
 
   @override
   Future<void> setSpeed(double speed) => _player.setSpeed(speed);
@@ -439,7 +479,8 @@ class PlaybackService extends BaseAudioHandler with QueueHandler, SeekHandler {
     }
     await _player.removeAudioSourceAt(index);
     // 同步更新对外暴露的 queue（BaseAudioHandler 的 queue 是 ValueStream）。
-    final List<MediaItem> remaining = List<MediaItem>.of(items)..removeAt(index);
+    final List<MediaItem> remaining = List<MediaItem>.of(items)
+      ..removeAt(index);
     queue.add(remaining);
     if (remaining.isEmpty) {
       mediaItem.add(null);
@@ -452,6 +493,30 @@ class PlaybackService extends BaseAudioHandler with QueueHandler, SeekHandler {
     } else {
       await play();
     }
+  }
+
+  /// 给队列里 [id] 那项补/改封面 URI，并刷新通知栏封面。
+  ///
+  /// 本地歌曲建立队列时 artUri 还是空的（封面要现场提取 / 联网补齐，
+  /// 只有 UI 真显示时才会生成封面文件），封面文件就绪后调用这个把
+  /// `artUri` 回填到 MediaItem —— 通知栏 / 锁屏的封面就是读这个字段。
+  /// 队列里那项已经有封面（在线歌曲自带 artUri）时直接跳过，不覆盖。
+  Future<void> setArtworkFor(String id, Uri artUri) async {
+    final List<MediaItem> items = queue.value;
+    int index = -1;
+    for (int i = 0; i < items.length; i++) {
+      if (items[i].id == id) {
+        index = i;
+        break;
+      }
+    }
+    if (index < 0) return;
+    if (items[index].artUri != null) return; // 已有封面，不动。
+    final MediaItem updated = items[index].copyWith(artUri: artUri);
+    final List<MediaItem> next = List<MediaItem>.of(items);
+    next[index] = updated;
+    queue.add(next);
+    if (mediaItem.value?.id == id) mediaItem.add(updated);
   }
 
   Future<void> disposePlayer() async {

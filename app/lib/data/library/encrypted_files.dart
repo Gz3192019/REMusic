@@ -4,17 +4,80 @@ import 'dart:typed_data';
 import 'package:media_unlock/media_unlock.dart';
 
 import 'audio_files.dart';
+import 'ekey_store.dart' show lookupEkey, probeFooter;
 import 'track_draft.dart';
 import 'track_probe.dart';
 
 /// 加密音乐的识别与「就地解锁到缓存」。
 ///
-/// 这里只按**扩展名**判断要不要尝试解密；真正的格式判定由 `media_unlock`
-/// 按文件头做（所以改了扩展名的文件也不会误判成明文音频）。
+/// 识别分两层：文件名里的加密 token（快）+ 尾部 QMC 标记（兜底）。
+/// 真正的格式判定由 `media_unlock` 按文件头做。
 
-/// 是不是本项目支持解密的加密音乐。
-bool isEncryptedPath(String path) =>
-    allUnlockExtensions.contains(extensionOf(path));
+/// 从**复合扩展名**里取出加密格式 token。
+///
+/// 下载工具常把 `xxx.mflac0` 另存成 `xxx.mflac0.flac`，或者带品质标记
+/// `周杰伦 - 东风破 [mqms2].mflac0.flac`。只看最后一段扩展名会把它们
+/// 当成普通 FLAC 直接入库，密文当然放不出声。
+String? encryptedExtOf(String path) {
+  final List<String> parts = baseNameOf(path).toLowerCase().split('.');
+  if (parts.length < 2) return null;
+  // 只有「加密 token 是最后一段」或「后面还跟着一个普通音频容器」
+  // 才算复合扩展名。否则 `sample.mflac.expected` 这种派生文件会被误收。
+  final bool tailIsAudio = isSupportedAudioExt(parts.last);
+  for (int i = parts.length - 1; i >= 1; i--) {
+    if (!allUnlockExtensions.contains(parts[i])) continue;
+    if (i == parts.length - 1 || tailIsAudio) return parts[i];
+  }
+  return null;
+}
+
+/// 是不是本项目支持解密的加密音乐（按文件名判定）。
+bool isEncryptedPath(String path) => encryptedExtOf(path) != null;
+
+/// 读尾部 1KB 判断是否带明确 QMC 尾部标记。
+///
+/// 用于被彻底改名成 `song.flac` / `song.mp3` 的老版 QQ 音乐产物。
+/// 只认 `STag` / `QTag` / `MusicEx` 这三种带自描述标记的容器，
+/// 不用 `pcV1Legacy` 兜底 —— 那个是「尾部 4 字节长度 + base64 文本」，
+/// 普通音频尾部有极小概率撞上。
+bool looksLikeEncryptedTail(String path) {
+  RandomAccessFile? handle;
+  try {
+    handle = File(path).openSync();
+    final int length = handle.lengthSync();
+    if (length < 32) return false;
+    final int start = length > 1024 ? length - 1024 : 0;
+    handle.setPositionSync(start);
+    final Uint8List tail =
+        Uint8List.fromList(handle.readSync(length - start));
+    final FooterInfo? footer = probeFooter(tail);
+    return footer != null && footer.type != FooterType.pcV1Legacy;
+  } on Object {
+    return false;
+  } finally {
+    try {
+      handle?.closeSync();
+    } on Object {
+      // 关闭失败不影响判断结果。
+    }
+  }
+}
+
+/// 展示名：去掉复合扩展名与 `[mqms2]` / `(HQ)` 之类的品质标记。
+String displayNameOf(String path) {
+  String name = baseNameOf(path);
+  final String? enc = encryptedExtOf(path);
+  if (enc != null) {
+    final int dot = name.toLowerCase().lastIndexOf('.$enc');
+    if (dot > 0) name = name.substring(0, dot);
+  } else {
+    name = stemOf(path);
+  }
+  return name
+      .replaceAll(RegExp(r'\s*\[[^\]]*\]\s*$'), '')
+      .replaceAll(RegExp(r'\s*\([^)]*\)\s*$'), '')
+      .trim();
+}
 
 /// 解锁缓存的确定性 key：`原路径 | 大小 | 修改时间(秒)`。
 ///
@@ -69,16 +132,26 @@ UnlockAttempt unlockToCache({
   required String cacheDir,
   required int size,
   required int mtimeSec,
+  Map<String, String> ekeys = const <String, String>{},
 }) {
   final File input = File(originPath);
   final String key = unlockCacheKey(originPath, size, mtimeSec);
-  final String extHint = extensionOf(originPath);
+  // 复合扩展名要传加密格式那一层（mflac0），而不是外层的 flac，
+  // 否则嗅探失败时 defaultExtMap 拿不到正确的兜底格式。
+  final String extHint = encryptedExtOf(originPath) ?? extensionOf(originPath);
 
   try {
     final Uint8List bytes = input.readAsBytesSync();
+    // QQ 新版 STag / MusicEx 不带内嵌密钥，只留 media_mid / 文件名。
+    // 密钥库按这些标识匹配后注入，否则这类文件会永远卡在「需密钥」。
+    final String? ekey = lookupEkey(
+      ekeys,
+      footer: probeFooter(bytes),
+      inputName: baseNameOf(originPath),
+    );
     final UnlockResult result = const MediaUnlocker().decrypt(
       bytes,
-      ekey: null,
+      ekey: ekey,
       extHint: extHint,
       inputName: baseNameOf(originPath),
     );
@@ -96,7 +169,7 @@ UnlockAttempt unlockToCache({
       originPath: normalizePath(originPath),
       originSize: size,
       originMtimeSec: mtimeSec,
-      displayName: baseNameOf(originPath),
+      displayName: displayNameOf(originPath),
     );
     if (draft == null) {
       return UnlockFailed('解出来的文件无法识别：${result.extension}');

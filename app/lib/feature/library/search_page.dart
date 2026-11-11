@@ -14,6 +14,7 @@ import '../../data/db/app_database.dart';
 import '../../data/player/media_item_mapper.dart';
 import '../../data/providers.dart';
 import '../../data/source/music_item.dart';
+import '../source/download_quality.dart';
 import '../player/mini_player.dart';
 import '../player/player_controller.dart';
 import 'track_actions.dart';
@@ -144,10 +145,16 @@ class _SearchPageState extends ConsumerState<SearchPage> {
 
   /// 把一首在线音乐下载到本地「下载」目录并入库。
   Future<void> _download(OnlineMusicItem item) async {
+    // 按歌曲通道弹对应品质：洛雪走 quality 档，插件走 MusicFree type 档。
+    final bool isLx = item.platform.startsWith('lx_');
+    final String? q = await showDownloadQualityPicker(context, isLx: isLx);
+    if (q == null || !mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(const SnackBar(content: Text('正在获取下载地址…')));
-    final String? url = await _resolveUrl(item);
+    final String? url = isLx
+        ? await ref.read(lxSourceProvider).getMusicUrl(item, quality: q)
+        : await ref.read(pluginSourceProvider).getMediaUrl(item, type: q);
     if (!mounted) return;
     ScaffoldMessenger.of(context).hideCurrentSnackBar();
     if (url == null || url.isEmpty) {

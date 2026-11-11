@@ -39,6 +39,8 @@ export 'src/qmc/constants.dart'
         v1StaticKey;
 export 'src/qmc/ekey.dart' show ekeyDecrypt, ekeySimpleKey;
 export 'src/qmc/footer.dart' show FooterInfo, FooterParseException, FooterType, parseFooter;
+export 'src/qmc/keystream_recovery.dart'
+    show KeystreamRecoveryResult, tryRecoverQmcKeystream;
 export 'src/qmc/qmc_decryptor.dart'
     show DecryptResult, QmcDecryptor, QmcException, kErrNoEmbeddedKey, kErrNotQmc;
 export 'src/qmc/tea.dart' show teaCbcDecrypt, teaDecryptBlock;

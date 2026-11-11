@@ -44,18 +44,22 @@ class _SoftPageTransitions extends PageTransitionsBuilder {
 
 /// 由强调色种子生成整套主题。
 ///
-/// 强调色来自当前播放曲目的封面，所以这个函数会在换歌时被反复调用 ——
-/// 除了色相，其余一切都是确定值，不跑 `ColorScheme.fromSeed` 的量化器。
+/// 明暗由 [brightness] 决定，主题色由 [accentSeed] 决定，两条链路正交：
+/// 换深浅不会重置主题色，换主题色也不会改深浅。[tint] 是主题色给
+/// 背景/卡片/文字染色的强度，由用户单独设置。
 ThemeData buildTheme({
   required Brightness brightness,
   Color? accentSeed,
+  double tint = 0,
 }) {
   final bool dark = brightness == Brightness.dark;
   final Accent accent = Accent.fromSeed(
     accentSeed ?? Accent.brandSeed,
     brightness,
   );
-  final AppColors c = dark ? AppColors.dark(accent) : AppColors.light(accent);
+  final AppColors c = dark
+      ? AppColors.dark(accent, tint: tint)
+      : AppColors.light(accent, tint: tint);
   final TextTheme text = buildTextTheme(brightness);
 
   final ColorScheme scheme = ColorScheme(
@@ -100,7 +104,9 @@ ThemeData buildTheme({
     splashFactory: InkSparkle.splashFactory,
     pageTransitionsTheme: const PageTransitionsTheme(
       builders: <TargetPlatform, PageTransitionsBuilder>{
-        TargetPlatform.android: _SoftPageTransitions(),
+        // Android 用系统预测式返回：侧边手势时上一页会跟手露出来，
+        // 松手可回退；非 Android 仍用本 App 的软推入转场。
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(),
         TargetPlatform.iOS: _SoftPageTransitions(),
         TargetPlatform.windows: _SoftPageTransitions(),
         TargetPlatform.macOS: _SoftPageTransitions(),
@@ -149,9 +155,8 @@ ThemeData buildTheme({
       actionTextColor: c.accent,
       elevation: 0,
       insetPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.all(Radius.circular(Radii.sm)),
-      ),
+      // 反馈类表面统一用「左下收尾角」的气泡语法，和扫描/错误横幅一致。
+      shape: const RoundedRectangleBorder(borderRadius: Radii.bubbleIncoming),
     ),
     dividerTheme: DividerThemeData(color: c.hairline, thickness: 1, space: 1),
     iconTheme: IconThemeData(color: c.text, size: 22),
@@ -262,8 +267,8 @@ ThemeData buildTheme({
   );
 }
 
-ThemeData buildDarkTheme({Color? accent}) =>
-    buildTheme(brightness: Brightness.dark, accentSeed: accent);
+ThemeData buildDarkTheme({Color? accent, double tint = 0}) =>
+    buildTheme(brightness: Brightness.dark, accentSeed: accent, tint: tint);
 
-ThemeData buildLightTheme({Color? accent}) =>
-    buildTheme(brightness: Brightness.light, accentSeed: accent);
+ThemeData buildLightTheme({Color? accent, double tint = 0}) =>
+    buildTheme(brightness: Brightness.light, accentSeed: accent, tint: tint);

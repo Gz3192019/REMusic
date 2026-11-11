@@ -3,6 +3,8 @@ import 'dart:isolate';
 
 import 'package:media_unlock/media_unlock.dart';
 
+import '../library/audio_files.dart' show isSupportedAudioExt;
+
 /// 待处理的一个文件。
 class UnlockItem {
   const UnlockItem({required this.path, required this.name, required this.size});
@@ -126,12 +128,8 @@ class UnlockService {
     }
   }
 
-  static bool _isSupported(String path) {
-    final name = _baseName(path);
-    final dot = name.lastIndexOf('.');
-    if (dot < 0) return false;
-    return allUnlockExtensions.contains(name.substring(dot + 1).toLowerCase());
-  }
+  // 与库扫描一致：支持 `xxx.mflac0.flac` 这类复合扩展名。
+  static bool _isSupported(String path) => _encryptedToken(path) != null;
 
   static String _baseName(String path) {
     final idx = path.lastIndexOf(RegExp(r'[\\/]'));
@@ -198,14 +196,34 @@ _Outcome _decryptJob(({String path, String outDir, String? ekey}) job) {
   }
 }
 
+String? _encryptedToken(String path) {
+  final List<String> parts = _baseName(path).toLowerCase().split('.');
+  if (parts.length < 2) return null;
+  // 与库扫描一致：只有末尾是普通音频容器时才认复合扩展名，
+  // 否则 `sample.mflac.expected` 这类派生文件会被误收。
+  final bool tailIsAudio = isSupportedAudioExt(parts.last);
+  for (int i = parts.length - 1; i >= 1; i--) {
+    if (!allUnlockExtensions.contains(parts[i])) continue;
+    if (i == parts.length - 1 || tailIsAudio) return parts[i];
+  }
+  return null;
+}
+
 String _extensionOf(String path) {
+  final String? token = _encryptedToken(path);
+  if (token != null) return token;
   final name = _baseName(path);
   final dot = name.lastIndexOf('.');
   return dot < 0 ? '' : name.substring(dot + 1).toLowerCase();
 }
 
 String _stemOf(String path) {
-  final name = _baseName(path);
+  final String name = _baseName(path);
+  final String? token = _encryptedToken(path);
+  if (token != null) {
+    final int i = name.toLowerCase().lastIndexOf('.$token');
+    if (i > 0) return name.substring(0, i);
+  }
   final dot = name.lastIndexOf('.');
   return dot <= 0 ? name : name.substring(0, dot);
 }

@@ -26,9 +26,8 @@ class ScanBanner extends ConsumerWidget {
 
     final String headline = switch (p.phase) {
       ImportPhase.discovering => '正在遍历目录…',
-      ImportPhase.probing => p.discovered > 0
-          ? '读取标签 ${p.processed}/${p.discovered}'
-          : '读取标签…',
+      ImportPhase.probing =>
+        p.discovered > 0 ? '读取标签 ${p.processed}/${p.discovered}' : '读取标签…',
       ImportPhase.writing => '写入数据库…',
       ImportPhase.done =>
         '扫描完成 · 新增 ${state.addedTotal} · 更新 ${state.updatedTotal}',
@@ -48,8 +47,12 @@ class ScanBanner extends ConsumerWidget {
         padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
         decoration: BoxDecoration(
           color: tone.withValues(alpha: 0.09),
-          borderRadius: Radii.card,
-          border: Border.all(color: tone.withValues(alpha: 0.20)),
+          // 反馈横幅统一走气泡尾角：左下收小，暗示「系统在提示你」。
+          borderRadius: Radii.bubbleIncoming,
+          border: Border.all(
+            color: c.hairline.withValues(alpha: 0.55),
+            width: 0.5,
+          ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -86,8 +89,9 @@ class ScanBanner extends ConsumerWidget {
                   )
                 else
                   Pressable(
-                    onTap: () =>
-                        ref.read(importControllerProvider.notifier).resetBanner(),
+                    onTap: () => ref
+                        .read(importControllerProvider.notifier)
+                        .resetBanner(),
                     child: const Padding(
                       padding: EdgeInsets.all(4),
                       child: Icon(Icons.close, size: 16),

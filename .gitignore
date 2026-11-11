@@ -10,23 +10,27 @@ build/
 .idea/
 
 # 本地构建状态 / 缓存（随时可重建，不入库）
-.gradle_home/     # Gradle 缓存，见 scripts/build_android.sh
-.pub_cache/       # PUB_CACHE
-.android_home/    # ANDROID_USER_HOME
-.tmp/             # TMP/TEMP 重定向目标
-.toolstate/       # flutter_tools 的 %APPDATA% 状态
-.scratch/         # 临时脚本、构建日志
+# 注意：.gitignore 不支持行内注释，# 必须单独成行，否则整行会被当成 pattern。
+.gradle_home/
+.pub_cache/
+.android_home/
+.tmp/
+.toolstate/
+.scratch/
 logs/
 
+# 截图 / 预览图属于工作缓存，不入库
+app/preview/
+
 # Android：本地路径与构建产物
-**/local.properties   # 含本机 SDK 路径
+**/local.properties
 **/.gradle/
 **/.cxx/
 
 # 日志
 *.log
 
-# 交付物（APK 不入源码库）
+# 交付物（APK 不进源码库，走 GitHub Releases）
 dist/
 
 # 历史遗留

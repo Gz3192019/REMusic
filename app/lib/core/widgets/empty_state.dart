@@ -153,8 +153,12 @@ class InlineBanner extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 10),
       decoration: BoxDecoration(
         color: base.withValues(alpha: 0.10),
-        borderRadius: Radii.card,
-        border: Border.all(color: base.withValues(alpha: 0.22)),
+        // 警告 / 错误 / 提示横幅和 SnackBar 共用同一套气泡尾角语法。
+        borderRadius: Radii.bubbleIncoming,
+        border: Border.all(
+          color: c.hairline.withValues(alpha: 0.55),
+          width: 0.5,
+        ),
       ),
       child: Row(
         children: <Widget>[

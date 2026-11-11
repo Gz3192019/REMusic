@@ -26,7 +26,10 @@ export PATH="$FLUTTER_BIN:$JAVA_BIN:$GIT_USABLE:$PATH"
 # 3) flutter_tools 会写 %APPDATA%\.flutter_tool_state，重定向到项目内避免权限问题。
 export APPDATA="$REMUSIC_HOME/.toolstate"
 export FLUTTER_SUPPRESS_ANALYTICS=true
-export PUB_CACHE="${PUB_CACHE:-$HOME/AppData/Local/Pub/Cache}"
+# 7) PUB_CACHE 也必须落在项目内：jni / CMake 会往包源码目录下的 .cxx/ 写
+#    configure_fingerprint.bin，落在 C:\Users\itgua 下会被拒（AccessDenied）。
+#    项目内 .pub_cache 已有完整包缓存，直接复用即可。
+export PUB_CACHE="$REMUSIC_HOME/.pub_cache"
 
 # 4) 宿主设了 http(s)_proxy=http://127.0.0.1:13264，dart:io 会把连 flutter_tester
 #    的 localhost WebSocket 也丢给代理，报 "Invalid WebSocket upgrade request"。

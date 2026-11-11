@@ -8,7 +8,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:remusic/app/shell.dart';
 import 'package:remusic/app/theme.dart';
+import 'package:remusic/core/design/presets.dart';
 import 'package:remusic/data/art/cover_repository.dart';
 import 'package:remusic/data/db/app_database.dart';
 import 'package:remusic/data/library/library_repository.dart';
@@ -16,6 +18,7 @@ import 'package:remusic/data/providers.dart';
 import 'package:remusic/feature/library/home_page.dart';
 import 'package:remusic/feature/library/library_controller.dart';
 import 'package:remusic/feature/library/library_groups.dart';
+import 'package:remusic/feature/player/mini_player.dart';
 import 'package:remusic/feature/player/player_controller.dart';
 import 'package:remusic/feature/player/player_page.dart';
 
@@ -68,6 +71,11 @@ void main() {
     await _pumpPlayer(tester, db, repo);
     await _capture(tester, 'player-dark');
   });
+
+  testWidgets('底栏与胶囊（深色）', (tester) async {
+    await _pumpShell(tester, db, repo);
+    await _capture(tester, 'shell-dark');
+  });
 }
 
 List<TrackRow> _tracks() {
@@ -117,6 +125,9 @@ List<TrackRow> _tracks() {
   ];
 }
 
+/// 预览用固定主题色 + 中等染色，方便一眼看出背景/卡片是否被染色。
+final Color _previewAccent = AccentPresets.byId('blue').seed;
+
 ThemeData _withFont(ThemeData base) =>
     base.copyWith(textTheme: base.textTheme.apply(fontFamily: 'Preview'));
 
@@ -154,8 +165,9 @@ Future<void> _pumpHome(
             (Ref ref, String path) => Future<CoverInfo>.value(CoverInfo.empty)),
       ],
       child: MaterialApp(
-        theme: _withFont(buildLightTheme()),
-        darkTheme: _withFont(buildDarkTheme()),
+        theme: _withFont(buildLightTheme(accent: _previewAccent, tint: 0.55)),
+        darkTheme:
+            _withFont(buildDarkTheme(accent: _previewAccent, tint: 0.55)),
         themeMode: dark ? ThemeMode.dark : ThemeMode.light,
         home: const LibraryHomePage(),
       ),
@@ -209,8 +221,9 @@ Future<void> _pumpPlayer(
             (Ref ref) => Stream<List<MediaItem>>.value(const <MediaItem>[item])),
       ],
       child: MaterialApp(
-        theme: _withFont(buildLightTheme()),
-        darkTheme: _withFont(buildDarkTheme()),
+        theme: _withFont(buildLightTheme(accent: _previewAccent, tint: 0.55)),
+        darkTheme:
+            _withFont(buildDarkTheme(accent: _previewAccent, tint: 0.55)),
         themeMode: ThemeMode.dark,
         home: const PlayerPage(),
       ),
@@ -219,6 +232,127 @@ Future<void> _pumpPlayer(
   await tester.pump();
   await tester.pumpAndSettle(const Duration(milliseconds: 800));
 }
+
+/// 单独出一张「底栏 + 胶囊」：这两个都在 AppShell 里，首页/播放页的
+/// 预览渲染不到，而本轮改的恰多就是这一层。背后放一排占位列表，
+/// 才能看出雾透渐变 + 毛玻璃到底是真模糊还是一层灰。
+Future<void> _pumpShell(
+  WidgetTester tester,
+  AppDatabase db,
+  LibraryRepository repo,
+) async {
+  tester.view.devicePixelRatio = 1.0;
+  tester.view.physicalSize = const Size(393, 852);
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+
+  const MediaItem item = MediaItem(
+    id: '/storage/emulated/0/Music/晴天.flac',
+    title: '晴天',
+    artist: '周杰伦',
+    duration: Duration(milliseconds: 269000),
+  );
+
+  await tester.pumpWidget(
+    ProviderScope(
+      overrides: <Override>[
+        databaseProvider.overrideWithValue(db),
+        libraryRepositoryProvider.overrideWithValue(repo),
+        coverProvider.overrideWith(
+            (Ref ref, String path) => Future<CoverInfo>.value(CoverInfo.empty)),
+        currentItemProvider.overrideWith(
+            (Ref ref) => Stream<MediaItem?>.value(item)),
+        playingProvider.overrideWith((Ref ref) => Stream<bool>.value(true)),
+        playbackPositionProvider.overrideWith(
+            (Ref ref) => Stream<Duration>.value(const Duration(seconds: 96))),
+        playbackDurationProvider.overrideWith((Ref ref) =>
+            Stream<Duration?>.value(const Duration(milliseconds: 269000))),
+      ],
+      child: MaterialApp(
+        theme: _withFont(buildLightTheme(accent: _previewAccent, tint: 0.55)),
+        darkTheme:
+            _withFont(buildDarkTheme(accent: _previewAccent, tint: 0.55)),
+        themeMode: ThemeMode.dark,
+        home: Builder(
+          builder: (BuildContext ctx) {
+            final ThemeData t = Theme.of(ctx);
+            return Scaffold(
+              extendBody: true,
+              backgroundColor: t.scaffoldBackgroundColor,
+              body: Stack(
+                children: <Widget>[
+                  Positioned.fill(
+                    child: ListView.builder(
+                      padding: const EdgeInsets.fromLTRB(20, 64, 20, 200),
+                      itemCount: 24,
+                      itemBuilder: (BuildContext _, int i) => Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        child: Row(
+                          children: <Widget>[
+                            Container(
+                              width: 44,
+                              height: 44,
+                              decoration: BoxDecoration(
+                                color: t.colorScheme.primary.withValues(
+                                    alpha: 0.18 + (i % 4) * 0.12),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: <Widget>[
+                                  Container(
+                                    width: 140,
+                                    height: 12,
+                                    color: t.colorScheme.onSurface
+                                        .withValues(alpha: 0.22),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  Container(
+                                    width: 90,
+                                    height: 9,
+                                    color: t.colorScheme.onSurface
+                                        .withValues(alpha: 0.10),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: 0,
+                    right: 0,
+                    bottom: AppShell.capsuleBottomOf(ctx),
+                    child: const Center(
+                      child: SizedBox(
+                        width: 361,
+                        child: MiniPlayer(padBottom: false, floating: true),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              bottomNavigationBar:
+                  const AppBottomBar(index: 0, onSelect: _ignoreTab),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+  // 胶囊封面播放时会一直 repeat()，pumpAndSettle 永远等不到静止帧；
+  // 这里用两帧固定推进，截到的是旋转中的某一帧，排版一样看得清。
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 350));
+  await tester.pump(const Duration(milliseconds: 450));
+}
+
+void _ignoreTab(int _) {}
 
 Future<void> _capture(WidgetTester tester, String name) async {
   final RenderRepaintBoundary boundary =
