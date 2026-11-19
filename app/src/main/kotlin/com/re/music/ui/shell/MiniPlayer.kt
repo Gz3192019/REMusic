@@ -1,0 +1,366 @@
+package com.re.music.ui.shell
+
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp as lerpC
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.re.music.data.Track
+import top.yukonga.miuix.kmp.basic.Icon
+import com.re.music.ui.ThemePrefs
+import com.re.music.ui.design.Accent
+import com.re.music.ui.design.PlayerGlyphs
+import com.re.music.ui.isInDarkTheme
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurColors
+import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Favorites
+import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
+import top.yukonga.miuix.kmp.icon.extended.Pause
+import top.yukonga.miuix.kmp.icon.extended.Play
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 迷你播放器高度，外壳留白要据此累加。 */
+val MiniPlayerHeight: Dp = 68.dp
+
+/**
+ * 迷你播放条（v0.15.16，照老版 Flutter REmusic 的 mini_player 还原）。
+ *
+ * 老版是「真正悬浮的胶囊」：整条走 `Radii.pill` 全圆角、68dp 高，
+ * 左边是**播放时匀速旋转的圆封面**（暂停就停在当前角度），
+ * 中间歌名/歌手两行，右边「上一首 / 播放暂停 / 下一首」三颗，
+ * 底部一条缩进 24dp 的 2dp 细进度线。
+ *
+ * 这版只多做了两件事：加一颗收藏心（你要的），材质换成本项目的玻璃模糊。
+ */
+@Composable
+fun MiniPlayer(
+    track: Track,
+    isPlaying: Boolean,
+    progress: Float,
+    favorite: Boolean,
+    onTogglePlay: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+    onToggleFavorite: () -> Unit,
+    onOpen: () -> Unit,
+    backdrop: Backdrop?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val shape = RoundedCornerShape(percent = 50)
+    val dark = isInDarkTheme()
+
+    // 液态玻璃染色：比全站轻一档，且过渡更慢（900ms）——换色/换歌时「稍微晚一点」跟上主色。
+    // 关键是 blur 可用时不再叠白底：旧版那层 0.52 白把底下 surface 的主题色全盖住了。
+    val seed = ThemePrefs.seedColor()
+    val accent = Accent.fromSeed(seed, dark)
+    val capsuleTint = (ThemePrefs.tintValue * 0.55f).coerceIn(0f, 1f)
+    val hsl = Accent.colorToHsl(seed)
+    val stain = Accent.hslToColor(
+        hsl[0],
+        hsl[1].coerceIn(0.35f, 0.75f),
+        if (dark) 0.30f else 0.72f,
+    )
+    // tint=0 时就是中性 surface（纯透明玻璃）；拉高才淡淡带色相，保持通透。
+    val glassTarget = lerpC(colors.surface, stain, capsuleTint * 0.5f)
+    val glassTint by animateColorAsState(
+        targetValue = glassTarget,
+        animationSpec = tween(durationMillis = 900),
+        label = "miniGlassTint",
+    )
+    // 液态边缘：上缘白高光、下缘主题色微光，渐变描边替代原来的单色细线。
+    val edge = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = if (dark) 0.16f else 0.55f),
+            Color.White.copy(alpha = 0.04f),
+            accent.primary.copy(alpha = (0.10f + capsuleTint * 0.34f).coerceIn(0f, 1f)),
+        ),
+    )
+    // BlendColorEntry 默认 SrcOver——color.alpha 是「盖住背景的权重」，不是透明度。
+    // 上一版亮 0.38/暗 0.26 盖掉大半背景，所以看着像实心；这里压到很低，让背后内容透上来。
+    val blendAlpha = if (dark) 0.12f else 0.16f
+
+    // 外层不 clip：承载向下溢出的主题色柔光（「往下透」的直观效果）。
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(MiniPlayerHeight),
+    ) {
+        // 下缘往下扩散的柔光：染色越强越明显，品牌蓝不染色时不出现。
+        if (capsuleTint > 0.001f) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = 4.dp)
+                    .fillMaxWidth(0.9f)
+                    .height(28.dp)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                accent.primary.copy(alpha = (0.26f * capsuleTint).coerceIn(0f, 1f)),
+                                accent.primary.copy(alpha = (0.08f * capsuleTint).coerceIn(0f, 1f)),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
+        }
+
+        Box(
+            Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .then(
+                    if (backdrop != null) {
+                        // blur 可用：低覆盖 blend + 大半径，让列表内容从胶囊背后透上来。
+                        Modifier.textureBlur(
+                            backdrop = backdrop,
+                            shape = shape,
+                            blurRadius = 28f,
+                            colors = BlurColors(
+                                blendColors = listOf(
+                                    BlendColorEntry(color = glassTint.copy(alpha = blendAlpha)),
+                                ),
+                                // 亮色把模糊背景提亮一点保住深色字可读，暗色略压暗。
+                                brightness = if (dark) -0.02f else 0.06f,
+                            ),
+                        )
+                    } else {
+                        // 低版本兜底：半透明 + 轻染色实色，仍保留通透感。
+                        Modifier.background(glassTint.copy(alpha = if (dark) 0.14f else 0.34f))
+                    },
+                )
+                .border(1.dp, edge, shape)
+                .clickable { onOpen() },
+        ) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 9.dp, end = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            SpinningCover(track = track, playing = isPlaying)
+
+            Spacer(Modifier.width(10.dp))
+
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = track.title,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = track.artist.ifBlank { "未知艺术家" },
+                    fontSize = 11.5.sp,
+                    color = colors.onBackgroundVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            RoundChip(onClick = onToggleFavorite) {
+                Icon(
+                    imageVector = if (favorite) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
+                    contentDescription = if (favorite) "取消收藏" else "收藏",
+                    modifier = Modifier.size(16.dp),
+                    tint = if (favorite) colors.primary else colors.onBackgroundVariant,
+                )
+            }
+            RoundChip(onClick = onPrevious) {
+                Icon(
+                    imageVector = PlayerGlyphs.SkipPrevious,
+                    contentDescription = "上一首",
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.onBackgroundVariant,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colors.primary)
+                    .clickable { onTogglePlay() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = if (isPlaying) PlayerGlyphs.Pause else PlayerGlyphs.Play,
+                    contentDescription = if (isPlaying) "暂停" else "播放",
+                    modifier = Modifier.size(23.dp),
+                    tint = colors.background,
+                )
+            }
+            RoundChip(onClick = onNext) {
+                Icon(
+                    imageVector = PlayerGlyphs.SkipNext,
+                    contentDescription = "下一首",
+                    modifier = Modifier.size(20.dp),
+                    tint = colors.onBackgroundVariant,
+                )
+            }
+        }
+
+        // 顶部高光收成一小段柔光：只占中间 46% 宽、5dp 高，亮度减半，避免整条发白
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth(0.46f)
+                .height(5.dp)
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            Color.Transparent,
+                            Color.White.copy(alpha = if (dark) 0.05f else 0.12f),
+                            Color.White.copy(alpha = if (dark) 0.07f else 0.16f),
+                            Color.White.copy(alpha = if (dark) 0.05f else 0.12f),
+                            Color.Transparent,
+                        ),
+                    ),
+                ),
+        )
+
+        // 底部进度线：缩进 24dp，不打断胶囊轮廓（老版就是这样）
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(2.dp)
+                .padding(horizontal = 24.dp),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight()
+                    .background(colors.onBackgroundVariant.copy(alpha = 0.25f)),
+            )
+            Box(
+                Modifier
+                    .fillMaxWidth(progress.coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .background(colors.primary),
+            )
+        }
+        }
+    }
+}
+
+/** 播放时匀速转的圆封面；暂停即停在当前角度。 */
+@Composable
+private fun SpinningCover(track: Track, playing: Boolean) {
+    val colors = MiuixTheme.colorScheme
+    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+    val angle = remember { Animatable(0f) }
+
+    LaunchedEffect(playing) {
+        if (playing) {
+            while (true) {
+                angle.animateTo(
+                    targetValue = angle.value + 360f,
+                    animationSpec = tween(durationMillis = 18_000, easing = LinearEasing),
+                )
+                angle.snapTo(angle.value % 360f)
+            }
+        }
+    }
+
+    Box(
+        Modifier
+            .size(50.dp)
+            .clip(CircleShape)
+            .border(0.5.dp, colors.onBackgroundVariant.copy(alpha = 0.35f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            Modifier
+                .size(48.dp)
+                .graphicsLayer { rotationZ = angle.value }
+                .clip(CircleShape)
+                .background(colors.primary.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (art != null) {
+                Image(
+                    bitmap = art,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = track.title.take(1),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primary,
+                )
+            }
+        }
+        // 唱片中心孔
+        Box(
+            Modifier
+                .size(10.dp)
+                .clip(CircleShape)
+                .background(colors.background.copy(alpha = 0.75f)),
+        )
+    }
+}
+
+/**
+ * 胶囊右侧的图标按钮。
+ *
+ * 老版这里铺了一层 `onBackgroundVariant @ 6%` 的圆底，在亮色主题下看起来就是
+ * 上一首 / 下一首 / 喜欢每个图标外面「一圈灰影」。现在完全去掉底色，
+ * 只留 32dp 的点击热区和 Compose 自身的按压反馈，视觉上就是三个干净的图标。
+ */
+@Composable
+private fun RoundChip(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(32.dp)
+            .clip(CircleShape)
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+

@@ -1,0 +1,1505 @@
+package com.re.music.ui
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.BackEventCompat
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.PredictiveBackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Easing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import kotlin.math.abs
+import kotlin.math.min
+import kotlin.math.round
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.yield
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.dp
+import com.re.music.data.LyricLine
+import com.re.music.data.LyricsLoader
+import com.re.music.data.MediaStoreScanner
+import com.re.music.data.MusicFolder
+import com.re.music.data.SampleLibrary
+import com.re.music.data.SettingsStore
+import com.re.music.data.Track
+import com.re.music.data.online.AccountStore
+import com.re.music.data.online.LocalMatcher
+import com.re.music.data.online.MyPlaylistStore
+import com.re.music.data.online.OnlineSearch
+import com.re.music.data.online.Resolve
+import com.re.music.data.download.DownloadManager
+import com.re.music.data.online.OnlineSong
+import com.re.music.data.online.Source
+import com.re.music.data.plugin.LxSourceStore
+import com.re.music.data.plugin.ScriptStore
+import com.re.music.data.unlock.UnlockRepository
+import com.re.music.feature.account.AccountsPage
+import com.re.music.feature.folders.FoldersPage
+import com.re.music.feature.library.AllSongsPage
+import com.re.music.feature.library.FolderTracksPage
+import com.re.music.feature.library.LibraryPage
+import com.re.music.feature.download.DownloadsPage
+import com.re.music.feature.library.FavoritesPage
+import com.re.music.feature.library.QueuePage
+import com.re.music.feature.eq.EqPage
+import com.re.music.feature.library.TrackActionSheet
+import com.re.music.feature.online.ChartsPage
+import com.re.music.feature.online.DiscoverPage
+import com.re.music.feature.online.MyPlaylistsPage
+import com.re.music.feature.online.OnlinePlaylistPage
+import com.re.music.feature.online.PlaylistsPage
+import com.re.music.feature.plugin.PluginsPage
+import com.re.music.feature.plugin.SourcesPage
+import com.re.music.feature.library.TrackDetailPage
+import com.re.music.feature.settings.PersonalizePage
+import com.re.music.feature.settings.SettingsPage
+import com.re.music.feature.search.SearchPage as SearchScreen
+import com.re.music.feature.unlock.UnlockPage as UnlockScreen
+import com.re.music.play.PlaybackController
+import com.re.music.play.PresetEq
+import com.re.music.ui.design.GlassBarMetrics
+import com.re.music.ui.design.Radii
+import com.re.music.ui.design.TopBarMetrics
+import com.re.music.ui.shell.AlbumArtCache
+import com.re.music.ui.shell.GlassNavBar
+import com.re.music.ui.shell.GlassTopBar
+import com.re.music.ui.shell.MiniPlayer
+import com.re.music.ui.shell.MiniPlayerHeight
+import com.re.music.ui.shell.NavItem
+import com.re.music.ui.shell.RemoteArtCache
+import com.re.music.ui.shell.rememberGlassBackdrop
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.NavigationRail
+import top.yukonga.miuix.kmp.basic.NavigationRailItem
+import top.yukonga.miuix.kmp.basic.Scaffold
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Folder
+import top.yukonga.miuix.kmp.icon.extended.Music
+import top.yukonga.miuix.kmp.icon.extended.Favorites
+import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.extended.Settings
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/** 翻页弹簧：临界阻尼、刚度偏硬 —— 点一下立刻到位，不飘。 */
+private val pageSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 420f)
+
+/** push 页进场弹簧：参考系统的侧滑手感，略带回弹但不拖沓。 */
+private val pushSpring = spring<Float>(dampingRatio = 0.9f, stiffness = 380f)
+
+// ---------------------------------------------------------------- 预返回动画参数
+// 算法照抄 StegoTank（SetGo）的 AospSuiteTransition / CrossActivityPredictive:
+// 卡片跟着手势缩放 + 沿手势方向推开，松手后滑行到站、尾部才淡出。
+
+/**
+ * 官方 FastOutExtraSlowIn：快启动、极慢收尾（分段三次贝塞尔，节点在 (1/6, 0.4)）。
+ * 松手后页面是“滑行到站”而不是“嗖”一下到位。
+ */
+private val FastOutExtraSlowIn: Easing = run {
+    val knotX = 0.166666f
+    val knotY = 0.4f
+    val first = CubicBezierEasing(0.05f / knotX, 0f, 0.133333f / knotX, 0.06f / knotY)
+    val second = CubicBezierEasing(
+        (0.208333f - knotX) / (1f - knotX),
+        (0.82f - knotY) / (1f - knotY),
+        (0.25f - knotX) / (1f - knotX),
+        (1f - knotY) / (1f - knotY),
+    )
+    Easing { fraction ->
+        if (fraction < knotX) knotY * first.transform(fraction / knotX)
+        else knotY + (1f - knotY) * second.transform((fraction - knotX) / (1f - knotX))
+    }
+}
+
+/**
+ * 系统手势进度（0..1）→ 卡片「被推开」的程度（0..1）。线性，拉多少走多少。
+ *
+ * **方向别搞反**：SetGo 里的 progress 是「顶层页剩余可见度」（1=全屏，0=完全退出），
+ * 而 Android 的 `BackEvent.progress` 是「返回进度」（0=刚摸到边缘，1=拉到底），两者互补。
+ * 直接把返回进度喂进 `MIN + (1-MIN)*x` 就会变成「越拉越大、拉到头回到全屏」，
+ * 表现正是「拉到卡片回原位」「卡在半空」。
+ *
+ * 这里也不做 SetGo 的 BackGestureEasing 整形：那条曲线会让卡片明显落后手指，
+ * 而这里要的是严格跟手。
+ */
+private fun backSpread(progress: Float): Float = progress.coerceIn(0f, 1f)
+
+/** 跟手到底时卡片的最小缩放。 */
+private const val BACK_MIN_SCALE = 0.68f
+
+/** 跟手到底时卡片沿手势方向的推开量（占屏宽比例）。 */
+private const val BACK_FOLLOW_WIDTH_RATIO = 0.26f
+
+/** 松手提交的滑出时长（毫秒），与 [FastOutExtraSlowIn] 配合。 */
+private const val BACK_COMMIT_MS = 380
+
+/** 松手提交时二次加速滑出的终点（占屏宽比例）。 */
+private const val BACK_SLIDE_WIDTH_RATIO = 0.8f
+
+/** 垂直跟手时卡片与屏幕边缘至少留出的空隙。 */
+private val BACK_EDGE_MARGIN = 8.dp
+
+/** scale 吸附到整像素，防子像素模糊。 */
+private fun snapScaleToPixel(scale: Float, extent: Float): Float =
+    if (extent <= 0f) scale else round(scale * extent) / extent
+
+/** 左边缘吸附到整像素（translation 相应微调）。 */
+private fun snapTranslationToPixel(translation: Float, scale: Float, extent: Float): Float {
+    if (extent <= 0f) return translation
+    val edge = extent * (1f - scale) / 2f + translation
+    return round(edge) - extent * (1f - scale) / 2f
+}
+
+/**
+ * 垂直跟手：页面跟随手指上下轻微漂移。
+ * 位移量受「缩小后多出来的空隙」限制，所以不会飘出屏幕，也不会跟着手指抖。
+ */
+private fun backVerticalShift(rawDelta: Float, height: Float, scale: Float, marginPx: Float): Float {
+    if (height <= 0f) return 0f
+    val half = height / 2f
+    val ratio = min(half, abs(rawDelta)) / half
+    // 1 - (1-r)² 缓入：小位移时几乎不动，越远越明显
+    val damped = 1f - (1f - ratio) * (1f - ratio)
+    val maxShift = ((height - height * scale) / 2f - marginPx).coerceAtLeast(0f)
+    return maxShift * damped * (if (rawDelta < 0f) -1f else 1f)
+}
+
+/** push 页：播放页、文件夹内容页、解锁页、在线搜索页。 */
+private sealed interface PushRoute {
+    data class TrackPage(val track: Track) : PushRoute
+    data class FolderPage(val folder: MusicFolder) : PushRoute
+    /** 解锁加密音乐页。 */
+    data object Unlock : PushRoute
+    /** 在线搜索页。 */
+    data object Search : PushRoute
+    /** 账号登录页（D5）。 */
+    data object Accounts : PushRoute
+    /** 我喜欢的（收藏）。 */
+    data object Favorites : PushRoute
+    /** 完整播放队列。 */
+    data object Queue : PushRoute
+    /** 脚本插件。 */
+    data object Plugins : PushRoute
+    /** 网络歌单（网易云账号）。 */
+    data object Playlists : PushRoute
+    /** 我的歌单：账号同步 + 发现页导入的合集（v0.15.47）。 */
+    data object MyPlaylists : PushRoute
+    /** 下载队列。 */
+    data object Downloads : PushRoute
+    /** 排行榜。 */
+    data object Charts : PushRoute
+    /** 发现页：每日推荐 / 推荐歌单 / 歌单导入（v0.15.6）。 */
+    data object Discover : PushRoute
+    /** 全部歌曲（含专辑筛选，v0.15.11）。 */
+    data object AllSongs : PushRoute
+    /** 网络歌单详情（从曲库首页的「网络歌单」卡片进，v0.15.12）。 */
+    data class OnlinePlaylist(val source: Source, val id: String) : PushRoute
+    /** 源中心：洛雪社区源的检测与安装（v0.15.7）。 */
+    data object Sources : PushRoute
+    /** 音效页（从播放页右上角调音图标进，v0.15.18）。 */
+    data object Eq : PushRoute
+    /** 个性化调色台（自选颜色 / 染色强度 / 明暗 / 取色来源，v0.15.29）。 */
+    data object Personalize : PushRoute
+}
+
+@Composable
+fun RemusicApp() {
+    // 载入持久化的主题偏好（明暗 + 强调色）；改偏好走 ThemePrefs 的 Compose State，自动重组。
+    ThemePrefs.load(LocalContext.current)
+    RemusicTheme {
+        AppShell()
+    }
+}
+
+/**
+ * 外壳：一个 pager + 一层玻璃顶栏 + 一层玻璃底栏。
+ *
+ * 三层叠在同一个 Box 上，页面内容自己按 [PaddingValues] 留白，
+ * 而不是让顶/底栏去挤压内容区 —— 这样顶栏的羽化带才能真的盖在列表上。
+ *
+ * 外层必须包 Scaffold：Miuix 的 Overlay* 组件靠它提供的弹层容器工作，
+ * 不包的话 OverlayBottomSheet 根本弹不出来。
+ */
+@Composable
+private fun AppShell() {
+    val colors = MiuixTheme.colorScheme
+
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    val items = remember {
+        listOf(
+            NavItem("曲库", MiuixIcons.Music),
+            NavItem("文件夹", MiuixIcons.Folder),
+            NavItem("设置", MiuixIcons.Settings),
+        )
+    }
+    val pagerState = rememberPagerState(pageCount = { items.size })
+    val scope = rememberCoroutineScope()
+    var selected by remember { mutableIntStateOf(0) }
+
+    // 长按曲目弹出的操作表：visible 控制显隐，cachedTrack 保留内容供退场动画用
+    var sheetVisible by remember { mutableStateOf(false) }
+    var sheetTrack by remember { mutableStateOf<Track?>(null) }
+
+    // A7 push 页：进入时下层缩放变暗、上层从右侧滑入并带圆角裁切
+    var pushRoute by remember { mutableStateOf<PushRoute?>(null) }
+    var pushVisible by remember { mutableStateOf(false) }
+    // 上一级 push 页，返回时逐层回退（播放页 → 音效 → 返回仍在播放页）
+    val pushStack = remember { mutableStateListOf<PushRoute>() }
+    // 退场时留在底层的「返回目标页」：让音效页滑出时直接露出播放页，而不是中途闪一下曲库
+    var underRoute by remember { mutableStateOf<PushRoute?>(null) }
+    // 目标页从底层提升为顶层时进度直接归位，避免再滑入一次
+    var snapToTop by remember { mutableStateOf(false) }
+    // 进新页：把当前页压栈，返回时按栈回退
+    val openPush: (PushRoute) -> Unit = { route ->
+        pushRoute?.let { pushStack.add(it) }
+        pushRoute = route
+        pushVisible = true
+    }
+    // 退一层：有上一级就把它放到底层，当前页滑出的同时它就露出来，一次滑到位
+    val closePush: () -> Unit = {
+        if (pushStack.isNotEmpty()) {
+            underRoute = pushStack.removeAt(pushStack.lastIndex)
+        }
+        pushVisible = false
+    }
+    val pushProgress = remember { Animatable(0f) }
+    // 预返回跟手（Android 14+）：gestureProgress>=0 表示正在跟手（0..1 为系统给的手势进度），
+    // -1 表示当前没有手势。几何完全由进度驱动，缩放与推开量同源 —— 上一版把手指绝对位移
+    // 直接当 translationX，缩放同时在变，卡片看起来和手指“分离”，这次照 SetGo 的算法换掉。
+    // 注意：这些必须包在 remember 里。直接写 `by mutableStateOf(...)` 每次重组都会新建
+    // state 对象、值退回初值 —— 手势途中有任何重组（播放进度每秒都在更新）就会把进度冲掉，
+    // 表现是卡片「卡在半空不动」或「突然弹回原位」。
+    var gestureProgress by remember { mutableStateOf(-1f) }
+    var gestureStartY by remember { mutableStateOf(0f) }
+    var gestureTouchY by remember { mutableStateOf(0f) }
+    var gestureEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
+    // 松手提交阶段：committing=true 时几何走“滑行到站”分支，commit 是线性时间比 0..1，
+    // commitStartRemain 记住松手瞬间的「页面剩余度」，保证接续处不跳。
+    var gestureCommitting by remember { mutableStateOf(false) }
+    var commitStartRemain by remember { mutableStateOf(1f) }
+    var gestureCommit by remember { mutableStateOf(0f) }
+
+    fun resetGesture() {
+        gestureProgress = -1f
+        gestureCommitting = false
+        commitStartRemain = 1f
+        gestureCommit = 0f
+        gestureStartY = 0f
+        gestureTouchY = 0f
+    }
+    // 正常进出走弹簧动画；返回后目标页提升为顶层时直接归位，不重播滑入
+    LaunchedEffect(pushVisible) {
+        if (pushVisible && snapToTop) {
+            snapToTop = false
+            pushProgress.snapTo(1f)
+        } else {
+            pushProgress.animateTo(if (pushVisible) 1f else 0f, pushSpring)
+        }
+    }
+    // 退场动画播完再释放页面内容：底层目标页提升为顶层，位置不变（进度已归位）
+    LaunchedEffect(pushVisible, pushProgress.value) {
+        if (!pushVisible && pushProgress.value == 0f) {
+            val restore = underRoute
+            underRoute = null
+            if (restore != null) {
+                // 先把进度归位到 1 再切页/置可见：否则提升这一帧 pushProgress 还是 0，
+                // 顶层 translationX=width 会把播放页整个推到屏幕外，下一帧才 snap 回来——表现为「闪一下」。
+                pushProgress.snapTo(1f)
+                pushRoute = restore
+                snapToTop = true
+                pushVisible = true
+            } else {
+                pushRoute = null
+            }
+        }
+    }
+
+    // pager 真正落位后再同步选中态：点击时先变色（乐观更新），动画结束后以真实页为准
+    LaunchedEffect(pagerState.currentPage) {
+        selected = pagerState.currentPage
+    }
+
+    val listStates = remember { List(items.size) { LazyListState() } }
+    val currentList = listStates[pagerState.currentPage]
+
+    // 返回键：先收 push 页，再回首页，首页才把返回交还给系统。
+    // 第二个必须带 !pushVisible：否则从设置页(selected=2)进二级页时，两个 handler 同时 enabled，
+    // 后注册的「回首页」会抢先消费返回事件，把底层 pager 滚回曲库，表现为「返回先到曲库、要按两次」。
+    // 预返回：Android 14+ 用系统返回手势的进度流驱动顶层页缩小 + 沿手势方向推开，
+    // 松手后 FastOutExtraSlowIn 滑行到站、尾部才淡出；中途取消弹性回弹。
+    // 低版本没有手势进度，退回普通 BackHandler 一次性返回。
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        PredictiveBackHandler(enabled = pushVisible) { backEvents ->
+            var primed = false
+            try {
+                backEvents.collect { ev ->
+                    if (!primed) {
+                        primed = true
+                        gestureStartY = ev.touchY
+                        gestureEdge = ev.swipeEdge
+                        // 跟手开始就把返回目标页放到底层，缩小时透出的正是它（如播放页），不是曲库
+                        underRoute = if (pushStack.isNotEmpty()) pushStack.removeAt(pushStack.lastIndex) else null
+                    }
+                    gestureProgress = ev.progress.coerceIn(0f, 1f)
+                    gestureTouchY = ev.touchY
+                }
+                // collect 正常结束 = 用户松手提交（或拉到头系统直接判定返回）：接着滑出去
+                commitStartRemain = 1f - backSpread(gestureProgress.coerceAtLeast(0f))
+                gestureCommitting = true
+                gestureCommit = 0f
+                // 线性时间比：加速感由几何层的 t² 负责，缓动不能叠两次
+                // 时长按剩余行程自适应：拉到头（remain≈0）时 190ms 就走掉，
+                // 不会在屏幕边缘“赖着不动”；只轻轻扫一下才给足 380ms 的滑出感。
+                val commitMs = (BACK_COMMIT_MS * (0.5f + 0.5f * commitStartRemain)).toInt()
+                    .coerceIn(190, BACK_COMMIT_MS)
+                Animatable(0f).animateTo(1f, tween(commitMs, easing = LinearEasing)) {
+                    gestureCommit = value
+                }
+                val restore = underRoute
+                // 顺序很重要：先切页再清手势状态。反过来会先渲染一帧「全屏 + 全不透明」的旧页。
+                if (restore != null) {
+                    // 目标页提升为顶层，位置归位（不走 pushVisible 动画，避免闪回）
+                    pushRoute = restore
+                    pushProgress.snapTo(1f)
+                } else {
+                    // 栈空（从主界面直接进的二级页）：顶层消失回主界面
+                    pushRoute = null
+                    pushProgress.snapTo(0f)
+                    pushVisible = false
+                }
+                underRoute = null
+                resetGesture()
+            } catch (e: CancellationException) {
+                // 用户中途取消：进度与垂直偏移一起弹性回弹到原位，目标页压回栈
+                gestureCommitting = false
+                gestureCommit = 0f
+                val startP = gestureProgress.coerceAtLeast(0f)
+                val startY = gestureStartY
+                val endY = gestureTouchY
+                Animatable(0f).animateTo(1f, spring(stiffness = 1500f, dampingRatio = 1f)) {
+                    val k = 1f - value
+                    gestureProgress = startP * k
+                    gestureTouchY = startY + (endY - startY) * k
+                }
+                underRoute?.let { pushStack.add(it) }
+                underRoute = null
+                resetGesture()
+            }
+        }
+    } else {
+        BackHandler(enabled = pushVisible) {
+            closePush()
+        }
+    }
+    BackHandler(enabled = !pushVisible && selected != 0) {
+        selected = 0
+        scope.launch {
+            pagerState.animateScrollToPage(0, animationSpec = pageSpring)
+        }
+    }
+
+    // 折叠进度：走完 titleTravel(28dp) 就满 —— 轻轻一滑标题就收到中间。
+    // 列表不接 ScrollBehavior，内容照常自由滚动，不会出现「标题先翻完、内容才动」。
+    val travelPx = with(LocalDensity.current) { TopBarMetrics.titleTravel.toPx() }
+    val rampPx = with(LocalDensity.current) { TopBarMetrics.rampDistance.toPx() }
+    val collapse = remember(currentList, travelPx) {
+        derivedStateOf {
+            if (currentList.firstVisibleItemIndex > 0) 1f
+            else (currentList.firstVisibleItemScrollOffset / travelPx).coerceIn(0f, 1f)
+        }
+    }
+    val bandRamp = remember(currentList, rampPx) {
+        derivedStateOf {
+            if (currentList.firstVisibleItemIndex > 0) 1f
+            else (currentList.firstVisibleItemScrollOffset / rampPx).coerceIn(0f, 1f)
+        }
+    }
+
+    // 顶栏背后要采样的内容层：先画页面底色，再画内容。
+    // 低于 Android 13 的设备返回 null，所有玻璃表面自动退回实色。
+    val backdrop: LayerBackdrop? = rememberGlassBackdrop(colors.background)
+
+    // 宽屏分支（≥600dp 用 NavigationRail 替掉底栏，对齐参考里的 isWideScreen）
+    val isWide = LocalConfiguration.current.screenWidthDp >= 600
+    val railWidth = 80.dp
+
+    // B1/B2：真库替换假数据。音频权限按系统版本选，33+ 顺带要通知权限（不然媒体通知不显示）。
+    val context = LocalContext.current
+    val audioPermission = remember {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            Manifest.permission.READ_MEDIA_AUDIO
+        } else {
+            Manifest.permission.READ_EXTERNAL_STORAGE
+        }
+    }
+    val requestedPermissions = remember {
+        buildList {
+            add(audioPermission)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }.toTypedArray()
+    }
+    var granted by remember {
+        mutableStateOf(
+            context.checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED,
+        )
+    }
+    val launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { result ->
+        granted = result[audioPermission] == true ||
+            context.checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED
+    }
+
+    var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var folders by remember { mutableStateOf<List<MusicFolder>>(emptyList()) }
+    var scanning by remember { mutableStateOf(false) }
+    var scanTick by remember { mutableIntStateOf(0) }
+    // 曲库就绪后触发一轮封面/歌词联网匹配（冷启动回填 + 扫描完成后各一次）
+    var metaMatchTick by remember { mutableIntStateOf(0) }
+    // 倍速与睡眠定时的档位表：设置页点一下切一档，不弹二级面板
+    val speedLevels = remember { listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f) }
+    var speedIndex by remember { mutableIntStateOf(1) }
+    val sleepLevels = remember { listOf(0, 15, 30, 60) }
+    var sleepIndex by remember { mutableIntStateOf(0) }
+    var sleepMinutes by remember { mutableIntStateOf(0) }
+
+    // 设置与音效：断点续播、均衡器开关都落在这里
+    val settings = remember { SettingsStore(context) }
+    val eq = remember { PresetEq() }
+    val accounts = remember { AccountStore(context) }
+    val scriptStore = remember { ScriptStore(context).also { it.ensureBuiltins() } }
+    val lxStore = remember { LxSourceStore(context) }
+
+    // 收藏读写：SettingsStore 落盘，这里加个计数触发重组
+    var favoriteTick by remember { mutableStateOf(0) }
+    val favoriteTracks = remember(tracks, favoriteTick) {
+        val ids = settings.favorites()
+        tracks.filter { it.id in ids }
+    }
+    LaunchedEffect(Unit) {
+        if (settings.eqEnabled) eq.setEnabled(context, true)
+        // 冷启动把响度/环绕声也摆回去，别只在设置页点一次才生效
+        eq.setLoudness(settings.loudnessMb)
+        eq.setVirtualizer(settings.virtualizerOn)
+        // 账号 Cookie 注入给在线搜索层：没登录时这里就是 null，行为与以前一致
+        OnlineSearch.cookieProvider = { source -> accounts.cookie(source) }
+        // 脚本源：每次搜索现取启用的脚本，导入/停用后不用重启
+        OnlineSearch.scriptProvider = { scriptStore.enabled() }
+        // 洛雪源兜底：内置五源拿不到直链时，交给已安装的社区源再试
+        Resolve.lxProvider = { song -> lxStore.resolve(song) }
+    }
+    DisposableEffect(eq) {
+        onDispose { eq.release() }
+    }
+
+    // 播放：UI 只连服务里的 MediaSession，切后台/锁屏不断声
+    // 封面缓存：尽早初始化（建磁盘缓存目录 + 首次超额清理），别等第一张封面才建
+    remember(context) {
+        RemoteArtCache.init(context)
+        AlbumArtCache.init(context)
+        // 「我的歌单」台账：账号同步 / 导入都写这里，早点把文件位置定下来
+        MyPlaylistStore.init(context)
+        true
+    }
+
+    val player = remember(context) { PlaybackController(context) }
+
+    // 最近在听：曲目一换就记一条历史，计数触发首页重组
+    var recentsTick by remember { mutableStateOf(0) }
+    LaunchedEffect(player.current?.id) {
+        val id = player.current?.id ?: return@LaunchedEffect
+        settings.recordRecent(id)
+        recentsTick++
+    }
+
+    // 主题取色入口：图片选色 / 系统壁纸取色。来源切换由设置页循环切档完成。
+    val pickImageColor = rememberImageColorPicker()
+    val pickWallpaperColor = rememberWallpaperColorPicker()
+
+    // 跟随封面：当前曲目一换就异步取封面主色，写进 ThemePrefs 触发换主题（带插值渐变）。
+    val themeSource by derivedStateOf { ThemePrefs.sourceValue }
+    LaunchedEffect(player.current?.id, themeSource) {
+        if (themeSource != 1) return@LaunchedEffect // 1 = 跟随封面
+        val track = player.current ?: return@LaunchedEffect
+        val argb = coverSeedFor(context, track.albumId, track.path, track.coverUrl)
+        if (argb != null) ThemePrefs.setCoverSeed(argb)
+    }
+    val recentTracks = remember(tracks, recentsTick) {
+        settings.recents().mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+    }
+    DisposableEffect(player) {
+        player.connect()
+        onDispose { player.release() }
+    }
+    // 播放中每 500ms 回填进度；进度每 2 秒落一次盘，暂停/切歌时再补一次
+    LaunchedEffect(player.isPlaying) {
+        var tick = 0
+        while (player.isPlaying) {
+            player.syncProgress()
+            if (tick % 4 == 0) {
+                player.current?.let { settings.saveProgress(it.id, player.positionMs) }
+            }
+            tick++
+            kotlinx.coroutines.delay(500)
+        }
+        player.current?.let { settings.saveProgress(it.id, player.positionMs) }
+    }
+
+    // 歌词：只在播放页加载，切换曲目时重新读同名 .lrc
+    var lyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+
+    // 副标题跟着真实库走：曲目数、专辑数、目录数
+    val subtitles = remember(tracks, folders) {
+        listOf(
+            "共 ${tracks.size} 首 · 本地 ${tracks.map { it.album }.distinct().size} 张专辑",
+            "已扫描 ${folders.size} 个目录",
+            "本地曲库 · ${tracks.size} 首 · ${tracks.map { it.album }.distinct().size} 张专辑",
+        )
+    }
+
+    LaunchedEffect(granted, scanTick) {
+        if (!granted) return@LaunchedEffect
+        // 先拿上次的结果垫上，别让大曲库用户等几秒白屏
+        if (tracks.isEmpty()) {
+            val cached = MediaStoreScanner.loadCache(context)
+            if (cached.isNotEmpty()) {
+                tracks = cached + UnlockRepository.listUnlocked(context)
+                folders = MediaStoreScanner.foldersOf(cached)
+            }
+        }
+        scanning = true
+        val scanned = MediaStoreScanner.scan(context)
+        val unlockedTracks = UnlockRepository.listUnlocked(context)
+        tracks = scanned + unlockedTracks
+        folders = MediaStoreScanner.foldersOf(scanned)
+        MediaStoreScanner.saveCache(context, scanned)
+        scanning = false
+        metaMatchTick++
+    }
+
+    // ---- 本地曲目联网元数据匹配（封面 + 歌词）----
+    // 匹配结果只改展示字段，通过这个函数把最新 Track 同步到曲库列表、播放队列和当前播放页。
+    fun applyMeta(updated: com.re.music.data.Track) {
+        tracks = tracks.map { if (it.id == updated.id) updated else it }
+        player.applyTrackMeta(updated)
+        val route = pushRoute
+        if (route is PushRoute.TrackPage && route.track.id == updated.id) {
+            pushRoute = route.copy(track = updated)
+        }
+    }
+    fun merged(track: com.re.music.data.Track, m: LocalMatcher.Match): com.re.music.data.Track = track.copy(
+        onlineId = m.onlineId,
+        onlineSource = m.onlineSource,
+        onlineExtra = m.onlineExtra,
+        matchedCoverUrl = m.coverUrl,
+        metaMatched = true,
+    )
+
+    // 每次扫描/冷启动走一轮：先同步回填已缓存的匹配（读盘、无网络），再后台限流补未匹配的。
+    LaunchedEffect(metaMatchTick) {
+        if (tracks.isEmpty()) return@LaunchedEffect
+        // 1) 已落盘的匹配直接回填，封面/歌词立即可用
+        tracks.filter { it.onlineId.isBlank() }.forEach { t ->
+            val cached = LocalMatcher.cached(context, t)
+            if (cached != null) applyMeta(merged(t, cached))
+        }
+        // 2) 未匹配的后台串行补齐：限总量 + 间隔，避免冷启动对整库狂发请求
+        withContext(Dispatchers.IO) {
+            var done = 0
+            for (t in tracks.filter { it.onlineId.isBlank() && !it.metaMatched }) {
+                if (!isActive || done >= 40) break
+                val m = LocalMatcher.match(context, t)
+                if (m != null) {
+                    withContext(Dispatchers.Main) { applyMeta(merged(t, m)) }
+                    done++
+                }
+                yield()
+                kotlinx.coroutines.delay(150)
+            }
+            // 批量匹配结束：把 debounce 挂着的匹配结果立即落盘，再回写曲库缓存
+            LocalMatcher.flush(context)
+            val local = tracks.filter { it.uri.startsWith("content://media") }
+            if (local.isNotEmpty()) MediaStoreScanner.saveCache(context, local)
+        }
+    }
+
+    // 下完一首就重扫一次，新文件才会出现在曲库里
+    LaunchedEffect(DownloadManager.completedCount) {
+        if (DownloadManager.completedCount > 0) scanTick++
+    }
+
+    // 睡眠定时：改一次就重置倒计时，到点只暂停不切播放态
+    LaunchedEffect(sleepMinutes) {
+        if (sleepMinutes > 0) {
+            delay(sleepMinutes * 60_000L)
+            player.pause()
+            sleepMinutes = 0
+            sleepIndex = 0
+        }
+    }
+
+    // 首次进入就弹授权，别让用户面对一个空页面不知道点哪
+    LaunchedEffect(Unit) {
+        if (!granted) {
+            launcher.launch(requestedPermissions)
+        }
+    }
+
+    // 扫描出曲目后，把上次播放的位置摆回来（不自动播，避免一开 App 就外放）。
+    // key 必须是「曲库是否就绪」而不是整个 tracks：元数据匹配回填会不停换掉列表引用，
+    // 用 tracks 当 key 会导致后台每次回填都重跑一次 restore → setMediaItems + prepare，
+    // 正在播的歌被反复重置成「已暂停、回到上次进度」，也就是"一开播就自动暂停"。
+    var restoredOnce by remember { mutableStateOf(false) }
+    LaunchedEffect(tracks.isNotEmpty()) {
+        if (restoredOnce || tracks.isEmpty()) return@LaunchedEffect
+        restoredOnce = true
+        val savedId = settings.lastTrackId
+        if (savedId > 0L) {
+            val index = tracks.indexOfFirst { it.id == savedId }
+            if (index >= 0) {
+                player.restore(tracks, index, settings.lastPositionMs)
+            }
+        }
+    }
+
+    // 播放页显示的曲目变了就换歌词：
+    // 在线曲目走源接口；本地曲目先读同名 .lrc，没有则用联网匹配到的歌词（缓存优先、在线兜底）。
+    // key 用曲目 id（不是整个 pushRoute）：匹配回填会重建 pushRoute，但同一首不该重复取词
+    val lyricTrackId = (pushRoute as? PushRoute.TrackPage)?.track?.id ?: -1L
+    LaunchedEffect(lyricTrackId, metaMatchTick) {
+        val route = pushRoute
+        lyrics = if (route is PushRoute.TrackPage) {
+            // 用曲库里的最新副本：匹配回填后 onlineId/封面可能刚写入，route.track 还是旧的
+            val track = tracks.firstOrNull { it.id == route.track.id } ?: route.track
+            if (track.onlineId.isNotBlank()) {
+                runCatching {
+                    OnlineSearch.lyrics(
+                        OnlineSong(
+                            source = runCatching { Source.valueOf(track.onlineSource) }.getOrDefault(Source.NETEASE),
+                            id = track.onlineId,
+                            title = track.title,
+                            artist = track.artist,
+                            album = track.album,
+                            durationMs = track.durationMs,
+                            extra = track.onlineExtra,
+                        ),
+                    )
+                }.getOrDefault(emptyList())
+            } else {
+                val localLrc = LyricsLoader.load(context, track.path)
+                if (localLrc.isNotEmpty()) {
+                    localLrc
+                } else {
+                    // 本地无同名 .lrc：读联网歌词缓存；没有则现匹配现取（匹配器内部已限流/落盘）
+                    val cached = LocalMatcher.cachedLyrics(context, track)
+                    if (cached.isNotEmpty()) {
+                        cached
+                    } else {
+                        val match = LocalMatcher.match(context, track)
+                        if (match != null) applyMeta(merged(track, match))
+                        LocalMatcher.lyrics(context, track, match)
+                    }
+                }
+            }
+        } else {
+            emptyList()
+        }
+    }
+
+    // 设置页要显示版本号，直接从安装包读，避免两处手写不一致
+    val versionName = remember {
+        runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "unknown"
+    }
+
+    // 顶栏自己持有大标题，所以内容从大标题区下方开始
+    val pagePadding = PaddingValues(
+        start = if (isWide) railWidth + 8.dp else 0.dp,
+        top = statusTop + TopBarMetrics.collapsedHeight + TopBarMetrics.largeTitleArea + 8.dp,
+        bottom = if (isWide) {
+            navBottom + 8.dp + MiniPlayerHeight + 12.dp
+        } else {
+            navBottom + 8.dp + GlassBarMetrics.height + 8.dp + MiniPlayerHeight + 12.dp
+        },
+    )
+
+    Scaffold(
+        containerColor = Color.Transparent,
+        contentWindowInsets = WindowInsets(0),
+    ) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(colors.background),
+        ) {
+            // 下层内容：push 时轻微缩小并加圆角，模仿系统「上一层压下去」的层次
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val p = pushProgress.value
+                        val s = 1f - 0.06f * p
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(RoundedCornerShape(Radii.lg * pushProgress.value)),
+            ) {
+                if (isWide) {
+                    NavigationRail {
+                        items.forEachIndexed { index, item ->
+                            NavigationRailItem(
+                                selected = selected == index,
+                                onClick = {
+                                    if (index != selected) {
+                                        selected = index
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(index, animationSpec = pageSpring)
+                                        }
+                                    }
+                                },
+                                icon = item.icon,
+                                label = item.label,
+                            )
+                        }
+                    }
+                }
+
+                Box(Modifier.weight(1f).fillMaxHeight()) {
+                    HorizontalPager(
+                        state = pagerState,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+                        beyondViewportPageCount = 2,
+                        pageSpacing = 0.dp,
+                    ) { page ->
+                        when (page) {
+                            0 -> LibraryPage(
+                                tracks = tracks,
+                                listState = listStates[0],
+                                contentPadding = pagePadding,
+                                collapse = collapse.value,
+                                isScanning = scanning,
+                                onRequestPermission = { launcher.launch(requestedPermissions) },
+                                onOpenSearch = {
+                                    openPush(PushRoute.Search)
+                                },
+                                onOpenAllSongs = {
+                                    openPush(PushRoute.AllSongs)
+                                },
+                                // v0.15.47：原来的「文件夹」入口点了没反应 —— 它只改了
+                                // selected（底部导航高亮），没切 pager，画面根本没动。现在换成
+                                // 「我的歌单」并走 push，不再经手 tab 索引。
+                                onOpenMyPlaylists = { openPush(PushRoute.MyPlaylists) },
+                                myPlaylistCount = MyPlaylistStore.all().size,
+                                onOpenDiscover = {
+                                    openPush(PushRoute.Discover)
+                                },
+                                onOpenFavorites = {
+                                    openPush(PushRoute.Favorites)
+                                },
+                                onOpenPlaylist = { source, id ->
+                                    openPush(PushRoute.OnlinePlaylist(source, id))
+                                },
+                                onPlayTracks = { list, index ->
+                                    player.playAll(list, index)
+                                    openPush(PushRoute.TrackPage(list[index]))
+                                },
+                                recent = recentTracks,
+                                onTrackLongPress = {
+                                    sheetTrack = it
+                                    sheetVisible = true
+                                },
+                                onTrackOpen = {
+                                    val index = tracks.indexOf(it)
+                                    player.playAll(tracks, if (index >= 0) index else 0)
+                                    openPush(PushRoute.TrackPage(it))
+                                },
+                            )
+                            1 -> FoldersPage(
+                                folders = folders,
+                                listState = listStates[1],
+                                contentPadding = pagePadding,
+                                onOpen = { folder ->
+                                    openPush(PushRoute.FolderPage(folder))
+                                },
+                            )
+                            else -> SettingsPage(
+                                listState = listStates[2],
+                                contentPadding = pagePadding,
+                                trackCount = tracks.size,
+                                albumCount = tracks.map { it.album }.distinct().size,
+                                folderCount = folders.size,
+                                versionName = versionName,
+                                eqEnabled = eq.enabled,
+                                onRescan = { scanTick++ },
+                                onToggleEq = {
+                                    val next = !settings.eqEnabled
+                                    settings.eqEnabled = next
+                                    eq.setEnabled(context, next)
+                                },
+                                loudnessMb = eq.loudnessMb,
+                                virtualizerOn = eq.virtualizerEnabled,
+                                onCycleLoudness = {
+                                    // 0 → +3dB → +6dB → +9dB → 0
+                                    val next = when (settings.loudnessMb) {
+                                        0 -> 300
+                                        300 -> 600
+                                        600 -> 900
+                                        else -> 0
+                                    }
+                                    settings.loudnessMb = next
+                                    eq.setLoudness(next)
+                                },
+                                onToggleVirtualizer = {
+                                    val next = !settings.virtualizerOn
+                                    settings.virtualizerOn = next
+                                    eq.setVirtualizer(next)
+                                },
+                                onOpenUnlock = {
+                                    openPush(PushRoute.Unlock)
+                                },
+                                onOpenAccounts = {
+                                    openPush(PushRoute.Accounts)
+                                },
+                                onOpenPlugins = {
+                                    openPush(PushRoute.Plugins)
+                                },
+                                onOpenPlaylists = {
+                                    openPush(PushRoute.Playlists)
+                                },
+                                onOpenDownloads = {
+                                    openPush(PushRoute.Downloads)
+                                },
+                                onOpenCharts = {
+                                    openPush(PushRoute.Charts)
+                                },
+                                onOpenDiscover = {
+                                    openPush(PushRoute.Discover)
+                                },
+                                onOpenSources = {
+                                    openPush(PushRoute.Sources)
+                                },
+                                personalizeSummary = "${ThemePrefs.modeLabel()} · ${
+                                    if (ThemePrefs.sourceValue == 4) "#" + String.format(
+                                        "%06X",
+                                        ThemePrefs.customSeedValue and 0xFFFFFF
+                                    ) else ThemePrefs.presetLabel()
+                                }",
+                                onOpenPersonalize = { openPush(PushRoute.Personalize) },
+                                onPickImage = pickImageColor,
+                                onPickWallpaper = pickWallpaperColor,
+                                speedLabel = formatSpeed(speedIndex),
+                                onCycleSpeed = {
+                                    speedIndex = (speedIndex + 1) % speedLevels.size
+                                    player.setSpeed(speedLevels[speedIndex])
+                                },
+                                sleepLabel = if (sleepMinutes == 0) "关闭" else "$sleepMinutes 分钟",
+                                onCycleSleep = {
+                                    sleepIndex = (sleepIndex + 1) % sleepLevels.size
+                                    sleepMinutes = sleepLevels[sleepIndex]
+                                },
+                            )
+                        }
+                    }
+
+                    GlassTopBar(
+                        title = items[selected].label,
+                        subtitle = subtitles[selected],
+                        collapse = { collapse.value },
+                        bandAlpha = { bandRamp.value },
+                        backdrop = backdrop,
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        actions = {
+                            // 曲库页的搜索条会折叠成这个图标：展开时图标透明且不可点，
+                            // 上滑 28dp 内跟着大标题一起淡入；其它 Tab 常驻
+                            IconButton(
+                                onClick = {
+                                    openPush(PushRoute.Search)
+                                },
+                                enabled = selected != 0 || collapse.value > 0.35f,
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = if (selected == 0) {
+                                        ((collapse.value - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                                    } else 1f
+                                },
+                            ) {
+                                Icon(
+                                    imageVector = MiuixIcons.Search,
+                                    contentDescription = "搜索",
+                                    modifier = Modifier.size(24.dp),
+                                    tint = MiuixTheme.colorScheme.onBackground,
+                                )
+                            }
+                        },
+                    )
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp),
+                    ) {
+                        MiniPlayer(
+                            track = player.current ?: tracks.firstOrNull() ?: SampleLibrary.nowPlaying,
+                            isPlaying = player.isPlaying,
+                            progress = if (player.durationMs > 0) {
+                                (player.positionMs.toFloat() / player.durationMs.toFloat())
+                                    .coerceIn(0f, 1f)
+                            } else {
+                                0f
+                            },
+                            onTogglePlay = { player.togglePlay() },
+                            onPrevious = { player.previous() },
+                            onNext = { player.next() },
+                            favorite = player.current?.let { it.id > 0L && settings.isFavorite(it.id) } ?: false,
+                            onToggleFavorite = {
+                                player.current?.let {
+                                    if (it.id > 0L) {
+                                        settings.toggleFavorite(it.id)
+                                        favoriteTick++
+                                    }
+                                }
+                            },
+                            onOpen = {
+                                val playing = player.current
+                                if (playing != null) {
+                                    openPush(PushRoute.TrackPage(playing))
+                                }
+                            },
+                            backdrop = backdrop,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        if (!isWide) {
+                            GlassNavBar(
+                                items = items,
+                                selectedIndex = selected,
+                                onSelect = { index ->
+                                    if (index != selected) {
+                                        selected = index
+                                        scope.launch {
+                                            pagerState.animateScrollToPage(index, animationSpec = pageSpring)
+                                        }
+                                    }
+                                },
+                                backdrop = backdrop,
+                            )
+                            Spacer(Modifier.height(navBottom + 8.dp))
+                        } else {
+                            Spacer(Modifier.height(navBottom + 8.dp))
+                        }
+                    }
+                }
+            }
+
+            // push 遮罩：下层压暗，压到 0.28 灰度；跟手/提交时随卡片推开程度一起淡出
+            if (pushRoute != null) {
+                val scrimProgress = when {
+                    gestureCommitting -> (1f - gestureCommit).coerceIn(0f, 1f)
+                    gestureProgress >= 0f -> 1f - backSpread(gestureProgress)
+                    else -> pushProgress.value
+                }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.28f * scrimProgress)),
+                )
+            }
+
+            // push 页本体：顶层从右侧滑入；返回时底层先放好目标页，避免中途露出曲库
+            val pushLayers = listOfNotNull(underRoute, pushRoute)
+            pushLayers.forEachIndexed { index, route ->
+                val isTop = index == pushLayers.lastIndex
+                val pageModifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        if (isTop) {
+                            Modifier
+                                .graphicsLayer {
+                                    val w = size.width
+                                    val h = size.height
+                                    val sign = if (gestureEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
+                                    when {
+                                        // ---- 松手提交：滑行到站 ----
+                                        // scale 随进度继续缩，位移先接续松手位置、再 t² 加速滑出，
+                                        // 淡出只占最后 35%，所以“缩小 + 滑出”全程可见。
+                                        gestureCommitting -> {
+                                            val t = gestureCommit.coerceIn(0f, 1f)
+                                            // remain = 页面“剩余度”，松手值 → 0；FastOutExtraSlowIn 让它
+                                            // 快启动、极慢收尾，缩小迅速到底、滑出慢慢“到站”。
+                                            val remain = commitStartRemain * (1f - FastOutExtraSlowIn.transform(t))
+                                            val base = BACK_MIN_SCALE + (1f - BACK_MIN_SCALE) * remain
+                                            val settleShrink = 1f - 0.08f * (1f - remain)
+                                            val s = snapScaleToPixel(base * settleShrink, w)
+                                            scaleX = s
+                                            scaleY = s
+                                            // 位移接续松手位置（remain=commitStartRemain 时与跟手完全一致），
+                                            // 再叠加 t² 二次加速滑出
+                                            val followPx = sign * (1f - remain) * w * BACK_FOLLOW_WIDTH_RATIO
+                                            val slide = sign * t * t * w * BACK_SLIDE_WIDTH_RATIO
+                                            translationX = snapTranslationToPixel(followPx + slide, s, w)
+                                            // 垂直偏移随提交线性归零，避免松手瞬间卡片往中间“弹”一下
+                                            translationY = backVerticalShift(
+                                                rawDelta = gestureTouchY - gestureStartY,
+                                                height = h,
+                                                scale = s,
+                                                marginPx = BACK_EDGE_MARGIN.toPx(),
+                                            ) * (1f - t)
+                                            alpha = ((1f - t) / 0.35f).coerceIn(0f, 1f)
+                                        }
+                                        // ---- 跟手：拉多少走多少（spread 0→1 线性映射到缩放与推开量）----
+                                        gestureProgress >= 0f -> {
+                                            val spread = backSpread(gestureProgress)
+                                            val s = snapScaleToPixel(
+                                                1f - (1f - BACK_MIN_SCALE) * spread,
+                                                w,
+                                            )
+                                            scaleX = s
+                                            scaleY = s
+                                            translationX = snapTranslationToPixel(
+                                                sign * spread * w * BACK_FOLLOW_WIDTH_RATIO,
+                                                s,
+                                                w,
+                                            )
+                                            translationY = backVerticalShift(
+                                                rawDelta = gestureTouchY - gestureStartY,
+                                                height = h,
+                                                scale = s,
+                                                marginPx = BACK_EDGE_MARGIN.toPx(),
+                                            )
+                                            // 跟手期间恒不透明：上一版尾段淡出会在卡片还没滑出去时就变透明，看着像闪
+                                            alpha = 1f
+                                        }
+                                        // ---- 静止 / 程序化进出 ----
+                                        else -> {
+                                            translationX = w * (1f - pushProgress.value)
+                                            scaleX = 1f
+                                            scaleY = 1f
+                                            translationY = 0f
+                                            alpha = 1f
+                                        }
+                                    }
+                                }
+                                .clip(RoundedCornerShape(Radii.lg))
+                        } else Modifier
+                    )
+
+                when (route) {
+                    is PushRoute.TrackPage -> TrackDetailPage(
+                        track = route.track,
+                        isPlaying = player.isPlaying,
+                        positionMs = player.positionMs,
+                        durationMs = player.durationMs,
+                        hasNext = player.hasNext,
+                        hasPrevious = player.hasPrevious,
+                        lyrics = lyrics,
+                        queue = player.queue.ifEmpty { tracks },
+                        currentIndex = if (player.queue.isEmpty()) {
+                            tracks.indexOfFirst { it.id == route.track.id }.let { if (it < 0) 0 else it }
+                        } else {
+                            player.currentIndex
+                        },
+                        eqEnabled = eq.enabled,
+                        favorite = route.track.id > 0L && settings.isFavorite(route.track.id),
+                        shuffle = player.shuffle,
+                        repeatMode = player.repeatMode,
+                        onToggleShuffle = { player.toggleShuffle() },
+                        onCycleRepeat = { player.cycleRepeat() },
+                        sourceLabel = if (route.track.id > 0L) "来自 曲库" else "来自 在线",
+                        speedLabel = formatSpeed(speedIndex),
+                        sleepLabel = if (sleepMinutes == 0) "定时" else "$sleepMinutes 分钟",
+                        onCycleSpeed = {
+                            speedIndex = (speedIndex + 1) % speedLevels.size
+                            player.setSpeed(speedLevels[speedIndex])
+                        },
+                        onCycleSleep = {
+                            sleepIndex = (sleepIndex + 1) % sleepLevels.size
+                            sleepMinutes = sleepLevels[sleepIndex]
+                        },
+                        onToggleFavorite = {
+                            settings.toggleFavorite(route.track.id)
+                            favoriteTick++
+                        },
+                        onMore = {
+                            sheetTrack = route.track
+                            sheetVisible = true
+                        },
+                        onTogglePlay = { player.togglePlay() },
+                        onNext = { player.next() },
+                        onPrevious = { player.previous() },
+                        onSeek = { ms -> player.seekTo(ms) },
+                        onQueueTrackClick = { item ->
+                            val queue = player.queue.ifEmpty { tracks }
+                            val index = queue.indexOfFirst { it.id == item.id }
+                            if (index >= 0) player.jumpTo(index)
+                            openPush(PushRoute.TrackPage(item))
+                        },
+                        onOpenQueue = {
+                            openPush(PushRoute.Queue)
+                        },
+                        onOpenEq = {
+                            // 老版进音效面板时 initState 就 loadEq；这里确保效果链已就绪并拉到真实频段。
+                            if (!eq.enabled) {
+                                eq.setEnabled(context, true)
+                                settings.eqEnabled = true
+                            } else {
+                                eq.refreshBands()
+                            }
+                            openPush(PushRoute.Eq)
+                        },
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Accounts -> AccountsPage(
+                        accountStore = accounts,
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Favorites -> FavoritesPage(
+                        tracks = favoriteTracks,
+                        onBack = { closePush() },
+                        onOpen = { track ->
+                            val index = tracks.indexOfFirst { it.id == track.id }
+                            player.playAll(tracks, if (index >= 0) index else 0)
+                            openPush(PushRoute.TrackPage(track))
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Queue -> QueuePage(
+                        queue = player.queue,
+                        currentIndex = player.currentIndex,
+                        onBack = { closePush() },
+                        onJump = { player.jumpTo(it) },
+                        onRemove = { player.removeAt(it) },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Eq -> EqPage(
+                        eq = eq,
+                        player = player,
+                        onBack = { closePush() },
+                        onApplyPreset = { preset ->
+                            eq.applySoundPreset(preset)
+                            settings.eqEnabled = true
+                            settings.loudnessMb = (preset.loudness * 100).toInt()
+                            settings.virtualizerOn = preset.virtualizer > 0
+                        },
+                        onLoudness = { mb ->
+                            settings.loudnessMb = mb
+                            eq.setLoudness(mb)
+                        },
+                        onBandDb = { index, db -> eq.setBandDb(index, db) },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Personalize -> PersonalizePage(
+                        onBack = { closePush() },
+                        onPickImage = pickImageColor,
+                        onPickWallpaper = pickWallpaperColor,
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Plugins -> PluginsPage(
+                        store = scriptStore,
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Downloads -> DownloadsPage(
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Charts -> ChartsPage(
+                        onBack = { closePush() },
+                        onPlayTrack = { song ->
+                            scope.launch {
+                                val url = runCatching { Resolve.url(song) }.getOrNull()
+                                if (!url.isNullOrBlank()) {
+                                    val track = onlineTrack(song, url)
+                                    player.playAll(listOf(track), 0)
+                                    openPush(PushRoute.TrackPage(track))
+                                }
+                            }
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Discover -> DiscoverPage(
+                        onBack = { closePush() },
+                        onOpenAccounts = {
+                            openPush(PushRoute.Accounts)
+                        },
+                        onPlayTrack = { song ->
+                            scope.launch {
+                                val url = runCatching { Resolve.url(song) }.getOrNull()
+                                if (!url.isNullOrBlank()) {
+                                    val track = onlineTrack(song, url)
+                                    player.playAll(listOf(track), 0)
+                                    openPush(PushRoute.TrackPage(track))
+                                }
+                            }
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.OnlinePlaylist -> OnlinePlaylistPage(
+                        source = route.source,
+                        id = route.id,
+                        onBack = { closePush() },
+                        onPlay = { song ->
+                            scope.launch {
+                                val url = runCatching { Resolve.url(song) }.getOrNull()
+                                if (!url.isNullOrBlank()) {
+                                    val track = onlineTrack(song, url)
+                                    player.playAll(listOf(track), 0)
+                                    openPush(PushRoute.TrackPage(track))
+                                }
+                            }
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.AllSongs -> AllSongsPage(
+                        tracks = tracks,
+                        onBack = { closePush() },
+                        onPlay = { list, index ->
+                            player.playAll(list, index)
+                            openPush(PushRoute.TrackPage(list[index]))
+                        },
+                        onLongPress = {
+                            sheetTrack = it
+                            sheetVisible = true
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Sources -> SourcesPage(
+                        store = lxStore,
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.MyPlaylists -> MyPlaylistsPage(
+                        onBack = { closePush() },
+                        onOpen = { source, id -> openPush(PushRoute.OnlinePlaylist(source, id)) },
+                        onOpenAccounts = { openPush(PushRoute.Accounts) },
+                        onOpenDiscover = { openPush(PushRoute.Discover) },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Playlists -> PlaylistsPage(                        onBack = { closePush() },
+                        onPlayTrack = { song ->
+                            scope.launch {
+                                val url = runCatching { Resolve.url(song) }.getOrNull()
+                                if (url.isNullOrBlank()) {
+                                    // 解析失败留在歌单页，不跳走
+                                    return@launch
+                                }
+                                val track = onlineTrack(song, url)
+                                player.playAll(listOf(track), 0)
+                                openPush(PushRoute.TrackPage(track))
+                            }
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Unlock -> UnlockScreen(
+                        onBack = { closePush() },
+                        onUnlocked = { newTracks ->
+                            // 解锁产物直接进当前曲库队列，选完就能播
+                            val existing = tracks.map { it.id }.toSet()
+                            tracks = tracks + newTracks.filter { it.id !in existing }
+                            pushVisible = false
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Search -> SearchScreen(
+                        localTracks = tracks,
+                        onBack = { closePush() },
+                        onPlayLocal = { track ->
+                            val index = tracks.indexOfFirst { it.id == track.id }
+                            player.playAll(tracks, if (index >= 0) index else 0)
+                            openPush(PushRoute.TrackPage(track))
+                        },
+                        onPlayOnline = { song, url ->
+                            val track = onlineTrack(song, url)
+                            // 在线单曲独立成队：本地曲库不掺进在线队列，避免下一首跳回本地
+                            player.playAll(listOf(track), 0)
+                            openPush(PushRoute.TrackPage(track))
+                        },
+                        onDownload = { song ->
+                            scope.launch {
+                                val url = runCatching { Resolve.url(song) }.getOrNull()
+                                if (url.isNullOrBlank()) {
+                                    // 解不出直链就不建任务，避免出现"永远排队"的假任务
+                                } else {
+                                    DownloadManager.enqueue(
+                                        context = context,
+                                        url = url,
+                                        title = song.title,
+                                        artist = song.artist,
+                                        source = song.source.label,
+                                    )
+                                }
+                            }
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.FolderPage -> {
+                        val folderTracks = tracks.filter {
+                            it.path.substringBeforeLast('/') == route.folder.path
+                        }
+                        FolderTracksPage(
+                            folderName = route.folder.path.substringAfterLast('/')
+                                .ifBlank { route.folder.path },
+                            folderPath = route.folder.path,
+                            tracks = folderTracks,
+                            onBack = { closePush() },
+                            onTrackOpen = { track ->
+                                val index = folderTracks.indexOf(track)
+                                player.playAll(folderTracks, if (index >= 0) index else 0)
+                                openPush(PushRoute.TrackPage(track))
+                            },
+                            onTrackLongPress = {
+                                sheetTrack = it
+                                sheetVisible = true
+                            },
+                            modifier = pageModifier,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 曲目操作表：Miuix 的 Overlay 组件，挂在 Scaffold 的弹层容器里。
+        // 内容常驻、只切 show —— 收起时组合不被销毁，退场动画才能播完。
+        OverlayBottomSheet(
+            show = sheetVisible,
+            onDismissRequest = { sheetVisible = false },
+        ) {
+            sheetTrack?.let { current ->
+                TrackActionSheet(
+                    track = current,
+                    onDismiss = { sheetVisible = false },
+                    onPlay = {
+                        val index = tracks.indexOf(current)
+                        player.playAll(tracks, if (index >= 0) index else 0)
+                        sheetVisible = false
+                    },
+                    favorite = settings.isFavorite(current.id),
+                    onToggleFavorite = {
+                        settings.toggleFavorite(current.id)
+                        favoriteTick++
+                    },
+                    // v0.15.48：下面两项以前只关菜单、什么都不做
+                    onPlayNext = { player.playNext(current) },
+                    onDownload = if (current.id < 0L && current.uri.startsWith("http")) {
+                        {
+                            DownloadManager.enqueue(
+                                context = context,
+                                url = current.uri,
+                                title = current.title,
+                                artist = current.artist,
+                                source = current.onlineSource.ifBlank { "在线" },
+                            )
+                        }
+                    } else {
+                        null
+                    },
+                )
+            }
+        }
+    }
+}
+
+/** 在线搜索结果 → 可播 Track。id 用「源 + 源内 id」派生并取负，和本地/解锁的 id 都错开。 */
+/** 倍速标签统一成 1 位小数 + ×（0.75 这种两小时的保留两位）。 */
+private fun formatSpeed(index: Int): String {
+    val value = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)[index]
+    val text = if (value == 0.75f || value == 1.25f) "%.2f".format(value) else "%.1f".format(value)
+    return text + "×"
+}
+
+private fun onlineTrack(song: OnlineSong, url: String): Track = Track(
+    id = -(kotlin.math.abs((song.source.name + song.id).hashCode().toLong()) + 1L),
+    title = song.title,
+    artist = song.artist,
+    album = song.album.ifBlank { "在线" },
+    durationMs = song.durationMs,
+    format = "在线 · ${song.source.label}",
+    albumId = 0L,
+    uri = url,
+    path = "",
+    coverUrl = song.coverUrl,
+    onlineId = song.id,
+    onlineSource = song.source.name,
+    onlineExtra = song.extra,
+)
+
+
+
+
+

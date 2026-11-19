@@ -1,0 +1,415 @@
+package com.re.music.play
+
+import android.content.ComponentName
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
+import androidx.media3.common.PlaybackParameters
+import androidx.media3.common.Player
+import androidx.media3.session.MediaController
+import androidx.media3.session.SessionToken
+import com.re.music.data.Track
+import java.util.concurrent.Executor
+
+/**
+ * UI 侧遥控器：连 [PlaybackService] 里的 MediaSession，把播放状态翻成 Compose State。
+ *
+ * 只做客户端，不带播放器本体 —— 这样锁屏、通知栏、切后台和 UI 看的是同一个播放器。
+ */
+class PlaybackController(private val context: Context) {
+
+    private var controller: MediaController? = null
+    private val tracksById = HashMap<String, Track>()
+
+    /**
+     * 连接还没建立就收到播放/恢复请求，先存下来，连上后按原意图补做。
+     * 必须区分「用户点播放」与「冷启动恢复」：前者要 play()，后者只 prepare()，
+     * 否则冷启动时扫描出曲目早于控制器连接完成，就会误把恢复当成用户点播而自动外放。
+     */
+    private data class PendingAction(
+        val tracks: List<Track>,
+        val index: Int,
+        val positionMs: Long = 0L,
+        val autoPlay: Boolean = true,
+    )
+    private var pending: PendingAction? = null
+
+    var connected by mutableStateOf(false)
+        private set
+
+    /** 音调，1.0 为原调；0.5..2.0。与倍速一起写进 PlaybackParameters。 */
+    var pitch by mutableStateOf(1.0f)
+        private set
+
+    /** 淡入淡出开关：播放淡入、暂停淡出。 */
+    var fadeEnabled by mutableStateOf(false)
+        private set
+
+    /** 淡入淡出时长（毫秒），四档 100/200/400/800。 */
+    var fadeDurationMs by mutableStateOf(200)
+        private set
+
+    /** 播放器音量基准（0..1），淡入淡出围绕它渐变。 */
+    private var playerVolume = 1f
+    private val fadeHandler = Handler(Looper.getMainLooper())
+    private var fadeRunnable: Runnable? = null
+
+    var isPlaying by mutableStateOf(false)
+        private set
+
+    var current by mutableStateOf<Track?>(null)
+        private set
+
+    var positionMs by mutableStateOf(0L)
+        private set
+
+    var durationMs by mutableStateOf(0L)
+        private set
+
+    var hasNext by mutableStateOf(false)
+        private set
+
+    var hasPrevious by mutableStateOf(false)
+        private set
+
+    /** 当前队列（整张列表即队列），队列页与播放页的"接下来播放"都读它。 */
+    var queue by mutableStateOf<List<Track>>(emptyList())
+        private set
+
+    var currentIndex by mutableStateOf(0)
+        private set
+
+    /** 随机播放开关（与循环互斥：开随机就把循环关掉，和播放引擎一致）。 */
+    var shuffle by mutableStateOf(false)
+        private set
+
+    /** 0 = 关，1 = 列表循环，2 = 单曲循环。 */
+    var repeatMode by mutableStateOf(0)
+        private set
+
+    private val mainExecutor = Executor { runnable -> Handler(Looper.getMainLooper()).post(runnable) }
+
+    private val listener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlayingNow: Boolean) {
+            isPlaying = isPlayingNow
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            durationMs = controller?.duration?.coerceAtLeast(0L) ?: 0L
+            refreshBorders()
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            current = mediaItem?.mediaId?.let { tracksById[it] }
+            currentIndex = controller?.currentMediaItemIndex ?: 0
+            positionMs = 0
+            durationMs = controller?.duration?.coerceAtLeast(0L) ?: 0L
+            refreshBorders()
+        }
+
+        override fun onPositionDiscontinuity(
+            oldPosition: Player.PositionInfo,
+            newPosition: Player.PositionInfo,
+            reason: Int,
+        ) {
+            refreshBorders()
+        }
+    }
+
+    fun connect() {
+        if (controller != null) return
+        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
+        val future = MediaController.Builder(context, token).buildAsync()
+        future.addListener(
+            {
+                val connectedController = runCatching { future.get() }.getOrNull() ?: return@addListener
+                controller = connectedController
+                connectedController.addListener(listener)
+                connected = true
+                isPlaying = connectedController.isPlaying
+                durationMs = connectedController.duration.coerceAtLeast(0L)
+                current = connectedController.currentMediaItem?.mediaId?.let { tracksById[it] }
+                refreshBorders()
+                connectedController.playbackParameters = PlaybackParameters(speed, pitch)
+                shuffle = connectedController.shuffleModeEnabled
+                repeatMode = connectedController.repeatMode
+                pending?.let { p ->
+                    pending = null
+                    // 按原始意图补做：恢复只 prepare 不播，用户点播才 play()
+                    if (p.autoPlay) playAll(p.tracks, p.index)
+                    else restore(p.tracks, p.index, p.positionMs)
+                }
+            },
+            mainExecutor,
+        )
+    }
+
+    /** 以整张列表为队列并从 [index] 起播，之前的曲目也能靠上一首回去。 */
+    fun playAll(tracks: List<Track>, index: Int) {
+        if (tracks.isEmpty()) return
+        tracksById.clear()
+        tracks.forEach { tracksById[it.id.toString()] = it }
+
+        val active = controller
+        if (active == null) {
+            pending = PendingAction(tracks, index)
+            connect()
+            return
+        }
+
+        val items = tracks.map(::mediaItemOf)
+        active.setMediaItems(items, index.coerceIn(0, items.lastIndex), 0L)
+        active.prepare()
+        active.play()
+        // 新队列会重置倍速与音调，这里补回来，保证"设置一次全程有效"
+        active.playbackParameters = PlaybackParameters(speed, pitch)
+        queue = tracks
+        currentIndex = index.coerceIn(0, items.lastIndex)
+    }
+
+    /** 播放倍速，跨曲目保持。 */
+    var speed: Float = 1.0f
+        private set
+
+    fun setSpeed(value: Float) {
+        speed = value
+        // setPlaybackSpeed 会把 pitch 重置成 1，所以倍速与音调必须一起写。
+        controller?.playbackParameters = PlaybackParameters(speed, pitch)
+    }
+
+    /**
+     * 用联网匹配得到的元数据刷新某首曲目的显示字段（封面 URL / 在线 id）。
+     * 只替换 Track 副本，不碰 MediaItem、不 seek、不改变播放态——纯展示层更新。
+     */
+    fun applyTrackMeta(updated: Track) {
+        tracksById[updated.id.toString()] = updated
+        if (current?.id == updated.id) current = updated
+        val idx = queue.indexOfFirst { it.id == updated.id }
+        if (idx >= 0) queue = queue.toMutableList().also { it[idx] = updated }
+    }
+
+    /** 音调 0.5..2.0，1.0 还原；保留当前倍速。 */
+    fun updatePitch(value: Float) {
+        pitch = value.coerceIn(0.5f, 2.0f)
+        controller?.playbackParameters = PlaybackParameters(speed, pitch)
+    }
+
+    fun updateFadeEnabled(on: Boolean) {
+        fadeEnabled = on
+        if (!on) {
+            cancelFade()
+            playerVolume = 1f
+            controller?.setVolume(1f)
+        }
+    }
+
+    fun setFadeDuration(ms: Int) {
+        fadeDurationMs = ms.coerceIn(100, 800)
+    }
+
+    private fun cancelFade() {
+        fadeRunnable?.let { fadeHandler.removeCallbacks(it) }
+        fadeRunnable = null
+    }
+
+    /**
+     * 把播放器音量在 [durationMs] 内线性拉到 [target]，[onEnd] 在到位后执行。
+     * 淡出到 0 后才真正 pause，避免先停声再渐弱。
+     */
+    private fun fadeTo(target: Float, durationMs: Int, onEnd: (() -> Unit)? = null) {
+        cancelFade()
+        val start = playerVolume
+        if (!fadeEnabled || durationMs <= 0 || kotlin.math.abs(start - target) < 0.001f) {
+            playerVolume = target
+            controller?.setVolume(target)
+            onEnd?.invoke()
+            return
+        }
+        val startTime = System.currentTimeMillis()
+        val step = object : Runnable {
+            override fun run() {
+                val elapsed = System.currentTimeMillis() - startTime
+                val frac = (elapsed.toFloat() / durationMs).coerceIn(0f, 1f)
+                playerVolume = start + (target - start) * frac
+                controller?.setVolume(playerVolume)
+                if (frac < 1f) {
+                    fadeHandler.postDelayed(this, 16L)
+                } else {
+                    fadeRunnable = null
+                    onEnd?.invoke()
+                }
+            }
+        }
+        fadeRunnable = step
+        fadeHandler.post(step)
+    }
+
+    /** 队列页点某一首：直接跳过去，不重建队列。 */
+    fun jumpTo(index: Int) {
+        val active = controller ?: return
+        if (index !in queue.indices) return
+        active.seekTo(index, 0L)
+        currentIndex = index
+    }
+
+    /** 队列页移除一首；移除的是当前这首时，播放器会自己落到下一首。 */
+    fun removeAt(index: Int) {
+        val active = controller ?: return
+        if (index !in queue.indices) return
+        active.removeMediaItem(index)
+        queue = queue.filterIndexed { i, _ -> i != index }
+    }
+
+    fun togglePlay() {
+        val active = controller ?: return
+        if (active.isPlaying) {
+            if (fadeEnabled) fadeTo(0f, fadeDurationMs) { active.pause() }
+            else active.pause()
+        } else {
+            active.play()
+            if (fadeEnabled) {
+                playerVolume = 0f
+                active.setVolume(0f)
+                fadeTo(1f, fadeDurationMs)
+            } else {
+                playerVolume = 1f
+                active.setVolume(1f)
+            }
+        }
+    }
+
+    /** 睡眠定时到点用这个停，不用切播放态（避免"定时到了又自己播起来"）。 */
+    fun pause() {
+        controller?.pause()
+    }
+
+    /** 随机 / 循环互斥：开随机就把循环关掉，和老版播放器的口径一致。 */
+    fun toggleShuffle() {
+        val next = !shuffle
+        shuffle = next
+        if (next) repeatMode = Player.REPEAT_MODE_OFF
+        controller?.let {
+            it.shuffleModeEnabled = next
+            if (next) it.repeatMode = Player.REPEAT_MODE_OFF
+        }
+    }
+
+    /** 关 → 列表循环 → 单曲循环 → 关。 */
+    fun cycleRepeat() {
+        val next = when (repeatMode) {
+            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+            else -> Player.REPEAT_MODE_OFF
+        }
+        repeatMode = next
+        if (next != Player.REPEAT_MODE_OFF) {
+            shuffle = false
+            controller?.shuffleModeEnabled = false
+        }
+        controller?.repeatMode = next
+    }
+
+    /** 冷启动恢复上次进度：只准备不自动播，避免一进 App 就外放。 */
+    fun restore(tracks: List<Track>, index: Int, positionMs: Long) {
+        if (tracks.isEmpty()) return
+        // 已经在播或队列已就位时绝不重建：setMediaItems + prepare 会把 playWhenReady 打回 false，
+        // 表现就是"正听着突然自己暂停"。恢复只在"还没内容"的冷启动场景做一次。
+        if (queue.isNotEmpty()) return
+        if (controller?.playWhenReady == true) return
+        tracksById.clear()
+        tracks.forEach { tracksById[it.id.toString()] = it }
+        val active = controller ?: run {
+            // 冷启动恢复：明确标记不自动播，并带上原进度
+            pending = PendingAction(tracks, index, positionMs, autoPlay = false)
+            connect()
+            return
+        }
+        val items = tracks.map(::mediaItemOf)
+        val safeIndex = index.coerceIn(0, items.lastIndex)
+        active.setMediaItems(items, safeIndex, positionMs.coerceAtLeast(0L))
+        active.prepare()
+        current = tracks[safeIndex]
+        queue = tracks
+        currentIndex = safeIndex
+        this.positionMs = positionMs.coerceAtLeast(0L)
+        refreshBorders()
+    }
+
+    fun next() {
+        controller?.takeIf { it.hasNextMediaItem() }?.seekToNextMediaItem()
+    }
+
+    /**
+     * 插到当前曲目后面播放（长按菜单 → 「下一首播放」，v0.15.48）。
+     *
+     * 之前这一项只关菜单、什么都不做。这里同时改两处：ExoPlayer 的媒体项队列
+     * （插在当前 index + 1）和 UI 侧的 [queue] 列表 —— 后者是队列页/播放页读的整张列表，
+     * 不同步的话界面上的"接下来播放"就少一首。
+     *
+     * 还没建立队列（没播过任何歌）时没有"下一首"可言，直接当一首开播。
+     */
+    fun playNext(track: Track) {
+        val active = controller
+        if (active == null || active.mediaItemCount == 0) {
+            playAll(listOf(track), 0)
+            return
+        }
+        tracksById[track.id.toString()] = track
+        val itemAt = (active.currentMediaItemIndex + 1).coerceIn(0, active.mediaItemCount)
+        active.addMediaItem(itemAt, mediaItemOf(track))
+
+        val listAt = (currentIndex + 1).coerceIn(0, queue.size)
+        queue = queue.toMutableList().also { it.add(listAt, track) }
+        refreshBorders()
+    }
+
+    fun previous() {
+        controller?.takeIf { it.hasPreviousMediaItem() }?.seekToPreviousMediaItem()
+    }
+
+    fun seekTo(ms: Long) {
+        controller?.seekTo(ms)
+        positionMs = ms
+    }
+
+    /** UI 每 500ms 回填一次进度。 */
+    fun syncProgress() {
+        positionMs = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        if (durationMs <= 0L) {
+            durationMs = controller?.duration?.coerceAtLeast(0L) ?: 0L
+        }
+    }
+
+    fun release() {
+        cancelFade()
+        controller?.removeListener(listener)
+        controller?.release()
+        controller = null
+        connected = false
+    }
+
+    private fun refreshBorders() {
+        hasNext = controller?.hasNextMediaItem() ?: false
+        hasPrevious = controller?.hasPreviousMediaItem() ?: false
+    }
+
+    private fun mediaItemOf(track: Track): MediaItem =
+        MediaItem.Builder()
+            .setMediaId(track.id.toString())
+            .setUri(track.uri)
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(track.title)
+                    .setArtist(track.artist)
+                    .setAlbumTitle(track.album)
+                    // 通知栏/锁屏封面：不带这个字段，media3 就画一块白底
+                    .setArtworkUri(NotificationArtwork.uriOf(track))
+                    .build(),
+            )
+            .build()
+}

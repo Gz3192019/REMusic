@@ -1,0 +1,1231 @@
+package com.re.music.feature.library
+
+import android.os.Build
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.scrollBy
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.re.music.data.LyricLine
+import kotlinx.coroutines.flow.filter
+import kotlin.math.abs
+import com.re.music.data.Track
+import com.re.music.ui.design.Insets
+import com.re.music.ui.design.PlayerGlyphs
+import com.re.music.ui.shell.rememberAlbumArt
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.extended.ExpandMore
+import top.yukonga.miuix.kmp.icon.extended.Favorites
+import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
+import top.yukonga.miuix.kmp.icon.extended.More
+import top.yukonga.miuix.kmp.icon.extended.NotesFill
+import top.yukonga.miuix.kmp.icon.extended.Pause
+import top.yukonga.miuix.kmp.icon.extended.Play
+import top.yukonga.miuix.kmp.icon.extended.Playlist
+import top.yukonga.miuix.kmp.icon.extended.Timer
+import top.yukonga.miuix.kmp.icon.extended.Tune
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+
+/**
+ * 播放页（v0.15.16 按老版 Flutter REmusic 的 player_page 结构重做，再按 Miuix 打磨）。
+ *
+ * 老版结构原样保留：
+ * 背景洗色 → 顶栏（收起 / 正在播放·专辑 / 更多 + 音效）→ 两页指示（封面 | 歌词）→
+ * 封面页（大封面 + 标题/歌手 + 更多、进度条与时间、五键控制）→ 底部（心形、播放队列、
+ * 倍速、定时、看歌词）。
+ * 打磨点是数值和交互：封面带主色光晕、两页横滑、进度条是粗胶囊可点可拖、
+ * 随机/循环两颗自绘图标与播放引擎联动。
+ */
+@Composable
+fun TrackDetailPage(
+    track: Track,
+    isPlaying: Boolean,
+    positionMs: Long,
+    durationMs: Long,
+    hasNext: Boolean,
+    hasPrevious: Boolean,
+    lyrics: List<LyricLine> = emptyList(),
+    queue: List<Track> = emptyList(),
+    currentIndex: Int = 0,
+    eqEnabled: Boolean = false,
+    favorite: Boolean = false,
+    shuffle: Boolean = false,
+    /** 0 = 关，1 = 列表循环，2 = 单曲循环。 */
+    repeatMode: Int = 0,
+    sourceLabel: String = "本地音乐",
+    speedLabel: String = "1.0x",
+    sleepLabel: String = "定时",
+    onToggleFavorite: () -> Unit = {},
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onQueueTrackClick: (Track) -> Unit = {},
+    onOpenQueue: () -> Unit = {},
+    onOpenEq: () -> Unit = {},
+    onToggleShuffle: () -> Unit = {},
+    onCycleRepeat: () -> Unit = {},
+    onCycleSpeed: () -> Unit = {},
+    onCycleSleep: () -> Unit = {},
+    onMore: () -> Unit = {},
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val duration = if (durationMs > 0) durationMs else track.durationMs
+    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+    val pagerState = rememberPagerState { 3 }
+    val scope = rememberCoroutineScope()
+
+    // 顶栏下拉收起（老版行为）：跟手位移 + 松手回弹，超过 14% 屏高就 pop
+    val dismissAnim = remember { Animatable(0f) }
+    var dismissDrag by remember { mutableFloatStateOf(0f) }
+    var dismissing by remember { mutableStateOf(false) }
+    var stageHeight by remember { mutableFloatStateOf(1f) }
+    val shownDismiss = if (dismissing) dismissAnim.value else dismissDrag
+    val dismissT = (shownDismiss / (stageHeight * 0.42f)).coerceIn(0f, 1f)
+
+    Box(
+        modifier
+            .fillMaxSize()
+            .onSizeChanged { stageHeight = it.height.toFloat() }
+            .graphicsLayer {
+                translationY = shownDismiss
+                val scale = 1f - dismissT * 0.055f
+                scaleX = scale
+                scaleY = scale
+                alpha = 1f - dismissT * 0.32f
+            }
+            .background(colors.background),
+    ) {
+        // 洗色背景：封面放大模糊成一片色，再压一层由透明到背景色的遮罩
+        if (art != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Image(
+                bitmap = art,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .blur(80.dp),
+                alpha = 0.5f,
+            )
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to Color.Transparent,
+                        0.42f to colors.background.copy(alpha = 0.6f),
+                        0.9f to colors.background,
+                    ),
+                ),
+        )
+
+        Column(Modifier.fillMaxSize()) {
+            // 顶栏：收起 / 正在播放·专辑 / 更多 + 音效
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .height(52.dp)
+                    .padding(horizontal = 4.dp)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures(
+                            onDragEnd = {
+                                dismissing = true
+                                if (dismissDrag > stageHeight * 0.14f) {
+                                    scope.launch {
+                                        dismissAnim.snapTo(dismissDrag)
+                                        dismissAnim.animateTo(
+                                            targetValue = stageHeight,
+                                            animationSpec = tween(220, easing = FastOutSlowInEasing),
+                                        )
+                                        dismissDrag = 0f
+                                        dismissing = false
+                                        onBack()
+                                    }
+                                } else {
+                                    scope.launch {
+                                        dismissAnim.snapTo(dismissDrag)
+                                        dismissAnim.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = spring(
+                                                dampingRatio = 0.85f,
+                                                stiffness = Spring.StiffnessMediumLow,
+                                            ),
+                                        )
+                                        dismissDrag = 0f
+                                        dismissing = false
+                                    }
+                                }
+                            },
+                            onDragCancel = {
+                                dismissing = true
+                                scope.launch {
+                                    dismissAnim.snapTo(dismissDrag)
+                                    dismissAnim.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
+                                    )
+                                    dismissDrag = 0f
+                                    dismissing = false
+                                }
+                            },
+                        ) { change, dragAmount ->
+                            // 只接「往下拉」，往上不抢列表手势
+                            if (dismissDrag > 0f || dragAmount > 0f) {
+                                change.consume()
+                                dismissDrag = (dismissDrag + dragAmount).coerceAtLeast(0f)
+                            }
+                        }
+                    },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                RoundIconButton(onClick = onBack) {
+                    Icon(
+                        imageVector = MiuixIcons.ExpandMore,
+                        contentDescription = "收起",
+                        modifier = Modifier.size(26.dp),
+                    )
+                }
+                Column(
+                    Modifier.weight(1f),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "正在播放",
+                        fontSize = 10.5.sp,
+                        color = colors.onBackgroundVariant.copy(alpha = 0.8f),
+                        letterSpacing = 1.4.sp,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (track.album.isBlank()) sourceLabel else track.album,
+                        fontSize = 12.5.sp,
+                        color = colors.onBackgroundVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                    RoundIconButton(onClick = onMore) {
+                    Icon(
+                        imageVector = PlayerGlyphs.MoreHoriz,
+                        contentDescription = "更多",
+                        modifier = Modifier.size(22.dp),
+                        tint = colors.onBackground,
+                    )
+                }
+                RoundIconButton(onClick = onOpenEq) {
+                    Icon(
+                        imageVector = PlayerGlyphs.Tune,
+                        contentDescription = "音效",
+                        modifier = Modifier.size(22.dp),
+                        tint = colors.onBackground,
+                    )
+                }
+            }
+
+            // 三页指示：封面 | 歌词 | 歌曲信息，宽度和颜色都带弹性动画（照老版 AnimatedContainer + spring）
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .height(22.dp),
+                horizontalArrangement = Arrangement.Center,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(pagerState.pageCount) { index ->
+                    val active = pagerState.currentPage == index
+                    val width by animateDpAsState(
+                        targetValue = if (active) 20.dp else 7.dp,
+                        animationSpec = spring(
+                            dampingRatio = Spring.DampingRatioNoBouncy,
+                            stiffness = Spring.StiffnessMediumLow,
+                        ),
+                        label = "dotWidth",
+                    )
+                    val tint by animateColorAsState(
+                        targetValue = if (active) {
+                            colors.primary
+                        } else {
+                            colors.onBackgroundVariant.copy(alpha = 0.38f)
+                        },
+                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                        label = "dotColor",
+                    )
+                    Box(
+                        Modifier
+                            .padding(horizontal = 4.dp)
+                            .size(width = width, height = 4.dp)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(tint)
+                            .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
+                    )
+                }
+            }
+
+            HorizontalPager(
+                state = pagerState,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f),
+            ) { page ->
+                when (page) {
+                    0 -> {
+                        // 封面这页上下滑动换歌（照老版：跟手位移 → 推出去 / 拉回来两段动画）
+                        val swipeAnim = remember { Animatable(0f) }
+                        var swipeDrag by remember { mutableFloatStateOf(0f) }
+                        var swiping by remember { mutableStateOf(false) }
+                        val shownSwipe = if (swiping) swipeAnim.value else swipeDrag
+
+                        Box(
+                            Modifier
+                                .fillMaxSize()
+                                .pointerInput(hasNext, hasPrevious) {
+                                    val h = size.height.toFloat()
+                                    detectVerticalDragGestures(
+                                        onDragEnd = {
+                                            swiping = true
+                                            scope.launch {
+                                                if (swipeDrag < -h * 0.14f && hasNext) {
+                                                    swipeAnim.snapTo(swipeDrag)
+                                                    swipeAnim.animateTo(-h, tween(150, easing = FastOutLinearInEasing))
+                                                    onNext()
+                                                    swipeAnim.snapTo(h)
+                                                    swipeAnim.animateTo(0f, tween(200, easing = LinearOutSlowInEasing))
+                                                } else if (swipeDrag > h * 0.14f && hasPrevious) {
+                                                    swipeAnim.snapTo(swipeDrag)
+                                                    swipeAnim.animateTo(h, tween(150, easing = FastOutLinearInEasing))
+                                                    onPrevious()
+                                                    swipeAnim.snapTo(-h)
+                                                    swipeAnim.animateTo(0f, tween(200, easing = LinearOutSlowInEasing))
+                                                } else {
+                                                    swipeAnim.snapTo(swipeDrag)
+                                                    swipeAnim.animateTo(
+                                                        targetValue = 0f,
+                                                        animationSpec = spring(
+                                                            dampingRatio = 0.8f,
+                                                            stiffness = Spring.StiffnessMediumLow,
+                                                        ),
+                                                    )
+                                                }
+                                                swipeDrag = 0f
+                                                swiping = false
+                                            }
+                                        },
+                                        onDragCancel = {
+                                            swiping = true
+                                            scope.launch {
+                                                swipeAnim.snapTo(swipeDrag)
+                                                swipeAnim.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                                )
+                                                swipeDrag = 0f
+                                                swiping = false
+                                            }
+                                        },
+                                    ) { change, dragAmount ->
+                                        change.consume()
+                                        swipeDrag = (swipeDrag + dragAmount).coerceIn(-h, h)
+                                    }
+                                }
+                                .graphicsLayer { translationY = shownSwipe },
+                        ) {
+                            CoverFace(
+                                track = track,
+                                art = art,
+                                positionMs = positionMs,
+                                durationMs = duration,
+                                isPlaying = isPlaying,
+                                hasNext = hasNext,
+                                hasPrevious = hasPrevious,
+                                shuffle = shuffle,
+                                repeatMode = repeatMode,
+                                onTogglePlay = onTogglePlay,
+                                onNext = onNext,
+                                onPrevious = onPrevious,
+                                onSeek = onSeek,
+                                onMore = onMore,
+                                onToggleShuffle = onToggleShuffle,
+                                onCycleRepeat = onCycleRepeat,
+                            )
+                        }
+                    }
+
+                    1 -> LyricsPanel(
+                        lyrics = lyrics,
+                        positionMs = positionMs,
+                        onSeek = onSeek,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(horizontal = Insets.page)
+                            .padding(top = 8.dp),
+                    )
+
+                    else -> TrackInfoPage(
+                        track = track,
+                        sourceLabel = sourceLabel,
+                        durationMs = duration,
+                        art = art,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+
+            // 底栏：心形 / 播放队列 / 倍速 / 定时 / 看歌词
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page)
+                    .padding(top = 4.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        // 非收藏态不给底色：之前那层 surface 80% 在深色底上就是一圈灰影
+                        .background(
+                            if (favorite) colors.primary.copy(alpha = 0.14f) else Color.Transparent,
+                        )
+                        .clickable { onToggleFavorite() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (favorite) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
+                        contentDescription = if (favorite) "取消收藏" else "收藏",
+                        modifier = Modifier.size(20.dp),
+                        tint = if (favorite) colors.primary else colors.onBackgroundVariant,
+                    )
+                }
+
+                PillTool(
+                    text = "播放队列",
+                    icon = MiuixIcons.Playlist,
+                    onClick = onOpenQueue,
+                )
+                PillTool(text = speedLabel, icon = null, onClick = onCycleSpeed)
+                PillTool(text = sleepLabel, icon = MiuixIcons.Timer, onClick = onCycleSleep)
+
+                RoundIconButton(
+                    onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
+                ) {
+                    Icon(
+                        imageVector = MiuixIcons.NotesFill,
+                        contentDescription = "看歌词",
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.onBackgroundVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** 封面那一页：大封面 + 标题/歌手 + 更多 + 进度 + 五键控制。 */
+@Composable
+private fun CoverFace(
+    track: Track,
+    art: androidx.compose.ui.graphics.ImageBitmap?,
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    hasNext: Boolean,
+    hasPrevious: Boolean,
+    shuffle: Boolean,
+    repeatMode: Int,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onMore: () -> Unit,
+    onToggleShuffle: () -> Unit,
+    onCycleRepeat: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+
+    BoxWithConstraints(
+        Modifier
+            .fillMaxSize()
+            .padding(horizontal = Insets.page),
+    ) {
+        // 封面取宽高里更小的那一档，小屏也不会把控件挤出屏幕
+        val side = minOf(maxWidth * 0.9f, maxHeight * 0.56f, 340.dp)
+
+        Column(
+            Modifier
+                .fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Spacer(Modifier.weight(1f))
+            Box(
+                Modifier
+                    .size(side)
+                    .aspectRatio(1f)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(colors.surface),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (art != null) {
+                    Image(
+                        bitmap = art,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = track.title.take(1),
+                        fontSize = 56.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.primary,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(26.dp))
+
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = track.title,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = track.artist.ifBlank { "未知艺术家" },
+                        fontSize = 13.sp,
+                        color = colors.onBackgroundVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                RoundIconButton(onClick = onMore) {
+                    Icon(PlayerGlyphs.MoreHoriz, contentDescription = "歌曲操作", modifier = Modifier.size(24.dp))
+                }
+            }
+
+            Spacer(Modifier.height(14.dp))
+
+            ScrubBar(
+                positionMs = positionMs,
+                durationMs = durationMs,
+                onSeek = onSeek,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            // 五键控制：随机 / 上一首 / 72dp 主键 / 下一首 / 循环
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onToggleShuffle() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = PlayerGlyphs.Shuffle,
+                        contentDescription = "随机播放",
+                        modifier = Modifier.size(22.dp),
+                        tint = if (shuffle) colors.primary else colors.onBackgroundVariant,
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = hasPrevious) { onPrevious() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = PlayerGlyphs.SkipPrevious,
+                        contentDescription = "上一首",
+                        modifier = Modifier.size(32.dp),
+                        tint = if (hasPrevious) colors.onBackground else colors.onBackgroundVariant,
+                    )
+                }
+                // 主键照老版 _PlayButton：72dp 主色圆 + 光晕 + 40dp 图标，按压缩到 0.92，
+                // 播放/暂停切换时图标做一次弹性缩放（AnimatedSwitcher + spring 的同一套手感）
+                val interaction = remember { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val pressScale by animateFloatAsState(
+                    targetValue = if (pressed) 0.92f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                        stiffness = Spring.StiffnessLow,
+                    ),
+                    label = "playPress",
+                )
+                Box(contentAlignment = Alignment.Center) {
+                    Box(
+                        Modifier
+                            .size(72.dp)
+                            .graphicsLayer {
+                                scaleX = pressScale
+                                scaleY = pressScale
+                            }
+                            .clip(CircleShape)
+                            .background(colors.primary)
+                            .clickable(
+                                interactionSource = interaction,
+                                indication = null,
+                            ) { onTogglePlay() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        AnimatedContent(
+                            targetState = isPlaying,
+                            transitionSpec = {
+                                (scaleIn(
+                                    initialScale = 0.6f,
+                                    animationSpec = spring(
+                                        dampingRatio = Spring.DampingRatioMediumBouncy,
+                                        stiffness = Spring.StiffnessLow,
+                                    ),
+                                ) + fadeIn()) togetherWith (scaleOut(targetScale = 0.6f) + fadeOut())
+                            },
+                            label = "playIcon",
+                        ) { playing ->
+                            Icon(
+                                imageVector = if (playing) PlayerGlyphs.Pause else PlayerGlyphs.Play,
+                                contentDescription = if (playing) "暂停" else "播放",
+                                modifier = Modifier.size(36.dp),
+                                tint = colors.background,
+                            )
+                        }
+                    }
+                }
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(enabled = hasNext) { onNext() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = PlayerGlyphs.SkipNext,
+                        contentDescription = "下一首",
+                        modifier = Modifier.size(32.dp),
+                        tint = if (hasNext) colors.onBackground else colors.onBackgroundVariant,
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onCycleRepeat() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (repeatMode == 2) PlayerGlyphs.RepeatOne else PlayerGlyphs.Repeat,
+                        contentDescription = "循环播放",
+                        modifier = Modifier.size(22.dp),
+                        tint = if (repeatMode != 0) colors.primary else colors.onBackgroundVariant,
+                    )
+                }
+            }
+
+            Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/** 随机图标：两条交叉线 + 右端箭头，主色高亮代表开启。 */
+
+@Composable
+private fun RoundIconButton(onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(CircleShape)
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content() }
+}
+
+@Composable
+private fun PillTool(
+    text: String,
+    icon: ImageVector?,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(50))
+            .background(colors.surface.copy(alpha = 0.85f))
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = colors.onBackgroundVariant,
+            )
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(text = text, fontSize = 11.5.sp, color = colors.onBackgroundVariant)
+    }
+}
+
+/** 8dp 粗胶囊进度条 + 18dp 圆头，点按能跳、拖动松手才 seek。 */
+@Composable
+private fun ScrubBar(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    var dragging by remember { mutableStateOf<Float?>(null) }
+    val base = if (durationMs > 0) (positionMs.toFloat() / durationMs) else 0f
+    val fraction = (dragging ?: base).coerceIn(0f, 1f)
+
+    Column(modifier) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(22.dp),
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            val trackWidth = maxWidth
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .clip(RoundedCornerShape(4.dp))
+                    .background(colors.onBackgroundVariant.copy(alpha = 0.22f))
+                    .pointerInput(durationMs) {
+                        detectTapGestures { offset ->
+                            if (durationMs > 0) {
+                                onSeek(((offset.x / size.width) * durationMs).toLong())
+                            }
+                        }
+                    }
+                    .pointerInput(durationMs) {
+                        detectDragGestures(
+                            onDragEnd = {
+                                dragging?.let { if (durationMs > 0) onSeek((it * durationMs).toLong()) }
+                                dragging = null
+                            },
+                            onDragCancel = { dragging = null },
+                        ) { change, _ ->
+                            dragging = (change.position.x / size.width).coerceIn(0f, 1f)
+                        }
+                    },
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction)
+                        .fillMaxHeight()
+                        .clip(RoundedCornerShape(4.dp))
+                        .background(colors.primary),
+                )
+            }
+            Box(
+                Modifier
+                    .offset(x = trackWidth * fraction - 9.dp)
+                    .size(18.dp)
+                    .clip(CircleShape)
+                    .background(colors.background)
+                    .border(1.dp, colors.onBackgroundVariant.copy(alpha = 0.35f), CircleShape),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(trackDuration((fraction * durationMs).toLong()), fontSize = 11.5.sp, color = colors.onBackgroundVariant)
+            Text(trackDuration(durationMs), fontSize = 11.5.sp, color = colors.onBackgroundVariant)
+        }
+    }
+}
+
+/**
+ * 歌词页。
+ *
+ * 交互（v0.15.41）：
+ * - 上下滑只是**翻看歌词**，不改进度；浏览时暂停自动跟随，不会一松手就被弹回当前句。
+ * - 想跳到某一句，就滑到它、再**点那一行**，进度直接跳过去。
+ * - 浏览期间右下给「回到当前」，点一下回到正在唱的那句。
+ *
+ * 排版：当前行最大（21sp），上下相邻依次缩小（17 / 15.5 / 14.5sp）并按距离淡出，
+ * 字号与透明度都用 [animateFloatAsState] 过渡，滚过一句是连续缩放而不是硬切。
+ */
+@Composable
+private fun LyricsPanel(
+    lyrics: List<LyricLine>,
+    positionMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val currentIndex = if (lyrics.isEmpty()) {
+        0
+    } else {
+        lyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+    }
+    val listState = rememberLazyListState()
+
+    // 手指是否按在歌词上（按住期间不自动跟随，否则列表会跟手指抢）
+    var fingerDown by remember { mutableStateOf(false) }
+    // 用户手动翻过歌词后进入浏览模式：不再自动跟随，等他点某一行或点「回到当前」
+    var browsing by remember { mutableStateOf(false) }
+    // 浏览时视口中线对准的行 = 放大的那一行
+    var focusIndex by remember { mutableIntStateOf(0) }
+    // 点「回到当前」/ 点某一行后，即使 currentIndex 没变也要重新对齐
+    var alignTick by remember { mutableIntStateOf(0) }
+
+    val latestLyrics by rememberUpdatedState(lyrics)
+    val latestSeek by rememberUpdatedState(onSeek)
+
+    val shownIndex = if (browsing) focusIndex.coerceIn(0, (lyrics.size - 1).coerceAtLeast(0)) else currentIndex
+
+    // 视口中线对应的歌词行
+    fun centeredIndex(): Int {
+        val info = listState.layoutInfo
+        val visible = info.visibleItemsInfo
+        if (visible.isEmpty()) return -1
+        val center = (info.viewportStartOffset + info.viewportEndOffset) / 2
+        return visible.minByOrNull { abs(it.offset + it.size / 2 - center) }?.index ?: -1
+    }
+
+    // 浏览时放大行跟着视口中线走（snapshotFlow 读 layoutInfo，列表滚一下就重发）
+    LaunchedEffect(listState, browsing) {
+        if (!browsing) return@LaunchedEffect
+        focusIndex = centeredIndex().coerceAtLeast(0)
+        snapshotFlow { centeredIndex() }
+            .filter { it >= 0 }
+            .collect { focusIndex = it }
+    }
+
+    // 换歌 / 歌词重载：退出浏览模式并归位，否则列表会停在上首歌的位置
+    LaunchedEffect(lyrics) {
+        browsing = false
+        fingerDown = false
+        alignTick++
+    }
+
+    /**
+     * 自动跟随（v0.15.42 换掉 animateScrollToItem）。
+     *
+     * 原写法是 `animateScrollToItem(index, scrollOffset = -target)`：负 offset 一越界就被
+     * clamp，而 animateScrollToItem 内部是带过冲的弹簧——所以每推进一句列表都先冲上去一截
+     * 再回弹，就是用户说的「有段往上的反弹」。
+     *
+     * 现在自己算「当前行中心 → 视口 34% 锚点」的像素差，逐帧 `scrollBy` 走一条
+     * FastOutSlowIn 曲线：缓动可控、不过冲，滚到边界就是停住，不会再弹。
+     */
+    LaunchedEffect(currentIndex, alignTick, fingerDown, browsing) {
+        if (latestLyrics.isEmpty() || fingerDown || browsing) return@LaunchedEffect
+
+        // 手写 tween：Animatable 的 block 不是 suspend 的，调不了 scrollBy
+        suspend fun slide(delta: Float) {
+            if (abs(delta) < 1.5f) return
+            val ms = (200 + abs(delta) * 0.8f).toInt().coerceIn(200, 520)
+            var applied = 0f
+            var start = 0L
+            while (true) {
+                val now = withFrameNanos { it }
+                if (start == 0L) start = now
+                val t = ((now - start) / (ms * 1_000_000f)).coerceIn(0f, 1f)
+                val target = delta * FastOutSlowInEasing.transform(t)
+                listState.scrollBy(target - applied)
+                applied = target
+                if (t >= 1f) break
+            }
+        }
+
+        fun anchor(): Pair<Float, Float>? {
+            val info = listState.layoutInfo
+            val vp = info.viewportEndOffset - info.viewportStartOffset
+            if (vp <= 0) return null
+            val line = info.viewportStartOffset + vp * 0.34f
+            val item = info.visibleItemsInfo.firstOrNull { it.index == currentIndex }
+            val center = if (item == null) -1f else item.offset + item.size / 2f
+            return line to center
+        }
+
+        val (line, center) = anchor() ?: return@LaunchedEffect
+        if (center < 0f) {
+            // 目标行不在可见区（首次进入 / 大跨度切歌）：先硬定位，等一帧再对齐
+            listState.scrollToItem(currentIndex)
+            withFrameNanos { }
+            val again = anchor() ?: return@LaunchedEffect
+            if (again.second >= 0f) slide(again.second - again.first)
+        } else {
+            slide(center - line)
+        }
+    }
+
+    // 手势观察：只看不消费，滚动仍由 LazyColumn 自己处理，所以是真正跟手的。
+    // 只用来判断“用户手动翻了歌词” → 退出自动跟随。
+    val dragThresholdPx = with(LocalDensity.current) { 18.dp.toPx() }
+    Box(modifier) {
+        if (lyrics.isEmpty()) {
+            Text(
+                text = "暂无歌词",
+                fontSize = 14.sp,
+                color = colors.onBackgroundVariant,
+                modifier = Modifier.align(Alignment.Center),
+            )
+        } else {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            var startX = 0f
+                            var startY = 0f
+                            var armed = false
+                            while (true) {
+                                val event = awaitPointerEvent(PointerEventPass.Final)
+                                val change = event.changes.firstOrNull() ?: continue
+                                when (event.type) {
+                                    PointerEventType.Press -> {
+                                        startX = change.position.x
+                                        startY = change.position.y
+                                        armed = false
+                                        fingerDown = true
+                                    }
+
+                                    PointerEventType.Move -> {
+                                        if (!armed) {
+                                            val dy = abs(change.position.y - startY)
+                                            val dx = abs(change.position.x - startX)
+                                            // 竖直位移占优才算“翻歌词”，横滑留给翻页
+                                            if (dy > dragThresholdPx && dy > dx * 1.2f) armed = true
+                                        }
+                                    }
+
+                                    else -> {
+                                        // Release / Cancel：真的翻过才进浏览模式，轻点不动就不管
+                                        if (armed && !browsing) browsing = true
+                                        armed = false
+                                        fingerDown = false
+                                    }
+                                }
+                            }
+                        }
+                    },
+            ) {
+                itemsIndexed(lyrics, key = { index, _ -> index }) { index, line ->
+                    // 放大的是“视线焦点”：正常跟随播放行，浏览歌词时跟视口中线
+                    val dist = abs(index - shownIndex)
+                    val active = dist == 0
+                    val isPlayingLine = index == currentIndex
+
+                    // 字号与透明度按距离分级，animateFloatAsState 让它连续过渡
+                    // v0.15.42 整体再放大一档：当前行 24sp，相邻 19/17sp，其余 15.5sp
+                    val targetSp = when (dist) {
+                        0 -> 24f
+                        1 -> 19f
+                        2 -> 17f
+                        else -> 15.5f
+                    }
+                    val fontSp by animateFloatAsState(targetSp, tween(240), label = "lyricFont")
+                    val targetAlpha = when (dist) {
+                        0 -> 1f
+                        1 -> 0.85f
+                        2 -> 0.6f
+                        else -> 0.38f
+                    }
+                    val textAlpha by animateFloatAsState(targetAlpha, tween(240), label = "lyricAlpha")
+                    val barHeight by animateDpAsState(
+                        when {
+                            isPlayingLine -> 30.dp
+                            active -> 18.dp
+                            else -> 0.dp
+                        },
+                        tween(240),
+                        label = "lyricBar",
+                    )
+
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            // 固定最小行高：短句和长句的高度差不要太大，滚动时不会一顿一顿
+                            .heightIn(min = 46.dp)
+                            .padding(vertical = 4.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (active) colors.onBackgroundVariant.copy(alpha = 0.08f)
+                                else Color.Transparent,
+                            )
+                            // 点这一行 = 进度跳到这里；顺带退出浏览模式，恢复自动跟随
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                            ) {
+                                browsing = false
+                                latestSeek(line.timeMs)
+                                alignTick++
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .width(3.dp)
+                                .height(barHeight)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    when {
+                                        isPlayingLine -> colors.primary
+                                        active -> colors.primary.copy(alpha = 0.35f)
+                                        else -> Color.Transparent
+                                    },
+                                ),
+                        )
+                        Text(
+                            text = line.text,
+                            fontSize = fontSp.sp,
+                            fontWeight = if (active || isPlayingLine) FontWeight.SemiBold else FontWeight.Normal,
+                            // 正在唱的那句始终是主色，浏览时也能一眼看到唱到哪了
+                            color = if (isPlayingLine) colors.primary else colors.onBackground.copy(alpha = textAlpha),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
+                            textAlign = TextAlign.Start,
+                        )
+                    }
+                }
+            }
+        }
+
+        // 浏览歌词时给一个回位入口，不然滑远了就不知道现在唱到哪
+        if (browsing) {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 26.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface.copy(alpha = 0.94f))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        browsing = false
+                        alignTick++
+                    }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                Text(text = "回到当前", fontSize = 12.sp, color = colors.primary)
+                Text(
+                    text = trackDuration(positionMs),
+                    fontSize = 12.sp,
+                    color = colors.onBackgroundVariant,
+                )
+            }
+        }
+
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(22.dp)
+                .background(Brush.verticalGradient(0f to Color.Transparent, 1f to colors.background)),
+        )
+    }
+}
+
+/** 第三页：歌曲信息（本地看文件与格式，在线看来源与 id）。 */
+@Composable
+private fun TrackInfoPage(
+    track: Track,
+    sourceLabel: String,
+    durationMs: Long,
+    art: androidx.compose.ui.graphics.ImageBitmap?,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val fileSize = remember(track.path) {
+        if (track.path.isBlank()) "" else {
+            runCatching {
+                val bytes = java.io.File(track.path).length()
+                if (bytes <= 0) "" else String.format("%.1f MB", bytes / 1024f / 1024f)
+            }.getOrDefault("")
+        }
+    }
+
+    Column(
+        modifier.padding(horizontal = Insets.page),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Box(
+            Modifier
+                .size(96.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(colors.surface),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (art != null) {
+                Image(bitmap = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+            } else {
+                Text(text = track.title.take(1), fontSize = 28.sp, fontWeight = FontWeight.Bold, color = colors.primary)
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = track.title,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = track.artist.ifBlank { "未知艺术家" },
+            fontSize = 12.sp,
+            color = colors.onBackgroundVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+
+        Spacer(Modifier.height(14.dp))
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(20.dp))
+                .background(colors.surface.copy(alpha = 0.75f))
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+        ) {
+            InfoRow("专辑", track.album.ifBlank { "—" })
+            InfoRow("来源", if (track.onlineSource.isNotBlank()) track.onlineSource else sourceLabel)
+            InfoRow("时长", trackDuration(durationMs))
+            InfoRow("格式", track.format.ifBlank { "—" }.uppercase())
+            if (fileSize.isNotBlank()) InfoRow("大小", fileSize)
+            if (track.onlineId.isNotBlank()) InfoRow("在线 id", track.onlineId)
+            if (track.path.isNotBlank()) InfoRow("路径", track.path, singleLine = false)
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(label: String, value: String, singleLine: Boolean = true) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, fontSize = 12.sp, color = colors.onBackgroundVariant, modifier = Modifier.width(64.dp))
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            color = colors.onBackground,
+            maxLines = if (singleLine) 1 else 3,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+private fun trackDuration(ms: Long): String {
+    val totalSec = (ms / 1000).coerceAtLeast(0)
+    val min = totalSec / 60
+    val sec = totalSec % 60
+    return "$min:${sec.toString().padStart(2, '0')}"
+}
+
+
+
+
+
+

@@ -1,0 +1,694 @@
+package com.re.music.feature.library
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.re.music.data.Track
+import com.re.music.data.online.PlaylistHub
+import com.re.music.data.online.Source
+import com.re.music.ui.design.Insets
+import com.re.music.ui.shell.rememberAlbumArt
+import com.re.music.ui.shell.rememberRemoteArt
+import kotlinx.coroutines.launch
+import kotlin.random.Random
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Favorites
+import top.yukonga.miuix.kmp.icon.extended.Music
+import top.yukonga.miuix.kmp.icon.extended.NotesFill
+import top.yukonga.miuix.kmp.icon.extended.Playlist
+import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.scrollEndHaptic
+
+/**
+ * 曲库首页（v0.15.11，仿参考稿 home 结构，顶栏/底栏仍用 Miuix 外壳）。
+ *
+ * 结构：折叠搜索条 → 猜你喜欢横向卡 → 发现入口（每日 30 首 / 全部歌曲 / 我喜欢 / 文件夹）。
+ * 全部歌曲与全部专辑都移进二级页（[AllSongsPage]），首页只留推荐与入口。
+ * 搜索条跟着大标题一起折：上滑 28dp 内高度与透明度收到 0，顶栏右侧搜索图标同时淡入。
+ */
+@Composable
+fun LibraryPage(
+    tracks: List<Track>,
+    listState: LazyListState,
+    contentPadding: PaddingValues,
+    collapse: Float = 0f,
+    isScanning: Boolean = false,
+    onRequestPermission: () -> Unit = {},
+    onTrackLongPress: (Track) -> Unit = {},
+    onTrackOpen: (Track) -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+    onOpenAllSongs: () -> Unit = {},
+    /** 「我的歌单」入口（v0.15.47）：账号同步 + 导入的歌单都收在这里。 */
+    onOpenMyPlaylists: () -> Unit = {},
+    /** 入口卡副标题用；0 表示还没有，文案改成提示去登录/导入。 */
+    myPlaylistCount: Int = 0,
+    onOpenDiscover: () -> Unit = {},
+    onOpenFavorites: () -> Unit = {},
+    onOpenPlaylist: (Source, String) -> Unit = { _, _ -> },
+    onPlayTracks: (List<Track>, Int) -> Unit = { _, _ -> },
+    recent: List<Track> = emptyList(),
+) {
+    if (tracks.isEmpty()) {
+        EmptyLibrary(isScanning = isScanning, onRequestPermission = onRequestPermission)
+        return
+    }
+
+    val colors = MiuixTheme.colorScheme
+
+    // 猜你喜欢：本次会话内固定的随机挑选，换个曲库就重挑。
+    // key 用 tracks.size 而不是 tracks：元数据回填会不停换掉列表引用，
+    // 用 tracks 当 key 等于每回填一首就白洗一遍整个曲库（几百首 × 几十次）。
+    val picks = remember(tracks.size) {
+        if (tracks.size <= 10) tracks else tracks.shuffled(Random(tracks.size.toLong())).take(10)
+    }
+    // 每日 30 首：按自然日换一批，同一天反复打开是同一组
+    val daily = remember(tracks.size) {
+        val daySeed = System.currentTimeMillis() / 86_400_000L
+        if (tracks.size <= 30) tracks else tracks.shuffled(Random(daySeed)).take(30)
+    }
+
+    // 网络歌单：三平台各取几条热门，拉不到就整块不显示（不摆空卡片）
+    var netLists by remember { mutableStateOf<List<PlaylistHub.ListRef>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        val merged = buildList {
+            listOf(Source.NETEASE, Source.QQ, Source.KUGOU).forEach { source ->
+                addAll(runCatching { PlaylistHub.recommend(source, 5) }.getOrDefault(emptyList()))
+            }
+        }
+        netLists = merged
+    }
+
+    LazyColumn(
+        state = listState,
+        contentPadding = contentPadding,
+        modifier = Modifier
+            .fillMaxSize()
+            .scrollEndHaptic(),
+    ) {
+        if (isScanning) {
+            item(key = "scan") {
+                Text(
+                    text = "正在扫描本地音乐…",
+                    fontSize = 12.sp,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),
+                )
+            }
+        }
+
+        item(key = "search") { CollapsingSearchBar(collapse = collapse, onClick = onOpenSearch) }
+
+        item(key = "picks-header") { SectionHeader("猜你喜欢", trailing = "换一批") }
+
+        item(key = "picks") {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = Insets.page),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                items(picks, key = { "pick-${it.id}" }) { track ->
+                    PickCard(
+                        track = track,
+                        onClick = {
+                            val index = picks.indexOf(track)
+                            onPlayTracks(picks, if (index >= 0) index else 0)
+                        },
+                        onLongPress = { onTrackLongPress(track) },
+                    )
+                }
+            }
+        }
+
+        if (netLists.isNotEmpty()) {
+            item(key = "net-header") {
+                SectionHeader("网络歌单", trailing = "更多", onTrailingClick = onOpenDiscover)
+            }
+            item(key = "net-lists") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = Insets.page),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(netLists, key = { "net-${it.source.name}-${it.id}" }) { ref ->
+                        PlaylistMiniCard(
+                            ref = ref,
+                            onClick = { onOpenPlaylist(ref.source, ref.id) },
+                        )
+                    }
+                }
+            }
+        }
+
+        item(key = "discover-header") { SectionHeader("发现") }
+
+        item(key = "entries") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EntryCard(
+                        title = "每日 30 首",
+                        subtitle = "今天为你挑了 ${daily.size} 首",
+                        icon = MiuixIcons.Playlist,
+                        modifier = Modifier.weight(1f),
+                        onClick = { onPlayTracks(daily, 0) },
+                    )
+                    EntryCard(
+                        title = "全部歌曲",
+                        subtitle = "${tracks.size} 首 · 可按专辑筛选",
+                        icon = MiuixIcons.Music,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenAllSongs,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EntryCard(
+                        title = "我喜欢的",
+                        subtitle = "收藏的曲目",
+                        icon = MiuixIcons.Favorites,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenFavorites,
+                    )
+                    EntryCard(
+                        title = "我的歌单",
+                        subtitle = if (myPlaylistCount > 0) {
+                            "$myPlaylistCount 个歌单"
+                        } else {
+                            "登录 / 导入后显示"
+                        },
+                        icon = MiuixIcons.NotesFill,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenMyPlaylists,
+                    )
+                }
+                Spacer(Modifier.height(16.dp))
+            }
+        }
+
+        // 最近在听：两列往下排，来自本地播放历史（只记本地曲目）
+        if (recent.isNotEmpty()) {
+            item(key = "recent-header") { SectionHeader("最近在听") }
+            items(recent.chunked(2), key = { row -> "recent-${row.first().id}" }) { row ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Insets.page)
+                        .padding(bottom = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    row.forEach { track ->
+                        val index = recent.indexOf(track)
+                        RecentCell(
+                            track = track,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onPlayTracks(recent, index) },
+                        )
+                    }
+                    if (row.size == 1) Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+/** 最近在听的小格子：方图 + 歌名 + 歌手，一行两个。 */
+@Composable
+private fun RecentCell(track: Track, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(colors.surface)
+            .clickable(onClick = onClick)
+            .padding(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(colors.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (art != null) {
+                Image(
+                    bitmap = art,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = track.title.take(1),
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primary,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = track.title,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = track.artist,
+                fontSize = 11.sp,
+                color = colors.onBackgroundVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+/** 折叠搜索条：高度与透明度跟着 collapse（0→1）收到 0，顶栏图标同一时间淡入。 */
+@Composable
+private fun CollapsingSearchBar(collapse: Float, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val alpha = (1f - collapse * 1.35f).coerceIn(0f, 1f)
+    val barHeight = (44f * (1f - collapse) + 0f).dp
+    if (barHeight <= 0.dp && alpha <= 0f) return
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Insets.page)
+            .padding(top = 4.dp)
+            .height(barHeight.coerceAtLeast(0.dp))
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.surface.copy(alpha = alpha))
+            .clickable(enabled = alpha > 0.2f, onClick = onClick),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = MiuixIcons.Search,
+                contentDescription = null,
+                modifier = Modifier.size(19.dp),
+                tint = colors.onBackgroundVariant.copy(alpha = alpha),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "搜索歌曲、歌手、专辑",
+                fontSize = 13.sp,
+                color = colors.onBackgroundVariant.copy(alpha = alpha),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PickCard(
+    track: Track,
+    onClick: () -> Unit,
+    onLongPress: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+    Column(
+        modifier = Modifier
+            .width(112.dp)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongPress()
+                },
+            ),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(colors.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (art != null) {
+                Image(
+                    bitmap = art,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = track.title.take(1),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primary,
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = track.title,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = track.artist,
+            fontSize = 11.5.sp,
+            color = colors.onBackgroundVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun EntryCard(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.surface)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(colors.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.primary,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                color = colors.onBackgroundVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlaylistMiniCard(ref: PlaylistHub.ListRef, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val art = rememberRemoteArt(ref.cover)
+    Column(
+        modifier = Modifier
+            .width(112.dp)
+            .clickable(onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(1f)
+                .clip(RoundedCornerShape(18.dp))
+                .background(colors.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (art != null) {
+                Image(
+                    bitmap = art,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = ref.name.take(1),
+                    fontSize = 24.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primary,
+                )
+            }
+        }
+        Spacer(Modifier.height(7.dp))
+        Text(
+            text = ref.name,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = "${ref.source.label} · ${ref.count} 首",
+            fontSize = 11.5.sp,
+            color = colors.onBackgroundVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SectionHeader(
+    text: String,
+    trailing: String? = null,
+    onTrailingClick: (() -> Unit)? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Insets.page, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = MiuixTheme.colorScheme.primary,
+            modifier = Modifier.weight(1f),
+        )
+        if (trailing != null) {
+            Text(
+                text = trailing,
+                fontSize = 11.5.sp,
+                color = MiuixTheme.colorScheme.onBackgroundVariant,
+                modifier = if (onTrailingClick != null) {
+                    Modifier.clickable(onClick = onTrailingClick)
+                } else {
+                    Modifier
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun EmptyLibrary(isScanning: Boolean, onRequestPermission: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = 32.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(colors.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = MiuixIcons.Music,
+                    contentDescription = null,
+                    modifier = Modifier.size(30.dp),
+                    tint = colors.primary,
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Text(
+                text = if (isScanning) "正在扫描本地音乐…" else "这里还没有音乐",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onBackground,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = if (isScanning) "扫完会自动出现在这里" else "授权后自动扫描手机里的歌曲",
+                fontSize = 12.5.sp,
+                color = colors.onBackgroundVariant,
+            )
+            if (!isScanning) {
+                Spacer(Modifier.height(18.dp))
+                Button(onClick = onRequestPermission) {
+                    Text("允许访问本地音乐")
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun TrackRow(
+    track: Track,
+    onLongPress: () -> Unit,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val interaction = remember { MutableInteractionSource() }
+    Row(
+        modifier = Modifier
+            // indication 走 MiuixTheme 提供的 LocalIndication（onBackground 10% 按压层），
+            // 不用自己造 MiuixIndication；长按先震再弹操作表
+            .combinedClickable(
+                interactionSource = interaction,
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongPress()
+                },
+            )
+            .fillMaxWidth()
+            .padding(horizontal = Insets.page)
+            .padding(vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+        Box(
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(13.dp))
+                .background(colors.primary.copy(alpha = 0.12f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (art != null) {
+                Image(
+                    bitmap = art,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = track.title.take(1),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primary,
+                )
+            }
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.Center,
+        ) {
+            Text(
+                text = track.title,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = track.artist,
+                fontSize = 12.5.sp,
+                color = colors.onBackgroundVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Spacer(Modifier.width(12.dp))
+
+        Text(
+            text = formatDuration(track.durationMs),
+            fontSize = 12.sp,
+            color = colors.onBackgroundVariant,
+        )
+    }
+}
+
+private fun formatDuration(ms: Long): String {
+    val totalSeconds = ms / 1000
+    val minutes = totalSeconds / 60
+    val seconds = totalSeconds % 60
+    return "%d:%02d".format(minutes, seconds)
+}

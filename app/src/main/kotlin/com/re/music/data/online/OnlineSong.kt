@@ -1,0 +1,37 @@
+package com.re.music.data.online
+
+/**
+ * 在线搜索的一首歌（只保留列表与播放需要的字段）。
+ *
+ * [id] 是各源自己的标识：网易云/咪咕/酷我的数字 id、酷狗的 hash、QQ 的 songmid。
+ * 能否直接播由 [Source.playable] 决定：酷狗/咪咕只能播免费曲目，付费曲目会明确回报原因。
+ */
+data class OnlineSong(
+    val source: Source,
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    /** 备用字段：酷狗要 album_id、咪咕要 `copyrightId|contentId` 这类后续解析会用到的东西。 */
+    val extra: String = "",
+    /** 在线封面地址（网易云走详情接口、QQ 按 albumMid 拼 gtimg）。拿不到就是空串，界面回落字母块。 */
+    val coverUrl: String = "",
+)
+
+enum class Source(val label: String, val playable: Boolean) {
+    NETEASE("网易云", true),
+    /** 免费曲目可播（`m.kugou.com/app/i/getSongInfo.php`），付费曲目接口直接回"需要付费"。 */
+    KUGOU("酷狗", true),
+    KUWO("酷我", true),
+    /** QQ 走 vkey：未登录时 purl 为空，登录后才通（见策划案 D5）。 */
+    QQ("QQ 音乐", true),
+    /** 免费曲目可播（`MIGUM3.0/strategy/pc/listen`），VIP/版权曲目回空地址。 */
+    MIGU("咪咕", true),
+    /** 用户装的脚本源（D3）：search/getUrl 由脚本实现，可播与否取决于脚本。 */
+    PLUGIN("脚本", true);
+
+    companion object {
+        val all: List<Source> = entries
+    }
+}

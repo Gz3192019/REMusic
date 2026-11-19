@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Remusic</string>
+    <!-- 通知栏媒体卡片的频道名 -->
+    <string name="notification_channel_playback">播放控制</string>
+</resources>

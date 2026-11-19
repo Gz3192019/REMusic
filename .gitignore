@@ -1,43 +1,21 @@
-# 工具链（本地下载的 SDK / 参考实现，不入库）
-.tools/
-
-# Dart / Flutter 构建缓存（本地环境特定，不入库）
-.dart_tool/
-.packages
+# 构建产物与工程内工具链不入库
 build/
-.flutter-plugins-dependencies
-*.iml
-.idea/
-
-# 本地构建状态 / 缓存（随时可重建，不入库）
-# 注意：.gitignore 不支持行内注释，# 必须单独成行，否则整行会被当成 pattern。
-.gradle_home/
-.pub_cache/
-.android_home/
-.tmp/
-.toolstate/
-.scratch/
-logs/
-
-# 截图 / 预览图属于工作缓存，不入库
-app/preview/
-
-# Android：本地路径与构建产物
-**/local.properties
-**/.gradle/
-**/.cxx/
-
-# 日志
+app/build/
+.gradle/
+.gradle-home/
+.toolchain/
+.kotlin/
+.tmp-scripts/
+.probe/
 *.log
 
-# 交付物（APK 不进源码库，走 GitHub Releases）
-dist/
+# 生成的 APK 与校验文件（走 Release 分发）
+*.apk
+*.sha256
 
-# 历史遗留
-.flutter_home/
-.staging/
-.scratch_pub/
-
-# 系统
+# 本机环境相关
+local.properties
+.idea/
+*.hprof
+.DS_Store
 Thumbs.db
-desktop.ini

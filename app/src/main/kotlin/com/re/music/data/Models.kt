@@ -1,0 +1,70 @@
+package com.re.music.data
+
+/** 一条曲目。 */
+data class Track(
+    val id: Long,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val format: String,
+    /** 专辑 id，用来取专辑封面。 */
+    val albumId: Long = 0L,
+    /** MediaStore 内容地址，播放时直接交给 media3。 */
+    val uri: String = "",
+    /** 文件绝对路径，用于文件夹聚合与按目录筛选。 */
+    val path: String = "",
+    /** 在线曲目的封面 URL（本地曲目为空，继续走 albumId / 内嵌图）。 */
+    val coverUrl: String = "",
+    /** 在线曲目在各源里的 id（本地曲目为空），用于取歌词、重解析直链。 */
+    val onlineId: String = "",
+    /** 在线曲目的源名字，例如「网易云」；本地曲目为空。 */
+    val onlineSource: String = "",
+    /** 在线曲目解析直链/歌词要的附带参数（酷狗 album_id、咪咕 `copyrightId|contentId`）。 */
+    val onlineExtra: String = "",
+    /**
+     * 本地曲目联网匹配到的封面 URL（配合 [onlineId] 由 LocalMatcher 回填）。
+     * 与 [coverUrl] 分开：coverUrl 是曲目自带的封面，这里只存"匹配来的"，便于区分与清理。
+     */
+    val matchedCoverUrl: String = "",
+    /** 本地曲目是否命中过网络匹配（命中过即使这次没结果也不反复查，避免每次冷启动狂发请求）。 */
+    val metaMatched: Boolean = false,
+)
+
+/** 文件夹条目。 */
+data class MusicFolder(
+    val path: String,
+    val trackCount: Int,
+)
+
+/**
+ * 骨架期的假数据。
+ *
+ * 刻意不做成随机生成：列表样式（长短标题、超长专辑名、不同格式标签）要靠真实长度来验排版。
+ */
+object SampleLibrary {
+    val tracks: List<Track> = listOf(
+        Track(1, "晴天", "周杰伦", "叶惠美", 269_000, "FLAC"),
+        Track(2, "以父之名", "周杰伦", "叶惠美", 341_000, "FLAC"),
+        Track(3, "不为谁而作的歌", "林俊杰", "和自己对话", 288_000, "M4A"),
+        Track(4, "山丘", "李宗盛", "山丘", 363_000, "MP3"),
+        Track(5, "海底", "一支榴莲", "深海里的光", 251_000, "APE"),
+        Track(6, "夜曲", "周杰伦", "十一月的萧邦", 226_000, "FLAC"),
+        Track(7, "句号", "G.E.M. 邓紫棋", "摩天动物园", 245_000, "M4A"),
+        Track(8, "起风了", "买辣椒也用券", "起风了", 325_000, "MP3"),
+        Track(9, "悬溺", "葛东琪", "第二街区", 213_000, "FLAC"),
+        Track(10, "漠河舞厅", "柳爽", "我在夜里唱歌", 288_000, "M4A"),
+        Track(11, "谁", "廖俊涛", "这个阶段", 240_000, "MP3"),
+        Track(12, "The Fate of Ophelia（超长标题用来验证单行截断行为）", "Taylor Swift", "The Life of a Showgirl (Deluxe Edition)", 240_000, "FLAC"),
+    )
+
+    val folders: List<MusicFolder> = listOf(
+        MusicFolder("/storage/emulated/0/Music/华语", 386),
+        MusicFolder("/storage/emulated/0/Music/欧美", 214),
+        MusicFolder("/storage/emulated/0/Download", 58),
+        MusicFolder("/storage/emulated/0/netease/cloudmusic/Music", 1290),
+        MusicFolder("/storage/emulated/0/qqmusic/song", 742),
+    )
+
+    val nowPlaying: Track get() = tracks.first()
+}
