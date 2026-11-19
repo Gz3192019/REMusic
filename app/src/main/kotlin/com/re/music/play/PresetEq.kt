@@ -1,3 +1,7 @@
+// Virtualizer（虚拟环绕）在 API 30+ 被标记弃用，但系统仍实现且效果可用，
+// 这里保留并显式抑制弃用告警，避免整个文件编译时刷一屏警告。
+@file:Suppress("DEPRECATION")
+
 package com.re.music.play
 
 import android.content.Context

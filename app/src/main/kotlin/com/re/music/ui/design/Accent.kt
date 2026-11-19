@@ -180,9 +180,15 @@ data class Accent(
 
         fun hslToColor(hDeg: Float, s: Float, l: Float): Color {
             val h = ((hDeg % 360f) + 360f) % 360f
-            val c = (1f - abs(2f * l - 1f)) * s.coerceIn(0f, 1f)
+            // 明度必须夹在 0..1：拖动/滑杆可能给出 0.9999 或 1.0001，
+            // 不夹的话 c 会算出负值，顶端本该是白的色板会染回色相色（用户看到的"变红"）。
+            val ll = l.coerceIn(0f, 1f)
+            val ss = s.coerceIn(0f, 1f)
+            if (ll >= 0.999f) return Color(1f, 1f, 1f)
+            if (ll <= 0.001f) return Color(0f, 0f, 0f)
+            val c = (1f - abs(2f * ll - 1f)) * ss
             val x = c * (1f - abs((h / 60f) % 2f - 1f))
-            val m = l - c / 2f
+            val m = ll - c / 2f
             val (r, g, b) = when ((h / 60f).toInt() % 6) {
                 0 -> Triple(c, x, 0f)
                 1 -> Triple(x, c, 0f)

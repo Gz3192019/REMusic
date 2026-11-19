@@ -18,6 +18,16 @@
         android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />
 
+    <!--
+      全部文件访问（Android 11+）：用于「本机加密音乐一键替换」——
+      要扫整机目录、并在原目录写回解密产物、删掉原加密文件，分区存储下的媒体权限做不到。
+      这是敏感权限，必须用户自己去系统设置里手动授予（代码里只负责检查与跳转），
+      没授予时解锁页退回 SAF 选目录的老流程，功能不消失。
+    -->
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:ignore="ScopedStorage" />
+
     <!-- 后台播放：前台服务 + 媒体类型，通知栏控制 -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -35,6 +45,7 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:networkSecurityConfig="@xml/network_security_config"
+        android:requestLegacyExternalStorage="true"
         android:supportsRtl="true"
         android:theme="@style/Theme.REmusic">
 

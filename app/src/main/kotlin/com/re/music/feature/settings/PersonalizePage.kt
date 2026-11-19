@@ -250,7 +250,9 @@ private fun ColorPickerCard(
     fun commitHex(text: String) {
         val parsed = parseHex(text) ?: return
         val hsl = Accent.colorToHsl(parsed)
-        hue = hsl[0]
+        // 灰/白/黑这类无彩色算出 hue=0，别拿它覆盖当前色相：
+        // 否则用户拉到白色再动一下面板，整个色板会被 0° 的红色重新染一遍。
+        if (hsl[1] > 0.02f && hsl[2] in 0.02f..0.98f) hue = hsl[0]
         sat = hsl[1]
         light = hsl[2]
         onPick(parsed.toArgb())

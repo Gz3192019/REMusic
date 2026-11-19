@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -34,8 +35,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.data.Track
 import com.re.music.data.online.NeteaseApi
 import com.re.music.data.online.OnlineSong
+import com.re.music.data.online.OnlineTracks
+import com.re.music.data.online.Resolve
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
@@ -55,7 +59,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun PlaylistsPage(
     onBack: () -> Unit,
-    onPlayTrack: (OnlineSong) -> Unit,
+    onPlayTracks: (List<Track>, Int) -> Unit,
+    onAppendQueue: (List<Track>) -> Unit = {},
+    onPrependQueue: (List<Track>) -> Unit = {},
+    /** 当前正在播放的曲目：给列表做选中样式。 */
+    nowPlaying: Track? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -68,6 +76,22 @@ fun PlaylistsPage(
     var tracks by remember { mutableStateOf<List<OnlineSong>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    /** 正在解析的曲目 id；null = 空闲。 */
+    var resolving by remember { mutableStateOf<String?>(null) }
+    /** 播不了的曲目 → 原因（v0.15.55：列表标红 + 自动跳过）。 */
+    var failed by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
+
+    // 和别人家的在线列表共用同一套点播：队列来自列表本身，上/下一首都可用
+    val play = rememberOnlinePlayback(
+        onPlayTracks = onPlayTracks,
+        onAppendQueue = onAppendQueue,
+        onError = { message = it },
+        onBusy = { resolving = it },
+        onPrependQueue = onPrependQueue,
+        onFailed = { songId, reason -> failed = failed + (songId to reason) },
+        // 之前标红过的再点一次成功，就把红标摘掉
+        onPlayable = { songId -> if (failed.containsKey(songId)) failed = failed - songId },
+    )
 
     LaunchedEffect(Unit) {
         loading = true
@@ -206,18 +230,38 @@ fun PlaylistsPage(
 
         if (tracks.isNotEmpty()) {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 28.dp),
+                // 底部留出胶囊高度，别让最后一行被压住
+                contentPadding = PaddingValues(bottom = 104.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                items(tracks, key = { "pl-${it.id}" }) { song ->
+                itemsIndexed(tracks, key = { _, song -> "pl-${song.id}" }) { index, song ->
                     val art = rememberRemoteArt(song.coverUrl)
+                    val busy = resolving == song.id
+                    val playing = nowPlaying?.onlineId == song.id &&
+                        nowPlaying.onlineSource == song.source.name
+                    val failure = failed[song.id]
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { onPlayTrack(song) }
+                            .background(
+                                if (playing) colors.primary.copy(alpha = 0.10f)
+                                else androidx.compose.ui.graphics.Color.Transparent,
+                            )
+                            .clickable(enabled = resolving == null) { play(tracks, index) }
                             .padding(horizontal = Insets.page, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Box(
+                            Modifier
+                                .width(3.dp)
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(
+                                    if (playing) colors.primary
+                                    else androidx.compose.ui.graphics.Color.Transparent,
+                                ),
+                        )
+                        Spacer(Modifier.width(7.dp))
                         Box(
                             Modifier
                                 .size(42.dp)
@@ -236,17 +280,22 @@ fun PlaylistsPage(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = song.title,
+                                text = if (busy) "正在解析《${song.title}》…" else song.title,
                                 fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = colors.onBackground,
+                                fontWeight = if (playing) FontWeight.SemiBold else FontWeight.Medium,
+                                color = when {
+                                    failure != null -> ErrorRed
+                                    busy || playing -> colors.primary
+                                    else -> colors.onBackground
+                                },
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "${song.artist} · ${song.album}",
+                                // 播不了时副标题直接给原因
+                                text = failure ?: "${song.artist} · ${song.album}",
                                 fontSize = 11.5.sp,
-                                color = colors.onBackgroundVariant,
+                                color = if (failure != null) ErrorRed.copy(alpha = 0.85f) else colors.onBackgroundVariant,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -257,3 +306,6 @@ fun PlaylistsPage(
         }
     }
 }
+
+/** 解析失败的提示色：深浅色主题下都能看清的红。 */
+private val ErrorRed = androidx.compose.ui.graphics.Color(0xFFE5484D)

@@ -26,6 +26,29 @@ import java.util.Locale
  * 这些接口都不是官方开放 API，说改就改，所以每个解析都写得比较宽容：
  * 字段缺失就跳过，不让一首坏数据拖垮整次搜索。
  */
+/**
+ * QQ cookie 的登录态分期。
+ *
+ * 界面上一律显示「已登录」，但缺 `qqmusic_key` 时取流会静默失败，
+ * 所以必须把「票据齐」「票据可补」「根本补不了」分开，才知道该提示用户做什么。
+ */
+enum class QqAuthState {
+    /** 完全没存 cookie。 */
+    NoCookie,
+
+    /** 有 `qqmusic_key`，能取流。 */
+    Ready,
+
+    /** 有 cookie 但连 uin 都没有：登录根本没落下来。 */
+    NoUin,
+
+    /** 只有 uin，没有 skey/p_skey：扫码链路只落了 QQ 号，必须走网页登录。 */
+    NoSkey,
+
+    /** 有 uin + skey，只缺音乐站票据：可以去 y.qq.com 自愈。 */
+    NeedRefresh,
+}
+
 object OnlineSearch {
 
     /**
@@ -36,6 +59,13 @@ object OnlineSearch {
 
     /** 脚本源由 UI 层注入（`ScriptStore.enabled()`），沙箱本身不认识存储。 */
     var scriptProvider: () -> List<ScriptPlugin> = { emptyList() }
+
+    /** cookie 被刷新后写回存储（`AccountStore.save`），数据层不直接落盘。 */
+    var cookieSink: (Source, String) -> Unit = { _, _ -> }
+
+    /** 上次尝试补 QQ 票据时用的那串 cookie：同一串不重复试，换不了就一直换不了。 */
+    @Volatile
+    private var qqRefreshTried: String? = null
 
     private fun cookieOf(source: Source): String? =
         runCatching { cookieProvider(source) }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -66,6 +96,24 @@ object OnlineSearch {
 
     /** QQ cookie 里的 uin（`uin=o0123456` / `p_uin=o0123456`），每次请求都要取，编译一次即可。 */
     private val QQ_UIN = Regex("""(?:^|;\s*)(?:p_)?uin=o?0*(\d+)""")
+
+    /**
+     * QQ 音乐的身份票据 `qqmusic_key`（旧名 `qm_keyst`）。
+     *
+     * vkey 接口把它当 `comm.authst` 传，才算「这是登录态」。
+     * 只带 Cookie 头、不带 authst 时，会员曲的 purl 依旧为空——这就是「登录了还是播不了」的主因。
+     */
+    private val QQ_AUTHST = Regex("""(?:^|;\s*)(?:qm_keyst|qqmusic_key)=([^;]+)""")
+
+    /**
+     * 取 QQ 的 `media_mid`：新版接口在 `file.media_mid`，老接口在 `strMediaMid` / `media_mid`，
+     * 都没有就退回 songmid（虽然拿不到高清，但至少请求能发出去）。
+     */
+    internal fun qqMediaMidOf(song: JSONObject, mid: String): String =
+        song.optJSONObject("file")?.optString("media_mid").orEmpty()
+            .ifBlank { song.optString("strMediaMid") }
+            .ifBlank { song.optString("media_mid") }
+            .ifBlank { mid }
 
     suspend fun searchAll(keyword: String, limitPerSource: Int = 12): List<OnlineSong> =
         withContext(Dispatchers.IO) {
@@ -106,27 +154,81 @@ object OnlineSearch {
     /**
      * 取可播放直链。
      *
-     * 网易云返回的是 302 跳转地址，ExoPlayer 会自己跟着跳；
-     * 酷我 anti.s 直接返回 mp3 地址。
+     * 各源行为逐条写清楚，因为这里最容易「静默失败」：
+     * - 网易云：`api/song/enhance/player/url/v1`（带 Cookie，登录后能拿到 VIP 曲），
+     *   老接口 `song/media/outer/url` 已全面 302 到 `/404`，不能再用了；
+     * - 酷我：`anti.s` 直接回 mp3 地址；
+     * - 酷狗 / 咪咕：失败会抛带原因的异常（付费 / 版权）；
+     * - QQ：未登录时 vkey 为空，只能回 null。
      */
-    suspend fun resolvePlayUrl(song: OnlineSong): String? = withContext(Dispatchers.IO) {
+    suspend fun resolvePlayUrl(song: OnlineSong): String? = resolve(song).url
+
+    /** 一次取流尝试：成功给 url，失败给一句可以直接展示给用户的原因。 */
+    data class Attempt(val url: String?, val reason: String = "")
+
+    suspend fun resolve(song: OnlineSong): Attempt = withContext(Dispatchers.IO) {
         when (song.source) {
-            Source.NETEASE -> "https://music.163.com/song/media/outer/url?id=${song.id}.mp3"
-            Source.KUWO -> runCatching {
+            Source.NETEASE -> neteaseAttempt(song)
+            Source.KUWO -> attemptOrReason("酷我：接口没返回地址（这首可能已下架）") {
                 httpGet(
                     "https://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_${song.id}",
                     headers = mapOf("Referer" to "http://www.kuwo.cn/"),
                 ).trim().takeIf { it.startsWith("http") }
-            }.getOrNull()
-            Source.QQ -> runCatching { qqPlayUrl(song.id) }.getOrNull()
-            Source.KUGOU -> runCatching { kugouPlayUrl(song) }.getOrNull()
-            Source.MIGU -> runCatching { miguPlayUrl(song) }.getOrNull()
-            Source.PLUGIN -> runCatching {
-                val plugin = scriptProvider().firstOrNull { it.id == song.extra } ?: return@runCatching null
+            }
+            Source.QQ -> qqAttempt(song)
+            Source.KUGOU -> attemptOrReason("酷狗：没有返回播放地址") { kugouPlayUrl(song) }
+            Source.MIGU -> attemptOrReason("咪咕：这首没有免费播放地址（VIP/版权限制）") { miguPlayUrl(song) }
+            Source.PLUGIN -> attemptOrReason("脚本源：脚本没给直链（可能只做了搜索）") {
+                val plugin = scriptProvider().firstOrNull { it.id == song.extra } ?: return@attemptOrReason null
                 ScriptEngine.resolveUrl(plugin, song.toScriptJson())
-            }.getOrNull()
-            else -> null
+            }
         }
+    }
+
+    private inline fun attemptOrReason(defaultReason: String, block: () -> String?): Attempt =
+        runCatching { block() }.fold(
+            onSuccess = { url -> if (url.isNullOrBlank()) Attempt(null, defaultReason) else Attempt(url) },
+            onFailure = { Attempt(null, it.message?.ifBlank { defaultReason } ?: defaultReason) },
+        )
+
+    /**
+     * 网易云取流（v0.15.50 重做）。
+     *
+     * 之前用的是 `music.163.com/song/media/outer/url?id=xx.mp3`，实测已经全部
+     * 302 到 `music.163.com/404`（三首不同年代的歌都一样），也就是说网易云的歌一首也播不了。
+     * 换成官方网页播放器自己用的 `enhance/player/url/v1`：带 Cookie 时登录用户能拿 VIP 曲，
+     * 不带 Cookie 时免费曲（fee=8）也有 128k 直链。
+     */
+    private fun neteaseAttempt(song: OnlineSong): Attempt {
+        val headers = authHeaders(Source.NETEASE, mapOf("Referer" to "https://music.163.com/"))
+        var lastCode = 0
+        var lastFee = -1
+        // exhigh 拿 320k，退回 standard 拿 128k：有些老歌只有低码率版本
+        for (level in listOf("exhigh", "standard")) {
+            val raw = runCatching {
+                httpGet(
+                    "https://music.163.com/api/song/enhance/player/url/v1" +
+                        "?ids=%5B${song.id}%5D&level=$level&encodeType=mp3",
+                    headers,
+                )
+            }.getOrNull() ?: continue
+            val data = runCatching { JSONObject(raw).optJSONArray("data")?.optJSONObject(0) }
+                .getOrNull() ?: continue
+            lastCode = data.optInt("code")
+            lastFee = data.optInt("fee", -1)
+            val url = data.optString("url")
+            if (url.isNotBlank()) return Attempt(url)
+        }
+        val reason = when {
+            lastCode == -110 && lastFee == 1 ->
+                "网易云：这是 VIP 曲目，登录账号后才能取到地址"
+            lastCode == 404 || lastFee == 0 && lastCode != 200 ->
+                "网易云：这首已下架或没有版权"
+            lastCode == -110 ->
+                "网易云：接口拒绝了取流（可能需要登录）"
+            else -> "网易云：接口没返回播放地址"
+        }
+        return Attempt(null, reason)
     }
 
     /**
@@ -310,14 +412,92 @@ object OnlineSearch {
     }
 
     /**
-     * QQ 的 vkey 解析：未登录时 `purl` 一律为空串（付费/版权曲目），这也是"要不要做账号登录"的由来。
-     * 拿到 purl 时它只是路径，要拼上 `sip` 里的域名；sip 给的是 http，统一改 https 以免被明文策略拦。
+     * QQ 取流（v0.15.52 重做）。
+     *
+     * 旧实现只有一条老路（`music.vkey.GetVkey / UrlGetVkey`，只传 songmid），
+     * 实测**登录之后 purl 仍然经常为空**，而且失败一律报「需要登录」——
+     * 用户明明刚登完还被叫去登录，问题就被藏住了。
+     *
+     * 现在两条协议都试，并把「为什么拿不到」说清楚：
+     * 1. `vkey.GetVkeyServer / CgiGetVkey`——y.qq.com 网页播放器自己走的那条，
+     *    `comm` 里带 `authst`（cookie 的 `qqmusic_key`），`param` 里给 `filename`
+     *    （`M500{media_mid}{media_mid}.mp3`）时才可能拿到 320k / 会员曲；
+     * 2. `music.vkey.GetVkey / UrlGetVkey`——老路，免费曲偶尔还能过。
+     *
+     * `media_mid` 必须在搜索/歌单阶段一起带下来（见 [OnlineSong.mediaMid]），
+     * 只拿 songmid 去拼 filename 在部分曲目上永远返回空。
      */
-    private fun qqPlayUrl(mid: String): String? {
-        val cookie = cookieOf(Source.QQ)
+    private fun qqAttempt(song: OnlineSong): Attempt {
+        val cookie = qqCookie()
         val uin = qqUin(cookie)
+        val authst = qqAuthst(cookie)
+        val loggedIn = !cookie.isNullOrBlank() && uin != "0"
+        val mediaMid = song.mediaMid.ifBlank { song.id }
+
+        // 先不给 filename（默认码率，权限判定最宽松），空了再明确要 320k
+        for (filename in listOf("", "M500$mediaMid$mediaMid.mp3")) {
+            runCatching { qqVkeyServer(song.id, filename, uin, authst) }.getOrNull()
+                ?.let { return Attempt(it) }
+        }
+        runCatching { qqUrlGetVkey(song.id, uin, authst) }.getOrNull()?.let { return Attempt(it) }
+
+        val reason = when {
+            !loggedIn -> "QQ 音乐：这首需要登录账号才拿得到播放地址"
+            authst.isBlank() ->
+                "QQ 音乐：Cookie 里没有 qqmusic_key，会员曲取不到流，建议重新登录（从 y.qq.com 抓整串）"
+            else -> "QQ 音乐：当前账号没有这首的播放权限（会员 / 付费曲）"
+        }
+        return Attempt(null, reason)
+    }
+
+    /** 网页版协议：`vkey.GetVkeyServer / CgiGetVkey`，`filename` 为空表示让服务端按默认码率挑。 */
+    private fun qqVkeyServer(mid: String, filename: String, uin: String, authst: String): String? {
+        val comm = JSONObject().apply {
+            put("uin", uin)
+            put("format", "json")
+            put("ct", 24)
+            put("cv", 0)
+            if (authst.isNotBlank()) put("authst", authst)
+        }
+        val param = JSONObject().apply {
+            put("guid", "10000")
+            put("songmid", org.json.JSONArray().put(mid))
+            put("songtype", org.json.JSONArray().put(0))
+            put("uin", uin)
+            put("loginflag", 1)
+            put("platform", "20")
+            if (filename.isNotBlank()) put("filename", org.json.JSONArray().put(filename))
+        }
         val payload = JSONObject().apply {
-            put("comm", JSONObject().put("ct", 19).put("cv", 1859).put("uin", uin))
+            put("comm", comm)
+            put(
+                "req_0",
+                JSONObject()
+                    .put("module", "vkey.GetVkeyServer")
+                    .put("method", "CgiGetVkey")
+                    .put("param", param),
+            )
+        }
+        val raw = httpGet(
+            "https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&data=" +
+                URLEncoder.encode(payload.toString(), "UTF-8"),
+            headers = authHeaders(Source.QQ, mapOf("Referer" to "https://y.qq.com/")),
+        )
+        return qqPickUrl(JSONObject(raw), "req_0")
+    }
+
+    /** 老协议：`music.vkey.GetVkey / UrlGetVkey`，只剩免费曲还有人用。 */
+    private fun qqUrlGetVkey(mid: String, uin: String, authst: String): String? {
+        val payload = JSONObject().apply {
+            put(
+                "comm",
+                JSONObject().apply {
+                    put("ct", 19)
+                    put("cv", 1859)
+                    put("uin", uin)
+                    if (authst.isNotBlank()) put("authst", authst)
+                },
+            )
             put(
                 "req",
                 JSONObject()
@@ -340,7 +520,13 @@ object OnlineSearch {
                 URLEncoder.encode(payload.toString(), "UTF-8"),
             headers = authHeaders(Source.QQ, mapOf("Referer" to "https://y.qq.com/")),
         )
-        val data = JSONObject(raw).optJSONObject("req")?.optJSONObject("data") ?: return null
+        return qqPickUrl(JSONObject(raw), "req")
+    }
+
+    /** 从 musicu 响应取 `sip + purl`；两条协议的 key 分别是 `req_0` 与 `req`，都兼容。 */
+    private fun qqPickUrl(root: JSONObject, key: String): String? {
+        val node = root.optJSONObject(key) ?: root.optJSONObject("req") ?: root.optJSONObject("req_0")
+        val data = node?.optJSONObject("data") ?: return null
         val info = data.optJSONArray("midurlinfo")?.optJSONObject(0) ?: return null
         val purl = info.optString("purl")
         if (purl.isBlank()) return null
@@ -523,6 +709,7 @@ object OnlineSearch {
                         // QQ 的专辑图是公开规律地址，有 albumMid 就能直接拼出来，不用再请求
                         coverUrl = if (albumMid.isBlank()) "" else
                             "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg",
+                        mediaMid = qqMediaMidOf(s, mid),
                     ),
                 )
             }
@@ -584,6 +771,101 @@ object OnlineSearch {
         if (cookie.isNullOrBlank()) return "0"
         val match = QQ_UIN.find(cookie) ?: return "0"
         return match.groupValues[1].ifBlank { "0" }
+    }
+
+    /** 从 cookie 里取 `qqmusic_key`；取不到返回空串（调用方据此判断「登录了但没有票据」）。 */
+    private fun qqAuthst(cookie: String?): String {
+        if (cookie.isNullOrBlank()) return ""
+        return QQ_AUTHST.find(cookie)?.groupValues?.get(1).orEmpty().trim()
+    }
+
+    /**
+     * QQ 取流用的 cookie，缺 `qqmusic_key` 时做一次自愈。
+     *
+     * 扫码登录链路偶尔只落下 `uin` 而没有 `qm_keyst`（`ptlogin` 跳转是 qq.com 域的，
+     * 音乐站的票据要单独在 y.qq.com 下种）。凭据不全时 vkey 一律回 `result 104003`，
+     * 用户看到的就是「明明登录了却播不了」。这里拿现有 cookie 去音乐站再走一次：
+     * 登录态还有效就会下发新的 `qm_keyst`，补进去并写回存储，用户不用重新扫码。
+     *
+     * [qqRefreshTried] 记住「这串 cookie 已经试过」：换不回来时不要每首歌都发一次请求。
+     * 用户重新登录后 cookie 会变，指纹不同就会重新尝试。
+     */
+    private fun qqCookie(): String? {
+        val raw = cookieOf(Source.QQ) ?: return null
+        if (qqAuthst(raw).isNotBlank()) return raw
+        // 自愈的前提是「qq.com 域的登录态还在」——必须带 skey/p_skey 去，否则服务端根本不认，
+        // 只会白等一次 10 秒超时。没有 skey 说明扫码链路只落了 QQ 号，只能重新走网页登录。
+        if (qqDiagnostic(raw) != QqAuthState.NeedRefresh) return raw
+        if (qqRefreshTried == raw) return raw
+        qqRefreshTried = raw
+        val refreshed = runCatching { refreshQqCookie(raw) }.getOrNull()
+        if (refreshed.isNullOrBlank() || refreshed == raw) return raw
+        runCatching { cookieSink(Source.QQ, refreshed) }
+        return refreshed
+    }
+
+    /** 访问音乐站个人页收一次 Set-Cookie，与现有 cookie 合并（已有键以新值为准）。 */
+    private fun refreshQqCookie(cookie: String): String {
+        val connection = (URL("https://y.qq.com/portal/profile.html").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 10_000
+            readTimeout = 10_000
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", DESKTOP_UA)
+            setRequestProperty("Referer", "https://y.qq.com/")
+            setRequestProperty("Cookie", cookie)
+        }
+        val code = connection.responseCode
+        val fresh = connection.headerFields
+            .filterKeys { it?.equals("Set-Cookie", ignoreCase = true) == true }
+            .values.flatten()
+        runCatching { (if (code in 200..299) connection.inputStream else connection.errorStream)?.close() }
+
+        val jar = LinkedHashMap<String, String>()
+        cookie.split(';').forEach { part ->
+            val kv = part.trim()
+            if (kv.contains('=')) jar[kv.substringBefore('=')] = kv.substringAfter('=')
+        }
+        fresh.forEach { raw ->
+            val kv = raw.substringBefore(';').trim()
+            if (kv.contains('=')) jar[kv.substringBefore('=')] = kv.substringAfter('=')
+        }
+        return jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
+    }
+
+    /** 给账号页用的诊断：这串 cookie 里到底有没有 QQ 取流要的票据。 */
+    fun qqHasAuthst(cookie: String?): Boolean = qqAuthst(cookie).isNotBlank()
+
+    /** 把 cookie 拆成键名列表（不含值），账号页展示「到底抓到了什么」用。 */
+    fun cookieKeys(cookie: String?): List<String> {
+        if (cookie.isNullOrBlank()) return emptyList()
+        return cookie.split(';')
+            .map { it.trim() }
+            .filter { it.contains('=') }
+            .map { it.substringBefore('=').trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
+    /**
+     * QQ 凭证诊断：把「有票据」「票据过期」「完全没登录」「只有 QQ 号没有 skey」区分开。
+     *
+     * 这三种在界面上都表现为「已登录」，但成因完全不同，不分开就只能靠猜：
+     * - `qm_keyst` 在 → 能取流；
+     * - 有 `uin` 但没有 `qm_keyst` 也没有 `skey` → 扫码链路只落了 QQ 号，必须走网页登录；
+     * - 有 `uin` + `skey` 但没有 `qm_keyst` → 登录态在 qq.com 域有效，音乐站票据可尝试自愈。
+     */
+    fun qqDiagnostic(cookie: String?): QqAuthState {
+        val keys = cookieKeys(cookie)
+        if (keys.isEmpty()) return QqAuthState.NoCookie
+        if (qqAuthst(cookie).isNotBlank()) return QqAuthState.Ready
+        val hasUin = keys.any { it == "uin" || it == "p_uin" }
+        val hasSkey = keys.any { it == "skey" || it == "p_skey" }
+        return when {
+            !hasUin -> QqAuthState.NoUin
+            !hasSkey -> QqAuthState.NoSkey
+            else -> QqAuthState.NeedRefresh
+        }
     }
 
     /**

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.data.Track
 import com.re.music.data.online.MyPlaylistStore
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.PlaylistHub
@@ -67,8 +68,10 @@ private data class RecommendSection(
 @Composable
 fun DiscoverPage(
     onBack: () -> Unit,
-    onPlayTrack: (OnlineSong) -> Unit,
+    onPlayTracks: (List<Track>, Int) -> Unit,
     onOpenAccounts: () -> Unit,
+    onAppendQueue: (List<Track>) -> Unit = {},
+    onPrependQueue: (List<Track>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -76,6 +79,14 @@ fun DiscoverPage(
 
     var input by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
+    var busyId by remember { mutableStateOf<String?>(null) }
+    val play = rememberOnlinePlayback(
+        onPlayTracks = onPlayTracks,
+        onAppendQueue = onAppendQueue,
+        onError = { message = it },
+        onBusy = { busyId = it },
+        onPrependQueue = onPrependQueue,
+    )
 
     var dailyTracks by remember { mutableStateOf<List<OnlineSong>>(emptyList()) }
     var dailyNote by remember { mutableStateOf("正在拉取每日推荐…") }
@@ -186,14 +197,17 @@ fun DiscoverPage(
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(page.tracks, key = { "open-${it.source.name}-${it.id}" }) { song ->
-                    SongRow(song) { onPlayTrack(song) }
+                    SongRow(song, busy = busyId == song.id) {
+                        play(page.tracks, page.tracks.indexOf(song))
+                    }
                 }
             }
             return@Column
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(bottom = 32.dp),
+            // 底部留出胶囊高度（push 页底部叠了播放胶囊）
+            contentPadding = PaddingValues(bottom = 108.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item {
@@ -268,7 +282,10 @@ fun DiscoverPage(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         items(dailyTracks.take(20), key = { "daily-${it.id}" }) { song ->
-                            SongCard(song) { onPlayTrack(song) }
+                            SongCard(song, busy = busyId == song.id) {
+                                val shown = dailyTracks.take(20)
+                                play(shown, shown.indexOf(song))
+                            }
                         }
                     }
                 }
@@ -367,7 +384,7 @@ private fun PlaylistCard(ref: PlaylistHub.ListRef, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SongCard(song: OnlineSong, onClick: () -> Unit) {
+private fun SongCard(song: OnlineSong, busy: Boolean = false, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Column(
         Modifier
@@ -392,9 +409,9 @@ private fun SongCard(song: OnlineSong, onClick: () -> Unit) {
         }
         Spacer(Modifier.height(4.dp))
         Text(
-            text = song.title,
+            text = if (busy) "解析中…" else song.title,
             fontSize = 12.sp,
-            color = colors.onBackground,
+            color = if (busy) colors.primary else colors.onBackground,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
@@ -409,7 +426,7 @@ private fun SongCard(song: OnlineSong, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SongRow(song: OnlineSong, onClick: () -> Unit) {
+private fun SongRow(song: OnlineSong, busy: Boolean = false, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val art = rememberRemoteArt(song.coverUrl)
     Row(
@@ -437,10 +454,10 @@ private fun SongRow(song: OnlineSong, onClick: () -> Unit) {
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = song.title,
+                text = if (busy) "正在解析《${song.title}》…" else song.title,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Medium,
-                color = colors.onBackground,
+                color = if (busy) colors.primary else colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )

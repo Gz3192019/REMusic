@@ -19,10 +19,37 @@ import java.io.File
 object MediaStoreScanner {
 
     /**
+     * 扫描规则：设置页「扫描规则」里的两项。
+     *
+     * 只做「收窄」不做「扩张」——MediaStore 里本来就没有的曲目，规则也变不出来。
+     */
+    data class Rules(
+        /** 短于该时长（毫秒）的音频直接跳过；0 = 不过滤。 */
+        val minDurationMs: Long = 0L,
+        /** 排除的目录完整路径。命中规则：路径 == 目录，或路径以「目录 + /」开头。 */
+        val excludedFolders: Set<String> = emptySet(),
+    ) {
+        val isEmpty: Boolean get() = minDurationMs <= 0L && excludedFolders.isEmpty()
+
+        fun allows(track: Track): Boolean {
+            if (minDurationMs > 0L && track.durationMs in 1 until minDurationMs) return false
+            return allowsPath(track.path)
+        }
+
+        fun allowsPath(path: String): Boolean {
+            if (path.isBlank() || excludedFolders.isEmpty()) return true
+            return excludedFolders.none { dir -> path == dir || path.startsWith("$dir/") }
+        }
+    }
+
+    /**
      * 曲库缓存：冷启动先读上次的扫描结果上屏，再后台重扫替换。
      * 大曲库（几千首）时 MediaStore 查询要几秒，这段时间不该是一片空白。
+     *
+     * 缓存是「上次规则下的结果」，读回来要按当前规则再筛一遍，
+     * 否则用户刚把某目录排除掉，冷启动那一瞬间它又会冒出来。
      */
-    suspend fun loadCache(context: Context): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun loadCache(context: Context, rules: Rules = Rules()): List<Track> = withContext(Dispatchers.IO) {
         val file = File(context.filesDir, CACHE_FILE)
         if (!file.isFile) return@withContext emptyList()
         runCatching {
@@ -50,7 +77,7 @@ object MediaStoreScanner {
                         ),
                     )
                 }
-            }
+            }.filter(rules::allows)
         }.getOrDefault(emptyList())
     }
 
@@ -83,7 +110,7 @@ object MediaStoreScanner {
 
     private const val CACHE_FILE = "library_cache.json"
 
-    suspend fun scan(context: Context): List<Track> = withContext(Dispatchers.IO) {
+    suspend fun scan(context: Context, rules: Rules = Rules()): List<Track> = withContext(Dispatchers.IO) {
         val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         } else {
@@ -103,11 +130,19 @@ object MediaStoreScanner {
             add(MediaStore.Audio.Media.DATA)
         }.toTypedArray()
 
+        // 时长条件直接压进 SQL：几千首的库能少返一半行，比全查回来再丢快得多。
+        // 目录没法压 SQL（DATA 列在部分 ROM 上是空的），留到内存里筛。
+        val selection = if (rules.minDurationMs > 0L) {
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ${rules.minDurationMs}"
+        } else {
+            "${MediaStore.Audio.Media.IS_MUSIC} != 0"
+        }
+
         val result = ArrayList<Track>(512)
         context.contentResolver.query(
             collection,
             projection,
-            "${MediaStore.Audio.Media.IS_MUSIC} != 0",
+            selection,
             null,
             "${MediaStore.Audio.Media.TITLE} ASC",
         )?.use { cursor ->
@@ -130,6 +165,10 @@ object MediaStoreScanner {
                     ?: displayName.substringBeforeLast('.')
                 val artist = cursor.getString(artistCol)?.let(::cleanUnknown) ?: "未知艺术家"
                 val album = cursor.getString(albumCol)?.let(::cleanUnknown) ?: "未知专辑"
+                val path = cursor.getString(dataCol).orEmpty()
+
+                // 排除目录在这里生效：规则里存的是完整目录路径
+                if (!rules.allowsPath(path)) continue
 
                 result += Track(
                     id = id,
@@ -140,7 +179,7 @@ object MediaStoreScanner {
                     format = formatOf(displayName, mime),
                     albumId = cursor.getLong(albumIdCol),
                     uri = ContentUris.withAppendedId(collection, id).toString(),
-                    path = cursor.getString(dataCol).orEmpty(),
+                    path = path,
                 )
             }
         }

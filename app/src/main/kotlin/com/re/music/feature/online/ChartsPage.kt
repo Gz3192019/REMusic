@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.data.Track
 import com.re.music.data.online.NeteaseApi
 import com.re.music.data.online.OnlineSong
 import com.re.music.ui.design.Insets
@@ -55,7 +56,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun ChartsPage(
     onBack: () -> Unit,
-    onPlayTrack: (OnlineSong) -> Unit,
+    onPlayTracks: (List<Track>, Int) -> Unit,
+    onAppendQueue: (List<Track>) -> Unit = {},
+    onPrependQueue: (List<Track>) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -66,6 +69,15 @@ fun ChartsPage(
     var tracks by remember { mutableStateOf<List<OnlineSong>>(emptyList()) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
+    /** 正在解析的曲目 id；null = 空闲。 */
+    var busyId by remember { mutableStateOf<String?>(null) }
+    val play = rememberOnlinePlayback(
+        onPlayTracks = onPlayTracks,
+        onAppendQueue = onAppendQueue,
+        onError = { message = it },
+        onBusy = { busyId = it },
+        onPrependQueue = onPrependQueue,
+    )
 
     LaunchedEffect(Unit) {
         loading = true
@@ -189,15 +201,19 @@ fun ChartsPage(
 
         if (tracks.isNotEmpty()) {
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 28.dp),
+                // 底部留出胶囊高度（push 页底部叠了播放胶囊）
+                contentPadding = PaddingValues(bottom = 104.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 items(tracks, key = { "ch-${it.id}" }) { song ->
                     val art = rememberRemoteArt(song.coverUrl)
+                    val busy = busyId == song.id
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable { onPlayTrack(song) }
+                            .clickable(enabled = busyId == null) {
+                                play(tracks, tracks.indexOf(song))
+                            }
                             .padding(horizontal = Insets.page, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -219,10 +235,10 @@ fun ChartsPage(
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                text = song.title,
+                                text = if (busy) "正在解析《${song.title}》…" else song.title,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = colors.onBackground,
+                                color = if (busy) colors.primary else colors.onBackground,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )

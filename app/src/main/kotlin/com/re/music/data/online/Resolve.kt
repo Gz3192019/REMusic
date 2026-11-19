@@ -1,11 +1,26 @@
 package com.re.music.data.online
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import java.net.HttpURLConnection
+import java.net.URL
 
 /**
- * 统一取流入口（v0.15.7）：
- * 先走内置五源的直链解析，失败再交给已安装的洛雪源（它们只做直链解析）。
+ * 统一取流入口（v0.15.7 → v0.15.50 重做 → v0.15.52 换序）。
+ *
+ * 顺序：**洛雪源 → 本平台内置解析 → 跨平台同名搜索**。
+ *
+ * v0.15.52 把洛雪提到最前：社区源自带服务端密钥，VIP / 付费曲的成功率明显高于官方接口，
+ * 而官方接口在没会员时是注定失败的——以前把它放第 2 层，等于每次先花一次往返去撞墙。
+ * 洛雪同时**参与跨平台搜索后的取流**：搜到别的平台的同名曲后先交给脚本源解，
+ * 解不出才用内置解析（`LxRuntime` 只实现 `musicUrl`，没有搜索能力，这是能力边界）。
+ *
+ * 每一层拿到地址后都要过一道 [probe]：各平台现在普遍用「302 到 404 页」来表达
+ * 「这首歌不可播」，光看接口返回非空是不够的 —— 直接把 html 地址丢给 ExoPlayer，
+ * 用户看到的就是点了没反应。探测只是 `Range: bytes=0-2047` 的极小请求，
+ * 正常 CDN 都在 200ms 内回 206。
  *
  * 注入点在 `AppShell`，避免数据层直接依赖 UI 持有的 store。
  */
@@ -14,14 +29,253 @@ object Resolve {
     /** 洛雪源兜底；没装源时为 null。 */
     var lxProvider: (suspend (OnlineSong) -> String?)? = null
 
-    suspend fun url(song: OnlineSong): String? = withContext(Dispatchers.IO) {
-        val builtin = runCatching { OnlineSearch.resolvePlayUrl(song) }.getOrNull()
-        if (!builtin.isNullOrBlank()) return@withContext builtin
-        runCatching { lxProvider?.invoke(song) }.getOrNull()?.takeIf { it.startsWith("http") }
+    /** 是否装了至少一个启用的洛雪源：只在失败汇总时用来提示「去装源」，不影响取流。 */
+    var lxAvailable: () -> Boolean = { false }
+
+    /** 上一次 [url] 失败的原因（多句用「；」连接），供界面展示。 */
+    @Volatile
+    var lastReason: String = ""
+        private set
+
+    /** 一次解析的结果：成功时 [url] 非空，失败时 [reason] 说明为什么。 */
+    data class Outcome(val url: String?, val reason: String)
+
+    suspend fun url(song: OnlineSong): String? {
+        val outcome = attempt(song)
+        lastReason = outcome.reason
+        return outcome.url
     }
 
-    /** 只要某个源自己的解析结果（手动换源用）。 */
-    suspend fun urlFrom(song: OnlineSong): String? = withContext(Dispatchers.IO) {
-        runCatching { OnlineSearch.resolvePlayUrl(song) }.getOrNull()
+    /**
+     * 带原因返回的解析（v0.15.56）。
+     *
+     * 与 [url] 的区别只有一点：**不碰全局 [lastReason]**。
+     * 预取协程里几十首歌并行解析，如果都往 `lastReason` 写，界面读到的会是
+     * 别的歌的原因——用户看到的就是「明明能播的歌也标红了」。
+     */
+    suspend fun attempt(song: OnlineSong): Outcome = withContext(Dispatchers.IO) {
+        val reasons = ArrayList<String>(4)
+
+        // 1) 洛雪源优先
+        val lx = lxProvider
+        if (lx != null) {
+            val lxUrl = runCatching { lx(song) }.getOrNull()
+                ?.takeIf { it.startsWith("http", ignoreCase = true) }
+            if (lxUrl != null) {
+                pickPlayable(lxUrl)?.let { return@withContext Outcome(it, "") }
+                reasons += "洛雪源：返回的地址打不开"
+            }
+        }
+
+        // 2) 本平台自己解析（带账号 Cookie）
+        val direct = runCatching { OnlineSearch.resolve(song) }.getOrNull()
+        pickPlayable(direct?.url)?.let { return@withContext Outcome(it, "") }
+        direct?.reason?.takeIf { it.isNotBlank() }?.let(reasons::add)
+
+        // 2b) 同平台换个版本再试。点中的那条常常是「无版权」版本，同一平台往往还有
+        // 一条能播的同名曲（实测咪咕《Dawn of us》两条：69990400006 回 440000 无版权，
+        // 13251401371 出整曲直链）。以前只认点中的那一条，等于自己把活路堵了。
+        for (sibling in sameSourceCandidates(song)) {
+            val attempt = runCatching { OnlineSearch.resolve(sibling) }.getOrNull()
+            pickPlayable(attempt?.url)?.let { return@withContext Outcome(it, "") }
+        }
+
+        // 3) 跨平台找同名曲，候选同样先过洛雪
+        val cross = crossSourceUrl(song)
+        cross.url?.let { return@withContext Outcome(it, "") }
+        // 把各平台「为什么拿不到」也摊出来：酷狗对《Dawn of us》直接回「需要付费」，
+        // 这种信息对用户是有解释力的，比笼统一句「没找到」有用得多。
+        cross.reasons.forEach { if (it !in reasons) reasons += it }
+
+        if (reasons.isEmpty()) {
+            if (runCatching { lxAvailable() }.getOrDefault(false).not()) {
+                reasons += "洛雪源：没有启用（可去 设置 → 源管理 安装）"
+            }
+            reasons += "其他平台也没有找到能播的版本"
+        }
+
+        Outcome(null, reasons.distinct().joinToString("；"))
     }
+
+    /** 只要某个源自己的解析结果（手动换源用），同样过探测。 */
+    suspend fun urlFrom(song: OnlineSong): String? = withContext(Dispatchers.IO) {
+        pickPlayable(runCatching { OnlineSearch.resolve(song) }.getOrNull()?.url)
+    }
+
+    // ---------------- 内部 ----------------
+
+    /**
+     * 挑一个真的要得动的地址：优先 https（更安全，也少一条限制），
+     * https 探不通再退原地址。返回 null 表示这个候选作废。
+     */
+    private fun pickPlayable(raw: String?): String? {
+        if (raw.isNullOrBlank() || !raw.startsWith("http", ignoreCase = true)) return null
+        if (raw.startsWith("https://", ignoreCase = true)) return raw.takeIf(::probe)
+        val https = "https://" + raw.substringAfter("://")
+        if (probe(https)) return https
+        return raw.takeIf(::probe)
+    }
+
+    /** 轻量探测：只读前 2KB，2xx 且不是 html / json 就认为可播。 */
+    private fun probe(url: String): Boolean {
+        var opened: HttpURLConnection? = null
+        return try {
+            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5_000
+                readTimeout = 5_000
+                instanceFollowRedirects = true
+                setRequestProperty("User-Agent", OnlineSearch.DESKTOP_UA)
+                setRequestProperty("Range", "bytes=0-2047")
+            }
+            opened = connection
+            val code = connection.responseCode
+            val type = connection.contentType.orEmpty().lowercase()
+            runCatching {
+                val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+                stream?.use { it.read(ByteArray(512)) }
+            }
+            code in 200..299 && !type.contains("text/html") && !type.contains("application/json")
+        } catch (t: Throwable) {
+            false
+        } finally {
+            // 探测连接不复用：半截读完的 socket 回连接池会污染后续请求
+            runCatching { opened?.disconnect() }
+        }
+    }
+
+    /** 兜底顺序：酷我、酷狗的免费面最大，QQ / 咪咕其次；脚本源不参与跨源搜索。 */
+    private fun fallbackOrder(exclude: Source): List<Source> =
+        listOf(Source.KUWO, Source.KUGOU, Source.NETEASE, Source.QQ, Source.MIGU)
+            .filter { it != exclude }
+
+    /** 每个平台最多试几条同名候选。3 条足够覆盖「原版 / 重制 / 现场」这类多发行。 */
+    private const val MAX_CANDIDATES = 3
+
+    /**
+     * 并行把其他四个源都试一遍，按优先级取第一个能播的。
+     *
+     * 串行等待的话，一首 VIP 曲要 4 个搜索 + 4 次探测才能报失败，用户得干等七八秒；
+     * 并行发起后总耗时约等于最慢的那一路。
+     *
+     * v0.15.52：每个候选先交给洛雪源解（洛雪对别的平台的 VIP 曲也常有解），
+     * 解不出再走内置解析——这就是「洛雪参与搜索」落地的地方。
+     */
+    private suspend fun crossSourceUrl(song: OnlineSong): Cross = coroutineScope {
+        val lx = lxProvider
+        val notes = java.util.Collections.synchronizedList(ArrayList<String>())
+
+        // 两轮：先只认「歌名完全一致」，全平台都试过之后才放宽到「互相包含」。
+        // 原因：放宽匹配很容易命中别的版本——实测酷狗把《Dawn of us》的「网友改编」
+        // 当成命中，而咪咕有原版能播，一轮到底就会为了"能播"播出改编版。
+        for (loose in listOf(false, true)) {
+            val jobs = fallbackOrder(song.source).map { source ->
+                async {
+                    // 第一轮每个平台最多 3 条同名；第二轮只留 1 条，别把网络打满
+                    val limit = if (loose) 1 else MAX_CANDIDATES
+                    for (hit in searchCandidates(song, source, loose, limit)) {
+                        resolveCandidate(hit, lx, notes)?.let { return@async it }
+                    }
+                    null
+                }
+            }
+            var found: String? = null
+            for (job in jobs) {
+                val url = runCatching { job.await() }.getOrNull()
+                if (url != null) {
+                    found = url
+                    break
+                }
+            }
+            jobs.forEach { it.cancel() }
+            if (found != null) return@coroutineScope Cross(found, notes.toList())
+        }
+        Cross(null, notes.toList())
+    }
+
+    /** 单条候选：先交给洛雪源解，解不出再走内置解析。两条路都失败时把原因记进 [notes]。 */
+    private suspend fun resolveCandidate(
+        hit: OnlineSong,
+        lx: (suspend (OnlineSong) -> String?)?,
+        notes: MutableList<String>,
+    ): String? {
+        if (lx != null) {
+            runCatching { lx(hit) }.getOrNull()?.let { pickPlayable(it) }?.let { return it }
+        }
+        val attempt = runCatching { OnlineSearch.resolve(hit) }.getOrNull()
+        pickPlayable(attempt?.url)?.let { return it }
+        attempt?.reason?.takeIf { it.isNotBlank() }?.let(notes::add)
+        return null
+    }
+
+    /** 同平台的其它版本（排除点中那条本身）：先找完全同名，没有才放宽到包含匹配。 */
+    private suspend fun sameSourceCandidates(song: OnlineSong): List<OnlineSong> {
+        val exact = searchCandidates(song, song.source).filter { it.id != song.id }
+        if (exact.isNotEmpty()) return exact
+        return searchCandidates(song, song.source, loose = true, limit = 1).filter { it.id != song.id }
+    }
+
+    /** 跨源结果：拿到了地址就返回 [url]，拿不到时 [reasons] 里是各平台的解释。 */
+    private data class Cross(val url: String?, val reasons: List<String>)
+
+    /**
+     * 按「歌名 + 歌手」在某个平台找同名曲，返回**所有**匹配的候选（最多 [limit] 条）。
+     *
+     * v0.15.56：以前每种平台只取第一条，而各平台同一首歌常有多条发行版本，
+     * 其中一条无版权、另一条可播。实测《Dawn of us》在咪咕就是这情况——
+     * 只试第一条会得出「这首歌播不了」的错误结论。
+     *
+     * [loose] = false 时只认归一化后完全一致；true 时允许「互相包含且长度差不超过 4 个字」，
+     * 用来兜住「原版下架、只剩重制/现场版」的情况。调用方必须先用严格轮，
+     * 否则会为了能播而播出别的版本。
+     *
+     * 带歌手的完整关键词不是每个平台都吃得下——实测 QQ 搜「Dawn of us 王嘉尔」
+     * 直接返回空，只搜「Dawn of us」才有结果。所以第一次没命中就用纯歌名再来一次。
+     */
+    private suspend fun searchCandidates(
+        song: OnlineSong,
+        source: Source,
+        loose: Boolean = false,
+        limit: Int = MAX_CANDIDATES,
+    ): List<OnlineSong> {
+        val title = song.title.trim()
+        if (title.isBlank()) return emptyList()
+        val seen = HashSet<String>()
+        val out = ArrayList<OnlineSong>(limit)
+        val keywords = listOf("$title ${song.artist}".trim(), title).distinct()
+        for (keyword in keywords) {
+            val hits = runCatching { OnlineSearch.search(source, keyword, 8) }.getOrDefault(emptyList())
+            for (hit in hits) {
+                val match = if (loose) sameTitle(hit.title, title) else exactTitle(hit.title, title)
+                if (!match) continue
+                if (!seen.add(hit.source.name + "#" + hit.id)) continue
+                out += hit
+                if (out.size >= limit) return out
+            }
+        }
+        return out
+    }
+
+    /** 归一化后完全一致——用来区分「原版」和「网友改编 / Live / 重制」。 */
+    private fun exactTitle(a: String, b: String): Boolean {
+        val x = normalizeTitle(a)
+        val y = normalizeTitle(b)
+        return x.isNotEmpty() && x == y
+    }
+
+    private fun sameTitle(a: String, b: String): Boolean {
+        val x = normalizeTitle(a)
+        val y = normalizeTitle(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        if (x == y) return true
+        // 短歌名不做「包含」判定：实测《你的》会把《在你的身边》认成同一首，
+        // 宁可报「没找到」也不要播错歌
+        if (minOf(x.length, y.length) < 4) return false
+        if (kotlin.math.abs(x.length - y.length) > 4) return false
+        return x.contains(y) || y.contains(x)
+    }
+
+    private fun normalizeTitle(raw: String): String = raw.lowercase().replace(TITLE_NOISE, "")
+
+    private val TITLE_NOISE = Regex("""[\s\-—_·・,，.。()（）\[\]【】/\\|"“”‘’]+""")
 }

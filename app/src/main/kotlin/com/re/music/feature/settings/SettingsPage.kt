@@ -2,6 +2,7 @@ package com.re.music.feature.settings
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,11 +18,20 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.Insets
@@ -34,28 +44,34 @@ import top.yukonga.miuix.kmp.icon.extended.Download
 import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
+import top.yukonga.miuix.kmp.icon.extended.Filter
 import top.yukonga.miuix.kmp.icon.extended.Folder
 import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.NotesFill
 import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.icon.extended.Playlist
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Timer
+import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 设置页：照老版 `settings_page.dart` 的 _Section / _Row 形态重做——
- * 每组一个小标题 + 一张 16 圆角卡，组内行用缩进 52dp 的分割线隔开，
- * 每行左侧 20dp 图标、标题 + 两行副标题、右侧箭头或状态文字。
- * 只摆 Compose 版真实存在的入口，没实现的能力如实标注，不装样子。
+ * 设置页（v0.15.60 重排）。
+ *
+ * 之前七个分组、二十二行，每行还带两行解释，整页要滑好几屏——像文档不像设置。
+ * 这次按澎湃设置页的做法收：**只留有动作的入口**，纯说明项（后台播放/断点续播/歌词）
+ * 直接删掉；副标题压到一行短状态；把「从图片取色」「壁纸取色」并回主题调色台
+ * （调色台的「取色来源」本来就有这两条）；「所有文件访问权限」的状态挪成
+ * 「解锁加密音乐」的尾缀，不再单独占一行。
+ *
+ * 结果：6 组、13 行，一屏半能看完。
  */
 
 /** 一组设置：标题 + 若干行。 */
 private data class Section(val title: String, val rows: List<Entry>)
 
-/** 一行设置：左侧图标、标题、副标题、右侧尾缀、点击动作。 */
+/** 一行设置：左侧图标、标题、副标题（一行短文案）、右侧尾缀、点击动作。 */
 private data class Entry(
     val icon: ImageVector,
     val title: String,
@@ -74,13 +90,7 @@ fun SettingsPage(
     albumCount: Int,
     folderCount: Int,
     versionName: String,
-    eqEnabled: Boolean,
-    loudnessMb: Int,
-    virtualizerOn: Boolean,
     onRescan: () -> Unit,
-    onToggleEq: () -> Unit,
-    onCycleLoudness: () -> Unit,
-    onToggleVirtualizer: () -> Unit,
     onOpenUnlock: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenPlugins: () -> Unit = {},
@@ -93,100 +103,119 @@ fun SettingsPage(
     onCycleSpeed: () -> Unit = {},
     sleepLabel: String = "关闭",
     onCycleSleep: () -> Unit = {},
+    /** 当前倍速值（弹窗里用来标「使用中」）；不传则按 [speedLabel] 猜。 */
+    speedValue: Float = 1.0f,
+    onSelectSpeed: (Float) -> Unit = {},
+    /** 当前睡眠定时分钟数，0 = 关闭。 */
+    sleepValue: Int = 0,
+    onSelectSleep: (Int) -> Unit = {},
     personalizeSummary: String = "跟随系统 · 默认",
     onOpenPersonalize: () -> Unit = {},
+    /** v0.15.60 起不再单独成行：取色入口并回主题调色台。保留参数以免调用方改签名。 */
     onPickImage: () -> Unit = {},
     onPickWallpaper: () -> Unit = {},
+    scanRuleSummary: String = "不忽略短音频 · 未排除目录",
+    onOpenScanRules: () -> Unit = {},
+    unlockSummary: String = "NCM / KGM / XM / MFLAC 等，本地解密进私有目录后并入曲库",
+    allFilesLabel: String = "未授予",
+    onOpenAllFiles: () -> Unit = {},
+    soundStyleName: String = "原声",
+    onOpenSoundEffects: () -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
 
+    var showSpeed by remember { mutableStateOf(false) }
+    var showSleep by remember { mutableStateOf(false) }
+
     val sections = listOf(
-        Section("曲库", listOf(
+        Section("音乐库", listOf(
             Entry(
                 icon = MiuixIcons.Music,
                 title = "重新扫描曲库",
-                subtitle = "当前 $trackCount 首 · $albumCount 张专辑 · $folderCount 个目录，增量扫描跳过未变文件",
+                subtitle = "$trackCount 首 · $albumCount 张专辑 · $folderCount 个目录",
                 onClick = onRescan,
             ),
             Entry(
                 icon = MiuixIcons.Folder,
                 title = "解锁加密音乐",
-                subtitle = "NCM / KGM / XM / MFLAC 等，本地解密进私有目录后并入曲库",
+                subtitle = "NCM / KGM / QMC 加密文件",
+                trailingText = allFilesLabel,
                 onClick = onOpenUnlock,
+            ),
+            Entry(
+                icon = MiuixIcons.Filter,
+                title = "扫描规则",
+                subtitle = scanRuleSummary,
+                onClick = onOpenScanRules,
             ),
         )),
         Section("播放", listOf(
             Entry(
-                icon = MiuixIcons.Settings,
-                title = "音效（全局均衡器）",
-                subtitle = if (eqEnabled) "已开启：点此关闭系统均衡器" else "未开启，点此启用系统均衡器",
-                trailingText = if (eqEnabled) "开" else "关",
-                onClick = onToggleEq,
-            ),
-            Entry(
-                icon = MiuixIcons.NotesFill,
-                title = "响度增强",
-                subtitle = "点一下切一档：关闭 / +3 / +6 / +9 dB",
-                trailingText = if (loudnessMb == 0) "关" else "+${loudnessMb / 100} dB",
-                onClick = onCycleLoudness,
-            ),
-            Entry(
                 icon = MiuixIcons.FavoritesFill,
-                title = "环绕声",
-                subtitle = "Virtualizer 中等强度，部分机型无效",
-                trailingText = if (virtualizerOn) "开" else "关",
-                onClick = onToggleVirtualizer,
+                title = "音效广场",
+                subtitle = "预设 · 均衡器 · 空间低音",
+                trailingText = soundStyleName,
+                onClick = onOpenSoundEffects,
             ),
             Entry(
                 icon = MiuixIcons.Play,
                 title = "播放倍速",
-                subtitle = "点一下切一档：0.75× / 1.0× / 1.25× / 1.5× / 2.0×",
+                subtitle = null,
                 trailingText = speedLabel,
-                onClick = onCycleSpeed,
+                onClick = { showSpeed = true },
             ),
             Entry(
                 icon = MiuixIcons.Timer,
                 title = "睡眠定时",
-                subtitle = "点一下切一档：关闭 / 15 / 30 / 60 分钟，到点自动暂停",
+                subtitle = null,
                 trailingText = sleepLabel,
-                onClick = onCycleSleep,
+                onClick = { showSleep = true },
             ),
         )),
-        Section("网络音乐", listOf(
+        Section("外观", listOf(
+            Entry(
+                icon = MiuixIcons.Settings,
+                title = "主题调色台",
+                subtitle = "颜色 · 明暗 · 取色来源 · 实时预览",
+                trailingText = personalizeSummary,
+                onClick = onOpenPersonalize,
+            ),
+        )),
+        Section("在线音乐", listOf(
             Entry(
                 icon = MiuixIcons.Favorites,
                 title = "账号登录",
-                subtitle = "网易云 / QQ 音乐 / 酷我：登录后付费曲目才拿得到播放地址",
+                subtitle = "网易云 / QQ 音乐 / 酷我",
                 onClick = onOpenAccounts,
             ),
             Entry(
                 icon = MiuixIcons.Playlist,
                 title = "网络歌单",
-                subtitle = "网易云账号的「我的歌单」，需先在账号登录里登过",
+                subtitle = "我的歌单",
                 onClick = onOpenPlaylists,
             ),
             Entry(
                 icon = MiuixIcons.Search,
-                title = "发现 / 歌单导入",
-                subtitle = "每日推荐 + 三平台推荐歌单；粘链接或 ID 导入（酷我需要登录）",
+                title = "发现",
+                subtitle = "每日推荐 · 榜单 · 链接导入",
                 onClick = onOpenDiscover,
             ),
             Entry(
                 icon = MiuixIcons.ExpandMore,
                 title = "排行榜",
-                subtitle = "网易云公开榜单（飙升 / 新歌 / 热歌 / 原创等），点开即看曲目",
+                subtitle = "网易云公开榜单",
                 onClick = onOpenCharts,
             ),
             Entry(
                 icon = MiuixIcons.Download,
                 title = "下载",
-                subtitle = "在线歌曲下载队列，文件存到 Music/Remusic",
+                subtitle = "Music/Remusic",
                 onClick = onOpenDownloads,
             ),
             Entry(
                 icon = MiuixIcons.Settings,
-                title = "源中心（洛雪源）",
-                subtitle = "检测社区分享的洛雪音源、一键安装；五源取不到直链时兜底",
+                title = "源中心",
+                subtitle = "洛雪源 · 检测与一键安装",
                 onClick = onOpenSources,
             ),
         )),
@@ -194,62 +223,27 @@ fun SettingsPage(
             Entry(
                 icon = MiuixIcons.Settings,
                 title = "脚本插件",
-                subtitle = "导入 LX 式 JS 脚本，自定义音源；脚本只在 QuickJS 沙箱里跑",
+                subtitle = "LX 式 JS · QuickJS 沙箱",
                 onClick = onOpenPlugins,
             ),
         )),
-        Section("状态", listOf(
-            Entry(
-                icon = MiuixIcons.Play,
-                title = "后台播放",
-                subtitle = "已启用：通知栏 / 锁屏控制，耳机键可切歌",
-            ),
-            Entry(
-                icon = MiuixIcons.Timer,
-                title = "断点续播",
-                subtitle = "已启用：记录上次曲目与进度，下次自动摆回原位",
-            ),
-            Entry(
-                icon = MiuixIcons.NotesFill,
-                title = "歌词",
-                subtitle = "读取同名 .lrc，有就显示并跟着进度滚",
-            ),
-        )),
-        Section("个性化", listOf(
-            Entry(
-                icon = MiuixIcons.Settings,
-                title = "主题调色台",
-                subtitle = "自选任意颜色、拖动染色强度、切换明暗与取色来源，实时预览",
-                trailingText = personalizeSummary,
-                onClick = onOpenPersonalize,
-            ),
-            Entry(
-                icon = MiuixIcons.Playlist,
-                title = "从图片取色",
-                subtitle = "选一张图，用主色染主题（自动切到「图片」来源）",
-                onClick = onPickImage,
-            ),
-            Entry(
-                icon = MiuixIcons.Play,
-                title = "用系统壁纸取色",
-                subtitle = "读当前壁纸主色（Android 8.1+，自动切到「壁纸」来源）",
-                onClick = onPickWallpaper,
-            ),
-        )),
-        Section("关于", listOf(
-            Entry(
-                icon = MiuixIcons.Info,
-                title = "版本",
-                subtitle = "Kotlin + Compose + Miuix 同栈重构版",
-                trailingText = versionName,
-            ),
-            Entry(
-                icon = MiuixIcons.Settings,
-                title = "扫描规则",
-                subtitle = "忽略短音频 / 排除目录 —— 待做",
-            ),
-        )),
     )
+
+
+    if (showSpeed) {
+        SpeedDialog(
+            current = speedValue,
+            onPick = { onSelectSpeed(it); showSpeed = false },
+            onDismiss = { showSpeed = false },
+        )
+    }
+    if (showSleep) {
+        SleepDialog(
+            currentMinutes = sleepValue,
+            onConfirm = { onSelectSleep(it); showSleep = false },
+            onDismiss = { showSleep = false },
+        )
+    }
 
     LazyColumn(
         state = listState,
@@ -261,6 +255,143 @@ fun SettingsPage(
             Spacer(Modifier.height(14.dp))
         }
         item { Spacer(Modifier.height(24.dp)) }
+    }
+}
+
+/** 倍速档位：与老版一致，0.75 / 1.0 / 1.25 / 1.5 / 2.0。 */
+private val SpeedPresets = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+
+private fun formatSpeed(v: Float): String =
+    if (v % 1f == 0f) "${v.toInt()}.0×" else "${v}×"
+
+/** 倍速选择弹窗：一次列全五档，点谁是谁，不再循环切。 */
+@Composable
+private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.surface)
+                .padding(18.dp),
+        ) {
+            Text("播放倍速", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
+            Spacer(Modifier.height(4.dp))
+            Text("点一下直接换，长按曲目弹窗里也能改。", fontSize = 11.sp, color = tertiary)
+            Spacer(Modifier.height(12.dp))
+            SpeedPresets.forEach { value ->
+                val selected = kotlin.math.abs(value - current) < 0.001f
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) colors.surfaceVariant else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { onPick(value) }
+                        .padding(horizontal = 14.dp, vertical = 13.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = formatSpeed(value),
+                        fontSize = 15.sp,
+                        color = colors.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (selected) {
+                        Text("使用中", fontSize = 11.5.sp, color = colors.primary)
+                    }
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceVariant)
+                    .clickable { onDismiss() }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("取消", fontSize = 14.sp, color = colors.onBackground)
+            }
+        }
+    }
+}
+
+/** 睡眠定时：左边小时轮、右边分钟轮，滚到 00:00 就是关闭。 */
+@Composable
+private fun SleepDialog(currentMinutes: Int, onConfirm: (Int) -> Unit, onDismiss: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    var hour by remember { mutableIntStateOf((currentMinutes / 60).coerceIn(0, 12)) }
+    var minute by remember { mutableIntStateOf((currentMinutes % 60).coerceIn(0, 59)) }
+    val total = hour * 60 + minute
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.surface)
+                .padding(18.dp),
+        ) {
+            Text("睡眠定时", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (total == 0) "当前：关闭" else "当前：${hour} 小时 ${minute} 分后暂停",
+                fontSize = 11.sp,
+                color = tertiary,
+            )
+            Spacer(Modifier.height(10.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("小时", fontSize = 11.sp, color = tertiary)
+                    NumberPicker(
+                        value = hour,
+                        onValueChange = { hour = it },
+                        range = 0..12,
+                        label = { "$it" },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("分钟", fontSize = 11.sp, color = tertiary)
+                    NumberPicker(
+                        value = minute,
+                        onValueChange = { minute = it },
+                        range = 0..59,
+                        label = { if (it < 10) "0$it" else "$it" },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.surfaceVariant)
+                        .clickable { onConfirm(0) }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("关闭定时", fontSize = 14.sp, color = colors.onBackground)
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.primary)
+                        .clickable { onConfirm(total) }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("确定", fontSize = 14.sp, color = colors.onPrimary)
+                }
+            }
+        }
     }
 }
 
@@ -300,7 +431,7 @@ private fun SectionCard(section: Section) {
     }
 }
 
-/** 老版 _Row：左 20dp 图标 + 14dp 间距 + 标题/两行副标题 + 右侧文字或箭头。 */
+/** 老版 _Row：左 20dp 图标 + 14dp 间距 + 标题/一行副标题 + 右侧文字或箭头。 */
 @Composable
 private fun SettingRow(entry: Entry) {
     val colors = MiuixTheme.colorScheme
@@ -311,7 +442,7 @@ private fun SettingRow(entry: Entry) {
             .then(
                 if (entry.onClick != null) Modifier.clickable { entry.onClick() } else Modifier
             )
-            .padding(start = 14.dp, top = 12.dp, end = 12.dp, bottom = 12.dp),
+            .padding(start = 14.dp, top = 11.dp, end = 12.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -327,14 +458,17 @@ private fun SettingRow(entry: Entry) {
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Medium,
                 color = if (entry.onClick != null) colors.onBackground else tertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
             if (entry.subtitle != null) {
-                Spacer(Modifier.height(3.dp))
+                Spacer(Modifier.height(2.dp))
                 Text(
                     text = entry.subtitle,
                     fontSize = 11.5.sp,
                     color = tertiary,
-                    maxLines = 2,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
@@ -358,3 +492,4 @@ private fun SettingRow(entry: Entry) {
         }
     }
 }
+

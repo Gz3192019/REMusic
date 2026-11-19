@@ -58,11 +58,8 @@ fun rememberWallpaperColorPicker(): () -> Unit {
                     )
                     colors?.primaryColor?.toArgb()?.let { ThemePrefs.setImageSeed(it, asWallpaper = true) }
                 }
-                Unit
-            } else {
-                // 8.1 以下没有 WallpaperColors API，静默不动——设置页副标题已注明版本要求。
-                Unit
             }
+            // 8.1 以下没有 WallpaperColors API，静默不动——设置页副标题已注明版本要求。
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.re.music.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import androidx.activity.BackEventCompat
@@ -73,12 +74,14 @@ import com.re.music.data.online.AccountStore
 import com.re.music.data.online.LocalMatcher
 import com.re.music.data.online.MyPlaylistStore
 import com.re.music.data.online.OnlineSearch
+import com.re.music.data.online.OnlineTracks
 import com.re.music.data.online.Resolve
 import com.re.music.data.download.DownloadManager
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Source
 import com.re.music.data.plugin.LxSourceStore
 import com.re.music.data.plugin.ScriptStore
+import com.re.music.data.unlock.AllFilesAccess
 import com.re.music.data.unlock.UnlockRepository
 import com.re.music.feature.account.AccountsPage
 import com.re.music.feature.folders.FoldersPage
@@ -88,7 +91,6 @@ import com.re.music.feature.library.LibraryPage
 import com.re.music.feature.download.DownloadsPage
 import com.re.music.feature.library.FavoritesPage
 import com.re.music.feature.library.QueuePage
-import com.re.music.feature.eq.EqPage
 import com.re.music.feature.library.TrackActionSheet
 import com.re.music.feature.online.ChartsPage
 import com.re.music.feature.online.DiscoverPage
@@ -98,12 +100,17 @@ import com.re.music.feature.online.PlaylistsPage
 import com.re.music.feature.plugin.PluginsPage
 import com.re.music.feature.plugin.SourcesPage
 import com.re.music.feature.library.TrackDetailPage
+import com.re.music.feature.settings.AboutPage
 import com.re.music.feature.settings.PersonalizePage
+import com.re.music.feature.settings.ScanRulesPage
 import com.re.music.feature.settings.SettingsPage
+import com.re.music.feature.settings.SoundEffectsPage
 import com.re.music.feature.search.SearchPage as SearchScreen
 import com.re.music.feature.unlock.UnlockPage as UnlockScreen
 import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
+import com.re.music.play.dsp.SoundProfile
+import com.re.music.play.dsp.SoundStyles
 import com.re.music.ui.design.GlassBarMetrics
 import com.re.music.ui.design.Radii
 import com.re.music.ui.design.TopBarMetrics
@@ -124,6 +131,7 @@ import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Folder
+import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.Search
@@ -250,8 +258,14 @@ private sealed interface PushRoute {
     data object Sources : PushRoute
     /** 音效页（从播放页右上角调音图标进，v0.15.18）。 */
     data object Eq : PushRoute
+    /** 音效中心：风格预设 + 设备杜比/DTS 探测（v0.15.57）。 */
+    data object SoundEffects : PushRoute
     /** 个性化调色台（自选颜色 / 染色强度 / 明暗 / 取色来源，v0.15.29）。 */
     data object Personalize : PushRoute
+    /** 扫描规则：忽略短音频 + 排除目录（v0.15.50）。 */
+    data object ScanRules : PushRoute
+    /** 关于页（设置顶栏右上角进，v0.15.62）。 */
+    data object About : PushRoute
 }
 
 @Composable
@@ -510,6 +524,9 @@ private fun AppShell() {
     var folders by remember { mutableStateOf<List<MusicFolder>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
     var scanTick by remember { mutableIntStateOf(0) }
+    // 扫描规则改了要重扫（scanTick）＋让设置页那行副标题刷新（scanRuleTick）。
+    // settings 是普通对象，读它的属性不会触发重组，所以用这个计数当 key。
+    var scanRuleTick by remember { mutableIntStateOf(0) }
     // 曲库就绪后触发一轮封面/歌词联网匹配（冷启动回填 + 扫描完成后各一次）
     var metaMatchTick by remember { mutableIntStateOf(0) }
     // 倍速与睡眠定时的档位表：设置页点一下切一档，不弹二级面板
@@ -521,7 +538,42 @@ private fun AppShell() {
 
     // 设置与音效：断点续播、均衡器开关都落在这里
     val settings = remember { SettingsStore(context) }
+    // 当前音效风格：DSP 的参数总线是单例，这里留一份 UI 态用来高亮卡片
+    var soundStyleId by remember { mutableStateOf(settings.soundStyleId) }
+
+    /** 「所有文件访问权限」可能在系统设置里被改动，回到 App 时重读一次。 */
+    var allFilesGranted by remember { mutableStateOf(AllFilesAccess.granted()) }
+    /** 解锁页的开关与扫描结果都写进 SharedPreferences，靠这个计数器触发重读。 */
+    var unlockTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(pushVisible) { allFilesGranted = AllFilesAccess.granted() }
     val eq = remember { PresetEq() }
+
+    /**
+     * 系统效果链与 DSP 风格二选一：谁最后被手动操作，谁独占这条链。
+     *
+     * 两条链染的是同一段频谱，同时开会把同一频段抬两次；而且 DSP 的软限幅跑在
+     * 系统 effects 之前，拦不住后者造成的削波。所以系统一侧一旦被操作，DSP 立刻归零。
+     */
+    val closeDspStyle: () -> Unit = {
+        // 只有系统那层真的挂上了才让 DSP 退出；否则本机拒绝了全局效果，
+        // 把 DSP 也关掉就变成「两头都空」，比双层染色更糟。
+        if (eq.available) {
+            SoundProfile.disable()
+            settings.soundStyleId = SoundStyles.OFF_ID
+            soundStyleId = SoundStyles.OFF_ID
+        }
+    }
+
+    /** 系统均衡器总开关：设置页那一行和音效广场里的开关共用这一份逻辑。 */
+    val toggleSystemEq: (Boolean) -> Unit = { on ->
+        // 子开关（PresetEq.eqEnabled）也要一起打开：
+        // 只开总开关而子开关是关的，照样听不出变化。
+        if (on) eq.updateEqEnabled(true)
+        settings.eqEnabled = on
+        eq.setEnabled(context, on)
+        // 只有系统那层真的挂上了才让 DSP 退出，否则两头都空
+        if (on) closeDspStyle()
+    }
     val accounts = remember { AccountStore(context) }
     val scriptStore = remember { ScriptStore(context).also { it.ensureBuiltins() } }
     val lxStore = remember { LxSourceStore(context) }
@@ -537,12 +589,21 @@ private fun AppShell() {
         // 冷启动把响度/环绕声也摆回去，别只在设置页点一次才生效
         eq.setLoudness(settings.loudnessMb)
         eq.setVirtualizer(settings.virtualizerOn)
+        // 音效风格：PlaybackService 里也会恢复一次（它可能先于 App 被拉起），
+        // 这里同步是为了让 UI 的高亮与参数总线一致
+        SoundProfile.restore(settings.soundStyleId)
+        soundStyleId = settings.soundStyleId
         // 账号 Cookie 注入给在线搜索层：没登录时这里就是 null，行为与以前一致
         OnlineSearch.cookieProvider = { source -> accounts.cookie(source) }
+        // 取流过程中补齐的 cookie（QQ 的 qm_keyst 自愈）要写回去，否则下次又缺
+        OnlineSearch.cookieSink = { source, cookie -> accounts.save(source, cookie) }
         // 脚本源：每次搜索现取启用的脚本，导入/停用后不用重启
         OnlineSearch.scriptProvider = { scriptStore.enabled() }
-        // 洛雪源兜底：内置五源拿不到直链时，交给已安装的社区源再试
+        // 洛雪源：v0.15.52 提到第一层（VIP 曲成功率最高），并在跨平台搜索后参与取流。
+        // 这里不判空——provider 内部按 enabled() 遍历，没装源就是空循环；
+        // 「有没有装」由 lxAvailable 单独回答，只在彻底失败时用来提示用户去装源。
         Resolve.lxProvider = { song -> lxStore.resolve(song) }
+        Resolve.lxAvailable = { lxStore.enabled().isNotEmpty() }
     }
     DisposableEffect(eq) {
         onDispose { eq.release() }
@@ -615,16 +676,22 @@ private fun AppShell() {
 
     LaunchedEffect(granted, scanTick) {
         if (!granted) return@LaunchedEffect
+        // 每次扫描都重新读一遍规则：用户在「扫描规则」页改动后只需要 scanTick++，
+        // 不必把 minDuration / excludedFolders 复制成 Compose State 再同步。
+        val rules = MediaStoreScanner.Rules(
+            minDurationMs = settings.minDurationSec * 1000L,
+            excludedFolders = settings.excludedFolders,
+        )
         // 先拿上次的结果垫上，别让大曲库用户等几秒白屏
         if (tracks.isEmpty()) {
-            val cached = MediaStoreScanner.loadCache(context)
+            val cached = MediaStoreScanner.loadCache(context, rules)
             if (cached.isNotEmpty()) {
                 tracks = cached + UnlockRepository.listUnlocked(context)
                 folders = MediaStoreScanner.foldersOf(cached)
             }
         }
         scanning = true
-        val scanned = MediaStoreScanner.scan(context)
+        val scanned = MediaStoreScanner.scan(context, rules)
         val unlockedTracks = UnlockRepository.listUnlocked(context)
         tracks = scanned + unlockedTracks
         folders = MediaStoreScanner.foldersOf(scanned)
@@ -888,31 +955,9 @@ private fun AppShell() {
                                 albumCount = tracks.map { it.album }.distinct().size,
                                 folderCount = folders.size,
                                 versionName = versionName,
-                                eqEnabled = eq.enabled,
                                 onRescan = { scanTick++ },
-                                onToggleEq = {
-                                    val next = !settings.eqEnabled
-                                    settings.eqEnabled = next
-                                    eq.setEnabled(context, next)
-                                },
-                                loudnessMb = eq.loudnessMb,
-                                virtualizerOn = eq.virtualizerEnabled,
-                                onCycleLoudness = {
-                                    // 0 → +3dB → +6dB → +9dB → 0
-                                    val next = when (settings.loudnessMb) {
-                                        0 -> 300
-                                        300 -> 600
-                                        600 -> 900
-                                        else -> 0
-                                    }
-                                    settings.loudnessMb = next
-                                    eq.setLoudness(next)
-                                },
-                                onToggleVirtualizer = {
-                                    val next = !settings.virtualizerOn
-                                    settings.virtualizerOn = next
-                                    eq.setVirtualizer(next)
-                                },
+                                soundStyleName = SoundStyles.byId(soundStyleId)?.name ?: "原声",
+                                onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
                                 onOpenUnlock = {
                                     openPush(PushRoute.Unlock)
                                 },
@@ -944,6 +989,10 @@ private fun AppShell() {
                                     ) else ThemePrefs.presetLabel()
                                 }",
                                 onOpenPersonalize = { openPush(PushRoute.Personalize) },
+                                scanRuleSummary = remember(scanRuleTick, tracks.size) {
+                                    settings.scanRuleSummary()
+                                },
+                                onOpenScanRules = { openPush(PushRoute.ScanRules) },
                                 onPickImage = pickImageColor,
                                 onPickWallpaper = pickWallpaperColor,
                                 speedLabel = formatSpeed(speedIndex),
@@ -951,10 +1000,32 @@ private fun AppShell() {
                                     speedIndex = (speedIndex + 1) % speedLevels.size
                                     player.setSpeed(speedLevels[speedIndex])
                                 },
+                                speedValue = speedLevels[speedIndex],
+                                onSelectSpeed = { v ->
+                                    val idx = speedLevels.indexOfFirst { kotlin.math.abs(it - v) < 0.001f }
+                                    if (idx >= 0) {
+                                        speedIndex = idx
+                                        player.setSpeed(v)
+                                    }
+                                },
                                 sleepLabel = if (sleepMinutes == 0) "关闭" else "$sleepMinutes 分钟",
                                 onCycleSleep = {
                                     sleepIndex = (sleepIndex + 1) % sleepLevels.size
                                     sleepMinutes = sleepLevels[sleepIndex]
+                                },
+                                sleepValue = sleepMinutes,
+                                onSelectSleep = { m -> sleepMinutes = m },
+                                unlockSummary = remember(unlockTick, allFilesGranted) {
+                                    settings.unlockSummary(allFilesGranted)
+                                },
+                                allFilesLabel = if (allFilesGranted) "已授予" else "未授予",
+                                onOpenAllFiles = {
+                                    runCatching {
+                                        context.startActivity(
+                                            AllFilesAccess.intent(context)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
                                 },
                             )
                         }
@@ -968,25 +1039,31 @@ private fun AppShell() {
                         backdrop = backdrop,
                         modifier = Modifier.align(Alignment.TopCenter),
                         actions = {
-                            // 曲库页的搜索条会折叠成这个图标：展开时图标透明且不可点，
-                            // 上滑 28dp 内跟着大标题一起淡入；其它 Tab 常驻
-                            IconButton(
-                                onClick = {
-                                    openPush(PushRoute.Search)
-                                },
-                                enabled = selected != 0 || collapse.value > 0.35f,
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = if (selected == 0) {
-                                        ((collapse.value - 0.3f) / 0.7f).coerceIn(0f, 1f)
-                                    } else 1f
-                                },
-                            ) {
-                                Icon(
-                                    imageVector = MiuixIcons.Search,
-                                    contentDescription = "搜索",
-                                    modifier = Modifier.size(24.dp),
-                                    tint = MiuixTheme.colorScheme.onBackground,
-                                )
+                            // 搜索只在「曲库」这一页收进顶栏：搜索条随上滑折叠成图标。
+                            // 其它页（文件夹 / 设置）不显示搜索；设置页右上角换成「关于」。
+                            when (selected) {
+                                0 -> IconButton(
+                                    onClick = { openPush(PushRoute.Search) },
+                                    enabled = collapse.value > 0.35f,
+                                    modifier = Modifier.graphicsLayer {
+                                        alpha = ((collapse.value - 0.3f) / 0.7f).coerceIn(0f, 1f)
+                                    },
+                                ) {
+                                    Icon(
+                                        imageVector = MiuixIcons.Search,
+                                        contentDescription = "搜索",
+                                        modifier = Modifier.size(24.dp),
+                                        tint = MiuixTheme.colorScheme.onBackground,
+                                    )
+                                }
+                                2 -> IconButton(onClick = { openPush(PushRoute.About) }) {
+                                    Icon(
+                                        imageVector = MiuixIcons.Info,
+                                        contentDescription = "关于",
+                                        modifier = Modifier.size(22.dp),
+                                        tint = MiuixTheme.colorScheme.onBackground,
+                                    )
+                                }
                             }
                         },
                     )
@@ -1195,13 +1272,10 @@ private fun AppShell() {
                             openPush(PushRoute.Queue)
                         },
                         onOpenEq = {
-                            // 老版进音效面板时 initState 就 loadEq；这里确保效果链已就绪并拉到真实频段。
-                            if (!eq.enabled) {
-                                eq.setEnabled(context, true)
-                                settings.eqEnabled = true
-                            } else {
-                                eq.refreshBands()
-                            }
+                            // 只把频段读数刷出来（refreshBands 内部会 ensureCreated），
+                            // **不再自动打开系统均衡器**：一打开就等于和 DSP 风格同时染色。
+                            // 要不要开由音效广场里那个开关决定，互斥也在那边处理。
+                            eq.refreshBands()
                             openPush(PushRoute.Eq)
                         },
                         onBack = { closePush() },
@@ -1234,28 +1308,83 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.Eq -> EqPage(
+                    // 音效只有一个页面：设置里的「音效」和播放页右上角的调音图标
+                    // 都落到同一个音效广场，区别只是初始停在「DSP 风格」还是「系统均衡器」。
+                    is PushRoute.Eq, is PushRoute.SoundEffects -> SoundEffectsPage(
                         eq = eq,
                         player = player,
-                        onBack = { closePush() },
-                        onApplyPreset = { preset ->
-                            eq.applySoundPreset(preset)
-                            settings.eqEnabled = true
-                            settings.loudnessMb = (preset.loudness * 100).toInt()
-                            settings.virtualizerOn = preset.virtualizer > 0
+                        currentStyleId = soundStyleId,
+                        // 从播放页调音图标进来时：正在用 DSP 风格就停在风格卡那一栏，
+                        // 否则停在系统均衡器。设置页进来看当前状态。
+                        startInSystemEq = route is PushRoute.Eq &&
+                            soundStyleId == SoundStyles.OFF_ID,
+                        onSelectStyle = { style ->
+                            // 先落 DSP 参数（媒体流本身），再用系统 effect 补一层染色。
+                            // 环绕不交给系统 Virtualizer：宽度已经在 DSP 里按 mid/side 算过，
+                            // 两层叠加会把中置声像推塌，反而糊。
+                            SoundProfile.apply(style)
+                            settings.soundStyleId = style.id
+                            soundStyleId = style.id
+                            eq.updateBass(style.systemBass)
+                            eq.setReverb(style.reverb)
+                            eq.setLoudness((style.loudnessDb * 100).toInt())
+                            eq.updateVirtualizer(0)
+                            settings.loudnessMb = (style.loudnessDb * 100).toInt()
+                            settings.virtualizerOn = false
+                            // 系统 EQ 与 DSP 的 10 段是同一件事：两个都开等于把同一频段抬两次，
+                            // 而且 DSP 的软限幅在系统 EQ 之前，管不到后者的削波。
+                            // 风格由 DSP 负责，这里的系统 EQ 一律让位（曲线保留，随时能切回去）。
+                            eq.updateEqEnabled(false)
+                            settings.eqEnabled = false
+                        },
+                        onSystemEdited = closeDspStyle,
+                        onToggleSystemEq = toggleSystemEq,
+                        onBandDb = { index, db ->
+                            eq.setBandDb(index, db)
+                            // 手拖频段也算「系统 EQ 接管」，DSP 风格让位
+                            closeDspStyle()
                         },
                         onLoudness = { mb ->
                             settings.loudnessMb = mb
                             eq.setLoudness(mb)
                         },
-                        onBandDb = { index, db -> eq.setBandDb(index, db) },
+                        onBack = { closePush() },
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.Personalize -> PersonalizePage(
-                        onBack = { closePush() },
+                    is PushRoute.Personalize -> PersonalizePage(                        onBack = { closePush() },
                         onPickImage = pickImageColor,
                         onPickWallpaper = pickWallpaperColor,
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.About -> AboutPage(
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.ScanRules -> ScanRulesPage(
+                        minDurationSec = settings.minDurationSec,
+                        excludedFolders = settings.excludedFolders,
+                        folders = folders,
+                        totalTracks = tracks.size,
+                        onBack = { closePush() },
+                        onMinDurationChange = { seconds ->
+                            settings.minDurationSec = seconds
+                            scanRuleTick++
+                            scanTick++
+                        },
+                        onToggleFolder = { path ->
+                            val current = settings.excludedFolders
+                            settings.excludedFolders =
+                                if (path in current) current - path else current + path
+                            scanRuleTick++
+                            scanTick++
+                        },
+                        onRescan = {
+                            closePush()
+                            scanTick++
+                        },
                         modifier = pageModifier,
                     )
 
@@ -1270,55 +1399,83 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.Charts -> ChartsPage(
-                        onBack = { closePush() },
-                        onPlayTrack = { song ->
-                            scope.launch {
-                                val url = runCatching { Resolve.url(song) }.getOrNull()
-                                if (!url.isNullOrBlank()) {
-                                    val track = onlineTrack(song, url)
-                                    player.playAll(listOf(track), 0)
-                                    openPush(PushRoute.TrackPage(track))
-                                }
-                            }
-                        },
-                        modifier = pageModifier,
-                    )
+                    is PushRoute.Charts -> Box(pageModifier) {
+                        ChartsPage(
+                            onBack = { closePush() },
+                            onPlayTracks = { list, index -> player.playAll(list, index) },
+                            onAppendQueue = { player.appendToQueue(it) },
+                            onPrependQueue = { list -> list.asReversed().forEach(player::prependToQueue) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        PlaybackCapsule(
+                            player = player,
+                            settings = settings,
+                            backdrop = backdrop,
+                            favoriteTick = favoriteTick,
+                            onFavoriteChanged = { favoriteTick++ },
+                            onOpen = {
+                                player.current?.let { openPush(PushRoute.TrackPage(it)) }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
 
-                    is PushRoute.Discover -> DiscoverPage(
-                        onBack = { closePush() },
-                        onOpenAccounts = {
-                            openPush(PushRoute.Accounts)
-                        },
-                        onPlayTrack = { song ->
-                            scope.launch {
-                                val url = runCatching { Resolve.url(song) }.getOrNull()
-                                if (!url.isNullOrBlank()) {
-                                    val track = onlineTrack(song, url)
-                                    player.playAll(listOf(track), 0)
-                                    openPush(PushRoute.TrackPage(track))
-                                }
-                            }
-                        },
-                        modifier = pageModifier,
-                    )
+                    is PushRoute.Discover -> Box(pageModifier) {
+                        DiscoverPage(
+                            onBack = { closePush() },
+                            onOpenAccounts = {
+                                openPush(PushRoute.Accounts)
+                            },
+                            onPlayTracks = { list, index -> player.playAll(list, index) },
+                            onAppendQueue = { player.appendToQueue(it) },
+                            onPrependQueue = { list -> list.asReversed().forEach(player::prependToQueue) },
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        PlaybackCapsule(
+                            player = player,
+                            settings = settings,
+                            backdrop = backdrop,
+                            favoriteTick = favoriteTick,
+                            onFavoriteChanged = { favoriteTick++ },
+                            onOpen = {
+                                player.current?.let { openPush(PushRoute.TrackPage(it)) }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
 
-                    is PushRoute.OnlinePlaylist -> OnlinePlaylistPage(
-                        source = route.source,
-                        id = route.id,
-                        onBack = { closePush() },
-                        onPlay = { song ->
-                            scope.launch {
-                                val url = runCatching { Resolve.url(song) }.getOrNull()
-                                if (!url.isNullOrBlank()) {
-                                    val track = onlineTrack(song, url)
-                                    player.playAll(listOf(track), 0)
-                                    openPush(PushRoute.TrackPage(track))
-                                }
-                            }
-                        },
-                        modifier = pageModifier,
-                    )
+                    is PushRoute.OnlinePlaylist -> Box(pageModifier) {
+                        OnlinePlaylistPage(
+                            source = route.source,
+                            id = route.id,
+                            onBack = { closePush() },
+                            // 在线歌单点歌**不跳播放页**（v0.15.55）：留在列表里看「正在播放」，
+                            // 也不必每点一首就多压一层返回。队列由列表本身供给，上/下一首可用。
+                            onPlayTracks = { list, index -> player.playAll(list, index) },
+                            onAppendQueue = { player.appendToQueue(it) },
+                            onPrependQueue = { list -> list.asReversed().forEach(player::prependToQueue) },
+                            nowPlaying = player.current,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        // 胶囊叠在底部：列表页点完歌不跳页，但播放状态和上/下一首要够得着
+                        PlaybackCapsule(
+                            player = player,
+                            settings = settings,
+                            backdrop = backdrop,
+                            favoriteTick = favoriteTick,
+                            onFavoriteChanged = { favoriteTick++ },
+                            onOpen = {
+                                player.current?.let { openPush(PushRoute.TrackPage(it)) }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
 
                     is PushRoute.AllSongs -> AllSongsPage(
                         tracks = tracks,
@@ -1348,21 +1505,29 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.Playlists -> PlaylistsPage(                        onBack = { closePush() },
-                        onPlayTrack = { song ->
-                            scope.launch {
-                                val url = runCatching { Resolve.url(song) }.getOrNull()
-                                if (url.isNullOrBlank()) {
-                                    // 解析失败留在歌单页，不跳走
-                                    return@launch
-                                }
-                                val track = onlineTrack(song, url)
-                                player.playAll(listOf(track), 0)
-                                openPush(PushRoute.TrackPage(track))
-                            }
-                        },
-                        modifier = pageModifier,
-                    )
+                    is PushRoute.Playlists -> Box(pageModifier) {
+                        PlaylistsPage(
+                            onBack = { closePush() },
+                            onPlayTracks = { list, index -> player.playAll(list, index) },
+                            onAppendQueue = { player.appendToQueue(it) },
+                            onPrependQueue = { list -> list.asReversed().forEach(player::prependToQueue) },
+                            nowPlaying = player.current,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        PlaybackCapsule(
+                            player = player,
+                            settings = settings,
+                            backdrop = backdrop,
+                            favoriteTick = favoriteTick,
+                            onFavoriteChanged = { favoriteTick++ },
+                            onOpen = {
+                                player.current?.let { openPush(PushRoute.TrackPage(it)) }
+                            },
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        )
+                    }
 
                     is PushRoute.Unlock -> UnlockScreen(
                         onBack = { closePush() },
@@ -1371,6 +1536,26 @@ private fun AppShell() {
                             val existing = tracks.map { it.id }.toSet()
                             tracks = tracks + newTracks.filter { it.id !in existing }
                             pushVisible = false
+                        },
+                        keepOriginal = settings.unlockKeepOriginal,
+                        keepBackup = settings.unlockKeepBackup,
+                        autoReplace = settings.unlockAutoReplace,
+                        onToggleKeepOriginal = {
+                            settings.unlockKeepOriginal = !settings.unlockKeepOriginal
+                            unlockTick++
+                        },
+                        onToggleKeepBackup = {
+                            settings.unlockKeepBackup = !settings.unlockKeepBackup
+                            unlockTick++
+                        },
+                        onToggleAutoReplace = {
+                            settings.unlockAutoReplace = !settings.unlockAutoReplace
+                            unlockTick++
+                        },
+                        onSweepDone = { found ->
+                            settings.lastUnlockSweepMs = System.currentTimeMillis()
+                            settings.lastUnlockSweepFound = found
+                            unlockTick++
                         },
                         modifier = pageModifier,
                     )
@@ -1483,21 +1668,54 @@ private fun formatSpeed(index: Int): String {
     return text + "×"
 }
 
-private fun onlineTrack(song: OnlineSong, url: String): Track = Track(
-    id = -(kotlin.math.abs((song.source.name + song.id).hashCode().toLong()) + 1L),
-    title = song.title,
-    artist = song.artist,
-    album = song.album.ifBlank { "在线" },
-    durationMs = song.durationMs,
-    format = "在线 · ${song.source.label}",
-    albumId = 0L,
-    uri = url,
-    path = "",
-    coverUrl = song.coverUrl,
-    onlineId = song.id,
-    onlineSource = song.source.name,
-    onlineExtra = song.extra,
-)
+/** 在线曲目 → Track 的统一入口（实现挪到 data 层，页面侧也能直接用）。 */
+private fun onlineTrack(song: OnlineSong, url: String): Track = OnlineTracks.of(song, url)
+
+/**
+ * push 页里的音乐胶囊（v0.15.56）。
+ *
+ * 以前胶囊只挂在下层 Tab 壳里，一旦压上 push 页（在线歌单详情 / 榜单 / 发现）就被整块盖住，
+ * 用户在列表里点完歌，看不到在播什么、也按不到上下一首。这里把同一个胶囊叠在 push 页底部。
+ * 页面本体改用 `Modifier.fillMaxSize()`，列表底部留白由各页自己加，免得最后一行被压住。
+ */
+@Composable
+private fun PlaybackCapsule(
+    player: PlaybackController,
+    settings: SettingsStore,
+    backdrop: LayerBackdrop?,
+    favoriteTick: Int,
+    onFavoriteChanged: () -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val current = player.current ?: return
+    val favorite = remember(favoriteTick, current.id) {
+        current.id > 0L && settings.isFavorite(current.id)
+    }
+    MiniPlayer(
+        track = current,
+        isPlaying = player.isPlaying,
+        progress = if (player.durationMs > 0) {
+            (player.positionMs.toFloat() / player.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
+        },
+        favorite = favorite,
+        onTogglePlay = { player.togglePlay() },
+        onPrevious = { player.previous() },
+        onNext = { player.next() },
+        onToggleFavorite = {
+            if (current.id > 0L) {
+                settings.toggleFavorite(current.id)
+                onFavoriteChanged()
+            }
+        },
+        onOpen = onOpen,
+        backdrop = backdrop,
+        modifier = modifier,
+    )
+}
+
 
 
 

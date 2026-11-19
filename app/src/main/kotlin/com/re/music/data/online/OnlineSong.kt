@@ -17,6 +17,14 @@ data class OnlineSong(
     val extra: String = "",
     /** 在线封面地址（网易云走详情接口、QQ 按 albumMid 拼 gtimg）。拿不到就是空串，界面回落字母块。 */
     val coverUrl: String = "",
+    /**
+     * QQ 专用的 `media_mid`（搜索/歌单里的 `file.media_mid` 或 `strMediaMid`）。
+     *
+     * 和 [id]（songmid）不是一回事：songmid 标识「曲目」，media_mid 标识「音频文件」。
+     * vkey 请求要拿它拼 `M500{media_mid}{media_mid}.mp3` 这种 filename 才拿得到 purl，
+     * 直接塞 songmid 在部分曲目上会一直返回空地址。其它平台留空。
+     */
+    val mediaMid: String = "",
 )
 
 enum class Source(val label: String, val playable: Boolean) {

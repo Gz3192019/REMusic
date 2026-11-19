@@ -1,14 +1,21 @@
 package com.re.music.play
 
+import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.re.music.data.SettingsStore
+import com.re.music.play.dsp.DspAudioProcessor
+import com.re.music.play.dsp.SoundProfile
 import com.re.music.R
 
 /**
@@ -22,6 +29,10 @@ import com.re.music.R
  *   在 MIUI 浅色媒体卡片上跟背景糊在一起，看着就是「右下角什么都没有」。
  *   换成 App 自己的图标（[R.drawable.ic_stat_music]，带 alpha 的多密度 PNG）。
  * - **封面**：交给 [RemusicBitmapLoader] 取图，能读本地内嵌图、复用已有磁盘缓存。
+ *
+ * 音效（v0.15.57）：自定义 [DefaultRenderersFactory] 把 [DspAudioProcessor] 塞进
+ * [DefaultAudioSink] 的处理链 —— 解码出 PCM 之后、写 AudioTrack 之前，
+ * 这是唯一能在 App 内做逐样本处理的位置。放在 Service 里的好处是后台/锁屏播放同样带音效。
  */
 class PlaybackService : MediaSessionService() {
 
@@ -31,7 +42,23 @@ class PlaybackService : MediaSessionService() {
     override fun onCreate() {
         super.onCreate()
 
-        val player = ExoPlayer.Builder(this)
+        // 音效参数存在 SharedPreferences，Service 可能是被系统先拉起来的，
+        // 这里自己恢复一次，避免「冷启动头几秒没音效、开了 App 才有」。
+        runCatching { SoundProfile.restore(SettingsStore(this).soundStyleId) }
+
+        val renderers = object : DefaultRenderersFactory(this) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean,
+            ): AudioSink = DefaultAudioSink.Builder(context)
+                .setAudioProcessors(arrayOf(DspAudioProcessor()))
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                .build()
+        }
+
+        val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)

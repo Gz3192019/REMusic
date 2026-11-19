@@ -368,6 +368,54 @@ class PlaybackController(private val context: Context) {
         refreshBorders()
     }
 
+    /**
+     * 往队列尾部追加曲目（v0.15.50）。
+     *
+     * 在线歌单不能一次性把整单解析完再播（一张 200 首的歌单要等十几秒），
+     * 所以先播点中的那首，剩下的解析出一首追加一首，「下一首」按钮立刻就能用。
+     *
+     * 已经在队列里的 id 直接跳过，避免用户来回点同一首把队列撑出一堆重复项。
+     */
+    fun appendToQueue(tracks: List<Track>) {
+        val active = controller
+        if (active == null) {
+            // 控制器还没连上（刚冷启动就点歌单）：挂到 pending 上，连上后一起进队列，
+            // 否则这批预热就白解析了，「下一首」又没有
+            pending = pending?.let { p -> p.copy(tracks = p.tracks + tracks) }
+            return
+        }
+        val existing = queue.mapTo(HashSet()) { it.id }
+        val fresh = tracks.filter { it.id !in existing }
+        if (fresh.isEmpty()) return
+        fresh.forEach { tracksById[it.id.toString()] = it }
+        active.addMediaItems(fresh.map(::mediaItemOf))
+        queue = queue + fresh
+        refreshBorders()
+    }
+
+    /**
+     * 把曲目插到队列**最前面**（在线列表的「上一首」预取，v0.15.55）。
+     *
+     * 语义是「插队首」而不是「插到当前曲目前一位」：调用方按 index-1、index-2 … 的顺序
+     * 逐条调用，每次插到 0 号位，最终队列才和列表顺序一致。若插「当前前一位」，
+     * 第二次插进来的会跑到第一次前面，顺序就反了。
+     *
+     * 插在当前位置之前，ExoPlayer 会顺带把 currentMediaItemIndex 往后挪，所以要回读一次。
+     */
+    fun prependToQueue(track: Track) {
+        val active = controller
+        if (active == null || active.mediaItemCount == 0) {
+            playAll(listOf(track), 0)
+            return
+        }
+        if (queue.any { it.id == track.id }) return
+        tracksById[track.id.toString()] = track
+        active.addMediaItem(0, mediaItemOf(track))
+        queue = listOf(track) + queue
+        currentIndex = active.currentMediaItemIndex
+        refreshBorders()
+    }
+
     fun previous() {
         controller?.takeIf { it.hasPreviousMediaItem() }?.seekToPreviousMediaItem()
     }

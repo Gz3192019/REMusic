@@ -1,13 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  默认只允许 HTTPS；只有这两个搜索接口仍然只走 http（https 会握手失败或直接 404），
-  单独为它们开明文，避免全局放开 cleartext。
+  在线音乐直链必须允许明文 HTTP。
+
+  原因：各平台返回的 CDN 地址大量是 http://（网易云 m7xx.music.126.net、酷狗 fs.kgimg.com、
+  QQ isure.stream.qqmusic.qq.com、酷我 kw-bj.kuwo.cn、咪咕 freetyst.nf.migu.cn），
+  域名前缀和分区随调度变化，白名单永远列不全；一旦漏列，表现就是「点歌没有反应」——
+  ExoPlayer 抛 CleartextNotPermittedException，界面又拿不到可展示的错误。
+
+  这里开全局明文，同时代码侧（`OnlineSearch.upgradeToHttps`）仍然优先把直链升级成 https，
+  只有 https 探测不通时才退回 http。搜索接口本身依旧走 https。
 -->
 <network-security-config>
-    <base-config cleartextTrafficPermitted="false" />
-
-    <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="false">mobilecdn.kugou.com</domain>
-        <domain includeSubdomains="false">search.kuwo.cn</domain>
-    </domain-config>
+    <base-config cleartextTrafficPermitted="true" />
 </network-security-config>

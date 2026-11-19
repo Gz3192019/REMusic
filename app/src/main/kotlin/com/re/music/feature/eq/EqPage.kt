@@ -59,333 +59,21 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/**
- * 音效页，逐项照抄老版 `audio_effects.dart`：顶栏「音效 / 实时生效」+ 1px 分隔，
- * 六栏严格按 音效广场 → 淡入淡出 → 音调 → 响度增强 → 均衡器 → 空间与低音 排列。
- * 载体用整页可滚（push 路由栈不变），卡片/滑杆/开关尺寸对齐老版 _SectionCard 规格。
+/*
+ * 音效控件的公用组件库。
+ *
+ * 这个文件原本是独立的「音效页」（照 Flutter 版 audio_effects.dart 一栏一栏搬过来的），
+ * v0.15.61 起页面本身合并进了 `feature/settings/SoundEffectsPage.kt` 的音效广场——
+ * 主音色二选一、叠加项、播放参数、设备音效都在那一页，不再有第二个入口。
+ *
+ * 留在这里的是当时抽出来的控件：SectionCard / MiniSwitch / ChoiceChip / BandRow /
+ * PercentSliderRow / BandValueDialog，音效广场直接 import 复用，
+ * 保证卡片圆角、描边、字号与设置页其余部分仍是同一套。
  */
-@Composable
-fun EqPage(
-    eq: PresetEq,
-    player: PlaybackController,
-    onBack: () -> Unit,
-    onApplyPreset: (SoundPreset) -> Unit,
-    onLoudness: (Int) -> Unit,
-    onBandDb: (Int, Float) -> Unit,
-    onMarkCustom: () -> Unit = {},
-    onMore: () -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    val scroll = rememberScrollState()
-    var group by remember { mutableStateOf(kSoundGroups.first()) }
-    var editBand by remember { mutableStateOf<EqBand?>(null) }
-
-    // 三级字色：Miuix 无独立三级色，用 variant 降透明度逼近老版 c.textTertiary。
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
-        // ---- 顶栏：返回 + 音效(titleLarge) + 实时生效(bodySmall 三级色) ----
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(56.dp)
-                .padding(start = 6.dp, end = Insets.page),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable { onBack() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = MiuixIcons.ChevronBackward,
-                    contentDescription = "返回播放页",
-                    modifier = Modifier.size(24.dp),
-                    tint = colors.onBackground,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "音效",
-                fontSize = 22.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.onBackground,
-            )
-            Spacer(Modifier.weight(1f))
-            Text(
-                text = "实时生效",
-                fontSize = 12.sp,
-                color = tertiary,
-            )
-        }
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(1.dp)
-                .background(colors.dividerLine),
-        )
-
-        // ---- 可滚内容：SectionCard 自带水平边距，这里只留底部 ----
-        Column(
-            Modifier
-                .weight(1f)
-                .verticalScroll(scroll)
-                .padding(bottom = 32.dp),
-        ) {
-            // 1) 音效广场
-            SectionCard(
-                title = "音效广场",
-                subtitle = statusText(eq),
-            ) {
-                Spacer(Modifier.height(12.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    kSoundGroups.forEach { name ->
-                        ChoiceChip(
-                            label = name,
-                            selected = group == name,
-                            onClick = { group = name },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                val presets = PresetEq.soundPresets.filter { it.group == group }
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    presets.chunked(2).forEach { rowItems ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            rowItems.forEach { preset ->
-                                PresetCard(
-                                    preset = preset,
-                                    selected = eq.presetId == preset.id,
-                                    onClick = { onApplyPreset(preset) },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                            if (rowItems.size == 1) Spacer(Modifier.weight(1f))
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "预设会同时切换均衡器、响度、低音增强、虚拟环绕与混响；下面任意手动调整都会切到「自定义」。",
-                    fontSize = 11.5.sp,
-                    color = tertiary,
-                    lineHeight = 17.sp,
-                )
-            }
-
-            // 2) 淡入淡出
-            val fadePresets = listOf(100 to "0.1s", 200 to "0.2s", 400 to "0.4s", 800 to "0.8s")
-            SectionCard(
-                title = "淡入淡出",
-                subtitle = "播放淡入、暂停淡出，切换不生硬",
-                trailing = {
-                    MiniSwitch(
-                        checked = player.fadeEnabled,
-                        onCheckedChange = { player.updateFadeEnabled(it) },
-                    )
-                },
-            ) {
-                if (player.fadeEnabled) {
-                    Spacer(Modifier.height(12.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        fadePresets.forEach { (ms, label) ->
-                            ChoiceChip(
-                                label = label,
-                                selected = player.fadeDurationMs == ms,
-                                onClick = { player.setFadeDuration(ms) },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 3) 音调
-            SectionCard(
-                title = "音调",
-                subtitle = "1.0 原调，可低八度或高八度",
-            ) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Slider(
-                        value = player.pitch.coerceIn(0.5f, 2.0f),
-                        onValueChange = { player.updatePitch(it) },
-                        valueRange = 0.5f..2.0f,
-                        steps = 30,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "${String.format("%.2f", player.pitch)}x",
-                        fontSize = 12.sp,
-                        color = colors.onBackgroundVariant,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.width(56.dp),
-                    )
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Text(text = "低", fontSize = 12.sp, color = tertiary)
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(colors.surfaceVariant)
-                            .clickable { player.updatePitch(1.0f) }
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                    ) {
-                        Text(text = "还原", fontSize = 12.sp, color = colors.onBackground)
-                    }
-                    Text(text = "高", fontSize = 12.sp, color = tertiary)
-                }
-            }
-
-            // 4) 响度增强
-            SectionCard(
-                title = "响度增强",
-                subtitle = "抬升整体响度，小音量下更饱满",
-            ) {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Slider(
-                        value = (eq.loudnessMb / 100f).coerceIn(0f, 10f),
-                        onValueChange = { v ->
-                            onLoudness((v * 100f).toInt())
-                            onMarkCustom()
-                        },
-                        valueRange = 0f..10f,
-                        steps = 20,
-                        modifier = Modifier.weight(1f),
-                    )
-                    Spacer(Modifier.width(10.dp))
-                    Text(
-                        text = "+${String.format("%.1f", eq.loudnessMb / 100f)}",
-                        fontSize = 12.sp,
-                        color = colors.onBackgroundVariant,
-                        textAlign = TextAlign.End,
-                        modifier = Modifier.width(56.dp),
-                    )
-                }
-            }
-
-            // 5) 均衡器
-            SectionCard(
-                title = "均衡器",
-                subtitle = if (eq.bands.isEmpty()) "当前设备不支持（仅 Android）" else "频段增益，单位 dB",
-                trailing = {
-                    MiniSwitch(
-                        checked = eq.eqEnabled,
-                        onCheckedChange = { eq.updateEqEnabled(it) },
-                    )
-                },
-            ) {
-                if (eq.bands.isNotEmpty()) {
-                    Spacer(Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        kEqPresets.chunked(4).forEach { rowItems ->
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                rowItems.forEach { preset ->
-                                    ChoiceChip(
-                                        label = preset.name,
-                                        selected = false,
-                                        onClick = { eq.applyEqPreset(preset) },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        eq.bands.forEach { band ->
-                            BandRow(
-                                band = band,
-                                enabled = eq.eqEnabled,
-                                onGain = { db -> onBandDb(band.index, db) },
-                                onEdit = { editBand = band },
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 6) 空间与低音
-            val spatialSubtitle = "虚拟环绕 + 环境混响 + 低音增强（系统 AudioEffect，实时生效）"
-            SectionCard(
-                title = "空间与低音",
-                subtitle = spatialSubtitle,
-                trailing = {
-                    MiniSwitch(
-                        checked = eq.spatialEnabled,
-                        onCheckedChange = { eq.updateSpatialEnabled(it) },
-                    )
-                },
-            ) {
-                Text(text = "声场预设", fontSize = 12.sp, color = colors.onBackground)
-                Spacer(Modifier.height(8.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    SpatialPresets.all.chunked(3).forEach { rowItems ->
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            rowItems.forEach { p ->
-                                ChoiceChip(
-                                    label = p.label,
-                                    selected = eq.spatialEnabled && eq.spatialPresetId == p.id,
-                                    onClick = { eq.selectSpatialPreset(p) },
-                                )
-                            }
-                        }
-                    }
-                }
-                Spacer(Modifier.height(14.dp))
-                PercentSliderRow(
-                    label = "环绕强度",
-                    value = eq.virtualizerStrength,
-                    onValue = { eq.setSpatialStrength(it) },
-                    colors = colors,
-                )
-                Spacer(Modifier.height(4.dp))
-                PercentSliderRow(
-                    label = "低音增强",
-                    value = eq.bassStrength,
-                    onValue = { eq.setSpatialBass(it) },
-                    colors = colors,
-                )
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "说明：效果作用于系统全局输出（audioSession 0），戴耳机时最明显；关闭开关即可完全释放。不同 ROM 的实现强度会有差异。",
-                    fontSize = 11.5.sp,
-                    color = tertiary,
-                    lineHeight = 17.sp,
-                )
-            }
-        }
-    }
-
-    editBand?.let { band ->
-        BandValueDialog(
-            band = band,
-            onDismiss = { editBand = null },
-            onConfirm = { db ->
-                onBandDb(band.index, db)
-                editBand = null
-            },
-        )
-    }
-}
 
 /** 老版 _SectionCard：水平边距 page、top 10、内边距 16/14/16/14、surface + hairline 描边。 */
 @Composable
-private fun SectionCard(
+internal fun SectionCard(
     title: String,
     subtitle: String,
     trailing: (@Composable () -> Unit)? = null,
@@ -414,7 +102,7 @@ private fun SectionCard(
     }
 }
 
-private fun statusText(eq: PresetEq): String {
+internal fun statusText(eq: PresetEq): String {
     if (eq.presetId == CUSTOM_SOUND_PRESET) return "当前：自定义"
     val preset = PresetEq.soundPresets.firstOrNull { it.id == eq.presetId }
     return if (preset == null) "当前：自定义" else "当前：${preset.name} · 点选即生效"
@@ -422,7 +110,7 @@ private fun statusText(eq: PresetEq): String {
 
 /** 老版 _MiniSwitch：44×26、内 3 padding、pill 轨道、20dp 白圆 + 阴影。 */
 @Composable
-private fun MiniSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+internal fun MiniSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     val colors = MiuixTheme.colorScheme
     Box(
         Modifier
@@ -444,7 +132,7 @@ private fun MiniSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
 
 /** 老版 _ChoiceChip：内边距 12/6、pill、选中实心 accent + onAccent 12sp，否则 surfaceHigh + hairline。 */
 @Composable
-private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+internal fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     Box(
         Modifier
@@ -526,7 +214,7 @@ private fun PresetCard(
 
 /** 老版 _BandSlider：左 44dp 频率、中间整条 Slider、右 44dp dB 读数；关闭时禁用。 */
 @Composable
-private fun BandRow(
+internal fun BandRow(
     band: EqBand,
     enabled: Boolean,
     onGain: (Float) -> Unit,
@@ -572,7 +260,7 @@ private fun BandRow(
 
 /** 空间/低音的百分比滑杆：0..1000 映射到 0..100%，右显示 `${(v/10).round()}%`。 */
 @Composable
-private fun PercentSliderRow(
+internal fun PercentSliderRow(
     label: String,
     value: Int,
     onValue: (Int) -> Unit,
@@ -602,7 +290,7 @@ private fun formatDb(db: Float): String {
 
 /** 点频率标签弹出精确输入，输完确认即生效。 */
 @Composable
-private fun BandValueDialog(
+internal fun BandValueDialog(
     band: EqBand,
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit,

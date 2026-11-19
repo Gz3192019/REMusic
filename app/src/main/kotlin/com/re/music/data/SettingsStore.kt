@@ -35,6 +35,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_VIRTUALIZER, false)
         set(value) = prefs.edit().putBoolean(KEY_VIRTUALIZER, value).apply()
 
+    /** 音效风格 id（[com.re.music.play.dsp.SoundStyles] 里的 id），"off" = 不处理。 */
+    var soundStyleId: String
+        get() = prefs.getString(KEY_SOUND_STYLE, "off") ?: "off"
+        set(value) = prefs.edit().putString(KEY_SOUND_STYLE, value).apply()
+
     /**
      * 明暗模式：0=跟随系统，1=始终亮色，2=始终暗色。
      * 只存整数，主题计算在 ThemePrefs；这里独立持久化，重启后仍在。
@@ -78,6 +83,78 @@ class SettingsStore(context: Context) {
     var accentTint: Float
         get() = prefs.getInt(KEY_ACCENT_TINT, 0) / 1000f
         set(value) = prefs.edit().putInt(KEY_ACCENT_TINT, (value.coerceIn(0f, 1f) * 1000).toInt()).apply()
+
+    // ---------- 扫描规则 ----------
+
+    /**
+     * 忽略短于该秒数的音频（铃声、提示音、语音条）。0 = 不忽略。
+     * 存秒而不是毫秒，界面上按档位切换好读。
+     */
+    var minDurationSec: Int
+        get() = prefs.getInt(KEY_MIN_DURATION, 0).coerceIn(0, 600)
+        set(value) = prefs.edit().putInt(KEY_MIN_DURATION, value.coerceIn(0, 600)).apply()
+
+    /**
+     * 排除的目录（存完整路径，按「路径等于它或以它 + / 开头」匹配）。
+     * 用 StringSet：目录数量很少，顺序无关紧要，界面自己排。
+     */
+    var excludedFolders: Set<String>
+        get() = prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet()).orEmpty()
+        set(value) = prefs.edit().putStringSet(KEY_EXCLUDED_FOLDERS, value).apply()
+
+    // ---------- 加密音乐原地替换 ----------
+
+    /**
+     * 替换成功后是否保留原加密文件。
+     * 默认 false = 用户要的「覆盖修改」；关掉后就是只解密不删源。
+     */
+    var unlockKeepOriginal: Boolean
+        get() = prefs.getBoolean(KEY_UNLOCK_KEEP_ORIGINAL, false)
+        set(value) = prefs.edit().putBoolean(KEY_UNLOCK_KEEP_ORIGINAL, value).apply()
+
+    /**
+     * 覆盖前是否先把原件复制进私有备份目录。默认 true —— 覆盖是不可逆的，
+     * 留一份能回滚的副本，用户确认没问题后可以在解锁页一键清空。
+     */
+    var unlockKeepBackup: Boolean
+        get() = prefs.getBoolean(KEY_UNLOCK_KEEP_BACKUP, true)
+        set(value) = prefs.edit().putBoolean(KEY_UNLOCK_KEEP_BACKUP, value).apply()
+
+    /** 扫到就直接替换，不用再手点一次。默认开，符合「自动扫、自动换」的用法。 */
+    var unlockAutoReplace: Boolean
+        get() = prefs.getBoolean(KEY_UNLOCK_AUTO_REPLACE, true)
+        set(value) = prefs.edit().putBoolean(KEY_UNLOCK_AUTO_REPLACE, value).apply()
+
+    /** 上次整机扫描的时间戳（毫秒），0 = 从没扫过。 */    var lastUnlockSweepMs: Long
+        get() = prefs.getLong(KEY_LAST_SWEEP, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_SWEEP, value).apply()
+
+    /** 上次整机扫描找到的加密文件数，给设置页做摘要。 */
+    var lastUnlockSweepFound: Int
+        get() = prefs.getInt(KEY_LAST_SWEEP_FOUND, 0)
+        set(value) = prefs.edit().putInt(KEY_LAST_SWEEP_FOUND, value).apply()
+
+    /** 解锁入口的副标题：权限状态 + 上次扫描结果。 */
+    fun unlockSummary(granted: Boolean): String {
+        if (!granted) return "需要「所有文件访问权限」才能整机扫描并原地替换"
+        val at = lastUnlockSweepMs
+        if (at <= 0L) return "已授权：可整机扫描加密音频，原地替换为可播放文件"
+        val found = lastUnlockSweepFound
+        val whenText = android.text.format.DateFormat.format("MM-dd HH:mm", at)
+        return if (found == 0) "已授权 · 上次扫描（$whenText）没找到加密文件"
+        else "已授权 · 上次扫描（$whenText）找到 $found 个加密文件"
+    }
+
+    /** 扫描规则摘要，设置页副标题用。 */    fun scanRuleSummary(): String {
+        val min = minDurationSec
+        val folders = excludedFolders.size
+        return when {
+            min == 0 && folders == 0 -> "不忽略短音频 · 未排除目录"
+            min == 0 -> "不忽略短音频 · 排除 $folders 个目录"
+            folders == 0 -> "忽略 ${minDurationLabel(min)}的音频 · 未排除目录"
+            else -> "忽略 ${minDurationLabel(min)}的音频 · 排除 $folders 个目录"
+        }
+    }
 
     fun saveProgress(trackId: Long, positionMs: Long) {
         if (trackId <= 0L) return
@@ -138,6 +215,7 @@ class SettingsStore(context: Context) {
         const val KEY_EQ = "eq_enabled"
         const val KEY_LOUDNESS = "loudness_mb"
         const val KEY_VIRTUALIZER = "virtualizer_on"
+        const val KEY_SOUND_STYLE = "sound_style_id"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_ACCENT = "accent_id"
         const val KEY_ACCENT_MODE = "accent_mode"
@@ -147,10 +225,31 @@ class SettingsStore(context: Context) {
         const val KEY_ACCENT_TINT = "accent_tint"
         const val KEY_FAVORITES = "favorites"
         const val KEY_RECENTS = "recents"
+        const val KEY_MIN_DURATION = "scan_min_duration"
+        const val KEY_EXCLUDED_FOLDERS = "scan_excluded_folders"
+        const val KEY_UNLOCK_KEEP_ORIGINAL = "unlock_keep_original"
+        const val KEY_UNLOCK_KEEP_BACKUP = "unlock_keep_backup"
+        const val KEY_UNLOCK_AUTO_REPLACE = "unlock_auto_replace"
+        const val KEY_LAST_SWEEP = "unlock_last_sweep"
+        const val KEY_LAST_SWEEP_FOUND = "unlock_last_sweep_found"
         const val RECENTS_LIMIT = 20
 
         /** 收藏集合的内存缓存；companion 里跨实例共享（全 App 有两处 new SettingsStore）。 */
         @Volatile
         private var favoriteCache: Set<Long>? = null
     }
+}
+
+/**
+ * 「忽略短音频」阈值的展示文案。
+ *
+ * 用户能自己填任意秒数（1–600），所以不能只按固定档位拼字符串：
+ * 整分钟按分钟说（`< 2 分钟`），不足一分钟按秒说（`< 45 秒`），
+ * 90 秒这种跨档的说成 `< 1 分 30 秒`——写成 `< 90 秒` 用户还得自己算。
+ */
+fun minDurationLabel(sec: Int): String = when {
+    sec <= 0 -> "不忽略"
+    sec < 60 -> "< $sec 秒"
+    sec % 60 == 0 -> "< ${sec / 60} 分钟"
+    else -> "< ${sec / 60} 分 ${sec % 60} 秒"
 }

@@ -137,10 +137,9 @@ fun SearchPage(
             message = ""
             val url = runCatching { Resolve.url(song) }.getOrNull()
             if (url.isNullOrBlank()) {
-                message = when (song.source) {
-                    Source.QQ -> "QQ 音乐：这首需要登录账号才拿得到播放地址（去设置 → 账号登录）"
-                    Source.PLUGIN -> "脚本源：脚本没给直链（可能只做了搜索，或这首要换脚本解析）"
-                    else -> "${song.source.label}：这首没有可用的免费直链（付费或版权限制）"
+                // Resolve 已经把「本平台 / 洛雪源 / 跨平台同名」三层的失败原因攒起来了
+                message = Resolve.lastReason.ifBlank {
+                    "${song.source.label}：没有可用的直链（付费或版权限制）"
                 }
             } else {
                 onPlayOnline(song, url)

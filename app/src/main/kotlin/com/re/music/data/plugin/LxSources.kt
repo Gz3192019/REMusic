@@ -191,7 +191,31 @@ class LxSourceStore(context: Context) {
     private val dir = File(context.applicationContext.filesDir, "lx-sources").apply { mkdirs() }
     private val prefs = context.applicationContext.getSharedPreferences("remusic_lx", Context.MODE_PRIVATE)
 
-    fun list(): List<LxSource> {
+    /**
+     * 进程内缓存（v0.15.52）。
+     *
+     * 原来 `resolve()` 每首歌都走一遍 `listFiles + 每个 .js 全文读 + 读 prefs`，
+     * 一首歌没解出来就要遍历全部源，一整个歌单几十首就是几十轮全量读盘。
+     * 现在脚本正文与启用状态缓存在内存里，只有安装 / 删除 / 启停才失效重读。
+     */
+    private val lock = Any()
+    @Volatile
+    private var cached: List<LxSource>? = null
+
+    /** 每个脚本声明支持的平台（init 一次就够，脚本不会中途变性）。 */
+    private var platforms: Map<String, List<String>> = emptyMap()
+
+    /** 上次成功解出直链的源 id：多源并存时先试它，别每次都从头遍历。 */
+    @Volatile
+    private var lastGood: String? = null
+
+    fun list(): List<LxSource> = synchronized(lock) {
+        cached ?: load().also { cached = it }
+    }
+
+    fun enabled(): List<LxSource> = list().filter { it.enabled }
+
+    private fun load(): List<LxSource> {
         val disabled = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty()
         return dir.listFiles { f -> f.isFile && f.name.endsWith(".js") }
             .orEmpty()
@@ -204,12 +228,16 @@ class LxSourceStore(context: Context) {
             }
     }
 
-    fun enabled(): List<LxSource> = list().filter { it.enabled }
+    private fun invalidate() = synchronized(lock) {
+        cached = null
+        platforms = emptyMap()
+    }
 
     fun install(candidate: LxCandidate, code: String): LxSource {
         require(code.isNotBlank()) { "脚本为空" }
         File(dir, "${candidate.id}.js").writeText(code)
         prefs.edit().putString(KEY_URL + candidate.id, candidate.url).apply()
+        invalidate()
         val (name, version, desc) = ScriptPlugin.parseHeader(code)
         return LxSource(candidate.id, name.ifBlank { candidate.name }, version, desc, code, true, candidate.url)
     }
@@ -218,22 +246,44 @@ class LxSourceStore(context: Context) {
         val disabled = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty().toMutableSet()
         if (enabled) disabled.remove(id) else disabled.add(id)
         prefs.edit().putStringSet(KEY_DISABLED, disabled).apply()
+        invalidate()
     }
 
     fun remove(id: String) {
         File(dir, "$id.js").delete()
         prefs.edit().remove(KEY_URL + id).apply()
+        invalidate()
     }
 
-    /** 内置源解析：按启用顺序逐个试，返回第一个 http(s) 直链。 */
+    /**
+     * 已装源解析：按「上次成功过 → 其余启用源」的顺序逐个试，返回第一个 http(s) 直链。
+     *
+     * 明确不支持该平台的脚本会被跳过——社区源大多只做某一个平台（比如只做网易云），
+     * 拿 QQ 的 musicInfo 去问它必然失败，白跑一次 QuickJS。
+     */
     suspend fun resolve(song: OnlineSong): String? = withContext(Dispatchers.IO) {
         val (lxSource, json) = musicInfoFor(song) ?: return@withContext null
-        val candidates = enabled().filter { it.code.isNotBlank() }
+        val candidates = enabled()
+            .filter { it.code.isNotBlank() }
+            .sortedByDescending { it.id == lastGood }
         for (source in candidates) {
+            if (!supports(source, lxSource)) continue
             val url = LxRuntime.resolve(source.code, lxSource, json)
-            if (!url.isNullOrBlank()) return@withContext url
+            if (!url.isNullOrBlank()) {
+                lastGood = source.id
+                return@withContext url
+            }
         }
         null
+    }
+
+    /** 脚本声明的平台里有没有它；init 拿不到声明时按「支持」放行，别让过滤反而挡住兜底。 */
+    private suspend fun supports(source: LxSource, platform: String): Boolean {
+        val known = synchronized(lock) { platforms[source.id] }
+            ?: LxRuntime.init(source.code).sources.also { list ->
+                synchronized(lock) { platforms = platforms + (source.id to list) }
+            }
+        return known.isEmpty() || platform in known
     }
 
     companion object {
@@ -263,8 +313,12 @@ class LxSourceStore(context: Context) {
             }
             when (song.source) {
                 Source.QQ -> {
+                    // songmid 标识曲目、media_mid 标识音频文件：QQ 的很多源两个字段都要，
+                    // 以前把 media_mid 也填成 songmid，部分解析会直接失败
+                    val mediaMid = song.mediaMid.ifBlank { song.id }
                     info.put("songmid", song.id)
-                    info.put("strMediaMid", song.id)
+                    info.put("strMediaMid", mediaMid)
+                    info.put("media_mid", mediaMid)
                 }
                 Source.KUGOU -> {
                     info.put("hash", song.id)

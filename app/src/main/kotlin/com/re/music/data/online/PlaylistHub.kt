@@ -398,6 +398,8 @@ object PlaylistHub {
             } else {
                 "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg"
             },
+            // 歌单里的曲目也要带 media_mid：QQ 的 vkey 要它拼 filename，缺了就是「登录了也播不了」
+            mediaMid = OnlineSearch.qqMediaMidOf(s, mid),
         )
     }
 

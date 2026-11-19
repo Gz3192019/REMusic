@@ -196,9 +196,9 @@ private fun probe(track: Track): ProbeInfo {
     val path = track.path
     val file = if (path.isNotBlank()) File(path) else null
     val exists = file != null && file.exists()
-    val size = if (exists) runCatching { file!!.length() }.getOrDefault(0L) else 0L
+    val size = if (exists) runCatching { file.length() }.getOrDefault(0L) else 0L
     val name = when {
-        exists -> file!!.name
+        exists -> file.name
         path.isNotBlank() -> path.substringAfterLast('/')
         else -> track.uri.substringAfterLast('/').substringBefore('?')
     }

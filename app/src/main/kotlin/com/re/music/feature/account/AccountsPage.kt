@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.re.music.data.online.AccountStore
 import com.re.music.data.online.OnlineSearch
+import com.re.music.data.online.QqAuthState
 import com.re.music.data.online.QrLogin
 import com.re.music.data.online.Source
 import com.re.music.ui.design.Insets
@@ -65,7 +66,8 @@ private val Source.supportsQr: Boolean
 
 private fun loginUrl(source: Source): String = when (source) {
     Source.NETEASE -> "https://music.163.com/"
-    Source.QQ -> "https://y.qq.com/"
+    // 直接开个人页：登录完成后停在音乐站域下，qm_keyst 才能被种上并被读到
+    Source.QQ -> "https://y.qq.com/portal/profile.html"
     Source.KUWO -> "https://www.kuwo.cn/"
     else -> "https://music.163.com/"
 }
@@ -93,6 +95,8 @@ fun AccountsPage(
 
     var editing by remember { mutableStateOf<Source?>(null) }
     var webMode by remember { mutableStateOf(false) }
+    /** 网页登录成功后自动抓过一次就不再抓，避免每次页面跳转都覆盖用户手动保存的凭证。 */
+    var autoGrab by remember { mutableStateOf(false) }
     var pasteMode by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
@@ -106,16 +110,54 @@ fun AccountsPage(
     var qrBitmap by remember { mutableStateOf<Bitmap?>(null) }
     var qrStatus by remember { mutableStateOf("") }
 
+    /**
+     * 从 WebView 的 cookie store 里抓取整串凭证。
+     *
+     * 只取一个域名是不够的：QQ 音乐登录后，`uin`/`skey` 落在 `qq.com` 域下面，
+     * 而取流要的 `qm_keyst`（`qqmusic_key`）落在 `y.qq.com` 域下面，
+     * 必须把几个入口域都读一遍再合并，否则抓到的永远是「有 uin 没票据」。
+     * `CookieManager.getCookie` 读的是 WebKit 自己的 cookie store，HttpOnly 也能取到。
+     */
     fun grabCookie(source: Source) {
-        val url = loginUrl(source)
-        val cookie = CookieManager.getInstance().getCookie(url)
-        if (cookie.isNullOrBlank()) {
+        val manager = CookieManager.getInstance()
+        runCatching { manager.flush() }
+        val urls = when (source) {
+            Source.QQ -> listOf(
+                "https://y.qq.com/portal/profile.html",
+                "https://y.qq.com/",
+                "https://u.y.qq.com/",
+                "https://c.y.qq.com/",
+                "https://music.qq.com/",
+            )
+            Source.NETEASE -> listOf("https://music.163.com/", "https://music.163.com/api/")
+            Source.KUWO -> listOf("https://www.kuwo.cn/", "https://kuwo.cn/")
+            else -> listOf(loginUrl(source))
+        }
+        val jar = linkedMapOf<String, String>()
+        urls.forEach { url ->
+            manager.getCookie(url)?.split(';')?.forEach { part ->
+                val kv = part.trim()
+                if (kv.contains('=')) jar[kv.substringBefore('=')] = kv.substringAfter('=', "")
+            }
+        }
+        if (jar.isEmpty()) {
             message = "还没抓到 Cookie：先在下面的网页里把登录流程走完"
-        } else {
-            accountStore.save(source, cookie)
-            message = "已保存（${cookie.length} 字符）"
-            webMode = false
-            tick++
+            return
+        }
+        val merged = jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
+        accountStore.save(source, merged)
+        webMode = false
+        tick++
+        message = buildString {
+            append("已保存 ").append(jar.size).append(" 项：")
+            append(OnlineSearch.cookieKeys(merged).take(8).joinToString("、"))
+            if (source == Source.QQ) {
+                when (OnlineSearch.qqDiagnostic(merged)) {
+                    QqAuthState.Ready -> append(" · 票据齐全，可以播付费曲了")
+                    QqAuthState.NeedRefresh -> append(" · 缺 qm_keyst，播放时会自动补一次")
+                    else -> append(" · 没拿到音乐站票据（qm_keyst），请点「粘贴 Cookie」从电脑浏览器整串粘过来")
+                }
+            }
         }
     }
 
@@ -220,8 +262,18 @@ fun AccountsPage(
                     is QrLogin.Poll.Success -> {
                         accountStore.save(source, result.cookie)
                         tick++
-                        message = "已保存（${result.cookie.length} 字符）"
-                        qrStatus = "登录成功"
+                        val state = if (source == Source.QQ) {
+                            OnlineSearch.qqDiagnostic(result.cookie)
+                        } else {
+                            QqAuthState.Ready
+                        }
+                        message = if (state == QqAuthState.Ready) {
+                            "已保存（${result.cookie.length} 字符）"
+                        } else {
+                            "扫码成功，但没拿到音乐站票据（缺 qm_keyst）。请改用「网页登录」：" +
+                                "在内嵌网页里登录后点「抓取 Cookie」，或在电脑浏览器登录 y.qq.com 后把整串 Cookie 粘进来。"
+                        }
+                        qrStatus = if (state == QqAuthState.Ready) "登录成功" else "扫码成功 · 缺票据"
                         qrMode = false
                         return@LaunchedEffect
                     }
@@ -262,7 +314,19 @@ fun AccountsPage(
                                 color = colors.onBackground,
                             )
                             Text(
-                                text = if (saved) "已登录 · 点此更换或退出" else "未登录 · 只能搜免费曲目",
+                                text = when {
+                                    !saved -> "未登录 · 只能搜免费曲目"
+                                    // QQ 取流要 qm_keyst；缺了它一切付费曲都会静默失败。
+                                    // 这里按「缺哪一段」分别提示，否则用户只会反复扫码。
+                                    source == Source.QQ -> when (OnlineSearch.qqDiagnostic(accountStore.cookie(Source.QQ))) {
+                                        QqAuthState.Ready -> "已登录 · 票据齐全"
+                                        QqAuthState.NeedRefresh -> "已登录 · 缺 qm_keyst，播放时会自动补一次"
+                                        QqAuthState.NoUin -> "Cookie 里没有 uin · 请重新登录"
+                                        QqAuthState.NoSkey -> "只有 QQ 号、没有 skey · 请用「网页登录」而不是扫码"
+                                        QqAuthState.NoCookie -> "未登录 · 只能搜免费曲目"
+                                    }
+                                    else -> "已登录 · 点此更换或退出"
+                                },
                                 fontSize = 11.5.sp,
                                 color = colors.onBackgroundVariant,
                             )
@@ -278,7 +342,8 @@ fun AccountsPage(
             Spacer(Modifier.height(12.dp))
             Text(
                 text = "登录后：QQ 音乐的 vkey 才会返回播放地址；网易云、酷我的会员/高音质同样靠这个 Cookie。" +
-                    "酷我 Cookie 还用于「发现 → 歌单导入」里的私有歌单。不登录也能用，只是付费曲目会提示缺凭证。",
+                    "酷我 Cookie 还用于「发现 → 歌单导入」里的私有歌单。不登录也能用，只是付费曲目会提示缺凭证。" +
+                    "装了洛雪源（设置 → 源管理）时会先问源再问这里，源解不出的才回落到账号。",
                 fontSize = 12.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page),
@@ -287,13 +352,25 @@ fun AccountsPage(
         }
 
         // ---------- 单平台详情 ----------
-        // 主推扫码：不用在内嵌网页里一步步点，扫一下、手机上确认即可
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = Insets.page),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        // 先摆出当前到底存了什么：缺哪个键一目了然，不用靠反复登录试错
+        run {
+            val stored = accountStore.cookie(current)
+            val keys = OnlineSearch.cookieKeys(stored)
+            if (keys.isNotEmpty()) {
+                Text(
+                    text = "当前凭证 " + keys.size + " 项：" + keys.take(10).joinToString("、"),
+                    fontSize = 11.5.sp,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier.padding(horizontal = Insets.page),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+        // 扫码排在前面：它走 QQ 互联的 ptlogin 服务端协议，不经过浏览器，
+        // 也就不会撞上「该设备为风险设备」这类风控判定。内嵌 WebView 登录容易被判风险，
+        // 只能退到「电脑浏览器登录后粘贴 Cookie」——这条确定性最高但不方便，所以放最后。
+        val isQq = current == Source.QQ
+        val qrButton: @Composable () -> Unit = {
             if (current.supportsQr) {
                 Button(
                     onClick = {
@@ -303,16 +380,28 @@ fun AccountsPage(
                         qrMode = !qrMode
                         if (qrMode) qrNonce++
                     },
-                ) { Text(if (qrMode) "收起扫码" else "扫码登录", fontSize = 13.sp) }
+                ) { Text(if (qrMode) "收起扫码" else if (isQq) "扫码登录 ★" else "扫码登录", fontSize = 13.sp) }
             }
+        }
+        val webButton: @Composable () -> Unit = {
             Button(
                 onClick = {
                     qrMode = false
                     pasteMode = false
                     message = ""
+                    autoGrab = false
                     webMode = !webMode
                 },
             ) { Text(if (webMode) "收起网页" else "网页登录", fontSize = 13.sp) }
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Insets.page),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            qrButton()
+            webButton()
             Button(
                 onClick = {
                     qrMode = false
@@ -321,6 +410,19 @@ fun AccountsPage(
                     pasteMode = !pasteMode
                 },
             ) { Text(if (pasteMode) "收起粘贴" else "粘贴 Cookie", fontSize = 13.sp) }
+        }
+
+        if (isQq) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "QQ 建议用「扫码登录 ★」：它走 QQ 互联的服务端协议、不经过浏览器，不会被判风险设备。" +
+                    "「网页登录」是备选，但内嵌 WebView 的浏览器指纹和真实浏览器不一样，" +
+                    "腾讯可能提示「该设备为风险设备」——遇到就换回扫码。" +
+                    "两条都不通时用电脑浏览器登录 y.qq.com，F12 → 网络 → 任一请求 → 复制 Request Headers 里的 Cookie 整串粘进来。",
+                fontSize = 11.5.sp,
+                color = colors.onBackgroundVariant,
+                modifier = Modifier.padding(horizontal = Insets.page),
+            )
         }
 
         Spacer(Modifier.height(8.dp))
@@ -398,6 +500,16 @@ fun AccountsPage(
 
         if (webMode) {
             Spacer(Modifier.height(10.dp))
+            if (isQq) {
+                Text(
+                    text = "若页面提示「该设备为风险设备」，说明腾讯拦下了内嵌浏览器（不是你的账号有问题）。" +
+                        "关掉网页登录改用「扫码登录」，或用电脑浏览器登录后粘贴 Cookie。",
+                    fontSize = 11.5.sp,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier.padding(horizontal = Insets.page),
+                )
+                Spacer(Modifier.height(8.dp))
+            }
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -422,7 +534,21 @@ fun AccountsPage(
                             settings.setSupportZoom(true)
                             CookieManager.getInstance().setAcceptCookie(true)
                             CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                            webViewClient = WebViewClient()
+                            // 登录成功后页面会跳回 y.qq.com，这时票据已经种下——自动保存一次，
+                            // 省掉「登了但忘了点抓取」这一步（QQ 的票据在音乐站域，肉眼也看不出有没有）。
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    super.onPageFinished(view, url)
+                                    if (autoGrab || current != Source.QQ) return
+                                    val raw = CookieManager.getInstance()
+                                        .getCookie("https://y.qq.com/portal/profile.html")
+                                        .orEmpty()
+                                    val hasKey = raw.contains("qm_keyst=") || raw.contains("qqmusic_key=")
+                                    if (!hasKey) return
+                                    autoGrab = true
+                                    grabCookie(current)
+                                }
+                            }
                             loadUrl(loginUrl(current))
                         }
                     },
@@ -447,7 +573,7 @@ fun AccountsPage(
             TextField(
                 value = text,
                 onValueChange = { text = it },
-                label = "把浏览器里的整串 Cookie 粘进来",
+                label = "粘贴整串 Cookie（QQ 要 y.qq.com 域下那份，含 qm_keyst）",
                 useLabelAsPlaceholder = true,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -463,14 +589,31 @@ fun AccountsPage(
             ) {
                 Button(
                     onClick = {
-                        if (text.isBlank()) {
-                            message = "内容是空的"
-                        } else {
-                            accountStore.save(current, text)
-                            tick++
-                            message = "已保存（${text.trim().length} 字符）"
-                            pasteMode = false
-                            text = ""
+                        // 从浏览器 DevTools 复制过来的常带 `Cookie:` 前缀或折行，先洗一遍
+                        val cleaned = text.trim()
+                            .removePrefix("Cookie:").removePrefix("cookie:")
+                            .replace("\r", "").replace("\n", " ")
+                            .replace(Regex("\\s{2,}"), " ")
+                            .trim()
+                        when {
+                            cleaned.isBlank() -> message = "内容是空的"
+                            !cleaned.contains('=') -> message = "没找到 name=value 结构，确认复制的是 Cookie 而不是别的请求头"
+                            else -> {
+                                accountStore.save(current, cleaned)
+                                tick++
+                                val keys = OnlineSearch.cookieKeys(cleaned)
+                                message = "已保存 " + keys.size + " 项：" +
+                                    keys.take(8).joinToString("、") +
+                                    if (current == Source.QQ) {
+                                        when (OnlineSearch.qqDiagnostic(cleaned)) {
+                                            QqAuthState.Ready -> " · 票据齐全"
+                                            QqAuthState.NeedRefresh -> " · 缺 qm_keyst，播放时会自动补一次"
+                                            else -> " · 仍缺 qm_keyst，请确认复制的是 y.qq.com 域下的那串"
+                                        }
+                                    } else ""
+                                pasteMode = false
+                                text = ""
+                            }
                         }
                     },
                 ) { Text("保存", fontSize = 13.sp) }

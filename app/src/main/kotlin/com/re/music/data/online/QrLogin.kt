@@ -101,14 +101,8 @@ object QrLogin {
     }
 
     suspend fun qqPoll(qrsig: String): Poll = withContext(Dispatchers.IO) {
-        val token = hash33(qrsig)
-        // u1 必须是 graph.qq.com 的 login_jump；换成 y.qq.com 的页面会拿到空响应（实测）
-        val u1 = URLEncoder.encode("https://graph.qq.com/oauth2.0/login_jump", "UTF-8")
-        val url = "https://ssl.ptlogin2.qq.com/ptqrlogin?u1=$u1&ptqrtoken=$token&ptredirect=1&h=1&t=1&g=1" +
-            "&from_ui=1&ptlang=2052&action=0-0-${System.currentTimeMillis()}&js_ver=20102616&js_type=1" +
-            "&login_sig=&pt_uistyle=40&aid=$QQ_APPID&daid=383&pt_3rd_aid=$QQ_AID&has_onekey=1"
-        val resp = request(url, headers = mapOf("Cookie" to "qrsig=$qrsig"), referer = "https://xui.ptlogin2.qq.com/")
-        val text = resp.body
+        val text = callPtqrLogin(qrsig, QQ_U1_MUSIC) ?: callPtqrLogin(qrsig, QQ_U1_GRAPH)
+            ?: return@withContext Poll.Failed("登录接口没有响应，请重试")
         // 返回形如 ptuiCB('66','0','','0','二维码未失效。','')
         val code = Regex("""ptuiCB\('(\d+)'""").find(text)?.groupValues?.get(1)
         when (code) {
@@ -127,45 +121,72 @@ object QrLogin {
     }
 
     /**
+     * 问一次 `ptqrlogin`，返回原始 ptuiCB 文本（拿不到就是 null）。
+     *
+     * [u1] 决定「登录成功后跳到哪」，而 `qm_keyst` 正是那一跳的下游页面种的：
+     * - 指 `y.qq.com` 的页面 → ptuiCB 给出 `check_sig?...&s_url=y.qq.com/portal/profile.html`，
+     *   check_sig 一路跟下去就在音乐站域下种上 `qm_keyst`（取流真正认的票据）；
+     * - 指 `graph.qq.com` → 落到 QQ 互联 OAuth，只给 openid/access_token，
+     *   **永远不会**有 `qm_keyst`。旧版一直用这个，所以扫码多少次都提示「缺 qqmusic_key」。
+     *
+     * 音乐站的 u1 偶发返回空响应，所以调用方带 graph 兜底。
+     */
+    private fun callPtqrLogin(qrsig: String, u1: String): String? {
+        val token = hash33(qrsig)
+        val url = "https://ssl.ptlogin2.qq.com/ptqrlogin?u1=${URLEncoder.encode(u1, "UTF-8")}" +
+            "&ptqrtoken=$token&ptredirect=1&h=1&t=1&g=1" +
+            "&from_ui=1&ptlang=2052&action=0-0-${System.currentTimeMillis()}&js_ver=20102616&js_type=1" +
+            "&login_sig=&pt_uistyle=40&aid=$QQ_APPID&daid=383&pt_3rd_aid=$QQ_AID&has_onekey=1"
+        val resp = runCatching {
+            request(url, headers = mapOf("Cookie" to "qrsig=$qrsig"), referer = "https://xui.ptlogin2.qq.com/")
+        }.getOrNull() ?: return null
+        return resp.body.takeIf { it.contains("ptuiCB") }
+    }
+
+    /**
      * 手动跟随跳转并收集每一跳的 Set-Cookie。
      * 必须自己走：HttpURLConnection 自动重定向只保留最终响应头，中间下发的 cookie 会丢。
      */
     private fun followForCookies(startUrl: String, initialCookies: List<String>): String {
         val jar = LinkedHashMap<String, String>()
-        initialCookies.forEach { c ->
-            val kv = c.substringBefore(';')
-            if (kv.contains('=')) jar[kv.substringBefore('=')] = kv.substringAfter('=')
-        }
-        var url = startUrl
-        for (hop in 0 until 10) {
-            val cookieHeader = jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
-            val resp = request(
-                url,
-                headers = if (cookieHeader.isBlank()) emptyMap() else mapOf("Cookie" to cookieHeader),
-                referer = "https://y.qq.com/",
-                follow = false,
-            )
-            resp.setCookies.forEach { c ->
-                val kv = c.substringBefore(';')
-                if (kv.contains('=')) jar[kv.substringBefore('=')] = kv.substringAfter('=')
+
+        fun absorb(setCookies: List<String>) {
+            setCookies.forEach { c ->
+                val kv = c.substringBefore(';').trim()
+                if (kv.contains('=')) jar[kv.substringBefore('=')] = kv.substringAfter('=', "")
             }
-            val location = resp.location ?: break
-            url = if (location.startsWith("http")) location else URL(URL(url), location).toString()
         }
-        // 最后再访问一次 y.qq.com：qm_keyst（QQ 音乐取流真正认的那个）是在音乐站域下种的，
-        // 只跟 ptlogin 的跳转拿不到。
-        runCatching {
-            val cookieHeader = jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
-            val resp = request(
-                "https://y.qq.com/portal/profile.html",
-                headers = if (cookieHeader.isBlank()) emptyMap() else mapOf("Cookie" to cookieHeader),
-                referer = "https://y.qq.com/",
-                follow = true,
-            )
-            resp.setCookies.forEach { c ->
-                val kv = c.substringBefore(';')
-                if (kv.contains('=')) jar[kv.substringBefore('=')] = kv.substringAfter('=')
+
+        initialCookies.forEach { absorb(listOf(it)) }
+
+        /** 跟一串重定向，最多 [max] 跳；任一跳失败就停。 */
+        fun hopChain(start: String, max: Int) {
+            var url = start
+            repeat(max) {
+                val header = jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
+                val resp = runCatching {
+                    request(
+                        url,
+                        headers = if (header.isBlank()) emptyMap() else mapOf("Cookie" to header),
+                        referer = "https://y.qq.com/",
+                        follow = false,
+                    )
+                }.getOrNull() ?: return
+                absorb(resp.setCookies)
+                val location = resp.location ?: return
+                url = if (location.startsWith("http")) location else URL(URL(url), location).toString()
             }
+        }
+
+        hopChain(startUrl, 12)
+
+        // ptlogin 的跳转可能落在 graph.qq.com（只有 openid），而取流要的 `qm_keyst` 是在
+        // 音乐站域下种的。拿到 qq.com 的 skey 之后主动再走一次音乐站个人页，
+        // 服务端识别到登录态就会把票据下发下来。
+        val hasKey = jar.keys.any { it == "qm_keyst" || it == "qqmusic_key" }
+        val hasSkey = jar.keys.any { it == "skey" || it == "p_skey" }
+        if (!hasKey && hasSkey) {
+            hopChain("https://y.qq.com/portal/profile.html", 6)
         }
         return jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
     }
@@ -245,6 +266,12 @@ object QrLogin {
     /** QQ 互联里 QQ 音乐所用的 appid / 3rd aid（网页版 ptlogin 一直用这两个值）。 */
     private const val QQ_APPID = "716027609"
     private const val QQ_AID = "100497308"
+
+    /** 首选：落到音乐站，check_sig 之后才会种下取流要的 `qm_keyst`。 */
+    private const val QQ_U1_MUSIC = "https://y.qq.com/portal/profile.html"
+
+    /** 兜底：音乐站的 u1 偶发空响应，退回 QQ 互联的 OAuth 跳转（拿不到 qm_keyst，但至少能确认登录态）。 */
+    private const val QQ_U1_GRAPH = "https://graph.qq.com/oauth2.0/login_jump"
 
     /** 网易云需要落下来的 cookie 名称。 */
     private val NETEASE_COOKIE_KEYS = setOf("MUSIC_U", "__csrf", "NMTID", "_ntes_nuid")
