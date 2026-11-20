@@ -41,14 +41,65 @@ fun FoldersPage(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onOpen: (MusicFolder) -> Unit = {},
+    onOpenSearch: () -> Unit = {},
 ) {
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
         modifier = Modifier.fillMaxSize(),
     ) {
+        if (folders.isEmpty()) {
+            item(key = "folders-empty") {
+                FolderEmptyCard(onOpenSearch = onOpenSearch)
+            }
+            return@LazyColumn
+        }
         items(folders, key = { it.path }) { folder ->
             FolderRow(folder, onClick = { onOpen(folder) })
+        }
+    }
+}
+
+/** 没有本地目录时不留白页：说明情况并给一条去「在线搜索」的路。 */
+@Composable
+private fun FolderEmptyCard(onOpenSearch: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Insets.page)
+            .padding(top = 12.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surface)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
+    ) {
+        Text(
+            text = "还没有本地目录",
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onBackground,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = "本地还没扫到带音乐的文件夹。可以先扫描本地音乐，或者直接去在线搜索找歌——在线部分不依赖本地曲库。",
+            fontSize = 12.sp,
+            color = colors.onBackgroundVariant,
+        )
+        Spacer(Modifier.height(12.dp))
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(22.dp))
+                .background(colors.primary.copy(alpha = 0.10f))
+                .clickable(onClick = onOpenSearch)
+                .padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "在线搜索",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.primary,
+            )
         }
     }
 }

@@ -990,6 +990,7 @@ private fun AppShell() {
                                 onOpen = { folder ->
                                     openPush(PushRoute.FolderPage(folder))
                                 },
+                                onOpenSearch = { openPush(PushRoute.Search) },
                             )
                             else -> SettingsPage(
                                 listState = listStates[2],

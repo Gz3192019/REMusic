@@ -91,10 +91,11 @@ fun LibraryPage(
     onPlayTracks: (List<Track>, Int) -> Unit = { _, _ -> },
     recent: List<Track> = emptyList(),
 ) {
-    if (tracks.isEmpty()) {
-        EmptyLibrary(isScanning = isScanning, onRequestPermission = onRequestPermission)
-        return
-    }
+    // 曲库空的时候**不再整页替换**：以前直接 return 一个「这里还没有音乐」的引导页，
+    // 结果连网络歌单、我的歌单、发现入口一起被吃掉了 —— 本地没歌的人等于用不了在线部分。
+    // 现在只把「需要本地曲目的卡片」（猜你喜欢 / 每日 30 首 / 全部歌曲 / 最近在听）收起，
+    // 顶部换成一张空库引导卡，其余在线功能照常显示。
+    val empty = tracks.isEmpty()
 
     val colors = MiuixTheme.colorScheme
 
@@ -141,22 +142,34 @@ fun LibraryPage(
 
         item(key = "search") { CollapsingSearchBar(collapse = collapse, onClick = onOpenSearch) }
 
-        item(key = "picks-header") { SectionHeader("猜你喜欢", trailing = "换一批") }
+        if (empty) {
+            item(key = "empty-guide") {
+                EmptyLibraryCard(
+                    isScanning = isScanning,
+                    onRequestPermission = onRequestPermission,
+                    onOpenSearch = onOpenSearch,
+                )
+            }
+        }
 
-        item(key = "picks") {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = Insets.page),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                items(picks, key = { "pick-${it.id}" }) { track ->
-                    PickCard(
-                        track = track,
-                        onClick = {
-                            val index = picks.indexOf(track)
-                            onPlayTracks(picks, if (index >= 0) index else 0)
-                        },
-                        onLongPress = { onTrackLongPress(track) },
-                    )
+        if (!empty) {
+            item(key = "picks-header") { SectionHeader("猜你喜欢", trailing = "换一批") }
+
+            item(key = "picks") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = Insets.page),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(picks, key = { "pick-${it.id}" }) { track ->
+                        PickCard(
+                            track = track,
+                            onClick = {
+                                val index = picks.indexOf(track)
+                                onPlayTracks(picks, if (index >= 0) index else 0)
+                            },
+                            onLongPress = { onTrackLongPress(track) },
+                        )
+                    }
                 }
             }
         }
@@ -190,29 +203,48 @@ fun LibraryPage(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EntryCard(
-                        title = "每日 30 首",
-                        subtitle = "今天为你挑了 ${daily.size} 首",
-                        icon = MiuixIcons.Playlist,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onPlayTracks(daily, 0) },
-                    )
-                    EntryCard(
-                        title = "全部歌曲",
-                        subtitle = "${tracks.size} 首 · 可按专辑筛选",
-                        icon = MiuixIcons.Music,
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenAllSongs,
-                    )
+                    if (empty) {
+                        EntryCard(
+                            title = "在线搜索",
+                            subtitle = "全网找歌，不用本地曲库",
+                            icon = MiuixIcons.Search,
+                            modifier = Modifier.weight(1f),
+                            onClick = onOpenSearch,
+                        )
+                        EntryCard(
+                            title = "我喜欢的",
+                            subtitle = "收藏的曲目",
+                            icon = MiuixIcons.Favorites,
+                            modifier = Modifier.weight(1f),
+                            onClick = onOpenFavorites,
+                        )
+                    } else {
+                        EntryCard(
+                            title = "每日 30 首",
+                            subtitle = "今天为你挑了 ${daily.size} 首",
+                            icon = MiuixIcons.Playlist,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onPlayTracks(daily, 0) },
+                        )
+                        EntryCard(
+                            title = "全部歌曲",
+                            subtitle = "${tracks.size} 首 · 可按专辑筛选",
+                            icon = MiuixIcons.Music,
+                            modifier = Modifier.weight(1f),
+                            onClick = onOpenAllSongs,
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EntryCard(
-                        title = "我喜欢的",
-                        subtitle = "收藏的曲目",
-                        icon = MiuixIcons.Favorites,
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenFavorites,
-                    )
+                    if (!empty) {
+                        EntryCard(
+                            title = "我喜欢的",
+                            subtitle = "收藏的曲目",
+                            icon = MiuixIcons.Favorites,
+                            modifier = Modifier.weight(1f),
+                            onClick = onOpenFavorites,
+                        )
+                    }
                     EntryCard(
                         title = "我的歌单",
                         subtitle = if (myPlaylistCount > 0) {
@@ -553,19 +585,27 @@ private fun SectionHeader(
     }
 }
 
+/** 空曲库时的引导卡：不再整页占满，只占列表最上面一块，下面的在线入口照常留着。 */
 @Composable
-private fun EmptyLibrary(isScanning: Boolean, onRequestPermission: () -> Unit) {
+private fun EmptyLibraryCard(
+    isScanning: Boolean,
+    onRequestPermission: () -> Unit,
+    onOpenSearch: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
-    Box(
+    Column(
         modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = 32.dp),
-        contentAlignment = Alignment.Center,
+            .fillMaxWidth()
+            .padding(horizontal = Insets.page)
+            .padding(top = 12.dp, bottom = 6.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(colors.surface)
+            .padding(horizontal = 16.dp, vertical = 16.dp),
     ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(44.dp)
                     .clip(CircleShape)
                     .background(colors.primary.copy(alpha = 0.12f)),
                 contentAlignment = Alignment.Center,
@@ -573,27 +613,54 @@ private fun EmptyLibrary(isScanning: Boolean, onRequestPermission: () -> Unit) {
                 Icon(
                     imageVector = MiuixIcons.Music,
                     contentDescription = null,
-                    modifier = Modifier.size(30.dp),
+                    modifier = Modifier.size(20.dp),
                     tint = colors.primary,
                 )
             }
-            Spacer(Modifier.height(16.dp))
-            Text(
-                text = if (isScanning) "正在扫描本地音乐…" else "这里还没有音乐",
-                fontSize = 15.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onBackground,
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = if (isScanning) "扫完会自动出现在这里" else "授权后自动扫描手机里的歌曲",
-                fontSize = 12.5.sp,
-                color = colors.onBackgroundVariant,
-            )
-            if (!isScanning) {
-                Spacer(Modifier.height(18.dp))
-                Button(onClick = onRequestPermission) {
-                    Text("允许访问本地音乐")
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = if (isScanning) "正在扫描本地音乐…" else "本地曲库还是空的",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = if (isScanning) {
+                        "扫完会自动出现在这里"
+                    } else {
+                        "扫一遍本地歌曲，或直接用在线搜索找歌"
+                    },
+                    fontSize = 12.sp,
+                    color = colors.onBackgroundVariant,
+                    maxLines = 2,
+                )
+            }
+        }
+        if (!isScanning) {
+            Spacer(Modifier.height(14.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Button(onClick = onRequestPermission, modifier = Modifier.weight(1f)) {
+                    Text("扫描本地音乐")
+                }
+                // 次要动作（在线搜索）：Miuix 的 Button 默认只有主色填充，这里用一圈淡主色底自己拼一个
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(colors.primary.copy(alpha = 0.10f))
+                        .clickable(onClick = onOpenSearch),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "在线搜索",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.primary,
+                    )
                 }
             }
         }
