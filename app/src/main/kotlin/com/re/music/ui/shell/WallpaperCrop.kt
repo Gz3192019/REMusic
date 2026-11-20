@@ -24,6 +24,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,6 +48,7 @@ import java.io.FileOutputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
@@ -64,19 +66,19 @@ fun WallpaperCropOverlay(
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     var image by remember(uri) { mutableStateOf<Bitmap?>(null) }
     var scale by remember(uri) { mutableStateOf(1f) }
     var offset by remember(uri) { mutableStateOf(Offset.Zero) }
     var viewport by remember { mutableStateOf(IntSize.Zero) }
     var saving by remember(uri) { mutableStateOf(false) }
+    var error by remember(uri) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(uri) {
         image = withContext(Dispatchers.IO) {
-            runCatching {
-                val width = 1600
-                runCatching { decodeUri(context, uri, width) }.getOrNull()
-            }.getOrNull()
+            runCatching { decodeUri(context, uri, 1600) }.getOrNull()
         }
+        if (image == null) error = "这张图读不出来，换一张试试"
     }
 
     val bmp = image
@@ -151,7 +153,18 @@ fun WallpaperCropOverlay(
             )
         }
 
-        // 底部按钮
+        // 底部按钮（失败时先在上面挂一行提示，别让用户以为按钮没反应）
+        error?.let { msg ->
+            Text(
+                text = msg,
+                fontSize = 12.sp,
+                color = Color(0xFFFFB4AB),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 86.dp, start = 24.dp, end = 24.dp),
+            )
+        }
         Row(
             Modifier
                 .align(Alignment.BottomCenter)
@@ -178,16 +191,32 @@ fun WallpaperCropOverlay(
                     .background(Color.White)
                     .clickable(enabled = !saving && bmp != null) {
                         val b = bmp ?: return@clickable
-                        saving = true
+                        if (b.isRecycled) {
+                            error = "这张图已失效，换一张试试"
+                            return@clickable
+                        }
                         // 按当前变换把可视区映射回原图坐标
                         val s = total.coerceAtLeast(1e-4f)
                         val srcX = (-left / s).roundToInt().coerceIn(0, b.width - 1)
                         val srcY = (-top / s).roundToInt().coerceIn(0, b.height - 1)
                         val srcW = (viewport.width / s).roundToInt().coerceIn(1, b.width - srcX)
                         val srcH = (viewport.height / s).roundToInt().coerceIn(1, b.height - srcY)
-                        val path = saveCrop(context, b, srcX, srcY, srcW, srcH)
-                        saving = false
-                        if (path != null) onDone(path) else onCancel()
+                        saving = true
+                        error = null
+                        // 裁切 + 缩图 + 压 JPEG 都是重活（一张 4K 图能占十几 MB 峰值），
+                        // 必须挪到 IO 线程：之前在主线程同步跑，轻则卡住「使用这张」，
+                        // 重则被系统按 ANR/kill 收掉，表现就是「点了就闪退」。
+                        scope.launch {
+                            val path = withContext(Dispatchers.IO) {
+                                saveCrop(context, b, srcX, srcY, srcW, srcH)
+                            }
+                            saving = false
+                            if (path != null) {
+                                onDone(path)
+                            } else {
+                                error = "保存失败，可能是这张图太大，换个图源或先截小一点再试"
+                            }
+                        }
                     }
                     .padding(vertical = 13.dp),
                 contentAlignment = Alignment.Center,
@@ -216,16 +245,26 @@ private fun decodeUri(context: Context, uri: Uri, targetWidth: Int): Bitmap? {
     context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, bounds)
     }
-    if (bounds.outWidth <= 0) return null
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
     while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
+    // 超长竖图光按宽度降采样仍可能有几十 MB（1600×20000 就是 128MB），再压一条总像素上限
+    while ((bounds.outWidth / sample).toLong() * (bounds.outHeight / sample).toLong() > 6_000_000L) {
+        sample *= 2
+    }
     val opts = BitmapFactory.Options().apply { inSampleSize = sample }
     return context.contentResolver.openInputStream(uri)?.use {
         BitmapFactory.decodeStream(it, null, opts)
     }
 }
 
-/** 裁出可视区并写进私有目录，返回落盘路径。输出宽上限 1080，够屏幕用又不占空间。 */
+/**
+ * 裁出可视区并写进私有目录，返回落盘路径。输出宽上限 1080，够屏幕用又不占空间。
+ *
+ * 回收规则务必守住：`Bitmap.createBitmap(src, x, y, w, h)` 在「裁切区正好等于整张图」时
+ * **会直接把 src 返回**，原代码无条件 `crop.recycle()` 就会回收掉正在预览的那张 Bitmap，
+ * 下一帧 Canvas 一画就是 `Canvas: trying to use a recycled bitmap`，表现正是「点使用就闪退」。
+ */
 private fun saveCrop(
     context: Context,
     src: Bitmap,
@@ -236,14 +275,23 @@ private fun saveCrop(
 ): String? = runCatching {
     val dir = File(context.filesDir, "home_wallpaper").apply { mkdirs() }
     val crop = Bitmap.createBitmap(src, x, y, w, h)
-    val outW = minOf(1080, w)
-    val outH = (h.toFloat() / w.toFloat() * outW).roundToInt().coerceAtLeast(1)
-    val scaled = if (outW != w) Bitmap.createScaledBitmap(crop, outW, outH, true) else crop
+    var outW = minOf(1080, w)
+    var outH = (h.toFloat() / w.toFloat() * outW).roundToInt().coerceAtLeast(1)
+    // 超高比例（长截图/全景）也压到 2400 高以内，别让 1080×20000 这种尺寸占几百 MB
+    if (outH > 2400) {
+        outH = 2400
+        outW = (w.toFloat() / h.toFloat() * outH).roundToInt().coerceAtLeast(1)
+    }
+    val scaled = if (outW != crop.width || outH != crop.height) {
+        Bitmap.createScaledBitmap(crop, outW, outH, true)
+    } else {
+        crop
+    }
     val file = File(dir, "wall_${System.currentTimeMillis()}.jpg")
     FileOutputStream(file).use { out ->
-        scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)
+        if (!scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)) error("compress failed")
     }
-    if (scaled !== crop) scaled.recycle()
-    crop.recycle()
+    if (scaled !== crop && scaled !== src) scaled.recycle()
+    if (crop !== src) crop.recycle()
     if (file.length() > 0L) file.absolutePath else null
 }.getOrNull()

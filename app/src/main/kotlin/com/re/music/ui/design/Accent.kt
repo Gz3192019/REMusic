@@ -44,6 +44,13 @@ data class Accent(
             if (isBrand(seed)) {
                 return fromPrimary(if (dark) BRAND_DARK else BRAND_LIGHT, hsl, dark)
             }
+            // 无彩色种子（明度拉到顶/拉到底，或干脆选了黑白灰）：
+            // 这时 colorToHsl 给的 hue 是 0°，下面再按饱和下限补饱和，等于凭空造一个红色——
+            // 表现就是「面板往上拉应该越白，结果整屏变红」。这里直接走中性路径，不补色相。
+            if (hsl[1] < 0.08f) {
+                val g = if (dark) 0.66f else 0.44f
+                return fromPrimary(Color(g, g, g), hsl, dark, 0f)
+            }
             // 太灰的封面给一点色相倾向，太艳的压下去；深色当文字用要亮，浅色当实底要深。
             val sat = hsl[1].coerceIn(if (dark) 0.30f else 0.40f, 0.72f)
             val light = if (dark) 0.63f else 0.42f

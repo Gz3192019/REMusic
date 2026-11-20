@@ -91,6 +91,10 @@ private fun decodeSampled(path: String, targetWidth: Int): Bitmap? {
     if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
     var sample = 1
     while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
+    // 长截图 / 全景当壁纸时，只按宽度降采样仍可能几十 MB，补一条总像素上限（约 12MB）
+    while ((bounds.outWidth / sample).toLong() * (bounds.outHeight / sample).toLong() > 3_000_000L) {
+        sample *= 2
+    }
     val opts = BitmapFactory.Options().apply {
         inSampleSize = sample
         inPreferredConfig = Bitmap.Config.ARGB_8888

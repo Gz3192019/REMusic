@@ -229,7 +229,12 @@ private fun ColorPickerCard(
 
     // 用 HSL 存当前编辑值；进入时用种子色初始化。拖动任意控件即写回种子。
     val initial = remember { Accent.colorToHsl(seed) }
-    var hue by remember { mutableStateOf(initial[0]) }
+    // 种子是无彩色（白/灰/黑）时 colorToHsl 给出 0°，直接拿来当初始色相，
+    // 整个色板会一片红；这种情况退回品牌蓝的色相，至少用户看到的是正常色板。
+    val initialHue = remember {
+        if (initial[1] < 0.08f) Accent.colorToHsl(Accent.BRAND_SEED)[0] else initial[0]
+    }
+    var hue by remember { mutableStateOf(initialHue) }
     var sat by remember { mutableStateOf(initial[1]) }
     var light by remember { mutableStateOf(initial[2]) }
     var hexText by remember { mutableStateOf(TextFieldValue(hexOf(seed))) }

@@ -500,9 +500,22 @@ private fun AppShell() {
         }
     }
 
+    // 壁纸判据（路径非空 + 文件真实存在）。Theme 那边放透明底色用的是同一条判据，
+    // 两边必须一致：只判非空会出现「壁纸文件已被自愈删掉、底色却已经透明」的黑屏观感。
+    val wallpaperOn = ThemePrefs.wallpaperPathValue.let {
+        it.isNotBlank() && java.io.File(it).exists()
+    }
+
     // 顶栏背后要采样的内容层：先画页面底色，再画内容。
     // 低于 Android 13 的设备返回 null，所有玻璃表面自动退回实色。
-    val backdrop: LayerBackdrop? = rememberGlassBackdrop(colors.background)
+    val backdropRaw: LayerBackdrop? = rememberGlassBackdrop(colors.background)
+
+    // 壁纸开启时整条玻璃链路关掉（所有玻璃表面拿到的就是这个值）。
+    // 原因：采样层会把整张壁纸 Bitmap 圈进同一棵子树，miuix 的 textureBlur 走 AGSL
+    // RuntimeShader + RenderEffect，部分机型（含本机澎湃OS）在这一步直接把进程带走，
+    // 而且崩在重绘/启动阶段，连崩溃兜底都写不出栈。
+    // 退回实色兜底不影响可读性，只是少了毛玻璃——稳定性优先。
+    val backdrop: LayerBackdrop? = if (wallpaperOn) null else backdropRaw
 
     // 宽屏分支（≥600dp 用 NavigationRail 替掉底栏，对齐参考里的 isWideScreen）
     val isWide = LocalConfiguration.current.screenWidthDp >= 600
@@ -919,19 +932,12 @@ private fun AppShell() {
                 }
 
                 // 没设壁纸时保持 v0.15.63 的原样：采样层挂在 pager 上。
-                // 设了壁纸才把采样层提到外层 Box，让壁纸和 pager 同处一棵子树（顶/底栏玻璃才采得到壁纸）。
-                val wallpaperOn = ThemePrefs.wallpaperPathValue.isNotBlank()
+                // 设了壁纸就整条玻璃链路停用（backdrop 直接为 null），
+                // 采样层也就不再往壁纸所在的子树挂——这是闪退的主嫌疑点。
                 Box(
                     Modifier
                         .weight(1f)
-                        .fillMaxHeight()
-                        .then(
-                            if (wallpaperOn && backdrop != null) {
-                                Modifier.layerBackdrop(backdrop)
-                            } else {
-                                Modifier
-                            },
-                        ),
+                        .fillMaxHeight(),
                 ) {
                     // 主页壁纸垫在 pager 下面：三页共用一张，模糊/遮罩强度可调
                     if (wallpaperOn) {

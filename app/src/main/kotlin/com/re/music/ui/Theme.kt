@@ -283,11 +283,18 @@ fun RemusicTheme(content: @Composable () -> Unit) {
         // 染色底：不再用近白/近黑的 wash（饱和低、拉满也淡）。这里保留色相、把饱和拉足，
         // 亮度仍压在浅(0.80)/深(0.16)两端——底色明显带色，但 onBackground 的黑白文字依旧可读。
         val hsl = Accent.colorToHsl(animatedSeed)
-        val stain = Accent.hslToColor(
-            hsl[0],
-            hsl[1].coerceIn(if (dark) 0.40f else 0.45f, 0.85f),
-            if (dark) 0.16f else 0.80f,
-        )
+        // 种子接近无彩色时，色相没有意义（colorToHsl 会返回 0°）。
+        // 这里若照常补到 0.45 饱和，白发/灰发会被染成一整片粉红——就是「调色盘往上拉变红」。
+        // 走中性染色：只压明度，不加色相。
+        val stain = if (hsl[1] < 0.08f) {
+            Accent.hslToColor(0f, 0f, if (dark) 0.16f else 0.80f)
+        } else {
+            Accent.hslToColor(
+                hsl[0],
+                hsl[1].coerceIn(if (dark) 0.40f else 0.45f, 0.85f),
+                if (dark) 0.16f else 0.80f,
+            )
+        }
         // 卡片（surface 系列）不再从 base 直接混色：Miuix 亮色的 surface 是 #F7F7F7、
         // surfaceVariant 干脆是纯白，混上一点色相之后在染色底上依旧是一块「白板」。
         // 改成从染色后的底色派生——浅色往下压一档、深色往上提一档，
