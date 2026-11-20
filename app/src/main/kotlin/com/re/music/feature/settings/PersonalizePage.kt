@@ -93,6 +93,9 @@ fun PersonalizePage(
         (ThemePrefs.modeValue == 0 && isSystemInDarkTheme())
     val accent = Accent.fromSeed(seedColor, isDark)
 
+    // 「自定义颜色」默认收起：HSV 面板是最占地方的一块，展开才显示
+    var colorOpen by remember { mutableStateOf(false) }
+
     Column(
         modifier
             .fillMaxSize()
@@ -134,66 +137,24 @@ fun PersonalizePage(
                 .verticalScroll(scroll)
                 .padding(bottom = 32.dp),
         ) {
-            // 1) 实时预览：种子色大色块 + 语义色小样 + 示例按钮
-            SectionCard(title = "实时预览", subtitle = "当前主题派生出的实际颜色，改色即刻可见") {
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(Radii.md))
-                            .background(seedColor)
-                            .border(1.dp, colors.outline, RoundedCornerShape(Radii.md)),
-                    )
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = ThemePrefs.sourceLabel() + " · #" + hexOf(seedColor),
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.onBackground,
-                        )
-                        Spacer(Modifier.height(3.dp))
-                        Text(
-                            text = "上面是选中的种子色，下面是它派生出的界面色",
-                            fontSize = 11.sp,
-                            color = tertiary,
-                        )
-                    }
-                }
-                Spacer(Modifier.height(12.dp))
-                Row {
-                    Swatch(accent.primary, "主色", Modifier.weight(1f))
-                    Swatch(accent.soft, "浅色", Modifier.weight(1f))
-                    Swatch(accent.deep, "深色", Modifier.weight(1f))
-                    Swatch(accent.wash, "底色", Modifier.weight(1f))
-                }
-                Spacer(Modifier.height(12.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(Radii.md))
-                        .background(accent.primary)
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("示例按钮", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = accent.onPrimary)
-                }
-            }
+            // 0) 顶部摘要：一行看完当前主题（种子色 + 派生四色）
+            ThemeSummaryCard(seed = seedColor, accent = accent)
 
-            // 2) 明暗模式
-            SectionCard(title = "明暗模式", subtitle = "只决定中性色深浅，不重置主题色") {
+            GroupLabel("配色")
+
+            // 1) 明暗与取色合并成一张卡：两段式，少一张卡就少一分杂乱
+            SectionCard(title = "明暗与取色", subtitle = "明暗只决定深浅，取色只决定色相，互不重置") {
                 Spacer(Modifier.height(12.dp))
+                Text("明暗", fontSize = 11.5.sp, color = tertiary)
+                Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     listOf("跟随系统", "亮色", "暗色").forEachIndexed { index, label ->
                         ChoiceChip(label, ThemePrefs.modeValue == index, { ThemePrefs.setMode(index) })
                     }
                 }
-            }
-
-            // 3) 取色来源
-            SectionCard(title = "取色来源", subtitle = "自选 / 取图 / 壁纸 / 封面，四种方式随时切") {
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(14.dp))
+                Text("取色", fontSize = 11.5.sp, color = tertiary)
+                Spacer(Modifier.height(8.dp))
                 val sources = listOf("自选颜色", "图片", "系统壁纸", "跟随封面")
                 val codes = listOf(4, 2, 3, 1)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -207,24 +168,50 @@ fun PersonalizePage(
                         })
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Text("点「图片 / 系统壁纸」会打开取色；封面色随当前播放曲目自动变。", fontSize = 11.sp, color = tertiary)
             }
 
-            // 4) 自选颜色：HSV 面板 + HEX + 预设
-            ColorPickerCard(
-                seed = seedColor,
-                onPick = { argb -> ThemePrefs.setCustomSeed(argb) },
-                context = context,
-            )
+            // 2) 自定义颜色：默认收起，点开才铺整块 HSV 面板（它是最占地方的一坨）
+            SectionCard(
+                title = "自定义颜色",
+                subtitle = if (colorOpen) "拖色相条 / 色板取点 / 直接输 HEX" else "手动调色、HEX 与快捷色板，默认收起",
+            ) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(Radii.sm))
+                        .clickable { colorOpen = !colorOpen }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = if (colorOpen) "收起调色板" else "展开调色板",
+                        fontSize = 13.sp,
+                        color = colors.primary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(text = if (colorOpen) "︿" else "﹀", fontSize = 14.sp, color = colors.primary)
+                }
+            }
+            if (colorOpen) {
+                ColorPickerCard(
+                    seed = seedColor,
+                    onPick = { argb -> ThemePrefs.setCustomSeed(argb) },
+                    context = context,
+                )
+            }
 
-            // 5) 染色强度：连续滑杆，实时看底色变化
+            // 3) 染色强度：连续滑杆，实时看底色变化
             TintCard()
 
-            // 6) 字体：阴影开关 + 字号滑杆
+            // 4) 字体：阴影开关 + 字号滑杆
+            GroupLabel("字体")
             FontCard()
 
-            // 7) 主页壁纸：曲库 / 文件夹 / 设置三页共用
+            // 5) 主页壁纸：曲库 / 文件夹 / 设置三页共用
+            GroupLabel("背景")
             WallpaperCard(onPickHomeWallpaper)
         }
     }
@@ -267,7 +254,7 @@ private fun ColorPickerCard(
         onPick(parsed.toArgb())
     }
 
-    SectionCard(title = "自选颜色", subtitle = "拖色相条或在色板里点，也能直接输 HEX") {
+    SectionCard(title = "调色板", subtitle = "拖色相条或在色板里点，也能直接输 HEX") {
         Spacer(Modifier.height(12.dp))
 
         // 色相横条：0..360 度渐变，点击/拖动取色相
@@ -662,13 +649,63 @@ private fun PickerSlider(
     Spacer(Modifier.height(4.dp))
 }
 
+/** 分组小标题：把「配色 / 字体 / 背景」三段隔开，别让卡片糊成一坨。 */
 @Composable
-private fun Swatch(color: Color, label: String, modifier: Modifier = Modifier) {
-    val tertiary = MiuixTheme.colorScheme.onBackgroundVariant.copy(alpha = 0.68f)
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.fillMaxWidth().height(38.dp).clip(RoundedCornerShape(Radii.sm)).background(color))
-        Spacer(Modifier.height(5.dp))
-        Text(label, fontSize = 10.sp, color = tertiary, maxLines = 1)
+private fun GroupLabel(text: String) {
+    Text(
+        text = text,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.Medium,
+        color = MiuixTheme.colorScheme.onBackgroundVariant.copy(alpha = 0.6f),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Insets.page)
+            .padding(top = 18.dp, bottom = 4.dp),
+    )
+}
+
+/** 顶部摘要：一行看完当前主题，替代原来那块占半屏的大预览。 */
+@Composable
+private fun ThemeSummaryCard(seed: Color, accent: Accent) {
+    val colors = MiuixTheme.colorScheme
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Insets.page)
+            .padding(top = 10.dp)
+            .clip(RoundedCornerShape(Radii.lg))
+            .background(colors.surface)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(Radii.sm))
+                .background(seed)
+                .border(1.dp, colors.outline, RoundedCornerShape(Radii.sm)),
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = ThemePrefs.sourceLabel() + " · #" + hexOf(seed),
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onBackground,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = ThemePrefs.modeLabel() + " · 染色 " + ThemePrefs.tintLabel(),
+                fontSize = 11.sp,
+                color = tertiary,
+            )
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(accent.primary, accent.soft, accent.deep, accent.wash).forEach { c ->
+                Box(Modifier.size(14.dp).clip(CircleShape).background(c))
+            }
+        }
     }
 }
 
