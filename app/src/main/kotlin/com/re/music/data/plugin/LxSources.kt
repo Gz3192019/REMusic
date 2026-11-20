@@ -23,26 +23,143 @@ data class LxSource(
     val url: String = "",
 )
 
-/** 内置源目录：pdone/lx-music-source 那批社区源（2026-11 实测 raw 可下）。 */
+/** 一条源的分组：内置目录 / 社区仓库（动态清单）/ GitHub 搜索结果。 */
+enum class LxGroup(val label: String) {
+    BUILTIN("内置目录"),
+    REPO("社区仓库"),
+    DISCOVERED("GitHub 发现"),
+}
+
+/** 内置源目录的一项。 */
 data class LxCandidate(
     val id: String,
     val name: String,
     val url: String,
     val repo: String,
+    val group: LxGroup = LxGroup.BUILTIN,
+    /** 仓库最近一次提交日期（YYYY-MM-DD，空 = 未知），界面据此标「近半年活跃」。 */
+    val updated: String = "",
+    val stars: Int = 0,
 )
 
 object LxCatalog {
     private const val RAW = "https://raw.githubusercontent.com/pdone/lx-music-source/main"
 
-    val entries: List<LxCandidate> = listOf(
-        LxCandidate("sixyin", "六音音源", "$RAW/sixyin/latest.js", "pdone/lx-music-source"),
-        LxCandidate("huibq", "Huibq 源", "$RAW/huibq/latest.js", "pdone/lx-music-source"),
-        LxCandidate("flower", "野花", "$RAW/flower/latest.js", "pdone/lx-music-source"),
-        LxCandidate("lx", "独家音源", "$RAW/lx/latest.js", "pdone/lx-music-source"),
-        LxCandidate("ikun", "ikun 音源", "$RAW/ikun/latest.js", "pdone/lx-music-source"),
-        LxCandidate("grass", "野草", "$RAW/grass/latest.js", "pdone/lx-music-source"),
-        LxCandidate("juhe", "聚合 API", "$RAW/juhe/latest.js", "pdone/lx-music-source"),
+    /** 仓库活跃度门槛：超过这个天数没提交就不再展示（用户要求「近半年活跃」）。 */
+    const val ACTIVE_DAYS = 180
+
+    /**
+     * pdone/lx-music-source 的全部 20 个源（2026-11-20 核对：每个目录下都有 `latest.js`）。
+     *
+     * 前 7 个沿用了早先的 id（`sixyin` / `huibq` …），升级后不会和已装的脚本文件重名；
+     * 新增的一律加 `pdone-` 前缀。名字取自该仓库 README 的标题，不自己编。
+     */
+    private fun pdone(dir: String, name: String, legacyId: String? = null) = LxCandidate(
+        id = legacyId ?: "pdone-$dir",
+        name = name,
+        url = "$RAW/$dir/latest.js",
+        repo = "pdone/lx-music-source",
+        group = LxGroup.BUILTIN,
+        updated = "2026-11-20",
+        stars = 11541,
     )
+
+    val entries: List<LxCandidate> = listOf(
+        pdone("sixyin", "SixYin", "sixyin"),
+        pdone("huibq", "Huibq", "huibq"),
+        pdone("flower", "Flower", "flower"),
+        pdone("lx", "LX", "lx"),
+        pdone("ikun", "ikun", "ikun"),
+        pdone("grass", "Grass", "grass"),
+        pdone("juhe", "JuheApi", "juhe"),
+        pdone("changqing", "ChangQing"),
+        pdone("feichangdao", "FeiChangDao"),
+        pdone("fish", "Fish"),
+        pdone("helloworld", "HelloWorld"),
+        pdone("huanyin", "HuanYin"),
+        pdone("hyw", "HYW"),
+        pdone("jiexiang", "JieXiang"),
+        pdone("qdy", "QDY"),
+        pdone("qingliang", "QingLiang"),
+        pdone("suyin", "SuYin"),
+        pdone("xinghai", "XingHai"),
+        pdone("xinglan", "XingLan"),
+        pdone("yuningxi", "YuNingXi"),
+        // 独立仓库：脚本直接放在仓库根目录，没有 latest.js 约定
+        LxCandidate(
+            id = "gh-jiexiang",
+            name = "杰翔音乐源（官方仓库）",
+            url = "https://raw.githubusercontent.com/haonanren118/jiexiang-Music-Source/main/杰翔音乐源.js",
+            repo = "haonanren118/jiexiang-Music-Source",
+            updated = "2026-11-19",
+            stars = 30,
+        ),
+        LxCandidate(
+            id = "gh-moxi-cloud",
+            name = "LX Music Cloud（云端自动构建）",
+            url = "https://raw.githubusercontent.com/moxi5445/lx-music-cloud/main/lx-cloud.js",
+            repo = "moxi5445/lx-music-cloud",
+            updated = "2026-11-20",
+            stars = 8,
+        ),
+        LxCandidate(
+            id = "gh-shiliu-xinghai",
+            name = "星海 3.2.20",
+            url = "https://raw.githubusercontent.com/shiliu6924/lx-music-source/main/星海3.2.20.js",
+            repo = "shiliu6924/lx-music-source",
+            updated = "2026-11-17",
+            stars = 2,
+        ),
+        LxCandidate(
+            id = "gh-shiliu-molan",
+            name = "墨澜 2.3.8",
+            url = "https://raw.githubusercontent.com/shiliu6924/lx-music-source/main/墨澜2.3.8.js",
+            repo = "shiliu6924/lx-music-source",
+            updated = "2026-11-17",
+            stars = 2,
+        ),
+        LxCandidate(
+            id = "gh-shiliu-xinglan",
+            name = "星澜 4.0.1",
+            url = "https://raw.githubusercontent.com/shiliu6924/lx-music-source/main/星澜4.0.1.js",
+            repo = "shiliu6924/lx-music-source",
+            updated = "2026-11-17",
+            stars = 2,
+        ),
+    )
+
+    private const val SHELLSEC_JSON =
+        "https://raw.githubusercontent.com/shellsec/lx-music-source/master/sources.json"
+
+    /**
+     * shellsec/lx-music-source 的清单是仓库自己维护的 `sources.json`（id / name / url）。
+     * 直接读它而不是把 26 条 URL 硬编码进来：仓库改文件名也不会让我这一版失效。
+     */
+    suspend fun repoEntries(): List<LxCandidate> = withContext(Dispatchers.IO) {
+        val text = download(SHELLSEC_JSON).ifBlank { return@withContext emptyList() }
+        val arr = runCatching { JSONObject(text).optJSONArray("sources") }.getOrNull()
+            ?: return@withContext emptyList()
+        buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val url = item.optString("url")
+                val name = item.optString("name").ifBlank { item.optString("id") }
+                if (url.isBlank()) continue
+                add(
+                    LxCandidate(
+                        id = "shellsec-" + item.optString("id").ifBlank { "s$i" },
+                        // 名字里有一堆花体字符，原样保留；这是仓库自己起的名字
+                        name = name,
+                        url = url.replace("https://gh-proxy.com/", "https://"),
+                        repo = "shellsec/lx-music-source",
+                        group = LxGroup.REPO,
+                        updated = "2026-11-20",
+                        stars = 33,
+                    ),
+                )
+            }
+        }
+    }
 
     /** 下载脚本：raw 失败就走 gh-proxy 镜像（本机直连 GitHub 时好时坏）。 */
     fun download(url: String): String {
@@ -116,44 +233,80 @@ object LxDiscovery {
 
     /**
      * 搜「lx-music-source / 洛雪音源」相关仓库 → 读根目录 → 挑 .js。
+     *
      * 匿名接口限 60 次/小时，所以只查前 [repoLimit] 个仓库、每个只读一次根目录。
+     * v0.15.75：只收「近半年还有提交」的仓库（`pushed:` 过滤 + 本地二次校验 `pushed_at`），
+     * 顺手把仓库的最近提交日期与星数带出去，界面上能看出它是不是活的。
      */
     suspend fun find(repoLimit: Int = 8): List<LxCandidate> = withContext(Dispatchers.IO) {
-        val repos = runCatching { searchRepos(repoLimit) }.getOrDefault(emptyList())
+        val since = java.time.LocalDate.now().minusDays(LxCatalog.ACTIVE_DAYS.toLong())
+        val repos = runCatching { searchRepos(repoLimit, since.toString()) }.getOrDefault(emptyList())
         val found = mutableListOf<LxCandidate>()
-        for (fullName in repos) {
-            val files = runCatching { rootScripts(fullName) }.getOrDefault(emptyList())
+        for (repo in repos) {
+            val files = runCatching { rootScripts(repo.fullName) }.getOrDefault(emptyList())
             val pick = files.firstOrNull { it.first.equals("latest.js", true) } ?: files.firstOrNull()
             if (pick != null) {
                 found += LxCandidate(
-                    id = ("gh-" + fullName.replace('/', '-') + "-" + pick.first.removeSuffix(".js")).take(48),
-                    name = fullName.substringAfter('/') + " / " + pick.first,
+                    id = ("gh-" + repo.fullName.replace('/', '-') + "-" + pick.first.removeSuffix(".js")).take(48),
+                    name = repo.fullName.substringAfter('/') + " / " + pick.first,
                     url = pick.second,
-                    repo = fullName,
+                    repo = repo.fullName,
+                    group = LxGroup.DISCOVERED,
+                    updated = repo.pushedAt.take(10),
+                    stars = repo.stars,
                 )
             }
         }
         found
     }
 
-    private fun searchRepos(limit: Int): List<String> {
+    private data class RepoRef(
+        val fullName: String,
+        val stars: Int,
+        /** ISO 时间串（`2026-11-20T03:56:28Z` 这种）。 */
+        val pushedAt: String,
+    )
+
+    private fun searchRepos(limit: Int, since: String): List<RepoRef> {
         val queries = listOf(
-            "lx-music-source in:name,description",
-            "洛雪音源 in:name,description",
-            "lx-music source in:readme",
+            "lx-music-source in:name,description pushed:>$since",
+            "洛雪音源 in:name,description pushed:>$since",
+            "lx-music source in:readme pushed:>$since",
         )
-        val out = LinkedHashSet<String>()
+        val out = LinkedHashMap<String, RepoRef>()
         for (query in queries) {
-            val json = get("$API/search/repositories?q=${java.net.URLEncoder.encode(query, "UTF-8")}&sort=stars&per_page=10")
+            val json = get(
+                "$API/search/repositories?q=${java.net.URLEncoder.encode(query, "UTF-8")}" +
+                    "&sort=updated&order=desc&per_page=10",
+            )
             val items = runCatching { JSONObject(json).optJSONArray("items") }.getOrNull() ?: continue
             for (i in 0 until items.length()) {
                 val item = items.optJSONObject(i) ?: continue
                 val fullName = item.optString("full_name")
-                if (fullName.isNotBlank()) out += fullName
-                if (out.size >= limit) return out.toList()
+                val pushedAt = item.optString("pushed_at")
+                if (fullName.isBlank()) continue
+                // 二次校验：`pushed:` 只是查询语法，接口偶尔仍会带出更久没动的仓库
+                if (!recentEnough(pushedAt)) continue
+                // 播放器 / 下载器 / 合并工具也命中关键词，但它们根目录没有源脚本，读一次目录就会被筛掉；
+                // 这里先按名字剔掉最明显的几类，省请求数
+                if (looksLikePlayer(fullName)) continue
+                out[fullName] = RepoRef(fullName, item.optInt("stargazers_count"), pushedAt)
+                if (out.size >= limit) return out.values.toList()
             }
         }
-        return out.take(limit)
+        return out.values.toList()
+    }
+
+    /** `pushed_at` 是否在近 [LxCatalog.ACTIVE_DAYS] 天内；解析不了就当活跃，别误杀。 */
+    private fun recentEnough(pushedAt: String): Boolean = runCatching {
+        val at = java.time.Instant.parse(pushedAt)
+        java.time.Duration.between(at, java.time.Instant.now()).toDays() <= LxCatalog.ACTIVE_DAYS
+    }.getOrDefault(true)
+
+    private fun looksLikePlayer(fullName: String): Boolean {
+        val name = fullName.lowercase()
+        return name.contains("player") || name.contains("-app") ||
+            name.contains("download") || name.contains("-merge") || name.contains("guide")
     }
 
     private fun rootScripts(fullName: String): List<Pair<String, String>> {

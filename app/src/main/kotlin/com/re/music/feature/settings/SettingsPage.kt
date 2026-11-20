@@ -51,6 +51,7 @@ import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.icon.extended.Playlist
+import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Timer
@@ -124,6 +125,8 @@ fun SettingsPage(
     onOpenAllFiles: () -> Unit = {},
     soundStyleName: String = "原声",
     onOpenSoundEffects: () -> Unit = {},
+    reportSummary: String = "默认关闭 · 只上报在线曲目",
+    onOpenReport: () -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
 
@@ -175,6 +178,13 @@ fun SettingsPage(
                 trailingText = sleepLabel,
                 expandable = true,
                 onClick = { showSleep = true },
+            ),
+            Entry(
+                icon = MiuixIcons.Refresh,
+                title = "播放记录回传",
+                subtitle = "同步到各平台账号 · 可诊断",
+                trailingText = if (reportSummary.startsWith("默认关闭")) "关" else "开",
+                onClick = onOpenReport,
             ),
         )),
         Section("外观", listOf(

@@ -81,6 +81,7 @@ import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Source
 import com.re.music.data.plugin.LxSourceStore
 import com.re.music.data.plugin.ScriptStore
+import com.re.music.data.report.ScrobbleReporter
 import com.re.music.data.unlock.AllFilesAccess
 import com.re.music.data.unlock.UnlockRepository
 import com.re.music.feature.account.AccountsPage
@@ -102,6 +103,7 @@ import com.re.music.feature.plugin.SourcesPage
 import com.re.music.feature.library.TrackDetailPage
 import com.re.music.feature.settings.AboutPage
 import com.re.music.feature.settings.PersonalizePage
+import com.re.music.feature.settings.ReportPage
 import com.re.music.feature.settings.ScanRulesPage
 import com.re.music.feature.settings.SettingsPage
 import com.re.music.feature.settings.SoundEffectsPage
@@ -122,6 +124,7 @@ import com.re.music.ui.shell.MiniPlayerHeight
 import com.re.music.ui.shell.NavItem
 import com.re.music.ui.shell.HomeWallpaper
 import com.re.music.ui.shell.RemoteArtCache
+import com.re.music.ui.shell.IntroDialog
 import com.re.music.ui.shell.WallpaperCropOverlay
 import com.re.music.ui.shell.rememberGlassBackdrop
 import com.re.music.ui.shell.rememberHomeWallpaperPicker
@@ -267,6 +270,9 @@ private sealed interface PushRoute {
     data object Personalize : PushRoute
     /** 扫描规则：忽略短音频 + 排除目录（v0.15.50）。 */
     data object ScanRules : PushRoute
+
+    /** 播放记录回传（v0.15.76）。 */
+    data object Report : PushRoute
     /** 关于页（设置顶栏右上角进，v0.15.62）。 */
     data object About : PushRoute
 }
@@ -586,6 +592,8 @@ private fun AppShell() {
         if (on) closeDspStyle()
     }
     val accounts = remember { AccountStore(context) }
+    // 播放回传：只负责"队列 + 发送"，是否启用由 SettingsStore.reportEnabled 决定
+    val reporter = remember { ScrobbleReporter(context, accounts, settings) }
     val scriptStore = remember { ScriptStore(context).also { it.ensureBuiltins() } }
     val lxStore = remember { LxSourceStore(context) }
 
@@ -631,6 +639,8 @@ private fun AppShell() {
     }
 
     val player = remember(context) { PlaybackController(context) }
+    // 幂等赋值：每轮重组写一次和写多次等价，不用再包 SideEffect
+    player.reporter = reporter
 
     // 最近在听：曲目一换就记一条历史，计数触发首页重组
     var recentsTick by remember { mutableStateOf(0) }
@@ -645,6 +655,8 @@ private fun AppShell() {
     val pickWallpaperColor = rememberWallpaperColorPicker()
     // 主页壁纸：先选图 → 裁切预览页调构图 → 点「使用这张」才落盘
     var cropUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    // 首次进入的说明弹窗：只弹一次，点过「确定」就写进偏好，之后永不再弹
+    var introSeen by remember { mutableStateOf(settings.introAccepted) }
     val pickHomeWallpaper = rememberHomeWallpaperPicker { uri -> cropUri = uri }
 
     // 跟随封面：当前曲目一换就异步取封面主色，写进 ThemePrefs 触发换主题（带插值渐变）。
@@ -1002,6 +1014,13 @@ private fun AppShell() {
                                 onRescan = { scanTick++ },
                                 soundStyleName = SoundStyles.byId(soundStyleId)?.name ?: "原声",
                                 onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
+                                reportSummary = if (settings.reportEnabled) {
+                                    val last = settings.reportLastResult
+                                    if (last.isBlank()) "已开启 · 还没发过" else "已开启 · $last"
+                                } else {
+                                    "默认关闭 · 只上报在线曲目"
+                                },
+                                onOpenReport = { openPush(PushRoute.Report) },
                                 onOpenUnlock = {
                                     openPush(PushRoute.Unlock)
                                 },
@@ -1404,6 +1423,23 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
+                    is PushRoute.Report -> ReportPage(
+                        enabled = settings.reportEnabled,
+                        onToggle = { on ->
+                            settings.reportEnabled = on
+                            // 打开时立刻把积压的发出去，用户不用等下一首歌
+                            if (on) reporter.flush()
+                        },
+                        pending = remember(player.current?.id, settings.reportLastAt) {
+                            reporter.pendingCount()
+                        },
+                        lastResult = settings.reportLastResult,
+                        lastAt = settings.reportLastAt,
+                        reporter = reporter,
+                        currentTrack = player.current,
+                        onBack = { closePush() },
+                    )
+
                     is PushRoute.About -> AboutPage(
                         onBack = { closePush() },
                         modifier = pageModifier,
@@ -1720,6 +1756,16 @@ private fun AppShell() {
                         val old = ThemePrefs.wallpaperPathValue
                         ThemePrefs.setWallpaper(path)
                         if (old.isNotBlank() && old != path) runCatching { java.io.File(old).delete() }
+                    },
+                )
+            }
+
+            // 首次进入的说明：倒计时 10 秒，满 10 秒才能点「确定」；点完不再出现
+            if (!introSeen) {
+                IntroDialog(
+                    onConfirm = {
+                        introSeen = true
+                        settings.introAccepted = true
                     },
                 )
             }

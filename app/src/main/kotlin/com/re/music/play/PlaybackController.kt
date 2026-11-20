@@ -14,6 +14,8 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.re.music.data.Track
+import com.re.music.data.report.Scrobble
+import com.re.music.data.report.ScrobbleReporter
 import java.util.concurrent.Executor
 
 /**
@@ -59,6 +61,26 @@ class PlaybackController(private val context: Context) {
     private val fadeHandler = Handler(Looper.getMainLooper())
     private var fadeRunnable: Runnable? = null
 
+    // ---------- 播放回传采样（v0.15.76） ----------
+
+    /** 由 AppShell 注入；为 null 等于这个功能不存在（不登录、或用户没开开关）。 */
+    var reporter: ScrobbleReporter? = null
+
+    /** 正在统计的曲目：切歌时靠它把上一首结掉，因为 listener 回调里拿不到"旧 item"。 */
+    private var statTrack: Track? = null
+    private var statStartedAt = 0L
+    private var statPlayedMs = 0L
+    private var statLastPos = 0L
+    private var statReported = false
+
+    private val reportHandler = Handler(Looper.getMainLooper())
+    private val reportTick = object : Runnable {
+        override fun run() {
+            sampleReport()
+            reportHandler.postDelayed(this, REPORT_INTERVAL_MS)
+        }
+    }
+
     var isPlaying by mutableStateOf(false)
         private set
 
@@ -97,18 +119,24 @@ class PlaybackController(private val context: Context) {
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlayingNow: Boolean) {
             isPlaying = isPlayingNow
+            if (isPlayingNow) startReportTick() else stopReportTick()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
             durationMs = controller?.duration?.coerceAtLeast(0L) ?: 0L
+            // 自然播到结尾：补一条"完整播放"，平台侧才认作听完
+            if (playbackState == Player.STATE_ENDED) finishStat(completed = true)
             refreshBorders()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            // 顺序不能反：先把上一首结掉再切状态，否则进度会记到新曲目头上
+            finishStat(completed = false)
             current = mediaItem?.mediaId?.let { tracksById[it] }
             currentIndex = controller?.currentMediaItemIndex ?: 0
             positionMs = 0
             durationMs = controller?.duration?.coerceAtLeast(0L) ?: 0L
+            beginStat()
             refreshBorders()
         }
 
@@ -435,10 +463,80 @@ class PlaybackController(private val context: Context) {
 
     fun release() {
         cancelFade()
+        finishStat(completed = false)
+        stopReportTick()
         controller?.removeListener(listener)
         controller?.release()
         controller = null
         connected = false
+    }
+
+    // ---------- 播放回传采样 ----------
+
+    private fun beginStat() {
+        statTrack = current
+        statStartedAt = System.currentTimeMillis()
+        statPlayedMs = 0L
+        statLastPos = controller?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        statReported = false
+    }
+
+    /**
+     * 结束当前这首的统计并交给上报器。
+     *
+     * 未达阈值的事件由 [ScrobbleReporter.record] 内部丢掉，这里不做二次判断——
+     * 判定规则只写一处，避免两边口径漂移。
+     */
+    private fun finishStat(completed: Boolean) {
+        val track = statTrack ?: return
+        statTrack = null
+        if (statPlayedMs > 0L) {
+            reporter?.record(track, statPlayedMs, completed, statStartedAt)
+        }
+        statPlayedMs = 0L
+        statReported = false
+    }
+
+    /**
+     * 每 5 秒采一次进度。
+     *
+     * `playedMs` 用采样差累加而不是直接读 position：拖动进度条产生的跳变会伪造出
+     * 几十秒"听歌时长"，那既污染平台统计，也不是用户真实做过的事。
+     * 只接受 1..4×采样间隔 的正向增量（2 倍速时最大约 2×，留一倍余量）。
+     */
+    private fun sampleReport() {
+        val track = current
+        if (track == null || track.onlineId.isBlank()) {
+            statTrack = null
+            return
+        }
+        if (statTrack?.id != track.id) {
+            // 恢复播放等路径可能没走到 transition，这里补一次开场
+            finishStat(completed = false)
+            beginStat()
+        }
+        val pos = controller?.currentPosition ?: return
+        val delta = pos - statLastPos
+        if (delta in 1..(REPORT_INTERVAL_MS * 4)) statPlayedMs += delta
+        statLastPos = pos
+
+        if (statReported) return
+        val enough = statPlayedMs >= Scrobble.MIN_PLAY_MS ||
+            (track.durationMs > 0 && statPlayedMs * 2 >= track.durationMs)
+        if (enough) {
+            statReported = true
+            reporter?.record(track, statPlayedMs, false, statStartedAt)
+        }
+    }
+
+    private fun startReportTick() {
+        if (reporter == null) return
+        reportHandler.removeCallbacks(reportTick)
+        reportHandler.postDelayed(reportTick, REPORT_INTERVAL_MS)
+    }
+
+    private fun stopReportTick() {
+        reportHandler.removeCallbacks(reportTick)
     }
 
     private fun refreshBorders() {
@@ -460,4 +558,9 @@ class PlaybackController(private val context: Context) {
                     .build(),
             )
             .build()
+
+    private companion object {
+        /** 回传采样间隔：5 秒足够算准听歌时长，又不至于让主线程 Handler 太吵。 */
+        const val REPORT_INTERVAL_MS = 5_000L
+    }
 }

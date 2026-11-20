@@ -57,8 +57,14 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 需要登录才谈得上付费/会员曲目的平台；酷狗、咪咕目前连签名都还没通，先不列。 */
-private val loginSources = listOf(Source.NETEASE, Source.QQ, Source.KUWO)
+/**
+ * 需要登录才谈得上付费/会员曲目的平台。
+ *
+ * 酷狗这条是 v0.15.62 加的：免登录接口永远只给免费曲，VIP 曲要带 `KuGoo` 凭证走
+ * `wwwapi.kugou.com/yy/index.php?r=play/getdata` 才会按账号权益放行。
+ * 咪咕仍未通（它的会员接口要另外的鉴权链），先不列。
+ */
+private val loginSources = listOf(Source.NETEASE, Source.QQ, Source.KUWO, Source.KUGOU)
 
 /** 有原生二维码登录接口的平台（酷我没有，只能网页/粘贴）。 */
 private val Source.supportsQr: Boolean
@@ -69,8 +75,18 @@ private fun loginUrl(source: Source): String = when (source) {
     // 直接开个人页：登录完成后停在音乐站域下，qm_keyst 才能被种上并被读到
     Source.QQ -> "https://y.qq.com/portal/profile.html"
     Source.KUWO -> "https://www.kuwo.cn/"
+    // 酷狗账号登录在 www.kugou.com 完成，登录后凭证落在 .kugou.com 域
+    Source.KUGOU -> "https://www.kugou.com/"
     else -> "https://music.163.com/"
 }
+
+/**
+ * 酷狗的官方会员中心（PC 站，HTTP 200 实测可用）。
+ *
+ * 选它而不是某个具体活动页（`activity.kugou.com/vip/v-xxxxxxxx`）：那些是限时运营活动，
+ * 编号一换就 404；会员中心是长期入口，里面的「每日任务 / 领福利 / 看广告换时长」由酷狗自己维护。
+ */
+private const val KUGOU_BENEFIT_URL = "https://vip.kugou.com/"
 
 /**
  * 账号登录（D5）：每个平台三种入口，最终都落到 `AccountStore`
@@ -95,6 +111,14 @@ fun AccountsPage(
 
     var editing by remember { mutableStateOf<Source?>(null) }
     var webMode by remember { mutableStateOf(false) }
+    /**
+     * 「权益中心」模式：WebView 不打开登录页，而是打开平台的官方会员/福利页。
+     *
+     * 为什么需要它：酷狗的 VIP 时长只能在酷狗自己的页面里领（看广告、签到、做任务都在那一页），
+     * 由酷狗自己的广告位和回调发券。App 侧能做的是把这页嵌进来、让用户顺手领完，
+     * 再立刻重抓一次 cookie 把新权益带进取流请求——而不是自己去伪造一次「已看完广告」。
+     */
+    var benefitMode by remember { mutableStateOf(false) }
     /** 网页登录成功后自动抓过一次就不再抓，避免每次页面跳转都覆盖用户手动保存的凭证。 */
     var autoGrab by remember { mutableStateOf(false) }
     var pasteMode by remember { mutableStateOf(false) }
@@ -131,6 +155,7 @@ fun AccountsPage(
             )
             Source.NETEASE -> listOf("https://music.163.com/", "https://music.163.com/api/")
             Source.KUWO -> listOf("https://www.kuwo.cn/", "https://kuwo.cn/")
+            Source.KUGOU -> listOf("https://www.kugou.com/", "https://kugou.com/", "https://wwwapi.kugou.com/")
             else -> listOf(loginUrl(source))
         }
         val jar = linkedMapOf<String, String>()
@@ -157,6 +182,11 @@ fun AccountsPage(
                     QqAuthState.NeedRefresh -> append(" · 缺 qm_keyst，播放时会自动补一次")
                     else -> append(" · 没拿到音乐站票据（qm_keyst），请点「粘贴 Cookie」从电脑浏览器整串粘过来")
                 }
+            } else if (source == Source.KUGOU) {
+                when (OnlineSearch.kugouDiagnostic(merged)) {
+                    OnlineSearch.KugouAuthState.Ready -> append(" · 已拿到账号令牌，VIP 期内可播会员曲")
+                    else -> append(" · 没拿到账号令牌（KuGoo），说明还没真正登录成功，请重新走一遍登录再抓取")
+                }
             }
         }
     }
@@ -178,6 +208,7 @@ fun AccountsPage(
                 if (editing != null) {
                     editing = null
                     webMode = false
+                    benefitMode = false
                     pasteMode = false
                     qrMode = false
                     qrBitmap = null
@@ -299,6 +330,7 @@ fun AccountsPage(
                             .clickable {
                                 editing = source
                                 webMode = false
+                                benefitMode = false
                                 pasteMode = false
                                 text = ""
                                 message = ""
@@ -325,6 +357,12 @@ fun AccountsPage(
                                         QqAuthState.NoSkey -> "只有 QQ 号、没有 skey · 请用「网页登录」而不是扫码"
                                         QqAuthState.NoCookie -> "未登录 · 只能搜免费曲目"
                                     }
+                                    source == Source.KUGOU -> when (
+                                        OnlineSearch.kugouDiagnostic(accountStore.cookie(Source.KUGOU))
+                                    ) {
+                                        OnlineSearch.KugouAuthState.Ready -> "已登录 · VIP 曲按账号权益放行"
+                                        else -> "Cookie 里没有酷狗账号令牌（KuGoo）· 请在网页里登录成功后重新抓取"
+                                    }
                                     else -> "已登录 · 点此更换或退出"
                                 },
                                 fontSize = 11.5.sp,
@@ -341,8 +379,9 @@ fun AccountsPage(
             }
             Spacer(Modifier.height(12.dp))
             Text(
-                text = "登录后：QQ 音乐的 vkey 才会返回播放地址；网易云、酷我的会员/高音质同样靠这个 Cookie。" +
-                    "酷我 Cookie 还用于「发现 → 歌单导入」里的私有歌单。不登录也能用，只是付费曲目会提示缺凭证。" +
+                text = "登录后：QQ 音乐的 vkey 才会返回播放地址；网易云、酷我、酷狗的会员曲同样靠这份 Cookie 判权。" +
+                    "酷我的还用于「发现 → 歌单导入」里的私有歌单；酷狗的用于把账号的 VIP 时长带进取流请求。" +
+                    "不登录也能用，只是付费曲目会提示缺凭证。" +
                     "装了洛雪源（设置 → 源管理）时会先问源再问这里，源解不出的才回落到账号。",
                 fontSize = 12.sp,
                 color = colors.onBackgroundVariant,
@@ -390,9 +429,10 @@ fun AccountsPage(
                     pasteMode = false
                     message = ""
                     autoGrab = false
+                    benefitMode = false
                     webMode = !webMode
                 },
-            ) { Text(if (webMode) "收起网页" else "网页登录", fontSize = 13.sp) }
+            ) { Text(if (webMode && !benefitMode) "收起网页" else "网页登录", fontSize = 13.sp) }
         }
         Row(
             Modifier
@@ -423,6 +463,39 @@ fun AccountsPage(
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page),
             )
+        } else if (current == Source.KUGOU) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "酷狗的会员权益绑在账号上，领取只能在酷狗自己的页面里完成（看广告、签到、做任务都算）。\n" +
+                    "下面「打开酷狗会员中心」会把这页嵌进来：在这里登录、领完当天的会员，" +
+                    "回来点一次「刷新权益」，时长就跟着 Cookie 进到取流请求里了。\n" +
+                    "为什么不在自己 App 里接广告换 VIP：酷狗只认它自己广告位的服务端回调，" +
+                    "我们接的广告收益归我们、向酷狗要不到券；硬凑就等于伪造一次「已看完广告」，" +
+                    "让广告主为不存在的曝光付钱——这条不做。",
+                fontSize = 11.5.sp,
+                color = colors.onBackgroundVariant,
+                modifier = Modifier.padding(horizontal = Insets.page),
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                Button(
+                    onClick = {
+                        qrMode = false
+                        pasteMode = false
+                        message = ""
+                        autoGrab = false
+                        benefitMode = true
+                        webMode = true
+                    },
+                ) {
+                    Text(if (webMode && benefitMode) "会员中心已打开" else "打开酷狗会员中心", fontSize = 13.sp)
+                }
+            }
         }
 
         Spacer(Modifier.height(8.dp))
@@ -539,17 +612,28 @@ fun AccountsPage(
                             webViewClient = object : WebViewClient() {
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     super.onPageFinished(view, url)
-                                    if (autoGrab || current != Source.QQ) return
-                                    val raw = CookieManager.getInstance()
-                                        .getCookie("https://y.qq.com/portal/profile.html")
-                                        .orEmpty()
-                                    val hasKey = raw.contains("qm_keyst=") || raw.contains("qqmusic_key=")
-                                    if (!hasKey) return
-                                    autoGrab = true
-                                    grabCookie(current)
+                                    if (autoGrab) return
+                                    if (current == Source.QQ) {
+                                        val raw = CookieManager.getInstance()
+                                            .getCookie("https://y.qq.com/portal/profile.html")
+                                            .orEmpty()
+                                        val hasKey = raw.contains("qm_keyst=") || raw.contains("qqmusic_key=")
+                                        if (!hasKey) return
+                                        autoGrab = true
+                                        grabCookie(current)
+                                    } else if (current == Source.KUGOU) {
+                                        // 会员中心里登录或领完权益后，`KuGoo` 里的到期时间会变，
+                                        // 这时候自动重抓一次，回去就能直接播 VIP 曲。
+                                        val raw = CookieManager.getInstance()
+                                            .getCookie("https://www.kugou.com/")
+                                            .orEmpty()
+                                        if (!raw.contains("KuGoo=")) return
+                                        autoGrab = true
+                                        grabCookie(current)
+                                    }
                                 }
                             }
-                            loadUrl(loginUrl(current))
+                            loadUrl(if (benefitMode) KUGOU_BENEFIT_URL else loginUrl(current))
                         }
                     },
                     modifier = Modifier.fillMaxSize(),
@@ -563,7 +647,10 @@ fun AccountsPage(
                 horizontalArrangement = Arrangement.End,
             ) {
                 Button(onClick = { grabCookie(current) }) {
-                    Text("我已登录，抓取 Cookie", fontSize = 13.sp)
+                    Text(
+                        if (current == Source.KUGOU && benefitMode) "领取完成，刷新权益" else "我已登录，抓取 Cookie",
+                        fontSize = 13.sp,
+                    )
                 }
             }
         }

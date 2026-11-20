@@ -97,6 +97,9 @@ object OnlineSearch {
     /** QQ cookie 里的 uin（`uin=o0123456` / `p_uin=o0123456`），每次请求都要取，编译一次即可。 */
     private val QQ_UIN = Regex("""(?:^|;\s*)(?:p_)?uin=o?0*(\d+)""")
 
+    /** 酷狗设备侧随机 id（`kg_mid`），网页版取流带上它更贴近前端行为。 */
+    private val KUGOU_MID = Regex("""(?:^|;\s*)kg_mid=([^;]+)""")
+
     /**
      * QQ 音乐的身份票据 `qqmusic_key`（旧名 `qm_keyst`）。
      *
@@ -318,6 +321,17 @@ object OnlineSearch {
      * 付费曲目 `error` 是"需要付费"、`url` 为空 —— 这不是 bug，是版权限制，如实回报。
      */
     private fun kugouPlayUrl(song: OnlineSong): String? {
+        // 有登录态就先问网页版权益接口：它按账号的 VIP 状态判权，能出付费曲的地址。
+        // 匿名访问这条接口一律回 30020（连免费曲都不给），所以没 cookie 时不必浪费一次请求。
+        val cookie = cookieOf(Source.KUGOU)
+        val web = if (!cookie.isNullOrBlank()) {
+            runCatching { kugouWebPlayUrl(song, cookie) }
+        } else {
+            null
+        }
+        web?.getOrNull()?.let { return it }
+        val webHint = web?.exceptionOrNull()?.message
+
         val raw = httpGet(
             "https://m.kugou.com/app/i/getSongInfo.php?cmd=playInfo" +
                 "&hash=${song.id}&album_id=${song.extra}",
@@ -330,9 +344,66 @@ object OnlineSearch {
         val url = json.optString("url")
         if (url.isBlank()) {
             val reason = json.optString("error").ifBlank { "没有返回播放地址" }
-            throw IllegalStateException("酷狗：$reason")
+            // 权益接口明确回过 30020（未登录 / 无 VIP 权益），说明不是版权缺失而是会员不在有效期
+            val suffix = if (webHint != null && webHint.contains("30020")) {
+                "；已带上账号凭证仍被拒，会员可能已过期"
+            } else {
+                ""
+            }
+            throw IllegalStateException("酷狗：$reason$suffix")
         }
         return url.replaceFirst("http://", "https://")
+    }
+
+    /**
+     * 酷狗网页版取流（带登录态）：`wwwapi.kugou.com/yy/index.php?r=play/getdata`。
+     *
+     * 和上面那条免登录接口的区别就在判权方式：
+     * - 免登录接口只看曲目本身是否免费，VIP 曲永远回「需要付费」；
+     * - 这条接口看**请求带的 cookie 属于哪个账号**，账号在有效期内是酷狗 VIP 就给地址。
+     *
+     * 所以它只适合在用户已经登录（cookie 里有 `KuGoo`）时调用。`mid` 是设备侧随机 id，
+     * 用来对齐前端行为，缺了也能通，但从 cookie 里取到就带上。
+     */
+    private fun kugouWebPlayUrl(song: OnlineSong, cookie: String): String {
+        val mid = KUGOU_MID.find(cookie)?.groupValues?.get(1).orEmpty()
+        val query = buildString {
+            append("https://wwwapi.kugou.com/yy/index.php?r=play/getdata")
+            append("&hash=").append(song.id)
+            if (song.extra.isNotBlank()) append("&album_id=").append(song.extra)
+            if (mid.isNotBlank()) append("&mid=").append(mid)
+            append("&platid=4&_=").append(System.currentTimeMillis())
+        }
+        val raw = httpGet(
+            query,
+            headers = mapOf(
+                "Cookie" to cookie,
+                "Referer" to "https://www.kugou.com/",
+            ),
+        )
+        val root = JSONObject(raw)
+        val url = root.optJSONObject("data")?.optString("play_url").orEmpty()
+        if (url.isBlank()) {
+            // 30020 = 服务端判「这个请求没有可用权益」：要么没登录，要么会员不在有效期。
+            // 带上 err_code 一起抛，上层据此决定要不要提示会员过期。
+            val code = root.optInt("err_code", 0)
+            throw IllegalStateException("酷狗权益接口没给地址（err_code=$code）")
+        }
+        return url.replaceFirst("http://", "https://")
+    }
+
+    /**
+     * 酷狗凭证三态。
+     *
+     * `Ready` 只代表「cookie 里有酷狗账号令牌」，不代表会员一定在有效期内——
+     * 会员时长是服务端状态，App 侧看不到，只能等取流时由平台回答。
+     */
+    enum class KugouAuthState { NoCookie, NoToken, Ready }
+
+    fun kugouDiagnostic(cookie: String?): KugouAuthState = when {
+        cookie.isNullOrBlank() -> KugouAuthState.NoCookie
+        cookie.contains("KuGoo=") -> KugouAuthState.Ready
+        else -> KugouAuthState.NoToken
     }
 
     /**

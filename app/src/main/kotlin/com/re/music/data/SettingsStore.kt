@@ -136,6 +136,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getStringSet(KEY_EXCLUDED_FOLDERS, emptySet()).orEmpty()
         set(value) = prefs.edit().putStringSet(KEY_EXCLUDED_FOLDERS, value).apply()
 
+    // ---------- 首次进入的说明 ----------
+
+    /**
+     * 是否已经看过首次进入的说明弹窗。
+     * 默认 false（新装/清数据后必弹一次），点过「确定」就写 true，之后不再弹。
+     */
+    var introAccepted: Boolean
+        get() = prefs.getBoolean(KEY_INTRO_ACCEPTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_INTRO_ACCEPTED, value).apply()
+
     // ---------- 加密音乐原地替换 ----------
 
     /**
@@ -159,7 +169,8 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_UNLOCK_AUTO_REPLACE, true)
         set(value) = prefs.edit().putBoolean(KEY_UNLOCK_AUTO_REPLACE, value).apply()
 
-    /** 上次整机扫描的时间戳（毫秒），0 = 从没扫过。 */    var lastUnlockSweepMs: Long
+    /** 上次整机扫描的时间戳（毫秒），0 = 从没扫过。 */
+    var lastUnlockSweepMs: Long
         get() = prefs.getLong(KEY_LAST_SWEEP, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SWEEP, value).apply()
 
@@ -179,7 +190,30 @@ class SettingsStore(context: Context) {
         else "已授权 · 上次扫描（$whenText）找到 $found 个加密文件"
     }
 
-    /** 扫描规则摘要，设置页副标题用。 */    fun scanRuleSummary(): String {
+    // ---------- 播放回传（v0.15.76） ----------
+
+    /**
+     * 是否把播放记录同步回各平台账号。
+     *
+     * 默认关。这条链路是往「用户自己的平台账号」写数据，属于外部副作用，
+     * 必须由用户明确打开——不能因为装了 App 就替他往十几个服务上发请求。
+     */
+    var reportEnabled: Boolean
+        get() = prefs.getBoolean(KEY_REPORT_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_REPORT_ENABLED, value).apply()
+
+    /** 最近一次回传的结果文案（`网易云｜已上报 3 条` 这种），直接展示给用户。 */
+    var reportLastResult: String
+        get() = prefs.getString(KEY_REPORT_LAST_RESULT, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_REPORT_LAST_RESULT, value).apply()
+
+    /** 最近一次尝试发送的时间戳（毫秒），0 = 从没发过。 */
+    var reportLastAt: Long
+        get() = prefs.getLong(KEY_REPORT_LAST_AT, 0L)
+        set(value) = prefs.edit().putLong(KEY_REPORT_LAST_AT, value).apply()
+
+    /** 扫描规则摘要，设置页副标题用。 */
+    fun scanRuleSummary(): String {
         val min = minDurationSec
         val folders = excludedFolders.size
         return when {
@@ -267,11 +301,17 @@ class SettingsStore(context: Context) {
         const val KEY_RECENTS = "recents"
         const val KEY_MIN_DURATION = "scan_min_duration"
         const val KEY_EXCLUDED_FOLDERS = "scan_excluded_folders"
+
+        /** 首次进入的说明是否已确认过。 */
+        const val KEY_INTRO_ACCEPTED = "intro_accepted"
         const val KEY_UNLOCK_KEEP_ORIGINAL = "unlock_keep_original"
         const val KEY_UNLOCK_KEEP_BACKUP = "unlock_keep_backup"
         const val KEY_UNLOCK_AUTO_REPLACE = "unlock_auto_replace"
         const val KEY_LAST_SWEEP = "unlock_last_sweep"
         const val KEY_LAST_SWEEP_FOUND = "unlock_last_sweep_found"
+        const val KEY_REPORT_ENABLED = "report_enabled"
+        const val KEY_REPORT_LAST_RESULT = "report_last_result"
+        const val KEY_REPORT_LAST_AT = "report_last_at"
         const val RECENTS_LIMIT = 20
 
         /** 收藏集合的内存缓存；companion 里跨实例共享（全 App 有两处 new SettingsStore）。 */
