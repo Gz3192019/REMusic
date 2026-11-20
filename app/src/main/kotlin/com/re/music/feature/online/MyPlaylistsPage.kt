@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.online.AccountStore
 import com.re.music.data.online.MyPlaylistStore
 import com.re.music.data.online.NeteaseApi
+import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberRemoteArt
@@ -74,8 +75,9 @@ fun MyPlaylistsPage(
 
     LaunchedEffect(Unit) {
         // 账号歌单同步：只有真有 cookie 才去问，失败不清本地
-        val logged = runCatching { AccountStore(context).has(Source.NETEASE) }.getOrDefault(false)
-        if (logged) {
+        val store = AccountStore(context)
+        val notes = mutableListOf<String>()
+        if (runCatching { store.has(Source.NETEASE) }.getOrDefault(false)) {
             val me = runCatching { NeteaseApi.account() }.getOrNull()
             if (me != null) {
                 val lists = runCatching { NeteaseApi.myPlaylists(me.uid) }.getOrDefault(emptyList())
@@ -93,14 +95,38 @@ fun MyPlaylistsPage(
                             )
                         },
                     )
-                    note = "已同步 ${me.nickname} 的 ${lists.size} 个歌单"
+                    notes += "${me.nickname} · ${lists.size} 个歌单"
                 } else {
-                    note = "账号里没拉到歌单，Cookie 可能已过期"
+                    notes += "网易云没拉到歌单，Cookie 可能已过期"
                 }
             } else {
-                note = "网易云登录态失效了，去账号页重新登录一次"
+                notes += "网易云登录态失效了，去账号页重新登录一次"
             }
         }
+        // QQ 音乐（v0.15.72）：只同步「自己建的歌单」，收藏歌单还没接
+        if (runCatching { store.has(Source.QQ) }.getOrDefault(false)) {
+            val lists = runCatching { PlaylistHub.mineQq() }
+            val got = lists.getOrNull().orEmpty()
+            if (got.isNotEmpty()) {
+                MyPlaylistStore.replaceAccount(
+                    Source.QQ,
+                    got.map {
+                        MyPlaylistStore.Entry(
+                            source = Source.QQ,
+                            id = it.id,
+                            name = it.name,
+                            cover = it.cover,
+                            count = it.count,
+                            origin = MyPlaylistStore.Origin.ACCOUNT,
+                        )
+                    },
+                )
+                notes += "QQ 音乐 · ${got.size} 个自建歌单"
+            } else {
+                notes += "QQ 音乐：${lists.exceptionOrNull()?.message ?: "账号下没有自建歌单"}"
+            }
+        }
+        note = notes.joinToString(" · ")
         entries = MyPlaylistStore.all()
         syncing = false
     }

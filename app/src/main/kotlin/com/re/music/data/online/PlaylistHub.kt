@@ -345,6 +345,52 @@ object PlaylistHub {
         )
     }
 
+    // ---------------- 账号自己的歌单 ----------------
+
+    /**
+     * QQ 音乐登录后，拉「自己建的歌单」（v0.15.72）。
+     *
+     * 走 `rsc/fcgi-bin/fcg_user_created_diss`：hostuin 直接给 QQ 号，
+     * 返回 `data.disslist[]`，每项有 `dissid / dissname / songnum / logo`，
+     * 打开时再走已经打通的 `fcg_v8_playlist_cp`（私密歌单靠 cookie 也能读）。
+     *
+     * 收藏的歌单是另一条链路（`musicu.fcg` + `g_tk`），这一版先不做。
+     */
+    suspend fun mineQq(): List<ListRef> = withContext(Dispatchers.IO) {
+        val cookie = cookieOf(Source.QQ)
+            ?: throw IllegalStateException("还没登录 QQ 音乐，先去账号登录里扫码")
+        val uin = Regex("""(?:^|;\s*)(?:p_)?uin=o?0*(\d{5,})""")
+            .find(cookie)?.groupValues?.get(1)
+            ?: throw IllegalStateException("Cookie 里没有 uin，登录可能不完整，重新扫码一次")
+        val url = "https://c.y.qq.com/rsc/fcgi-bin/fcg_user_created_diss" +
+            "?hostuin=$uin&format=json&inCharset=utf8&outCharset=utf-8" +
+            "&notice=0&platform=yqq.json&needNewCode=0&sin=0&size=200"
+        val raw = get(url, Source.QQ, mapOf("Referer" to "https://y.qq.com/"))
+        val json = JSONObject(raw)
+        val data = json.optJSONObject("data")
+            ?: throw IllegalStateException(
+                "QQ 没返回歌单（code=${json.optInt("code")}），Cookie 可能已过期",
+            )
+        val arr = data.optJSONArray("disslist") ?: JSONArray()
+        buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val id = item.optString("dissid")
+                if (id.isBlank()) continue
+                add(
+                    ListRef(
+                        source = Source.QQ,
+                        id = id,
+                        name = item.optString("dissname").ifBlank { "未命名歌单" },
+                        cover = item.optString("logo").replace("http://", "https://"),
+                        count = item.optInt("songnum"),
+                        subtitle = "自建歌单",
+                    ),
+                )
+            }
+        }
+    }
+
     // ---------------- 映射 ----------------
 
     private fun neteaseSongs(arr: JSONArray): List<OnlineSong> = buildList {

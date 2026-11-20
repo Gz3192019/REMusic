@@ -14,8 +14,8 @@ android {
         targetSdk = 37
         // Flutter 版是 versionCode 34 / v-0.10.21.miui，同包名覆盖安装必须更高
         // 规则：每完成一个功能项 versionCode +1、patch 位 +1
-        versionCode = 130
-        versionName = "v-0.15.71.MIUI"
+        versionCode = 131
+        versionName = "v-0.15.72.MIUI"
     }
 
     buildFeatures {
