@@ -8,7 +8,7 @@
   <img alt="Compose" src="https://img.shields.io/badge/Compose%20Multiplatform-1.12.0-4285F4?style=flat-square">
   <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.4-FF6900?style=flat-square">
   <img alt="minSdk" src="https://img.shields.io/badge/minSdk-24-brightgreen?style=flat-square">
-  <img alt="version" src="https://img.shields.io/badge/version-v0.15.79.MIUI-blue?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v0.15.80.MIUI-blue?style=flat-square">
 </p>
 
 ---
@@ -113,7 +113,7 @@ gradlew.bat assembleDebug      # Windows
 | Miuix | 0.9.4（`miuix-ui` / `miuix-blur` / `miuix-nav`） |
 | 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
-| versionCode / versionName | 138 / `v-0.15.79.MIUI` |
+| versionCode / versionName | 139 / `v-0.15.80.MIUI` |
 
 发布版开启 R8 压缩与资源裁剪，并只保留 arm ABI，包体从 19MB 降到 4MB 量级。
 
@@ -193,6 +193,7 @@ app/src/main/kotlin/com/re/music/
 - [Media3](https://github.com/androidx/media) —— 播放与媒体会话
 - [QuickJS](https://bellard.org/quickjs/) —— 音源脚本运行时
 - [洛雪音乐](https://github.com/lyswhut/lx-music-desktop) —— 自定义音源协议
+
 
 
 

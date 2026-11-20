@@ -1711,6 +1711,34 @@ private fun AppShell() {
             }
         }
 
+        // 壁纸裁切预览：选完图先在这里确认构图，最顶层，盖住顶栏底栏
+        // 必须放在 OverlayBottomSheet 之外：那个 sheet 收起时内容不组合，放里面就永远看不到
+        val pendingCrop = cropUri
+        if (pendingCrop != null) {
+            WallpaperCropOverlay(
+                uri = pendingCrop,
+                onCancel = { cropUri = null },
+                onDone = { path ->
+                    cropUri = null
+                    val old = ThemePrefs.wallpaperPathValue
+                    ThemePrefs.setWallpaper(path)
+                    if (old.isNotBlank() && old != path) runCatching { java.io.File(old).delete() }
+                },
+            )
+        }
+
+        // 首次进入的说明：正文要滑到最后一行、并且满 10 秒，两个条件都满足才能点「确定」
+        if (!introSeen) {
+            IntroDialog(
+                onConfirm = {
+                    introSeen = true
+                    settings.introV2Accepted = true
+                    // 老键一并写掉，避免以后换回旧逻辑又弹一次
+                    settings.introAccepted = true
+                },
+            )
+        }
+
         // 曲目操作表：Miuix 的 Overlay 组件，挂在 Scaffold 的弹层容器里。
         // 内容常驻、只切 show —— 收起时组合不被销毁，退场动画才能播完。
         OverlayBottomSheet(
@@ -1745,33 +1773,6 @@ private fun AppShell() {
                         }
                     } else {
                         null
-                    },
-                )
-            }
-
-            // 壁纸裁切预览：选完图先在这里确认构图，最顶层，盖住顶栏底栏
-            val pendingCrop = cropUri
-            if (pendingCrop != null) {
-                WallpaperCropOverlay(
-                    uri = pendingCrop,
-                    onCancel = { cropUri = null },
-                    onDone = { path ->
-                        cropUri = null
-                        val old = ThemePrefs.wallpaperPathValue
-                        ThemePrefs.setWallpaper(path)
-                        if (old.isNotBlank() && old != path) runCatching { java.io.File(old).delete() }
-                    },
-                )
-            }
-
-            // 首次进入的说明：正文要滑到最后一行、并且满 10 秒，两个条件都满足才能点「确定」
-            if (!introSeen) {
-                IntroDialog(
-                    onConfirm = {
-                        introSeen = true
-                        settings.introV2Accepted = true
-                        // 老键一并写掉，避免以后换回旧逻辑又弹一次
-                        settings.introAccepted = true
                     },
                 )
             }
