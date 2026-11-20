@@ -91,6 +91,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_FONT_SHADOW, false)
         set(value) = prefs.edit().putBoolean(KEY_FONT_SHADOW, value).apply()
 
+    /** 阴影强度 0..1，存 0..100；默认 45（轻量柔光）。 */
+    var fontShadowStrength: Float
+        get() = prefs.getInt(KEY_FONT_SHADOW_STRENGTH, 45) / 100f
+        set(value) = prefs.edit().putInt(KEY_FONT_SHADOW_STRENGTH, (value.coerceIn(0f, 1f) * 100).toInt()).apply()
+
     /** 全局字号倍率 0.85..1.30，存 85..130；1.0 即系统默认。 */
     var fontScale: Float
         get() = prefs.getInt(KEY_FONT_SCALE, 100) / 100f
@@ -253,6 +258,7 @@ class SettingsStore(context: Context) {
         const val KEY_ACCENT_CUSTOM_SEED = "accent_custom_seed"
         const val KEY_ACCENT_TINT = "accent_tint"
         const val KEY_FONT_SHADOW = "font_shadow"
+        const val KEY_FONT_SHADOW_STRENGTH = "font_shadow_strength"
         const val KEY_FONT_SCALE = "font_scale"
         const val KEY_WALLPAPER_PATH = "home_wallpaper_path"
         const val KEY_WALLPAPER_BLUR = "home_wallpaper_blur"

@@ -413,7 +413,7 @@ private fun FontCard() {
                 Text("字体阴影", fontSize = 13.sp, color = colors.onBackground)
                 Spacer(Modifier.height(2.dp))
                 Text(
-                    text = if (shadowOn) "开启：文字带柔和投影" else "关闭：纯色文字，最干净",
+                    text = if (shadowOn) "开启：零偏移柔光晕，按明暗自适应颜色" else "关闭：纯色文字，最干净",
                     fontSize = 11.sp,
                     color = tertiary,
                 )
@@ -421,6 +421,33 @@ private fun FontCard() {
             ChoiceChip("关闭", !shadowOn, { ThemePrefs.setFontShadow(false) })
             Spacer(Modifier.width(8.dp))
             ChoiceChip("开启", shadowOn, { ThemePrefs.setFontShadow(true) })
+        }
+        if (shadowOn) {
+            Spacer(Modifier.height(12.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("强度", fontSize = 11.5.sp, color = colors.onBackgroundVariant, modifier = Modifier.width(34.dp))
+                Slider(
+                    value = ThemePrefs.fontShadowStrengthValue,
+                    onValueChange = { ThemePrefs.setFontShadowStrength(it) },
+                    valueRange = 0f..1f,
+                    modifier = Modifier.weight(1f),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = ThemePrefs.fontShadowStrengthLabel(),
+                    fontSize = 11.sp,
+                    color = colors.primary,
+                    modifier = Modifier.width(44.dp),
+                )
+            }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "零偏移柔光晕：亮色模式黑字配白光晕、暗色模式白字配黑光晕，" +
+                    "不会有重影。太重会把字边糊掉，40%–50% 一般够用。",
+                fontSize = 11.sp,
+                color = tertiary,
+                lineHeight = 16.sp,
+            )
         }
         Spacer(Modifier.height(14.dp))
 

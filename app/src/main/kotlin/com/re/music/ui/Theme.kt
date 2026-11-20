@@ -65,8 +65,12 @@ object ThemePrefs {
     var tintValue by mutableStateOf(0f)
         private set
 
-    /** 字体阴影：开启后给全局文本加一层柔和投影，壁纸背景上更好读。 */
+    /** 字体阴影：开启后给全局文本加一层柔和光晕，壁纸背景上更好读。 */
     var fontShadowValue by mutableStateOf(false)
+        private set
+
+    /** 阴影强度 0..1（0 几乎无感，1 最重）。默认偏轻，避免糊字。 */
+    var fontShadowStrengthValue by mutableStateOf(0.45f)
         private set
 
     /** 全局字号倍率 0.85..1.30。 */
@@ -98,6 +102,7 @@ object ThemePrefs {
             customSeedValue = it.accentCustomSeed
             tintValue = it.accentTint
             fontShadowValue = it.fontShadow
+            fontShadowStrengthValue = it.fontShadowStrength
             fontScaleValue = it.fontScale
             wallpaperPathValue = it.wallpaperPath
             wallpaperBlurValue = it.wallpaperBlur
@@ -164,6 +169,14 @@ object ThemePrefs {
         fontShadowValue = enabled
         store?.fontShadow = enabled
     }
+
+    fun setFontShadowStrength(value: Float) {
+        val v = value.coerceIn(0f, 1f)
+        fontShadowStrengthValue = v
+        store?.fontShadowStrength = v
+    }
+
+    fun fontShadowStrengthLabel(): String = "${(fontShadowStrengthValue * 100).toInt()}%"
 
     fun setFontScale(value: Float) {
         val v = value.coerceIn(0.85f, 1.30f)
@@ -310,6 +323,7 @@ fun RemusicTheme(content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val scale = ThemePrefs.fontScaleValue
     val shadowOn = ThemePrefs.fontShadowValue
+    val shadowStrength = ThemePrefs.fontShadowStrengthValue
 
     // 默认档（字号 100% + 无阴影）刻意走回 v0.15.63 的原路径：
     // 启动路径上不多挂 LocalDensity / TextStyles，避免多一层间接就把冷启动搞崩。
@@ -317,10 +331,10 @@ fun RemusicTheme(content: @Composable () -> Unit) {
         CompositionLocalProvider(
             LocalDensity provides Density(density.density, density.fontScale * scale),
         ) {
-            MiuixSurface(finalColors, shadowOn, content)
+            MiuixSurface(finalColors, shadowOn, shadowStrength, dark, content)
         }
     } else {
-        MiuixSurface(finalColors, shadowOn, content)
+        MiuixSurface(finalColors, shadowOn, shadowStrength, dark, content)
     }
 }
 
@@ -329,6 +343,8 @@ fun RemusicTheme(content: @Composable () -> Unit) {
 private fun MiuixSurface(
     colors: Colors,
     shadowOn: Boolean,
+    shadowStrength: Float,
+    dark: Boolean,
     content: @Composable () -> Unit,
 ) {
     if (!shadowOn) {
@@ -337,10 +353,16 @@ private fun MiuixSurface(
     }
     // Miuix 的文本走 TextStyles（LocalTextStyles 是 internal，只能从 MiuixTheme 参数灌）：
     // 拿默认档案复制一份、逐项补 shadow，再交给 MiuixTheme，没显式指定样式的文字都会带影子。
+    //
+    // 参数按「零偏移柔光晕」来：offset 恒为 0，所以不会出现重影；
+    // 颜色跟明暗自适应——亮色下正文是黑字，用白色光晕把它从花纹里托出来（黑字叠黑影只会糊成一团）；
+    // 暗色下正文是白字，用黑色光晕。强度由滑杆给，最轻几乎无感。
+    val s = shadowStrength.coerceIn(0f, 1f)
+    val glow = if (dark) Color.Black else Color.White
     val shadow = Shadow(
-        color = Color.Black.copy(alpha = 0.42f),
-        offset = Offset(0f, 1.5f),
-        blurRadius = 5f,
+        color = glow.copy(alpha = 0.10f + 0.40f * s),
+        offset = Offset.Zero,
+        blurRadius = 1.5f + 4.0f * s,
     )
     val base = defaultTextStyles()
     val styles = base.copy(
