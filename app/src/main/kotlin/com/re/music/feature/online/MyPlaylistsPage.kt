@@ -123,7 +123,8 @@ fun MyPlaylistsPage(
                 )
                 notes += "QQ 音乐 · ${got.size} 个自建歌单"
             } else {
-                notes += "QQ 音乐：${lists.exceptionOrNull()?.message ?: "账号下没有自建歌单"}"
+                val err = lists.exceptionOrNull()?.message
+                notes += "QQ 音乐：" + (err ?: "账号下没有自建歌单（收藏的歌单暂不支持）")
             }
         }
         note = notes.joinToString(" · ")

@@ -375,16 +375,30 @@ object PlaylistHub {
         buildList {
             for (i in 0 until arr.length()) {
                 val item = arr.optJSONObject(i) ?: continue
-                val id = item.optString("dissid")
+                // 实测字段名是下划线风格：diss_name / diss_cover / song_cnt / tid；
+                // 老的 camelCase（dissname / logo / songnum / dissid）只作兜底，
+                // 上一版就是只认后者，结果全被 skip 掉，页面显示「没有自建歌单」。
+                val id = item.optString("tid")
+                    .ifBlank { item.optString("disstid") }
+                    .ifBlank { item.optString("dissid") }
                 if (id.isBlank()) continue
+                val count = item.optInt("song_cnt", item.optInt("songnum"))
+                // dir_show = 0 且没有歌的，多半是「QZone 背景音乐」这类挂件歌单，不展示
+                if (item.optInt("dir_show", 1) == 0 && count == 0) continue
+                val dirId = item.optInt("dirid", 0)
                 add(
                     ListRef(
                         source = Source.QQ,
                         id = id,
-                        name = item.optString("dissname").ifBlank { "未命名歌单" },
-                        cover = item.optString("logo").replace("http://", "https://"),
-                        count = item.optInt("songnum"),
-                        subtitle = "自建歌单",
+                        name = item.optString("diss_name")
+                            .ifBlank { item.optString("dissname") }
+                            .ifBlank { "未命名歌单" },
+                        cover = item.optString("diss_cover")
+                            .ifBlank { item.optString("logo") }
+                            .replace("http://", "https://"),
+                        count = count,
+                        // dirid=1 是「默认列表」= 我喜欢；其余是自己建的
+                        subtitle = if (dirId == 1) "默认列表" else "自建歌单",
                     ),
                 )
             }
