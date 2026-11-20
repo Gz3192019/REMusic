@@ -274,6 +274,14 @@ private sealed interface PushRoute {
 fun RemusicApp() {
     // 载入持久化的主题偏好（明暗 + 强调色）；改偏好走 ThemePrefs 的 Compose State，自动重组。
     ThemePrefs.load(LocalContext.current)
+    // 启动稳定标记：能撑到这一帧之后就算这次起完整了，下次启动不再清壁纸
+    val bootContext = LocalContext.current
+    LaunchedEffect(Unit) {
+        delay(2500)
+        runCatching {
+            java.io.File(bootContext.filesDir, com.re.music.MainActivity.BOOT_OK_FILE).createNewFile()
+        }
+    }
     RemusicTheme {
         AppShell()
     }

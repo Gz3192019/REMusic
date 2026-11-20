@@ -11,15 +11,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -34,8 +35,11 @@ import java.io.File
 /**
  * 主页壁纸：曲库 / 文件夹 / 设置三页共用一张用户自选图。
  *
- * 图先按屏幕宽度降采样解码（不超过 ~1440px 宽），再把模糊和遮罩叠上去；
- * 模糊依赖 RenderEffect（Android 12+），低版本自动退化成「不模糊 + 遮罩」。
+ * 模糊这里**不用** Modifier.blur（RenderEffect）：那条路径在壁纸层上会让某些机型直接崩，
+ * 改成「按模糊档位降采样解码，再让 ContentScale.Crop 把它放大」——图本身就不够清晰，
+ * 放大后自然柔和，纯 CPU 行为，不依赖任何渲染特效，老系统也照常有效。
+ *
+ * 遮罩照旧：亮色压白、暗色压黑，保证正文可读。
  */
 @Composable
 fun HomeWallpaper(
@@ -49,29 +53,27 @@ fun HomeWallpaper(
     val density = LocalDensity.current
     val screenWidthPx = with(density) {
         LocalConfiguration.current.screenWidthDp.dp.toPx()
-    }.toInt().coerceAtLeast(720)
+    }.toInt().coerceIn(320, 2160)
 
-    val bitmap: ImageBitmap? by produceState<ImageBitmap?>(null, path, screenWidthPx) {
-        value = withContext(Dispatchers.IO) {
-            runCatching { decodeSampled(path, screenWidthPx)?.asImageBitmap() }.getOrNull()
+    // 模糊越大，解码出来的宽度越小，放大后越糊；0dp 时按 1:1 屏幕宽解码。
+    val targetWidth = (screenWidthPx / (1f + blurDp.coerceIn(0f, 40f) / 10f))
+        .toInt()
+        .coerceAtLeast(48)
+
+    var bitmap by remember(path, targetWidth) { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(path, targetWidth) {
+        bitmap = withContext(Dispatchers.IO) {
+            runCatching { decodeSampled(path, targetWidth)?.asImageBitmap() }.getOrNull()
         }
     }
 
     Box(modifier.fillMaxSize()) {
-        val bmp = bitmap
-        if (bmp != null) {
+        bitmap?.let { bmp ->
             Image(
                 bitmap = bmp,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    // 放大一点点，模糊后边缘不会露出底色
-                    .graphicsLayer {
-                        scaleX = 1.06f
-                        scaleY = 1.06f
-                    }
-                    .blur(blurDp.dp),
+                modifier = Modifier.fillMaxSize(),
             )
         }
         // 遮罩：亮色模式压白、暗色模式压黑，保证正文可读
@@ -85,7 +87,7 @@ fun HomeWallpaper(
     }
 }
 
-/** 按目标宽度降采样解码，RGB_565 省一半内存（壁纸当背景，色阶损失看不出来）。 */
+/** 按目标宽度降采样解码；ARGB_8888 保证任何机型都能走硬件纹理。 */
 private fun decodeSampled(path: String, targetWidth: Int): Bitmap? {
     val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
     BitmapFactory.decodeFile(path, bounds)
@@ -94,7 +96,7 @@ private fun decodeSampled(path: String, targetWidth: Int): Bitmap? {
     while (bounds.outWidth / (sample * 2) >= targetWidth) sample *= 2
     val opts = BitmapFactory.Options().apply {
         inSampleSize = sample
-        inPreferredConfig = Bitmap.Config.RGB_565
+        inPreferredConfig = Bitmap.Config.ARGB_8888
     }
     return BitmapFactory.decodeFile(path, opts)
 }
