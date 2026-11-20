@@ -594,6 +594,9 @@ private fun AppShell() {
     val accounts = remember { AccountStore(context) }
     // 播放回传：只负责"队列 + 发送"，是否启用由 SettingsStore.reportEnabled 决定
     val reporter = remember { ScrobbleReporter(context, accounts, settings) }
+    // 设置项本身不是 Compose 状态，直接读 prefs 拨完开关界面不会动（v0.15.78 修）：
+    // 用一个本地状态做单一事实来源，写入时两处一起更新
+    var reportOn by remember { mutableStateOf(settings.reportEnabled) }
     val scriptStore = remember { ScriptStore(context).also { it.ensureBuiltins() } }
     val lxStore = remember { LxSourceStore(context) }
 
@@ -1014,7 +1017,7 @@ private fun AppShell() {
                                 onRescan = { scanTick++ },
                                 soundStyleName = SoundStyles.byId(soundStyleId)?.name ?: "原声",
                                 onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
-                                reportSummary = if (settings.reportEnabled) {
+                                reportSummary = if (reportOn) {
                                     val last = settings.reportLastResult
                                     if (last.isBlank()) "已开启 · 还没发过" else "已开启 · $last"
                                 } else {
@@ -1424,17 +1427,17 @@ private fun AppShell() {
                     )
 
                     is PushRoute.Report -> ReportPage(
-                        enabled = settings.reportEnabled,
+                        enabled = reportOn,
                         onToggle = { on ->
+                            reportOn = on
                             settings.reportEnabled = on
                             // 打开时立刻把积压的发出去，用户不用等下一首歌
                             if (on) reporter.flush()
                         },
-                        pending = remember(player.current?.id, settings.reportLastAt) {
-                            reporter.pendingCount()
-                        },
-                        lastResult = settings.reportLastResult,
-                        lastAt = settings.reportLastAt,
+                        // 队列长度与「最近一次」都从偏好/队列现读，页面自己按秒轮询刷新
+                        pendingCount = { reporter.pendingCount() },
+                        lastResult = { settings.reportLastResult },
+                        lastAt = { settings.reportLastAt },
                         reporter = reporter,
                         currentTrack = player.current,
                         onBack = { closePush() },

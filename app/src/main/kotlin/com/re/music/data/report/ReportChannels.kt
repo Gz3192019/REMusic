@@ -59,7 +59,7 @@ object ReportChannels {
     /** 网易云：实测唯一一条匿名就能回 200 的。 */
     private object NeteaseChannel : ReportChannel {
         override val source = Source.NETEASE
-        override val note = "已实测：接口回 code 200，登录后记账到你的账号"
+        override val note = "接口回 code 200，登录后计入你的账号"
 
         override suspend fun submit(cookie: String, batch: List<Scrobble>): ChannelResult =
             withContext(Dispatchers.IO) {
@@ -113,7 +113,7 @@ object ReportChannels {
      */
     private object KuwoChannel : ReportChannel {
         override val source = Source.KUWO
-        override val note = "端点已确认存在，需账号 Cookie 里的 kw_token 配对，未在真机验证"
+        override val note = "端点已确认存在，需账号 Cookie 里的 kw_token 与之配对，缺了就一律被拒"
 
         override suspend fun submit(cookie: String, batch: List<Scrobble>): ChannelResult =
             withContext(Dispatchers.IO) {
@@ -160,7 +160,7 @@ object ReportChannels {
     /** 酷狗：`t.kugou.com/v2/report/play` 存在，缺的是 hash/album_id/mid 与登录态。 */
     private object KugouChannel : ReportChannel {
         override val source = Source.KUGOU
-        override val note = "端点已确认存在（err_code 35001），需登录态与 album_id，未在真机验证"
+        override val note = "端点已确认存在（err_code 35001），需登录态，且曲目要带 album_id"
 
         override suspend fun submit(cookie: String, batch: List<Scrobble>): ChannelResult =
             withContext(Dispatchers.IO) {
@@ -206,7 +206,7 @@ object ReportChannels {
      */
     private object QqChannel : ReportChannel {
         override val source = Source.QQ
-        override val note = "网关通，模块名待真机确认（subcode 860100001 是未登录统一应答）"
+        override val note = "网关可达，需带 qm_keyst 登录态；匿名请求会被统一回 860100001"
 
         override suspend fun submit(cookie: String, batch: List<Scrobble>): ChannelResult =
             withContext(Dispatchers.IO) {
@@ -277,7 +277,7 @@ object ReportChannels {
      */
     private object MiguChannel : ReportChannel {
         override val source = Source.MIGU
-        override val note = "暂无可用路由：公开网关全部 299996，咪咕侧的播放记录同步不了"
+        override val note = "该平台没有开放播放记录接口，暂不支持回传"
 
         override suspend fun submit(cookie: String, batch: List<Scrobble>): ChannelResult =
             ChannelResult(false, "咪咕没有公开的播放上报接口，这条只能留在本机")

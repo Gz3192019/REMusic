@@ -429,8 +429,8 @@ private fun FontCard() {
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                text = "零偏移柔光晕：亮色模式黑字配白光晕、暗色模式白字配黑光晕，" +
-                    "不会有重影。太重会把字边糊掉，40%–50% 一般够用。",
+                text = "文字下方 1.5px 的淡投影，只挂在标题与正文上；小字和灰色副标题不挂，" +
+                    "避免发虚。太重会把字边糊掉，40%–50% 一般够用。",
                 fontSize = 11.sp,
                 color = tertiary,
                 lineHeight = 16.sp,

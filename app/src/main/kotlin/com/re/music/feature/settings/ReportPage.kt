@@ -18,7 +18,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +40,7 @@ import com.re.music.data.report.ScrobbleReporter
 import com.re.music.feature.eq.MiniSwitch
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -59,9 +63,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun ReportPage(
     enabled: Boolean,
     onToggle: (Boolean) -> Unit,
-    pending: Int,
-    lastResult: String,
-    lastAt: Long,
+    /** 待发送条数：每次调用现读队列，页面自己轮询。 */
+    pendingCount: () -> Int,
+    /** 最近一次结果文本；空串表示还没发过。 */
+    lastResult: () -> String,
+    /** 最近一次发送时间（毫秒）。 */
+    lastAt: () -> Long,
     reporter: ScrobbleReporter,
     currentTrack: Track?,
     onBack: () -> Unit,
@@ -70,9 +77,30 @@ fun ReportPage(
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
     val scope = rememberCoroutineScope()
 
+    // 开关与两行统计都用本地状态驱动：`enabled` 来自 SharedPreferences，
+    // 只在页面打开那一刻读一次，写进去之后不会自己触发重组（v0.15.78 修的就是这个）。
+    var on by remember { mutableStateOf(enabled) }
+    var pending by remember { mutableIntStateOf(pendingCount()) }
+    var lastAtValue by remember { mutableLongStateOf(lastAt()) }
+    var lastText by remember { mutableStateOf(lastResult()) }
+
     // 诊断结果按平台存，点一次只更新那一行
     var results by remember { mutableStateOf<Map<Source, String>>(emptyMap()) }
     var running by remember { mutableStateOf<Source?>(null) }
+
+    // 队列是后台线程在发，这里每秒对齐一次，让「待发送 / 最近一次」跟着动
+    LaunchedEffect(Unit) {
+        while (true) {
+            val p = pendingCount()
+            if (p != pending) pending = p
+            val at = lastAt()
+            if (at != lastAtValue) {
+                lastAtValue = at
+                lastText = lastResult()
+            }
+            delay(1000)
+        }
+    }
 
     // 诊断优先用「当前正在播的那首」：真实曲目 id 才可能被平台认账
     val sample = remember(currentTrack) {
@@ -93,7 +121,7 @@ fun ReportPage(
             }
     }
 
-    Column(Modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize().background(colors.background)) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -126,8 +154,8 @@ fun ReportPage(
         ) {
             item(key = "hint") {
                 Text(
-                    text = "只上报在线曲目，本地文件没有平台账号可同步。听满 30 秒（或过半）才算一次，" +
-                        "拖动进度条骗出来的时长不计入。",
+                    text = "只上报在线曲目，本地文件没有对应的平台账号。听满 30 秒（或整首过半）才记一次，"
+                        + "拖动进度条跳过的部分不计入时长。",
                     fontSize = 12.sp,
                     color = tertiary,
                     modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),
@@ -137,8 +165,20 @@ fun ReportPage(
             item(key = "switch") {
                 ReportCard(
                     title = "同步播放记录",
-                    subtitle = if (enabled) "已开启，播放后自动上报" else "默认关闭，开启后才会向上面的平台发请求",
-                    trailing = { MiniSwitch(checked = enabled, onCheckedChange = onToggle) },
+                    subtitle = if (on) "已开启，播放后自动上报" else "默认关闭，开启后才会向上面的平台发请求",
+                    trailing = {
+                        MiniSwitch(
+                            checked = on,
+                            onCheckedChange = { next ->
+                                on = next
+                                onToggle(next)
+                                // 写完立刻对齐一次，不必等下一次轮询
+                                pending = pendingCount()
+                                lastAtValue = lastAt()
+                                lastText = lastResult()
+                            },
+                        )
+                    },
                 ) {
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -156,9 +196,9 @@ fun ReportPage(
                         Spacer(Modifier.weight(1f))
                         Text(
                             text = when {
-                                lastAt <= 0L -> "还没发过"
-                                lastResult.isBlank() -> dateOf(lastAt)
-                                else -> "${dateOf(lastAt)} · $lastResult"
+                                lastAtValue <= 0L -> "还没发过"
+                                lastText.isBlank() -> dateOf(lastAtValue)
+                                else -> "${dateOf(lastAtValue)} · $lastText"
                             },
                             fontSize = 11.5.sp,
                             color = tertiary,
@@ -170,7 +210,7 @@ fun ReportPage(
             item(key = "channels") {
                 ReportCard(
                     title = "各平台通道",
-                    subtitle = "点「诊断」发一条真实请求，返回的是服务端原话",
+                    subtitle = "点「诊断」发一条真实请求，回执原样展示",
                 ) {
                     Spacer(Modifier.height(4.dp))
                     ReportChannels.all.forEach { channel ->
@@ -220,8 +260,7 @@ fun ReportPage(
                     }
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        text = "咪咕目前拿不到公开上报路由，这条只能留在本机；" +
-                            "其余四个平台先登录对应账号再诊断，未登录会直接提示。",
+                        text = "咪咕暂不支持回传；其余平台要先登录对应账号，未登录时诊断会直接提示。",
                         fontSize = 11.sp,
                         color = tertiary,
                     )

@@ -374,15 +374,17 @@ private fun PillAction(
     }
     Box(
         modifier
-            .height(if (small) 34.dp else 40.dp)
-            .clip(RoundedCornerShape(if (small) 17.dp else 20.dp))
+            .height(if (small) 32.dp else 40.dp)
+            .clip(RoundedCornerShape(if (small) 16.dp else 20.dp))
             .background(bg)
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick)
+            // 文字不是贴边的：小胶囊也要留出左右呼吸位，否则「安装 / 检测」看着挤成一团
+            .padding(horizontal = if (small) 16.dp else 18.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = text,
-            fontSize = if (small) 11.5.sp else 13.sp,
+            fontSize = if (small) 12.sp else 13.sp,
             fontWeight = if (filled) FontWeight.Medium else FontWeight.Normal,
             color = fg,
             maxLines = 1,

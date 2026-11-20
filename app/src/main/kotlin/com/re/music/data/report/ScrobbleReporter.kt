@@ -79,9 +79,12 @@ class ScrobbleReporter(
                     val batch = queue.peek()
                     if (batch.isEmpty()) break
                     var delivered = 0
+                    // 逐平台结果先攒起来，一轮结束统一写一次；逐个覆盖只会剩最后一个平台（v0.15.78 修）
+                    val notes = mutableListOf<String>()
                     batch.groupBy { it.source }.forEach { (source, items) ->
                         if (source == null) {
-                            queue.retryFailed(items)
+                            // 平台名解析不出来：没有任何通道能接，留着只会一直堵队头
+                            queue.ack(items)
                             return@forEach
                         }
                         val channel = ReportChannels.of(source)
@@ -89,6 +92,7 @@ class ScrobbleReporter(
                         if (channel == null || cookie.isNullOrBlank()) {
                             // 通道没有（咪咕/脚本）或账号已退：直接丢掉，别占队头
                             queue.ack(items)
+                            notes += "${source.label} 跳过"
                             return@forEach
                         }
                         val result = runCatching { channel.submit(cookie, items) }.getOrElse {
@@ -97,12 +101,17 @@ class ScrobbleReporter(
                         if (result.ok) {
                             queue.ack(items)
                             delivered += items.size
+                            notes += "${source.label} 通"
                         } else {
                             queue.retryFailed(items)
+                            val code = if (result.httpCode > 0) "（HTTP ${result.httpCode}）" else ""
+                            notes += "${source.label} 不通$code"
                         }
-                        settings.reportLastResult = "${source.label}｜${result.detail}"
                     }
-                    settings.reportLastAt = System.currentTimeMillis()
+                    if (notes.isNotEmpty()) {
+                        settings.reportLastResult = notes.joinToString(" · ")
+                        settings.reportLastAt = System.currentTimeMillis()
+                    }
                     if (delivered == 0) break
                 }
             } finally {
@@ -136,7 +145,7 @@ class ScrobbleReporter(
         val result = runCatching { channel.submit(cookie, listOf(probe)) }
             .getOrElse { ChannelResult(false, it.message ?: "发送异常") }
         val verdict = if (result.ok) "通" else "不通"
-        val used = if (probe.songId == PLACEHOLDER_ID) "占位曲目" else "《${probe.title}》"
+        val used = if (probe.songId == PLACEHOLDER_ID) "示例曲目（当前没有在播放）" else "《${probe.title}》"
         "$verdict｜HTTP ${result.httpCode}｜${result.detail}｜$used"
     }
 

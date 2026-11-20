@@ -288,6 +288,15 @@ fun RemusicTheme(content: @Composable () -> Unit) {
             hsl[1].coerceIn(if (dark) 0.40f else 0.45f, 0.85f),
             if (dark) 0.16f else 0.80f,
         )
+        // 卡片（surface 系列）不再从 base 直接混色：Miuix 亮色的 surface 是 #F7F7F7、
+        // surfaceVariant 干脆是纯白，混上一点色相之后在染色底上依旧是一块「白板」。
+        // 改成从染色后的底色派生——浅色往下压一档、深色往上提一档，
+        // 这样卡片永远带底色的色相，不会出现纯白/纯黑的硬块（v0.15.78）。
+        val bgTinted = lerpC(base.background, stain, t)
+        val ink = if (dark) Color.White else Color.Black
+        val card = lerpC(bgTinted, ink, 0.07f)
+        val cardMid = lerpC(bgTinted, ink, 0.11f)
+        val cardHigh = lerpC(bgTinted, ink, 0.15f)
         base.copy(
             primary = a.primary,
             onPrimary = a.onPrimary,
@@ -299,11 +308,12 @@ fun RemusicTheme(content: @Composable () -> Unit) {
             secondaryContainer = a.soft,
             tertiaryContainer = a.soft,
             // 中性底按 tint 混向染色底；描边混得浅一档，避免满档时边框过艳。
-            background = lerpC(base.background, stain, t),
-            surface = lerpC(base.surface, stain, t),
-            surfaceContainer = lerpC(base.surfaceContainer, stain, t),
-            surfaceContainerHigh = lerpC(base.surfaceContainerHigh, stain, t),
-            surfaceContainerHighest = lerpC(base.surfaceContainerHighest, stain, t),
+            background = bgTinted,
+            surface = card,
+            surfaceVariant = cardMid,
+            surfaceContainer = card,
+            surfaceContainerHigh = cardHigh,
+            surfaceContainerHighest = cardHigh,
             outline = lerpC(base.outline, a.primary, (t * 0.7f).coerceIn(0f, 1f)),
             // 分隔线（二级页顶栏下 1dp、设置分组间细线）同样跟随染色：
             // 漏掉它会在已染色的背景上留一道明显的中性灰「分界线」。
