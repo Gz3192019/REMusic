@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.Density
 import com.re.music.data.SettingsStore
 import com.re.music.ui.design.Accent
 import com.re.music.ui.design.AccentPresets
+import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.defaultTextStyles
 import top.yukonga.miuix.kmp.theme.darkColorScheme
@@ -310,37 +311,53 @@ fun RemusicTheme(content: @Composable () -> Unit) {
     val scale = ThemePrefs.fontScaleValue
     val shadowOn = ThemePrefs.fontShadowValue
 
-    CompositionLocalProvider(
-        LocalDensity provides Density(density.density, density.fontScale * scale),
-    ) {
-        // Miuix 的文本走 TextStyles（LocalTextStyles 是 internal，只能从 MiuixTheme 参数灌）：
-        // 拿默认档案复制一份、逐项补 shadow，再交给 MiuixTheme，没显式指定样式的文字都会带影子。
-        val shadow = Shadow(
-            color = Color.Black.copy(alpha = 0.42f),
-            offset = Offset(0f, 1.5f),
-            blurRadius = 5f,
-        )
-        val baseStyles = defaultTextStyles()
-        val textStyles = if (shadowOn) {
-            baseStyles.copy(
-                main = baseStyles.main.copy(shadow = shadow),
-                paragraph = baseStyles.paragraph.copy(shadow = shadow),
-                body1 = baseStyles.body1.copy(shadow = shadow),
-                body2 = baseStyles.body2.copy(shadow = shadow),
-                button = baseStyles.button.copy(shadow = shadow),
-                footnote1 = baseStyles.footnote1.copy(shadow = shadow),
-                footnote2 = baseStyles.footnote2.copy(shadow = shadow),
-                headline1 = baseStyles.headline1.copy(shadow = shadow),
-                headline2 = baseStyles.headline2.copy(shadow = shadow),
-                subtitle = baseStyles.subtitle.copy(shadow = shadow),
-                title1 = baseStyles.title1.copy(shadow = shadow),
-                title2 = baseStyles.title2.copy(shadow = shadow),
-                title3 = baseStyles.title3.copy(shadow = shadow),
-                title4 = baseStyles.title4.copy(shadow = shadow),
-            )
-        } else {
-            baseStyles
+    // 默认档（字号 100% + 无阴影）刻意走回 v0.15.63 的原路径：
+    // 启动路径上不多挂 LocalDensity / TextStyles，避免多一层间接就把冷启动搞崩。
+    if (scale != 1f) {
+        CompositionLocalProvider(
+            LocalDensity provides Density(density.density, density.fontScale * scale),
+        ) {
+            MiuixSurface(finalColors, shadowOn, content)
         }
-        MiuixTheme(colors = finalColors, textStyles = textStyles, content = content)
+    } else {
+        MiuixSurface(finalColors, shadowOn, content)
     }
+}
+
+/** 只负责把颜色（和可选的字阴影）灌进 MiuixTheme，正常分支与 v0.15.63 完全一致。 */
+@Composable
+private fun MiuixSurface(
+    colors: Colors,
+    shadowOn: Boolean,
+    content: @Composable () -> Unit,
+) {
+    if (!shadowOn) {
+        MiuixTheme(colors = colors, content = content)
+        return
+    }
+    // Miuix 的文本走 TextStyles（LocalTextStyles 是 internal，只能从 MiuixTheme 参数灌）：
+    // 拿默认档案复制一份、逐项补 shadow，再交给 MiuixTheme，没显式指定样式的文字都会带影子。
+    val shadow = Shadow(
+        color = Color.Black.copy(alpha = 0.42f),
+        offset = Offset(0f, 1.5f),
+        blurRadius = 5f,
+    )
+    val base = defaultTextStyles()
+    val styles = base.copy(
+        main = base.main.copy(shadow = shadow),
+        paragraph = base.paragraph.copy(shadow = shadow),
+        body1 = base.body1.copy(shadow = shadow),
+        body2 = base.body2.copy(shadow = shadow),
+        button = base.button.copy(shadow = shadow),
+        footnote1 = base.footnote1.copy(shadow = shadow),
+        footnote2 = base.footnote2.copy(shadow = shadow),
+        headline1 = base.headline1.copy(shadow = shadow),
+        headline2 = base.headline2.copy(shadow = shadow),
+        subtitle = base.subtitle.copy(shadow = shadow),
+        title1 = base.title1.copy(shadow = shadow),
+        title2 = base.title2.copy(shadow = shadow),
+        title3 = base.title3.copy(shadow = shadow),
+        title4 = base.title4.copy(shadow = shadow),
+    )
+    MiuixTheme(colors = colors, textStyles = styles, content = content)
 }

@@ -60,6 +60,15 @@
             </intent-filter>
         </activity>
 
+        <!-- 崩溃详情页：放独立进程，主进程被杀掉后这一屏还能留着看/截图 -->
+        <activity
+            android:name=".CrashActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:process=":crash"
+            android:taskAffinity="com.re.music.crash"
+            android:theme="@android:style/Theme.DeviceDefault.NoActionBar" />
+
         <!-- 播放常驻服务：media3 的 MediaSessionService，自带通知栏控制 -->
         <service
             android:name=".play.PlaybackService"

@@ -892,15 +892,23 @@ private fun AppShell() {
                     }
                 }
 
+                // 没设壁纸时保持 v0.15.63 的原样：采样层挂在 pager 上。
+                // 设了壁纸才把采样层提到外层 Box，让壁纸和 pager 同处一棵子树（顶/底栏玻璃才采得到壁纸）。
+                val wallpaperOn = ThemePrefs.wallpaperPathValue.isNotBlank()
                 Box(
                     Modifier
                         .weight(1f)
                         .fillMaxHeight()
-                        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+                        .then(
+                            if (wallpaperOn && backdrop != null) {
+                                Modifier.layerBackdrop(backdrop)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 ) {
-                    // 主页壁纸垫在 pager 下面：三页共用一张，模糊/遮罩强度可调。
-                    // 放在 layerBackdrop 的同一棵子树里，顶栏底栏的玻璃才能采到壁纸像素。
-                    if (ThemePrefs.wallpaperPathValue.isNotBlank()) {
+                    // 主页壁纸垫在 pager 下面：三页共用一张，模糊/遮罩强度可调
+                    if (wallpaperOn) {
                         HomeWallpaper(
                             path = ThemePrefs.wallpaperPathValue,
                             blurDp = ThemePrefs.wallpaperBlurValue,
@@ -910,7 +918,15 @@ private fun AppShell() {
                     }
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(
+                                if (!wallpaperOn && backdrop != null) {
+                                    Modifier.layerBackdrop(backdrop)
+                                } else {
+                                    Modifier
+                                },
+                            ),
                         beyondViewportPageCount = 2,
                         pageSpacing = 0.dp,
                     ) { page ->
