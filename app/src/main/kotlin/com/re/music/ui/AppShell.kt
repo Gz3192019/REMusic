@@ -120,8 +120,10 @@ import com.re.music.ui.shell.GlassTopBar
 import com.re.music.ui.shell.MiniPlayer
 import com.re.music.ui.shell.MiniPlayerHeight
 import com.re.music.ui.shell.NavItem
+import com.re.music.ui.shell.HomeWallpaper
 import com.re.music.ui.shell.RemoteArtCache
 import com.re.music.ui.shell.rememberGlassBackdrop
+import com.re.music.ui.shell.rememberHomeWallpaperPicker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.NavigationRail
@@ -632,6 +634,8 @@ private fun AppShell() {
     // 主题取色入口：图片选色 / 系统壁纸取色。来源切换由设置页循环切档完成。
     val pickImageColor = rememberImageColorPicker()
     val pickWallpaperColor = rememberWallpaperColorPicker()
+    // 主页壁纸：选一张图复制进私有目录，兜住曲库/文件夹/设置三页的背景
+    val pickHomeWallpaper = rememberHomeWallpaperPicker()
 
     // 跟随封面：当前曲目一换就异步取封面主色，写进 ThemePrefs 触发换主题（带插值渐变）。
     val themeSource by derivedStateOf { ThemePrefs.sourceValue }
@@ -888,12 +892,25 @@ private fun AppShell() {
                     }
                 }
 
-                Box(Modifier.weight(1f).fillMaxHeight()) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
+                        .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+                ) {
+                    // 主页壁纸垫在 pager 下面：三页共用一张，模糊/遮罩强度可调。
+                    // 放在 layerBackdrop 的同一棵子树里，顶栏底栏的玻璃才能采到壁纸像素。
+                    if (ThemePrefs.wallpaperPathValue.isNotBlank()) {
+                        HomeWallpaper(
+                            path = ThemePrefs.wallpaperPathValue,
+                            blurDp = ThemePrefs.wallpaperBlurValue,
+                            scrim = ThemePrefs.wallpaperScrimValue,
+                            dark = isInDarkTheme(),
+                        )
+                    }
                     HorizontalPager(
                         state = pagerState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
+                        modifier = Modifier.fillMaxSize(),
                         beyondViewportPageCount = 2,
                         pageSpacing = 0.dp,
                     ) { page ->
@@ -1352,9 +1369,11 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.Personalize -> PersonalizePage(                        onBack = { closePush() },
+                    is PushRoute.Personalize -> PersonalizePage(
+                        onBack = { closePush() },
                         onPickImage = pickImageColor,
                         onPickWallpaper = pickWallpaperColor,
+                        onPickHomeWallpaper = pickHomeWallpaper,
                         modifier = pageModifier,
                     )
 

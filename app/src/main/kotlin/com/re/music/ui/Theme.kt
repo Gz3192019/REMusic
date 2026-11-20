@@ -5,17 +5,23 @@ import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.lerp as lerpC
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import com.re.music.data.SettingsStore
 import com.re.music.ui.design.Accent
 import com.re.music.ui.design.AccentPresets
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.defaultTextStyles
 import top.yukonga.miuix.kmp.theme.darkColorScheme
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 
@@ -58,6 +64,26 @@ object ThemePrefs {
     var tintValue by mutableStateOf(0f)
         private set
 
+    /** 字体阴影：开启后给全局文本加一层柔和投影，壁纸背景上更好读。 */
+    var fontShadowValue by mutableStateOf(false)
+        private set
+
+    /** 全局字号倍率 0.85..1.30。 */
+    var fontScaleValue by mutableStateOf(1.0f)
+        private set
+
+    /** 主页壁纸的本地文件路径；空 = 没设。 */
+    var wallpaperPathValue by mutableStateOf("")
+        private set
+
+    /** 壁纸模糊半径 0..40dp。 */
+    var wallpaperBlurValue by mutableStateOf(18f)
+        private set
+
+    /** 壁纸遮罩 0..1（越大文字越清楚）。 */
+    var wallpaperScrimValue by mutableStateOf(0.55f)
+        private set
+
     private var store: SettingsStore? = null
 
     /** 应用启动时载入一次持久化偏好。 */
@@ -70,6 +96,11 @@ object ThemePrefs {
             imageSeedValue = it.accentImageSeed
             customSeedValue = it.accentCustomSeed
             tintValue = it.accentTint
+            fontShadowValue = it.fontShadow
+            fontScaleValue = it.fontScale
+            wallpaperPathValue = it.wallpaperPath
+            wallpaperBlurValue = it.wallpaperBlur
+            wallpaperScrimValue = it.wallpaperScrim
         }
     }
 
@@ -127,6 +158,37 @@ object ThemePrefs {
         tintValue = v
         store?.accentTint = v
     }
+
+    fun setFontShadow(enabled: Boolean) {
+        fontShadowValue = enabled
+        store?.fontShadow = enabled
+    }
+
+    fun setFontScale(value: Float) {
+        val v = value.coerceIn(0.85f, 1.30f)
+        fontScaleValue = v
+        store?.fontScale = v
+    }
+
+    /** 设主页壁纸；传空字符串即清除。 */
+    fun setWallpaper(path: String) {
+        wallpaperPathValue = path
+        store?.wallpaperPath = path
+    }
+
+    fun setWallpaperBlur(value: Float) {
+        val v = value.coerceIn(0f, 40f)
+        wallpaperBlurValue = v
+        store?.wallpaperBlur = v
+    }
+
+    fun setWallpaperScrim(value: Float) {
+        val v = value.coerceIn(0f, 1f)
+        wallpaperScrimValue = v
+        store?.wallpaperScrim = v
+    }
+
+    fun fontScaleLabel(): String = "${(fontScaleValue * 100).toInt()}%"
 
     fun modeLabel(): String = when (modeValue) {
         1 -> "亮色"
@@ -234,5 +296,51 @@ fun RemusicTheme(content: @Composable () -> Unit) {
             dividerLine = lerpC(base.dividerLine, a.primary, (t * 0.55f).coerceIn(0f, 1f)),
         )
     }
-    MiuixTheme(colors = colors, content = content)
+    // 壁纸当背景时，把页面底色放透明，让壁纸透上来；遮罩交给壁纸层自己画。
+    val wp = ThemePrefs.wallpaperPathValue
+    val wallpaperActive = wp.isNotBlank() && java.io.File(wp).exists()
+    val finalColors = if (wallpaperActive) {
+        // 只放透明页面底色；卡片、弹窗仍走各自的 surface，别让列表行也透出壁纸
+        colors.copy(background = colors.background.copy(alpha = 0f))
+    } else {
+        colors
+    }
+
+    val density = LocalDensity.current
+    val scale = ThemePrefs.fontScaleValue
+    val shadowOn = ThemePrefs.fontShadowValue
+
+    CompositionLocalProvider(
+        LocalDensity provides Density(density.density, density.fontScale * scale),
+    ) {
+        // Miuix 的文本走 TextStyles（LocalTextStyles 是 internal，只能从 MiuixTheme 参数灌）：
+        // 拿默认档案复制一份、逐项补 shadow，再交给 MiuixTheme，没显式指定样式的文字都会带影子。
+        val shadow = Shadow(
+            color = Color.Black.copy(alpha = 0.42f),
+            offset = Offset(0f, 1.5f),
+            blurRadius = 5f,
+        )
+        val baseStyles = defaultTextStyles()
+        val textStyles = if (shadowOn) {
+            baseStyles.copy(
+                main = baseStyles.main.copy(shadow = shadow),
+                paragraph = baseStyles.paragraph.copy(shadow = shadow),
+                body1 = baseStyles.body1.copy(shadow = shadow),
+                body2 = baseStyles.body2.copy(shadow = shadow),
+                button = baseStyles.button.copy(shadow = shadow),
+                footnote1 = baseStyles.footnote1.copy(shadow = shadow),
+                footnote2 = baseStyles.footnote2.copy(shadow = shadow),
+                headline1 = baseStyles.headline1.copy(shadow = shadow),
+                headline2 = baseStyles.headline2.copy(shadow = shadow),
+                subtitle = baseStyles.subtitle.copy(shadow = shadow),
+                title1 = baseStyles.title1.copy(shadow = shadow),
+                title2 = baseStyles.title2.copy(shadow = shadow),
+                title3 = baseStyles.title3.copy(shadow = shadow),
+                title4 = baseStyles.title4.copy(shadow = shadow),
+            )
+        } else {
+            baseStyles
+        }
+        MiuixTheme(colors = finalColors, textStyles = textStyles, content = content)
+    }
 }

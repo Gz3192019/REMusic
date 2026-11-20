@@ -53,6 +53,8 @@ import com.re.music.ui.design.Accent
 import com.re.music.ui.design.AccentPresets
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import com.re.music.ui.shell.clearHomeWallpaper
+import java.io.File
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
@@ -77,6 +79,7 @@ fun PersonalizePage(
     onBack: () -> Unit,
     onPickImage: () -> Unit,
     onPickWallpaper: () -> Unit,
+    onPickHomeWallpaper: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -217,6 +220,12 @@ fun PersonalizePage(
 
             // 5) 染色强度：连续滑杆，实时看底色变化
             TintCard()
+
+            // 6) 字体：阴影开关 + 字号滑杆
+            FontCard()
+
+            // 7) 主页壁纸：曲库 / 文件夹 / 设置三页共用
+            WallpaperCard(onPickHomeWallpaper)
         }
     }
 }
@@ -351,8 +360,7 @@ private fun ColorPickerCard(
     }
 }
 
-/** 染色强度：连续滑杆 + 实时说明，写 ThemePrefs.setTint。 */
-@Composable
+/** 染色强度：连续滑杆 + 实时说明，写 ThemePrefs.setTint。 */@Composable
 private fun TintCard() {
     val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
@@ -384,6 +392,123 @@ private fun TintCard() {
             color = tertiary,
             lineHeight = 16.sp,
         )
+    }
+}
+
+/**
+ * 字体：阴影开关（壁纸上更好读）+ 全站字号滑杆。
+ * 两者都只写 ThemePrefs，RemusicTheme 里统一灌给 Miuix 的 Density / TextStyles，
+ * 所以不重启就全站生效。
+ */
+@Composable
+private fun FontCard() {
+    val colors = MiuixTheme.colorScheme
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val shadowOn = ThemePrefs.fontShadowValue
+
+    SectionCard(title = "字体", subtitle = "阴影给壁纸底垫一层影子；字号全站按百分比缩放") {
+        Spacer(Modifier.height(12.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("字体阴影", fontSize = 13.sp, color = colors.onBackground)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = if (shadowOn) "开启：文字带柔和投影" else "关闭：纯色文字，最干净",
+                    fontSize = 11.sp,
+                    color = tertiary,
+                )
+            }
+            ChoiceChip("关闭", !shadowOn, { ThemePrefs.setFontShadow(false) })
+            Spacer(Modifier.width(8.dp))
+            ChoiceChip("开启", shadowOn, { ThemePrefs.setFontShadow(true) })
+        }
+        Spacer(Modifier.height(14.dp))
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("字号", fontSize = 11.5.sp, color = colors.onBackgroundVariant, modifier = Modifier.width(34.dp))
+            Slider(
+                value = ThemePrefs.fontScaleValue,
+                onValueChange = { ThemePrefs.setFontScale(it) },
+                valueRange = 0.85f..1.30f,
+                // 8 个中间档 → 0.05 一档，刚好 85 / 90 / … / 130
+                steps = 8,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = ThemePrefs.fontScaleLabel(),
+                fontSize = 11.sp,
+                color = colors.primary,
+                modifier = Modifier.width(44.dp),
+            )
+        }
+        Spacer(Modifier.height(10.dp))
+        // 就地预览：这一段跟着字号/阴影一起变，不用跑去别的页面看
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(Radii.md))
+                .background(colors.surfaceVariant)
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        ) {
+            Text(
+                text = "示例：夜里听歌，别把音量开太大",
+                fontSize = 15.sp,
+                color = colors.onBackground,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text("字号 85%–130%，系统字体缩放会再叠一层。", fontSize = 11.sp, color = tertiary)
+    }
+}
+
+/** 主页壁纸：曲库 / 文件夹 / 设置三页共用一张图，模糊与遮罩可调。 */
+@Composable
+private fun WallpaperCard(onPick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val path = ThemePrefs.wallpaperPathValue
+    val hasWallpaper = path.isNotBlank()
+
+    SectionCard(title = "主页壁纸", subtitle = "一张图铺在曲库 / 文件夹 / 设置三页后面") {
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceChip(if (hasWallpaper) "更换图片" else "选择图片", false, onPick)
+            if (hasWallpaper) {
+                ChoiceChip("清除壁纸", false, { clearHomeWallpaper() })
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = if (hasWallpaper) "当前：已设置（${File(path).name}）" else "当前：未设置，仍用主题底色",
+            fontSize = 11.5.sp,
+            color = if (hasWallpaper) colors.primary else tertiary,
+        )
+        if (hasWallpaper) {
+            Spacer(Modifier.height(14.dp))
+            PickerSlider(
+                label = "模糊",
+                value = ThemePrefs.wallpaperBlurValue,
+                from = 0f,
+                to = 40f,
+                readout = "${ThemePrefs.wallpaperBlurValue.toInt()}dp",
+            ) { ThemePrefs.setWallpaperBlur(it) }
+            PickerSlider(
+                label = "遮罩",
+                value = ThemePrefs.wallpaperScrimValue * 100f,
+                from = 0f,
+                to = 100f,
+                readout = "${(ThemePrefs.wallpaperScrimValue * 100).toInt()}%",
+            ) { ThemePrefs.setWallpaperScrim(it / 100f) }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "模糊 18dp、遮罩 55% 是默认档：能看出图，正文也还清楚。" +
+                    "暗色模式压黑、亮色模式压白。Android 12 以下不支持模糊，只有遮罩。",
+                fontSize = 11.sp,
+                color = tertiary,
+                lineHeight = 16.sp,
+            )
+        }
     }
 }
 

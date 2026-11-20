@@ -84,6 +84,35 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_ACCENT_TINT, 0) / 1000f
         set(value) = prefs.edit().putInt(KEY_ACCENT_TINT, (value.coerceIn(0f, 1f) * 1000).toInt()).apply()
 
+    // ---------- 字体 ----------
+
+    /** 字体是否带阴影：壁纸当背景时靠它把白字从花纹里托出来。 */
+    var fontShadow: Boolean
+        get() = prefs.getBoolean(KEY_FONT_SHADOW, false)
+        set(value) = prefs.edit().putBoolean(KEY_FONT_SHADOW, value).apply()
+
+    /** 全局字号倍率 0.85..1.30，存 85..130；1.0 即系统默认。 */
+    var fontScale: Float
+        get() = prefs.getInt(KEY_FONT_SCALE, 100) / 100f
+        set(value) = prefs.edit().putInt(KEY_FONT_SCALE, (value.coerceIn(0.85f, 1.30f) * 100).toInt()).apply()
+
+    // ---------- 主页壁纸 ----------
+
+    /** 用户选的主页壁纸本地路径（已复制进应用私有目录）；空 = 没设。 */
+    var wallpaperPath: String
+        get() = prefs.getString(KEY_WALLPAPER_PATH, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_WALLPAPER_PATH, value).apply()
+
+    /** 壁纸模糊 0..40dp，存 0..400（除以 10）。 */
+    var wallpaperBlur: Float
+        get() = prefs.getInt(KEY_WALLPAPER_BLUR, 180) / 10f
+        set(value) = prefs.edit().putInt(KEY_WALLPAPER_BLUR, (value.coerceIn(0f, 40f) * 10).toInt()).apply()
+
+    /** 壁纸遮罩 0..1，越大文字越清楚；存 0..100。 */
+    var wallpaperScrim: Float
+        get() = prefs.getInt(KEY_WALLPAPER_SCRIM, 55) / 100f
+        set(value) = prefs.edit().putInt(KEY_WALLPAPER_SCRIM, (value.coerceIn(0f, 1f) * 100).toInt()).apply()
+
     // ---------- 扫描规则 ----------
 
     /**
@@ -223,6 +252,11 @@ class SettingsStore(context: Context) {
         const val KEY_ACCENT_IMAGE_SEED = "accent_image_seed"
         const val KEY_ACCENT_CUSTOM_SEED = "accent_custom_seed"
         const val KEY_ACCENT_TINT = "accent_tint"
+        const val KEY_FONT_SHADOW = "font_shadow"
+        const val KEY_FONT_SCALE = "font_scale"
+        const val KEY_WALLPAPER_PATH = "home_wallpaper_path"
+        const val KEY_WALLPAPER_BLUR = "home_wallpaper_blur"
+        const val KEY_WALLPAPER_SCRIM = "home_wallpaper_scrim"
         const val KEY_FAVORITES = "favorites"
         const val KEY_RECENTS = "recents"
         const val KEY_MIN_DURATION = "scan_min_duration"
