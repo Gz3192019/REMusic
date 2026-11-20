@@ -40,6 +40,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.Download
 import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.icon.extended.Favorites
@@ -76,9 +77,11 @@ private data class Entry(
     val icon: ImageVector,
     val title: String,
     val subtitle: String? = null,
-    /** 右侧纯文字尾缀（如当前倍速、版本号），与右箭头互斥。 */
+    /** 右侧纯文字尾缀（如当前倍速、版本号）。 */
     val trailingText: String? = null,
-    /** 可点行显示右箭头；只读行不显示。 */
+    /** 点击后是「就地弹出面板」而不是「进二级页」：只有这种行用朝下箭头。 */
+    val expandable: Boolean = false,
+    /** 可点行显示箭头；只读行不显示。 */
     val onClick: (() -> Unit)? = null,
 )
 
@@ -162,6 +165,7 @@ fun SettingsPage(
                 title = "播放倍速",
                 subtitle = null,
                 trailingText = speedLabel,
+                expandable = true,
                 onClick = { showSpeed = true },
             ),
             Entry(
@@ -169,6 +173,7 @@ fun SettingsPage(
                 title = "睡眠定时",
                 subtitle = null,
                 trailingText = sleepLabel,
+                expandable = true,
                 onClick = { showSleep = true },
             ),
         )),
@@ -481,11 +486,14 @@ private fun SettingRow(entry: Entry) {
                 maxLines = 1,
             )
         }
-        if (entry.onClick != null && entry.trailingText == null) {
+        // 行尾箭头按「点了会发生什么」区分：
+        // 进二级页 → 朝右的 ›（系统惯例，表示还有一层）；
+        // 弹窗选择（倍速 / 睡眠）→ 朝下的 ▾，表示就地展开一个面板。
+        if (entry.onClick != null) {
             Spacer(Modifier.width(8.dp))
             Icon(
-                imageVector = MiuixIcons.ChevronBackward,
-                contentDescription = null,
+                imageVector = if (entry.expandable) MiuixIcons.ExpandMore else MiuixIcons.ChevronForward,
+                contentDescription = if (entry.expandable) "展开" else "进入",
                 modifier = Modifier.size(18.dp),
                 tint = tertiary,
             )

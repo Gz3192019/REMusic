@@ -48,6 +48,7 @@ import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.icon.extended.Folder
+import top.yukonga.miuix.kmp.icon.extended.RotateLeft
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Refresh
 import top.yukonga.miuix.kmp.icon.extended.Timer
@@ -76,6 +77,7 @@ fun ScanRulesPage(
     onBack: () -> Unit,
     onMinDurationChange: (Int) -> Unit,
     onToggleFolder: (String) -> Unit,
+    onClearExcluded: () -> Unit = {},
     onRescan: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -84,6 +86,13 @@ fun ScanRulesPage(
 
     // 当前规则下被挡掉的曲目数，直接给个数让用户知道自己排掉了多少
     val excludedTracks = folders.filter { it.path in excludedFolders }.sumOf { it.trackCount }
+
+    // 排除后重新扫描，被排除的目录会因为「一首都没进来」从 folders 里消失，列表里就再也点不回来。
+    // 这里把「只存在于排除集」的路径补进展示列表（trackCount 记 0），排除才始终可逆。
+    val visibleFolders = remember(folders, excludedFolders) {
+        val known = folders.map { it.path }.toSet()
+        folders + excludedFolders.filter { it !in known }.map { MusicFolder(path = it, trackCount = 0) }
+    }
 
     var sheetOpen by remember { mutableStateOf(false) }
 
@@ -181,7 +190,11 @@ fun ScanRulesPage(
                     )
                 }
 
-                if (folders.isEmpty()) {
+                // 被排除后又重新扫描，那些目录会因为「一首都没进来」而从 folders 里消失，
+                // 结果就是列表里找不到、也就没法再点回去——visibleFolders 把只在排除集里的
+                // 路径补回来，保证「排除」永远是可逆的。
+
+                if (visibleFolders.isEmpty()) {
                     item(key = "folder-empty") {
                         Text(
                             text = "还没有扫描到目录，先回曲库完成一次扫描。",
@@ -193,7 +206,10 @@ fun ScanRulesPage(
                 } else {
                     item(key = "folder-list") {
                         Card {
-                            val sorted = folders.sortedByDescending { it.trackCount }
+                            val sorted = visibleFolders.sortedWith(
+                                compareByDescending<MusicFolder> { it.path in excludedFolders }
+                                    .thenByDescending { it.trackCount },
+                            )
                             sorted.forEachIndexed { index, folder ->
                                 if (index > 0) {
                                     Spacer(
@@ -211,6 +227,50 @@ fun ScanRulesPage(
                                 )
                             }
                         }
+                    }
+                }
+
+                if (excludedFolders.isNotEmpty()) {
+                    item(key = "restore-all") {
+                        Card {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onClearExcluded() }
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    MiuixIcons.RotateLeft,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = colors.primary,
+                                )
+                                Spacer(Modifier.width(14.dp))
+                                Text(
+                                    text = "恢复全部排除目录",
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.primary,
+                                    modifier = Modifier.weight(1f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = "${excludedFolders.size} 个",
+                                    fontSize = 12.sp,
+                                    color = colors.onBackgroundVariant,
+                                )
+                            }
+                        }
+                    }
+                    item(key = "restore-hint") {
+                        Text(
+                            text = "取消排除只是把目录放回扫描范围，被挡掉的曲目要点「重新扫描」才会重新进库。",
+                            fontSize = 11.5.sp,
+                            color = tertiary,
+                            modifier = Modifier.padding(horizontal = Insets.page, vertical = 8.dp),
+                        )
                     }
                 }
 
@@ -560,7 +620,8 @@ private fun FolderRow(folder: MusicFolder, checked: Boolean, onClick: () -> Unit
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            text = "${folder.trackCount} 首",
+            // trackCount = 0 的是「只在排除集里、当前扫描没进来」的目录，标出来免得看着像空目录
+            text = if (folder.trackCount > 0) "${folder.trackCount} 首" else "已排除",
             fontSize = 11.5.sp,
             color = colors.onBackgroundVariant,
         )

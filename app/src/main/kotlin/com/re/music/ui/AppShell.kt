@@ -122,6 +122,7 @@ import com.re.music.ui.shell.MiniPlayerHeight
 import com.re.music.ui.shell.NavItem
 import com.re.music.ui.shell.HomeWallpaper
 import com.re.music.ui.shell.RemoteArtCache
+import com.re.music.ui.shell.WallpaperCropOverlay
 import com.re.music.ui.shell.rememberGlassBackdrop
 import com.re.music.ui.shell.rememberHomeWallpaperPicker
 import kotlinx.coroutines.delay
@@ -642,8 +643,9 @@ private fun AppShell() {
     // 主题取色入口：图片选色 / 系统壁纸取色。来源切换由设置页循环切档完成。
     val pickImageColor = rememberImageColorPicker()
     val pickWallpaperColor = rememberWallpaperColorPicker()
-    // 主页壁纸：选一张图复制进私有目录，兜住曲库/文件夹/设置三页的背景
-    val pickHomeWallpaper = rememberHomeWallpaperPicker()
+    // 主页壁纸：先选图 → 裁切预览页调构图 → 点「使用这张」才落盘
+    var cropUri by remember { mutableStateOf<android.net.Uri?>(null) }
+    val pickHomeWallpaper = rememberHomeWallpaperPicker { uri -> cropUri = uri }
 
     // 跟随封面：当前曲目一换就异步取封面主色，写进 ThemePrefs 触发换主题（带插值渐变）。
     val themeSource by derivedStateOf { ThemePrefs.sourceValue }
@@ -1424,6 +1426,12 @@ private fun AppShell() {
                             scanRuleTick++
                             scanTick++
                         },
+                        onClearExcluded = {
+                            // 一键把排除集清空：被挡掉的目录下次扫描都会重新收进来
+                            settings.excludedFolders = emptySet()
+                            scanRuleTick++
+                            scanTick++
+                        },
                         onRescan = {
                             closePush()
                             scanTick++
@@ -1696,6 +1704,21 @@ private fun AppShell() {
                         }
                     } else {
                         null
+                    },
+                )
+            }
+
+            // 壁纸裁切预览：选完图先在这里确认构图，最顶层，盖住顶栏底栏
+            val pendingCrop = cropUri
+            if (pendingCrop != null) {
+                WallpaperCropOverlay(
+                    uri = pendingCrop,
+                    onCancel = { cropUri = null },
+                    onDone = { path ->
+                        cropUri = null
+                        val old = ThemePrefs.wallpaperPathValue
+                        ThemePrefs.setWallpaper(path)
+                        if (old.isNotBlank() && old != path) runCatching { java.io.File(old).delete() }
                     },
                 )
             }

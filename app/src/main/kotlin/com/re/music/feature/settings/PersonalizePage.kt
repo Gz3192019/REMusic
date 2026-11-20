@@ -498,6 +498,13 @@ private fun WallpaperCard(onPick: () -> Unit) {
             fontSize = 11.5.sp,
             color = if (hasWallpaper) colors.primary else tertiary,
         )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "选图后会先进裁切预览：单指拖动、双指缩放，点「使用这张」才生效。",
+            fontSize = 11.sp,
+            color = tertiary,
+            lineHeight = 16.sp,
+        )
         if (hasWallpaper) {
             Spacer(Modifier.height(14.dp))
             PickerSlider(

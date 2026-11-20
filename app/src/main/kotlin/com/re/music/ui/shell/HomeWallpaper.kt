@@ -1,6 +1,5 @@
 package com.re.music.ui.shell
 
-import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
@@ -15,7 +14,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,7 +26,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.re.music.ui.ThemePrefs
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -102,42 +99,16 @@ private fun decodeSampled(path: String, targetWidth: Int): Bitmap? {
 }
 
 /**
- * 选壁纸：SAF 选图 → 复制进应用私有目录（SAF 的 URI 权限会过期，复制一份才稳）→ 写 ThemePrefs。
- * 换图时顺手删掉上一张，避免私有目录越堆越大。
+ * 选壁纸：选图后不直接落盘，先交给裁切预览页（[WallpaperCropOverlay]）调构图，
+ * 用户点「使用这张」才把裁好的图存进私有目录并写 ThemePrefs。
  */
 @Composable
-fun rememberHomeWallpaperPicker(): () -> Unit {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+fun rememberHomeWallpaperPicker(onPicked: (Uri) -> Unit): () -> Unit {
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        scope.launch {
-            val saved = withContext(Dispatchers.IO) { copyIntoPrivate(context, uri) }
-            if (saved != null) {
-                val old = ThemePrefs.wallpaperPathValue
-                ThemePrefs.setWallpaper(saved)
-                if (old.isNotBlank() && old != saved) runCatching { File(old).delete() }
-            }
-        }
+        if (uri != null) onPicked(uri)
     }
     return { picker.launch("image/*") }
 }
-
-private fun copyIntoPrivate(context: Context, uri: Uri): String? = runCatching {
-    val dir = File(context.filesDir, "home_wallpaper").apply { mkdirs() }
-    val name = "home_${System.currentTimeMillis()}.img"
-    val out = File(dir, name)
-    context.contentResolver.openInputStream(uri)?.use { input ->
-        out.outputStream().use { output -> input.copyTo(output) }
-    }
-    // 空文件或读失败就当没选
-    if (out.length() <= 0L) {
-        out.delete()
-        null
-    } else {
-        out.absolutePath
-    }
-}.getOrNull()
 
 /** 清壁纸：删文件并把偏好置空。 */
 fun clearHomeWallpaper() {

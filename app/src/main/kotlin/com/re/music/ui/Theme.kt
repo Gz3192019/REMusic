@@ -354,25 +354,22 @@ private fun MiuixSurface(
     // Miuix 的文本走 TextStyles（LocalTextStyles 是 internal，只能从 MiuixTheme 参数灌）：
     // 拿默认档案复制一份、逐项补 shadow，再交给 MiuixTheme，没显式指定样式的文字都会带影子。
     //
-    // 参数按「零偏移柔光晕」来：offset 恒为 0，所以不会出现重影；
-    // 颜色跟明暗自适应——亮色下正文是黑字，用白色光晕把它从花纹里托出来（黑字叠黑影只会糊成一团）；
-    // 暗色下正文是白字，用黑色光晕。强度由滑杆给，最轻几乎无感。
+    // 观感按「轻投影」来做，而不是「光晕」：
+    // - offset 只往下压 1.5px、blur 很小，读起来是一层薄薄的托底，不会出现双边缘（重影）；
+    // - 颜色恒为黑，alpha 收到 0.06~0.36，白底上不会把黑字糊成一团；
+    // - 只给「标题 / 正文」这些主色文字挂阴影，footnote / button 这类小字和次要灰字不挂，
+    //   否则浅灰字后面垫一层影子会直接看不清。
     val s = shadowStrength.coerceIn(0f, 1f)
-    val glow = if (dark) Color.Black else Color.White
     val shadow = Shadow(
-        color = glow.copy(alpha = 0.10f + 0.40f * s),
-        offset = Offset.Zero,
-        blurRadius = 1.5f + 4.0f * s,
+        color = Color.Black.copy(alpha = 0.06f + 0.30f * s),
+        offset = Offset(0f, 1.5f),
+        blurRadius = 1.0f + 2.5f * s,
     )
     val base = defaultTextStyles()
     val styles = base.copy(
         main = base.main.copy(shadow = shadow),
         paragraph = base.paragraph.copy(shadow = shadow),
         body1 = base.body1.copy(shadow = shadow),
-        body2 = base.body2.copy(shadow = shadow),
-        button = base.button.copy(shadow = shadow),
-        footnote1 = base.footnote1.copy(shadow = shadow),
-        footnote2 = base.footnote2.copy(shadow = shadow),
         headline1 = base.headline1.copy(shadow = shadow),
         headline2 = base.headline2.copy(shadow = shadow),
         subtitle = base.subtitle.copy(shadow = shadow),
