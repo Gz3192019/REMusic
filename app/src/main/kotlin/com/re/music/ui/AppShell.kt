@@ -658,8 +658,9 @@ private fun AppShell() {
     val pickWallpaperColor = rememberWallpaperColorPicker()
     // 主页壁纸：先选图 → 裁切预览页调构图 → 点「使用这张」才落盘
     var cropUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    // 首次进入的说明弹窗：只弹一次，点过「确定」就写进偏好，之后永不再弹
-    var introSeen by remember { mutableStateOf(settings.introAccepted) }
+    // 首次进入的说明弹窗：带免责声明的新版用独立键 intro_v2_accepted，
+    // 老用户身上的 intro_accepted 早就是 true，沿用旧键就永远不弹了（v0.15.79）
+    var introSeen by remember { mutableStateOf(settings.introV2Accepted) }
     val pickHomeWallpaper = rememberHomeWallpaperPicker { uri -> cropUri = uri }
 
     // 跟随封面：当前曲目一换就异步取封面主色，写进 ThemePrefs 触发换主题（带插值渐变）。
@@ -1763,11 +1764,13 @@ private fun AppShell() {
                 )
             }
 
-            // 首次进入的说明：倒计时 10 秒，满 10 秒才能点「确定」；点完不再出现
+            // 首次进入的说明：正文要滑到最后一行、并且满 10 秒，两个条件都满足才能点「确定」
             if (!introSeen) {
                 IntroDialog(
                     onConfirm = {
                         introSeen = true
+                        settings.introV2Accepted = true
+                        // 老键一并写掉，避免以后换回旧逻辑又弹一次
                         settings.introAccepted = true
                     },
                 )

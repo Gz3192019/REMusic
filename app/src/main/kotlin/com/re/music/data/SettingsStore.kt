@@ -146,6 +146,14 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_INTRO_ACCEPTED, false)
         set(value) = prefs.edit().putBoolean(KEY_INTRO_ACCEPTED, value).apply()
 
+    /**
+     * 带免责声明的新版说明（v0.15.79）是否已确认。
+     * 默认 false —— 老用户升级后也会再看到一次，之后不再弹。
+     */
+    var introV2Accepted: Boolean
+        get() = prefs.getBoolean(KEY_INTRO_V2_ACCEPTED, false)
+        set(value) = prefs.edit().putBoolean(KEY_INTRO_V2_ACCEPTED, value).apply()
+
     // ---------- 加密音乐原地替换 ----------
 
     /**
@@ -304,6 +312,12 @@ class SettingsStore(context: Context) {
 
         /** 首次进入的说明是否已确认过。 */
         const val KEY_INTRO_ACCEPTED = "intro_accepted"
+
+        /**
+         * v0.15.79 起带免责声明的新版说明弹窗。
+         * 单开一个键：老用户身上的 `intro_accepted` 早就是 true，沿用旧键就永远不会再弹。
+         */
+        const val KEY_INTRO_V2_ACCEPTED = "intro_v2_accepted"
         const val KEY_UNLOCK_KEEP_ORIGINAL = "unlock_keep_original"
         const val KEY_UNLOCK_KEEP_BACKUP = "unlock_keep_backup"
         const val KEY_UNLOCK_AUTO_REPLACE = "unlock_auto_replace"
