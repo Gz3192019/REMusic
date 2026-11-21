@@ -49,9 +49,13 @@ fun installCrashCatcher(context: Context) {
 
 /** 两处都写一份：私有目录 + 外部私有目录（后者能用文件管理拷出来）。 */
 private fun writeCrash(context: Context, text: String) {
-    runCatching { File(context.filesDir, "crash_last.txt").writeText(text) }
+    // 前面补一行时间：下次启动弹「上次崩溃」时能看出是哪一轮，不用翻文件
+    val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
+        .format(java.util.Date())
+    val body = "time = $stamp\n$text"
+    runCatching { File(context.filesDir, CRASH_FILE_NAME).writeText(body) }
     runCatching {
-        context.getExternalFilesDir(null)?.let { File(it, "crash_last.txt").writeText(text) }
+        context.getExternalFilesDir(null)?.let { File(it, CRASH_FILE_NAME).writeText(body) }
     }
 }
 

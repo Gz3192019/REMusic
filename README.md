@@ -113,7 +113,7 @@ gradlew.bat assembleDebug      # Windows
 | Miuix | 0.9.5-beta02（`miuix-ui` / `miuix-blur` / `miuix-icons` / `miuix-squircle`；0.9.5 另含 `miuix-glass`） |
 | 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
-| versionCode / versionName | 141 / `v-0.15.82.MIUI` |
+| versionCode / versionName | 142 / `v-0.15.83.MIUI` |
 
 发布版开启 R8 压缩与资源裁剪，并只保留 arm ABI，包体从 19MB 降到 4MB 量级。
 

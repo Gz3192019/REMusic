@@ -84,6 +84,8 @@ import com.re.music.data.plugin.ScriptStore
 import com.re.music.data.report.ScrobbleReporter
 import com.re.music.data.unlock.AllFilesAccess
 import com.re.music.data.unlock.UnlockRepository
+import com.re.music.clearCrashLog
+import com.re.music.readCrashLog
 import com.re.music.feature.account.AccountsPage
 import com.re.music.feature.folders.FoldersPage
 import com.re.music.feature.library.AllSongsPage
@@ -124,6 +126,7 @@ import com.re.music.ui.shell.MiniPlayerHeight
 import com.re.music.ui.shell.NavItem
 import com.re.music.ui.shell.HomeWallpaper
 import com.re.music.ui.shell.RemoteArtCache
+import com.re.music.ui.shell.CrashDialog
 import com.re.music.ui.shell.IntroDialog
 import com.re.music.ui.shell.WallpaperCropOverlay
 import com.re.music.ui.shell.rememberGlassBackdrop
@@ -674,7 +677,13 @@ private fun AppShell() {
     // 首次进入的说明弹窗：带免责声明的新版用独立键 intro_v2_accepted，
     // 老用户身上的 intro_accepted 早就是 true，沿用旧键就永远不弹了（v0.15.79）
     var introSeen by remember { mutableStateOf(settings.introV2Accepted) }
+    // 上次崩溃的堆栈：启动时读一次（IO 线程读文件），有就弹一屏可复制的记录（v0.15.83）
+    var crashText by remember { mutableStateOf<String?>(null) }
     val pickHomeWallpaper = rememberHomeWallpaperPicker { uri -> cropUri = uri }
+
+    LaunchedEffect(Unit) {
+        crashText = withContext(Dispatchers.IO) { readCrashLog(context) }
+    }
 
     // 跟随封面：当前曲目一换就异步取封面主色，写进 ThemePrefs 触发换主题（带插值渐变）。
     val themeSource by derivedStateOf { ThemePrefs.sourceValue }
@@ -1733,8 +1742,21 @@ private fun AppShell() {
             )
         }
 
+        // 上次崩溃的回执：启动时读到落盘的堆栈就弹，能复制 / 另存成文件
+        // 与说明弹窗互斥，避免两屏 Dialog 叠在一起（崩溃优先，说明等下次再看）
+        val pendingCrash = crashText
+        if (pendingCrash != null) {
+            CrashDialog(
+                text = pendingCrash,
+                onClose = {
+                    crashText = null
+                    clearCrashLog(context)
+                },
+            )
+        }
+
         // 首次进入的说明：正文要滑到最后一行、并且满 10 秒，两个条件都满足才能点「确定」
-        if (!introSeen) {
+        if (!introSeen && pendingCrash == null) {
             IntroDialog(
                 onConfirm = {
                     introSeen = true

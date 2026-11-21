@@ -3,6 +3,9 @@ package com.re.music.feature.settings
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,9 +48,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 关于页（二级页，从设置顶栏右上角进）。
  *
- * 只讲事实：这是什么、跑在什么栈上、版本号是多少、感谢谁。
+ * 只讲事实：这是什么、版本号是多少、去哪儿看源码、感谢谁。
  * 不写"用户协议/隐私政策"这类没内容的东西——本地播放器不联网也就没什么可声明的，
  * 联网的部分（搜索/歌单/换钥）在设置里都有各自的入口说明。
+ * 也不写"重构/不缩水"这类自我评价，也不列技术栈——用户看的是版本和链接，不是开发笔记。
  */
 @Composable
 fun AboutPage(
@@ -131,31 +135,21 @@ fun AboutPage(
                         InfoRow("包名", "com.re.music")
                         InfoDivider()
                         InfoRow("版本", "$versionName（versionCode $versionCode）")
-                        InfoDivider()
-                        InfoRow("构建", "debug · Compose 同栈重构版")
-                        InfoDivider()
-                        InfoRow("SDK", "compileSdk 37 · minSdk 24")
                     }
                 }
 
-                item(key = "stack-title") { GroupTitle("技术栈") }
-                item(key = "stack") {
+                item(key = "links-title") { GroupTitle("相关链接") }
+                item(key = "links") {
                     InfoCard {
-                        InfoRow("界面", "Jetpack Compose + Miuix（澎湃OS 组件与图标）")
+                        LinkRow("GitHub", "github.com/Gz3192019")
                         InfoDivider()
-                        InfoRow("播放", "AndroidX Media3 / ExoPlayer")
-                        InfoDivider()
-                        InfoRow("脚本", "QuickJS（音源插件沙箱）")
-                        InfoDivider()
-                        InfoRow("本地解密", "NCM / KGM / XM / QMC（QTag / PC V1 / STag 换钥）")
+                        LinkRow("Miuix 组件库", "github.com/compose-miuix-ui/miuix")
                     }
                 }
 
                 item(key = "thanks-title") { GroupTitle("致谢") }
                 item(key = "thanks") {
                     InfoCard {
-                        InfoRow("Miuix", "开源澎湃OS 风格组件与图标库")
-                        InfoDivider()
                         InfoRow("洛雪音源", "社区维护的音源脚本格式")
                         InfoDivider()
                         InfoRow("开源解码思路", "QMC 各代容器与 ekey 流程的公开实现")
@@ -189,8 +183,8 @@ fun AboutPage(
 
                 item(key = "footer") {
                     Text(
-                        text = "重构自 Flutter 版 REmusic：功能不缩水，界面按澎湃OS 的观感重做。\n" +
-                            "本地功能不联网也能用；联网部分只用你登录过的账号 cookie。",
+                        text = "本地功能不联网也能用；联网部分只用你登录过的账号 cookie。\n" +
+                            "在线内容来自各平台公开接口，版权归平台与版权方。",
                         fontSize = 11.sp,
                         color = tertiary,
                         lineHeight = 17.sp,
@@ -243,6 +237,41 @@ private fun InfoRow(label: String, value: String) {
             fontSize = 12.sp,
             color = colors.onBackgroundVariant,
             maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/**
+ * 可点的链接行：点一下用系统浏览器打开（不是复制）。
+ * 没装浏览器/被禁用了就提示一句，不让点击看起来像没反应。
+ */
+@Composable
+private fun LinkRow(label: String, display: String) {
+    val colors = MiuixTheme.colorScheme
+    val context = LocalContext.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable {
+                val ok = runCatching {
+                    context.startActivity(
+                        Intent(Intent.ACTION_VIEW, Uri.parse("https://$display")),
+                    )
+                }.isSuccess
+                if (!ok) Toast.makeText(context, "没有能打开链接的应用", Toast.LENGTH_SHORT).show()
+            }
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, fontSize = 13.sp, color = colors.onBackground)
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = display,
+            fontSize = 12.sp,
+            color = colors.primary,
+            maxLines = 1,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
