@@ -98,6 +98,17 @@ class PresetEq {
     var enabled by mutableStateOf(false)
         private set
 
+    /**
+     * 均衡器是否真的在起作用：**总开关 + 子开关都开**。
+     *
+     * 两个开关不是一回事：`enabled` 是整条系统效果链的电源（响度、环绕、混响都挂在它下面），
+     * `eqEnabled` 只控制 EQ 那 10 个频段。选 DSP 风格时我们只关 EQ（`updateEqEnabled(false)`），
+     * 不能把整条链断电，否则叠加项一起哑掉。所以界面上的「均衡器」开关只能看这个派生值，
+     * 直接读 `enabled` 会出现「风格已接管、开关还亮着」。
+     */
+    val eqActive: Boolean
+        get() = enabled && eqEnabled
+
     var available by mutableStateOf(false)
         private set
 
@@ -251,9 +262,13 @@ class PresetEq {
     /** 套用 7 套 EQ 曲线之一：写进设备频段并刷新读数，套完滑杆跳到新曲线。 */
     fun applyEqPreset(preset: EqPreset) {
         enabled = true
+        // 点预设就等于「我要用均衡器」：子开关必须一起打开。
+        // 否则刚用过 DSP 风格时 eqEnabled 还是 false，曲线写进去了但 equalizer 仍是旁路，
+        // 点了没声音变化，界面上开关也不会亮。
+        eqEnabled = true
         ensureCreated()
         equalizer?.let { writeGains(it, preset.gains) }
-        runCatching { equalizer?.enabled = eqEnabled }
+        runCatching { equalizer?.enabled = true }
         refreshBands()
         presetId = CUSTOM_SOUND_PRESET
     }
@@ -313,6 +328,13 @@ class PresetEq {
         val band = bands.firstOrNull { it.index == bandIndex } ?: return 0f
         ensureCreated()
         val eq = equalizer ?: return band.db
+        // 手拖频段等于「开始用均衡器」：总开关与子开关都先打开，
+        // 否则写完增益仍是旁路，滑杆动了却听不出变化。
+        if (!eqActive) {
+            enabled = true
+            eqEnabled = true
+            runCatching { eq.enabled = true }
+        }
         val range = runCatching { eq.bandLevelRange }.getOrNull() ?: return band.db
         val min = range[0].toFloat()
         val max = range[1].toFloat()

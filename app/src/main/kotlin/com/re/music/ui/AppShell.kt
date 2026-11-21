@@ -619,9 +619,10 @@ private fun AppShell() {
 
     /** 系统均衡器总开关：设置页那一行和音效广场里的开关共用这一份逻辑。 */
     val toggleSystemEq: (Boolean) -> Unit = { on ->
-        // 子开关（PresetEq.eqEnabled）也要一起打开：
-        // 只开总开关而子开关是关的，照样听不出变化。
-        if (on) eq.updateEqEnabled(true)
+        // 子开关（PresetEq.eqEnabled）也要跟着总开关走：
+        // 只开总开关而子开关是关的，照样听不出变化；关的时候也应该把子开关一起关掉，
+        // 否则界面上「均衡器」那颗开关读的是 eqActive（= enabled && eqEnabled），会一直亮着。
+        eq.updateEqEnabled(on)
         settings.eqEnabled = on
         eq.setEnabled(context, on)
         // 只有系统那层真的挂上了才让 DSP 退出，否则两头都空
@@ -1330,7 +1331,8 @@ private fun AppShell() {
                         } else {
                             player.currentIndex
                         },
-                        eqEnabled = eq.enabled,
+                        // 播放页那颗音效入口的高亮只看 EQ 是否真的在跑，不看整流电源
+                        eqEnabled = eq.eqActive,
                         favorite = route.track.id > 0L && settings.isFavorite(route.track.id),
                         shuffle = player.shuffle,
                         repeatMode = player.repeatMode,
@@ -1430,11 +1432,16 @@ private fun AppShell() {
                             eq.updateEqEnabled(false)
                             settings.eqEnabled = false
                         },
-                        onSystemEdited = closeDspStyle,
+                        // 套预设 = 均衡器接管，落盘开关也要跟上，冷启动才恢复
+                        onSystemEdited = {
+                            settings.eqEnabled = true
+                            closeDspStyle()
+                        },
                         onToggleSystemEq = toggleSystemEq,
                         onBandDb = { index, db ->
+                            // 拖频段也算均衡器接管：开关落盘为开，DSP 风格让位
+                            settings.eqEnabled = true
                             eq.setBandDb(index, db)
-                            // 手拖频段也算「系统 EQ 接管」，DSP 风格让位
                             closeDspStyle()
                         },
                         onLoudness = { mb ->

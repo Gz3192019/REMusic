@@ -160,9 +160,9 @@ fun SoundEffectsPage(
                 val (title, detail) = when {
                     styleName != null ->
                         "DSP 风格 · $styleName" to "由 App 内 DSP 处理，任何机型听感一致"
-                    eq.enabled && eq.available ->
+                    eq.eqActive && eq.available ->
                         "系统均衡器" to "挂在系统混音输出上，会影响整机的声音"
-                    eq.enabled ->
+                    eq.eqActive ->
                         "系统均衡器（未生效）" to "本机拒绝了全局音效，Android 9+ 的限制"
                     else ->
                         "原声（未处理）" to "解码器输出什么样，听到的就是什么样"
@@ -173,7 +173,7 @@ fun SoundEffectsPage(
                             .size(6.dp)
                             .clip(RoundedCornerShape(3.dp))
                             .background(
-                                if (styleName != null || (eq.enabled && eq.available)) {
+                                if (styleName != null || (eq.eqActive && eq.available)) {
                                     colors.primary
                                 } else {
                                     colors.onBackgroundVariant.copy(alpha = 0.4f)
@@ -220,7 +220,7 @@ fun SoundEffectsPage(
             // 两栏并列之后必须把这层关系写成动态文案，不然看起来像能同时开。
             Text(
                 text = when {
-                    eq.enabled && eq.available ->
+                    eq.eqActive && eq.available ->
                         "系统均衡器正在接管音频；点任意风格会把它关掉，两条链不会同时染。"
                     styleName != null ->
                         "「$styleName」在生效；打开系统均衡器会把它退回原声，不会叠加。"
@@ -242,13 +242,13 @@ fun SoundEffectsPage(
                 subtitle = when {
                     !eq.available -> "本机拒绝了全局音效（Android 9+ 限制），用上面的风格就够"
                     eq.bands.isEmpty() -> "当前设备不支持（仅 Android）"
-                    eq.enabled -> "频段增益，单位 dB · 正在接管音频，风格已退回原声"
+                    eq.eqActive -> "频段增益，单位 dB · 正在接管音频，风格已退回原声"
                     styleName != null -> "频段增益，单位 dB · 打开会退出「$styleName」"
                     else -> "频段增益，单位 dB · 和风格互斥，开它会顶上"
                 },
                 trailing = {
                     MiniSwitch(
-                        checked = eq.enabled,
+                        checked = eq.eqActive,
                         onCheckedChange = { on -> onToggleSystemEq(on) },
                     )
                 },
@@ -303,7 +303,7 @@ fun SoundEffectsPage(
                             eq.bands.forEach { band ->
                                 BandRow(
                                     band = band,
-                                    enabled = eq.enabled,
+                                    enabled = eq.eqActive,
                                     onGain = { db -> onBandDb(band.index, db) },
                                     onEdit = { editBand = band },
                                 )
