@@ -64,7 +64,7 @@
 
 ### 界面
 
-- **Miuix 0.9.4** 组件体系，数值照源码，不自创
+- **Miuix 0.9.5-beta02** 组件体系（`miuix-ui` / `miuix-blur` / `miuix-icons` / `miuix-squircle`，0.9.5 另新增 `miuix-glass`），数值照源码，不自创
 - 渐进模糊顶栏 + 折叠小标题、玻璃底板栏 + 双弹簧指示块
 - 迷你播放胶囊：旋转封面 + 真实进度线 + 玻璃底
 - 动态取色主题、深浅色、宽屏（≥600dp）自动切 `NavigationRail`
@@ -108,12 +108,12 @@ gradlew.bat assembleDebug      # Windows
 | 项 | 值 |
 |---|---|
 | `applicationId` / `namespace` | `com.re.music` |
-| minSdk / targetSdk / compileSdk | 24 / 37 / 37 |
+| minSdk / targetSdk / compileSdk | 24 / 37 / 37.2 |
 | Kotlin / Compose Multiplatform | 2.4.20 / 1.12.0 |
-| Miuix | 0.9.4（`miuix-ui` / `miuix-blur` / `miuix-nav`） |
+| Miuix | 0.9.5-beta02（`miuix-ui` / `miuix-blur` / `miuix-icons` / `miuix-squircle`；0.9.5 另含 `miuix-glass`） |
 | 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
-| versionCode / versionName | 140 / `v-0.15.81.MIUI` |
+| versionCode / versionName | 141 / `v-0.15.82.MIUI` |
 
 发布版开启 R8 压缩与资源裁剪，并只保留 arm ABI，包体从 19MB 降到 4MB 量级。
 
@@ -171,7 +171,7 @@ app/src/main/kotlin/com/re/music/
 ## 已知限制
 
 1. **模糊只在 Android 13+ 生效**。`miuix-blur` 依赖 `RuntimeShader`，低版本走 `SDK_INT >= 33` 守卫退化成「实色 + 描边」，不会崩但也没有真模糊。
-2. **Miuix 0.9.4 未发布 `miuix-glass`**（`GlassTopAppBar` / `GlassNavigationBar` 只在仓库源码里）。顶栏与底栏是照源码数值自建，等 1.x 发布后可整体替换，数值不用动。
+2. **Miuix | 0.9.5-beta02（`miuix-ui` / `miuix-blur` / `miuix-icons` / `miuix-squircle`；另含新增的 `miuix-glass`）0.9.4 未发布 `miuix-glass`**（`GlassTopAppBar` / `GlassNavigationBar` 只在仓库源码里）。顶栏与底栏是照源码数值自建，等 1.x 发布后可整体替换，数值不用动。
 3. **在线功能依赖各平台接口**，接口变更或风控收紧时可能失效；VIP 曲目取流未做完整验证。
 4. **通知栏封面**在极少数 ROM 上可能因专辑封面表为空而走不到图，此时退回文件内嵌图；两者都没有就显示占位。
 5. 大量功能**尚未做真机回归**（开发环境无 ADB），验收清单见 `docs/回归清单.md`。

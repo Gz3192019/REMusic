@@ -6,7 +6,11 @@ plugins {
 android {
     // applicationId 与 namespace 统一为 com.re.music（与 Flutter 版一致）
     namespace = "com.re.music"
-    compileSdk = 37
+    // Miuix 0.9.5 起要求 compileSdk 37.2（平台 37 的 minor revision 2），
+    // AGP 9 用 spec 写法指定 minor：release(37) { minorApiLevel = 2 }
+    compileSdk {
+        version = release(37) { minorApiLevel = 2 }
+    }
 
     defaultConfig {
         applicationId = "com.re.music"
@@ -14,8 +18,8 @@ android {
         targetSdk = 37
         // Flutter 版是 versionCode 34 / v-0.10.21.miui，同包名覆盖安装必须更高
         // 规则：每完成一个功能项 versionCode +1、patch 位 +1
-        versionCode = 140
-        versionName = "v-0.15.81.MIUI"
+        versionCode = 141
+        versionName = "v-0.15.82.MIUI"
     }
 
     buildFeatures {
@@ -59,11 +63,11 @@ dependencies {
     implementation("org.jetbrains.compose.ui:ui:1.12.0")
     implementation("org.jetbrains.compose.animation:animation:1.12.0")
 
-    // Miuix 0.9.4（Maven Central 当前唯一可用版本）
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.4")
-    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.4")
+    // Miuix 0.9.5-beta02（Maven Central 当前最新；0.9.5 新增 miuix-glass 组件模块）
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-beta02")
+    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.5-beta02")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-beta02")
+    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-beta02")
 
     // 随机 / 循环 / 上下一首：Miuix extended 图标集（0.9.4、0.9.5-beta01 都核过，共 156 枚，
     // 没有 Shuffle/Repeat/Skip 这一类），改用 Google Material Rounded 图标的原始路径数据，
