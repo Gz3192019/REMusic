@@ -908,18 +908,12 @@ private fun AppShell() {
                 .fillMaxSize()
                 .background(colors.background),
         ) {
-            // 下层内容：push 时轻微缩小并加圆角，模仿系统「上一层压下去」的层次
-            Row(
-                Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        val p = pushProgress.value
-                        val s = 1f - 0.06f * p
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(RoundedCornerShape(Radii.lg * pushProgress.value)),
-            ) {
+            // 下层内容：**不缩放**。
+            // 以前这里按 pushProgress 把整层缩到 0.94 做「上一层压下去」的层次感，
+            // 但预测性返回时顶层卡片自己就在缩，下层再跟着缩/松手后弹回 1.0，
+            // 屏幕上同时有两套缩放在动，看着很别扭（用户反馈："下面的也会跟着缩放，好不舒服"）。
+            // 现在只有顶层卡片缩放，下层始终满屏不动——和系统返回手势的观感一致。
+            Row(Modifier.fillMaxSize()) {
                 if (isWide) {
                     NavigationRail {
                         items.forEachIndexed { index, item ->
