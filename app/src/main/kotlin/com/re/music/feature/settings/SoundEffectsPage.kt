@@ -58,29 +58,25 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
+import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 音效广场：**一个页面装下全部音效能力**，不再分「音效中心」和「音效广场」两处。
  *
- * 分成三段，顺序就是信号实际经过的顺序：
+ * 顺序就是信号实际经过的顺序，一屏里全部平铺，不需要先选分栏：
  *
- * 1. **主音色（二选一）**——DSP 风格 或 系统均衡器。
- *    这两条链染的是同一段频谱，同时开等于同一频段被抬两次，而 DSP 的软限幅跑在
- *    系统 effects 之前、拦不住后者造成的削波，所以这里做成显式切换（[ModeTab]），
- *    而不是让用户在两个页面之间靠猜。
- * 2. **叠加项**——环绕强度、低音增强、响度补偿、混响。这些是量的问题不是音色的问题，
- *    两条主链都吃同一份数值。
- * 3. **播放器与设备**——淡入淡出、音调是播放行为、不属于音效；设备自带音效是厂商
- *    在 HAL 层实现的，普通 App 只能探测 + 引导，做不出真正的开关。
+ * 1. **风格**——点一张卡就地生效，系统均衡器自动让位（两条链染同一段频谱会削波）。
+ * 2. **系统均衡器**——预设 + 可展开的频段；频段默认收起，避免 10 条滑杆把下面推远。
+ * 3. **叠加项**——环绕强度、低音增强、响度补偿，两条主链共用同一份数值。
+ * 4. **播放器与设备**——淡入淡出、音调是播放行为；设备自带音效只能探测 + 引导。
  */
 @Composable
 fun SoundEffectsPage(
     eq: PresetEq,
     player: PlaybackController,
     currentStyleId: String,
-    /** 从播放页的调音图标进来时直接停在「系统均衡器」那一栏。 */
-    startInSystemEq: Boolean = false,
     onSelectStyle: (SoundStyle) -> Unit,
     /** 用户动了系统效果链（EQ 开关/曲线/频段/空间/声场）。调用方在这里让 DSP 退出。 */
     onSystemEdited: () -> Unit,
@@ -107,11 +103,9 @@ fun SoundEffectsPage(
         runCatching { eq.refreshBands() }
     }
 
-    // 主音色分段：DSP 风格在跑就停在 DSP 那一栏，否则看系统均衡器
-    var dspMode by remember {
-        mutableStateOf(!startInSystemEq && currentStyleId != SoundStyles.OFF_ID)
-    }
     var editBand by remember { mutableStateOf<EqBand?>(null) }
+    // 频段默认收起：20 条滑杆铺开会把手动调节压到最底下，先给预设 + 一条「展开」入口
+    var showBands by remember { mutableStateOf(false) }
 
     val rows = remember { SoundStyles.all.chunked(2) }
     val styleName = SoundStyles.byId(currentStyleId)?.name
@@ -142,7 +136,7 @@ fun SoundEffectsPage(
                         color = colors.onBackground,
                     )
                     Text(
-                        text = "主音色二选一 · 叠加项共用 · 设备音效只做引导",
+                        text = "风格 · 均衡器 · 叠加项",
                         fontSize = 11.5.sp,
                         color = colors.onBackgroundVariant,
                         maxLines = 1,
@@ -199,97 +193,104 @@ fun SoundEffectsPage(
             }
         }
 
-        // ---- 主音色：显式二选一 ----
-        item { GroupLabel("主音色（二选一）") }
-        item {
+        // ---- 风格：不用先选分栏，直接点卡就生效 ----
+        item { GroupLabel("风格") }
+        items(rows) { row ->
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Insets.page)
-                    .padding(bottom = 10.dp),
+                    .padding(bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ModeTab(
-                    label = "DSP 风格",
-                    selected = dspMode,
-                    onClick = { dspMode = true },
-                    modifier = Modifier.weight(1f),
-                )
-                ModeTab(
-                    label = "系统均衡器",
-                    selected = !dspMode,
-                    onClick = { dspMode = false },
-                    modifier = Modifier.weight(1f),
-                )
+                for (style in row) {
+                    StyleCard(
+                        style = style,
+                        selected = style.id == currentStyleId,
+                        onClick = { onSelectStyle(style) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                // 奇数个时补一个空位，避免最后一张卡被拉伸成整行
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
+        item {
+            Text(
+                text = "点了就生效，系统均衡器会同时让位，两条链不会重复染同一段频谱。",
+                fontSize = 11.5.sp,
+                color = tertiary,
+                lineHeight = 17.sp,
+                modifier = Modifier.padding(horizontal = Insets.page + 4.dp, vertical = 6.dp),
+            )
+        }
 
-        if (dspMode) {
-            items(rows) { row ->
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Insets.page)
-                        .padding(bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    for (style in row) {
-                        StyleCard(
-                            style = style,
-                            selected = style.id == currentStyleId,
-                            onClick = { onSelectStyle(style) },
-                            modifier = Modifier.weight(1f),
-                        )
+        // ---- 系统均衡器：平铺在风格下面，不藏在分栏里 ----
+        item { GroupLabel("系统均衡器") }
+        item {
+            SectionCard(
+                title = "均衡器",
+                subtitle = when {
+                    !eq.available -> "本机拒绝了全局音效（Android 9+ 限制），用上面的风格就够"
+                    eq.bands.isEmpty() -> "当前设备不支持（仅 Android）"
+                    else -> {
+                        "频段增益，单位 dB · 打开后会退出当前风格" +
+                            if (eq.enabled) " · 正在生效" else ""
                     }
-                    // 奇数个时补一个空位，避免最后一张卡被拉伸成整行
-                    if (row.size == 1) Spacer(Modifier.weight(1f))
-                }
-            }
-            item {
-                Text(
-                    text = "每张卡同时写入 10 段均衡、低音、立体声宽度和软限幅。" +
-                        "选它会自动关掉系统均衡器——两条链不能同时染同一段频谱。",
-                    fontSize = 11.5.sp,
-                    color = tertiary,
-                    lineHeight = 17.sp,
-                    modifier = Modifier.padding(horizontal = Insets.page + 4.dp, vertical = 6.dp),
-                )
-            }
-        } else {
-            item {
-                SectionCard(
-                    title = "均衡器",
-                    subtitle = when {
-                        !eq.available -> "本机拒绝了全局音效（Android 9+ 限制），请回到上面的 DSP 风格"
-                        eq.bands.isEmpty() -> "当前设备不支持（仅 Android）"
-                        else -> "频段增益，单位 dB · 打开后会关掉 DSP 风格"
-                    },
-                    trailing = {
-                        MiniSwitch(
-                            checked = eq.enabled,
-                            onCheckedChange = { on -> onToggleSystemEq(on) },
-                        )
-                    },
-                ) {
-                    if (eq.bands.isNotEmpty()) {
-                        Spacer(Modifier.height(12.dp))
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            kEqPresets.chunked(4).forEach { rowItems ->
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    rowItems.forEach { preset ->
-                                        ChoiceChip(
-                                            label = preset.name,
-                                            selected = false,
-                                            onClick = {
-                                                eq.applyEqPreset(preset)
-                                                onSystemEdited()
-                                            },
-                                        )
-                                    }
+                },
+                trailing = {
+                    MiniSwitch(
+                        checked = eq.enabled,
+                        onCheckedChange = { on -> onToggleSystemEq(on) },
+                    )
+                },
+            ) {
+                if (eq.bands.isNotEmpty()) {
+                    Spacer(Modifier.height(12.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        kEqPresets.chunked(4).forEach { rowItems ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rowItems.forEach { preset ->
+                                    ChoiceChip(
+                                        label = preset.name,
+                                        selected = false,
+                                        onClick = {
+                                            eq.applyEqPreset(preset)
+                                            onSystemEdited()
+                                        },
+                                    )
                                 }
                             }
                         }
-                        Spacer(Modifier.height(12.dp))
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    // 频段默认收起：10 段滑杆铺满整屏会把下面的叠加项推到很远
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(Radii.sm))
+                            .clickable { showBands = !showBands }
+                            .padding(horizontal = 4.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (showBands) "收起频段" else "手动调频段（${eq.bands.size} 段）",
+                            fontSize = 12.5.sp,
+                            color = colors.onBackgroundVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Icon(
+                            imageVector = if (showBands) {
+                                MiuixIcons.ExpandMore
+                            } else {
+                                MiuixIcons.ChevronForward
+                            },
+                            contentDescription = if (showBands) "收起" else "展开",
+                            modifier = Modifier.size(18.dp),
+                            tint = colors.onBackgroundVariant.copy(alpha = 0.7f),
+                        )
+                    }
+                    if (showBands) {
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             eq.bands.forEach { band ->
                                 BandRow(
@@ -354,8 +355,7 @@ fun SoundEffectsPage(
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = "这一组是叠在音色之上的，不会把主音色改掉。打开环绕时 DSP 会把立体声宽度收回去，" +
-                        "免得两种算法叠在一起把中置声像推塌；EQ 和低音仍然各算各的。",
+                    text = "叠在音色之上，不改主音色；打开环绕时 DSP 会自动收起立体声宽度。",
                     fontSize = 11.5.sp,
                     color = tertiary,
                     lineHeight = 17.sp,
@@ -531,8 +531,8 @@ fun SoundEffectsPage(
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "厂商音效跑在系统音频 HAL 上，普通 App 拿不到控制句柄（Android 9 起隐藏接口被拦），" +
-                        "所以这里只能引导你去开，不能替你在 App 内切换。它和上面的 DSP 不冲突，是串在外面的。",
+                    text = "厂商音效跑在系统 HAL 上，App 内拿不到控制句柄，只能引导你去开。" +
+                        "它和上面的 DSP 不冲突。",
                     fontSize = 11.sp,
                     color = colors.onBackgroundVariant,
                 )
@@ -564,32 +564,6 @@ private fun GroupLabel(text: String) {
         color = colors.onBackgroundVariant.copy(alpha = 0.68f),
         modifier = Modifier.padding(start = Insets.page + 4.dp, top = 4.dp, bottom = 8.dp),
     )
-}
-
-/** 主音色分段按钮：选中态用主色淡底 + 主色文字，与在线列表的选中语言一致。 */
-@Composable
-private fun ModeTab(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        modifier
-            .clip(RoundedCornerShape(Radii.md))
-            .background(if (selected) colors.primary.copy(alpha = 0.14f) else colors.surface)
-            .clickable { onClick() }
-            .padding(vertical = 10.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            fontSize = 13.5.sp,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) colors.primary else colors.onBackgroundVariant,
-        )
-    }
 }
 
 /** 0..1000 的强度滑杆，右侧显示百分比。 */

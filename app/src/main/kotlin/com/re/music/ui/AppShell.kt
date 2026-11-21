@@ -337,11 +337,31 @@ private fun AppShell() {
     var underRoute by remember { mutableStateOf<PushRoute?>(null) }
     // 目标页从底层提升为顶层时进度直接归位，避免再滑入一次
     var snapToTop by remember { mutableStateOf(false) }
+    // 二级页之上再进一层时的独立进场进度（初值 1 = 已落位）。和 pushProgress 相乘使用：
+    // 从外壳进时 pushProgress 0→1、这里恒为 1；栈式进时 pushProgress 恒为 1、这里 0→1。
+    val entryProgress = remember { Animatable(1f) }
     // 进新页：把当前页压栈，返回时按栈回退
+    // 分两种情况：
+    // 1) 从外壳（首页/设置）进：pushVisible 由 false 变 true，靠下面的弹簧驱动整段进场。
+    // 2) 已经在二级页上再进一层（播放页 → 音效广场）：pushVisible 一直是 true，
+    //    光换 route 会让新页原地「闪现」、旧页同时消失。这时把旧页留作底层，
+    //    用 entryProgress 单独驱动一次 0→1 的滑入。
     val openPush: (PushRoute) -> Unit = { route ->
-        pushRoute?.let { pushStack.add(it) }
-        pushRoute = route
-        pushVisible = true
+        val prev = pushRoute
+        if (prev == null) {
+            pushRoute = route
+            pushVisible = true
+        } else {
+            pushStack.add(prev)
+            underRoute = prev
+            pushRoute = route
+            scope.launch {
+                entryProgress.snapTo(0f)
+                entryProgress.animateTo(1f, pushSpring)
+                // 进场落位后撤掉底板：少一层页面持续重组，预返回仍从 pushStack 取目标页
+                if (pushRoute == route && underRoute == prev) underRoute = null
+            }
+        }
     }
     // 退一层：有上一级就把它放到底层，当前页滑出的同时它就露出来，一次滑到位
     val closePush: () -> Unit = {
@@ -1282,7 +1302,8 @@ private fun AppShell() {
                                         }
                                         // ---- 静止 / 程序化进出 ----
                                         else -> {
-                                            translationX = w * (1f - pushProgress.value)
+                                            val p = pushProgress.value * entryProgress.value
+                                            translationX = w * (1f - p)
                                             scaleX = 1f
                                             scaleY = 1f
                                             translationY = 0f
@@ -1385,15 +1406,11 @@ private fun AppShell() {
                     )
 
                     // 音效只有一个页面：设置里的「音效」和播放页右上角的调音图标
-                    // 都落到同一个音效广场，区别只是初始停在「DSP 风格」还是「系统均衡器」。
+                    // 都落到同一个音效广场，风格与系统均衡器在一屏里平铺，不再分栏。
                     is PushRoute.Eq, is PushRoute.SoundEffects -> SoundEffectsPage(
                         eq = eq,
                         player = player,
                         currentStyleId = soundStyleId,
-                        // 从播放页调音图标进来时：正在用 DSP 风格就停在风格卡那一栏，
-                        // 否则停在系统均衡器。设置页进来看当前状态。
-                        startInSystemEq = route is PushRoute.Eq &&
-                            soundStyleId == SoundStyles.OFF_ID,
                         onSelectStyle = { style ->
                             // 先落 DSP 参数（媒体流本身），再用系统 effect 补一层染色。
                             // 环绕不交给系统 Virtualizer：宽度已经在 DSP 里按 mid/side 算过，

@@ -6,9 +6,9 @@
 <p align="left">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.4.20-7F52FF?style=flat-square">
   <img alt="Compose" src="https://img.shields.io/badge/Compose%20Multiplatform-1.12.0-4285F4?style=flat-square">
-  <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.4-FF6900?style=flat-square">
+  <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--beta02-FF6900?style=flat-square">
   <img alt="minSdk" src="https://img.shields.io/badge/minSdk-24-brightgreen?style=flat-square">
-  <img alt="version" src="https://img.shields.io/badge/version-v0.15.80.MIUI-blue?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v0.15.87.MIUI-blue?style=flat-square">
 </p>
 
 ---
@@ -113,7 +113,7 @@ gradlew.bat assembleDebug      # Windows
 | Miuix | 0.9.5-beta02（`miuix-ui` / `miuix-blur` / `miuix-icons` / `miuix-squircle`；0.9.5 另含 `miuix-glass`） |
 | 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
-| versionCode / versionName | 145 / `v-0.15.86.MIUI` |
+| versionCode / versionName | 146 / `v-0.15.87.MIUI` |
 
 发布版开启 R8 压缩与资源裁剪，并只保留 arm ABI，包体从 19MB 降到 4MB 量级。
 
