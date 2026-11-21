@@ -216,8 +216,17 @@ fun SoundEffectsPage(
             }
         }
         item {
+            // 互斥不是靠「藏起来」保证的，是靠代码强制：选风格会关系统 EQ，开 EQ 会把风格退回原声。
+            // 两栏并列之后必须把这层关系写成动态文案，不然看起来像能同时开。
             Text(
-                text = "点了就生效，系统均衡器会同时让位，两条链不会重复染同一段频谱。",
+                text = when {
+                    eq.enabled && eq.available ->
+                        "系统均衡器正在接管音频；点任意风格会把它关掉，两条链不会同时染。"
+                    styleName != null ->
+                        "「$styleName」在生效；打开系统均衡器会把它退回原声，不会叠加。"
+                    else ->
+                        "点一张卡就生效。风格与系统均衡器互斥：开一个，另一个自动让位。"
+                },
                 fontSize = 11.5.sp,
                 color = tertiary,
                 lineHeight = 17.sp,
@@ -233,10 +242,9 @@ fun SoundEffectsPage(
                 subtitle = when {
                     !eq.available -> "本机拒绝了全局音效（Android 9+ 限制），用上面的风格就够"
                     eq.bands.isEmpty() -> "当前设备不支持（仅 Android）"
-                    else -> {
-                        "频段增益，单位 dB · 打开后会退出当前风格" +
-                            if (eq.enabled) " · 正在生效" else ""
-                    }
+                    eq.enabled -> "频段增益，单位 dB · 正在接管音频，风格已退回原声"
+                    styleName != null -> "频段增益，单位 dB · 打开会退出「$styleName」"
+                    else -> "频段增益，单位 dB · 和风格互斥，开它会顶上"
                 },
                 trailing = {
                     MiniSwitch(
