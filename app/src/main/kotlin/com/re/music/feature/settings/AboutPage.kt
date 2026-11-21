@@ -150,37 +150,26 @@ fun AboutPage(
                     }
                 }
 
-                item(key = "src-title") { GroupTitle("开源出处") }
-                item(key = "src") {
+                item(key = "thanks-title") { GroupTitle("致谢") }
+                item(key = "thanks") {
                     GroupCard {
                         AboutRow(
-                            title = "Miuix",
+                            title = "MIUI X",
                             subtitle = "compose-miuix-ui/miuix · 澎湃OS 风格 Compose 组件库",
                             avatarRes = R.drawable.avatar_miuix,
                             onClick = { openUrl(context, MIUIX_URL) },
                         )
-                        InfoDivider()
-                        AboutRow(
-                            title = "洛雪音源",
-                            subtitle = "社区维护的音源脚本格式",
-                            avatarText = "洛",
-                        )
-                        InfoDivider()
-                        AboutRow(
-                            title = "开源解码思路",
-                            subtitle = "QMC 各代容器与 ekey 流程的公开实现",
-                            avatarText = "解",
-                        )
                     }
                 }
 
-                item(key = "about-title") { GroupTitle("关于本软件") }
+                item(key = "about-title") { GroupTitle("功能") }
                 item(key = "about") {
                     GroupCard {
                         Text(
-                            text = "Remusic 是一个本地音乐播放器：扫本机音频、按文件夹和歌单整理、读取内嵌封面与歌词。" +
-                                "同时能搜多平台在线曲目并按可用源依次尝试播放，登录后可读自己的歌单、回传播放记录。" +
-                                "加密音频解锁只作用于你自己已经获得的本地文件；主页壁纸、主题色与字投影可自行调整。",
+                            text = "扫本机音频，按文件夹和歌单整理，读内嵌封面与歌词；" +
+                                "搜多平台在线曲目，按可用源依次尝试播放；登录后能读自己的歌单、回传播放记录；" +
+                                "加密音频解锁只作用于你自己已经获得的本地文件；" +
+                                "主页壁纸、主题色、字投影都能自己调。",
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
                             color = colors.onBackgroundVariant,
@@ -258,15 +247,14 @@ private fun GroupCard(content: @Composable androidx.compose.foundation.layout.Co
 }
 
 /**
- * 关于页的一行：圆形头像（本地图或首字）+ 标题 + 副标题 + 右箭头。
+ * 关于页的一行：40dp 圆形头像 + 标题 + 副标题 + 右箭头。
  * 有 onClick 才画右箭头，也才可点——非链接行看起来就不像能点。
  */
 @Composable
 private fun AboutRow(
     title: String,
     subtitle: String,
-    @DrawableRes avatarRes: Int? = null,
-    avatarText: String? = null,
+    @DrawableRes avatarRes: Int,
     onClick: (() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -277,29 +265,13 @@ private fun AboutRow(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        when {
-            avatarRes != null -> Image(
-                painter = painterResource(avatarRes),
-                contentDescription = null,
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape),
-            )
-            else -> Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(colors.primary.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = avatarText.orEmpty(),
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.primary,
-                )
-            }
-        }
+        Image(
+            painter = painterResource(avatarRes),
+            contentDescription = null,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape),
+        )
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
@@ -317,18 +289,6 @@ private fun AboutRow(
             Text(text = "›", fontSize = 18.sp, color = colors.primary.copy(alpha = 0.7f))
         }
     }
-}
-
-@Composable
-private fun InfoDivider() {
-    val colors = MiuixTheme.colorScheme
-    Spacer(
-        Modifier
-            .padding(start = 68.dp)
-            .height(1.dp)
-            .fillMaxWidth()
-            .background(colors.dividerLine),
-    )
 }
 
 /** 打开外部链接；没装浏览器/被禁用时提示一句，别让点击看起来像没反应。 */
