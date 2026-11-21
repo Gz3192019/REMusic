@@ -16,10 +16,9 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // Flutter 版是 versionCode 34 / v-0.10.21.miui，同包名覆盖安装必须更高
-        // 规则：每完成一个功能项 versionCode +1、patch 位 +1
-        versionCode = 148
-        versionName = "v-0.15.89.MIUI"
+        // 1.0.0 正式版：versionCode 仍按 +1 递增，保证能覆盖已装的 0.15.x 测试包
+        versionCode = 149
+        versionName = "v-1.0.0.MIUI"
     }
 
     buildFeatures {
@@ -33,6 +32,10 @@ android {
 
     buildTypes {
         release {
+            // 正式版继续沿用 debug 签名：本机一路装的都是 debug 包，换一把新 keystore 会签名冲突，
+            // 必须先卸载才能装（本地播放器的歌单 / 收藏 / 设置都在应用数据里，卸载等于丢档）。
+            // 用同一把 key 签，release 包能直接覆盖升级。正式对外分发时再换成独立 keystore。
+            signingConfig = signingConfigs.getByName("debug")
             // R8 压缩 + 资源裁剪：之前是 `isMinifyEnabled = false`，发布包和 debug 一样大
             isMinifyEnabled = true
             isShrinkResources = true
