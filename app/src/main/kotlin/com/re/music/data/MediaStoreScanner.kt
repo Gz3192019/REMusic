@@ -9,6 +9,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.io.InputStream
 
 /**
  * 本地曲库扫描：走 MediaStore 的 Audio 表，不自己遍历目录。
@@ -17,6 +18,59 @@ import java.io.File
  * 也不必处理隐藏文件、权限绕过这些事；代价是非媒体文件里的音频要靠 MediaScanner 收进去。
  */
 object MediaStoreScanner {
+
+    /** 上次扫描从曲库里剔掉的「未解密加密文件」数量；设置页拿它显示引导。 */
+    @Volatile
+    var lastSkippedEncrypted: Int = 0
+        private set
+
+    /**
+     * 复合命名里的加密段，例如 `xxx.mflac0.flac` 的 `mflac0`。
+     * 与解锁层的 `SUPPORTED_EXTENSIONS` 同口径；这里只做「需不需要读头确认」的粗筛。
+     */
+    private val ENCRYPT_TOKENS = setOf(
+        "mgg", "mgg0", "mggl", "mgg1", "mflac", "mflac0", "mmp4",
+        "qmcflac", "qmcogg", "qmc0", "qmc2", "qmc3", "qmc4", "qmc6", "qmc8",
+        "ncm", "kgm", "kgma", "vpr", "xm", "kgg", "tkm",
+    )
+
+    /** 文件名里是否带加密段。复合尾是真音频后缀（flac/mp3/...）时才认。 */
+    private fun encryptedTokenOf(name: String): String? {
+        val parts = name.lowercase().split('.')
+        if (parts.size < 2) return null
+        val audioTail = setOf("flac", "ogg", "mp3", "m4a", "wav", "ape", "mp4", "m4b", "aac", "wma", "dff")
+        val tailIsAudio = parts.last() in audioTail
+        for (i in parts.size - 1 downTo 1) {
+            val p = parts[i]
+            if (p !in ENCRYPT_TOKENS) continue
+            if (i == parts.size - 1 || tailIsAudio) return p
+        }
+        return null
+    }
+
+    /**
+     * 判断带加密段的文件是不是仍是密文。
+     *
+     * 关键：不能只看名字。`xxx.mflac0.flac` 有可能是解锁后保留了原名的明文，
+     * 也可能是没解开的密文——MediaStore 只看扩展名，两者都会进 Audio 表。
+     * 所以读前 4 字节，认得音频 magic 就是明文，认不得就是密文。
+     */
+    private fun isStillEncrypted(resolver: android.content.ContentResolver, uri: android.net.Uri): Boolean {
+        val head = ByteArray(4)
+        val read: Int = try {
+            resolver.openInputStream(uri)?.use { input: InputStream -> input.read(head) } ?: return true
+        } catch (e: Exception) {
+            // 读不到就没法证明是明文；带加密段又读不出头，按密文处理，避免点了播不了
+            return true
+        }
+        if (read < 4) return true
+        val s = String(head, Charsets.US_ASCII)
+        if (s == "fLaC" || s == "OggS" || s == "RIFF" || s == "MAC " || s == "FRM8") return false
+        // ID3v2（mp3）与 MPEG 帧同步
+        if (head[0] == 0x49.toByte() && head[1] == 0x44.toByte() && head[2] == 0x33.toByte()) return false
+        if (head[0] == 0xFF.toByte() && (head[1].toInt() and 0xE0) == 0xE0) return false
+        return true
+    }
 
     /**
      * 扫描规则：设置页「扫描规则」里的两项。
@@ -139,7 +193,9 @@ object MediaStoreScanner {
         }
 
         val result = ArrayList<Track>(512)
-        context.contentResolver.query(
+        var skippedEncrypted = 0
+        val resolver = context.contentResolver
+        resolver.query(
             collection,
             projection,
             selection,
@@ -170,6 +226,18 @@ object MediaStoreScanner {
                 // 排除目录在这里生效：规则里存的是完整目录路径
                 if (!rules.allowsPath(path)) continue
 
+                // 未解密的加密文件（如 xxx.mflac0.flac）文件名以 .flac 结尾，
+                // MediaStore 只看扩展名就把它收进 Audio 表并给个假时长，
+                // 但内容是密文、播放器打不开（时长 0:00）。这里读头确认后剔掉，
+                // 让它们只出现在「解锁加密音乐」页，不再污染正常曲库。
+                if (encryptedTokenOf(displayName) != null) {
+                    val uri = ContentUris.withAppendedId(collection, id)
+                    if (isStillEncrypted(resolver, uri)) {
+                        skippedEncrypted++
+                        continue
+                    }
+                }
+
                 result += Track(
                     id = id,
                     title = title,
@@ -183,6 +251,7 @@ object MediaStoreScanner {
                 )
             }
         }
+        lastSkippedEncrypted = skippedEncrypted
         result
     }
 

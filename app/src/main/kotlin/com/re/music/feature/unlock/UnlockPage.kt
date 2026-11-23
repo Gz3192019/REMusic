@@ -350,6 +350,31 @@ fun UnlockPage(
             }
         }
 
+        // ---------------------------------------------------------------- 两种加密格式说明
+        item {
+            Card {
+                Column(Modifier.fillMaxWidth()) {
+                    Text("两类加密文件", fontSize = 14.5.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "① 老格式（NCM / KGM / QMC v1）：密钥写在文件尾部或固定映射表里，可离线解，不依赖账号。",
+                        fontSize = 11.5.sp, color = colors.onBackgroundVariant, lineHeight = 17.sp,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "② 新格式（STag / MQMS2，文件名带 .mflac0 / .mgg1）：文件里只有 media_mid，密钥在 QQ 服务端，必须登录 QQ 音乐账号换 EKey 才能解——换不到就是没权限，不是软件坏了。",
+                        fontSize = 11.5.sp, color = colors.onBackgroundVariant, lineHeight = 17.sp,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "本机扫到的加密文件绝大多数属于第 ② 类；没登录账号时会显示「缺密钥」，属正常现象。",
+                        fontSize = 11.sp, color = colors.onBackgroundVariant, lineHeight = 16.sp,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+        }
+
         // ---------------------------------------------------------------- 权限卡
         item {
             Card {

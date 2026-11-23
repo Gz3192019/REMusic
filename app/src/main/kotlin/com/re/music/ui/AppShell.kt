@@ -577,6 +577,10 @@ private fun AppShell() {
     var folders by remember { mutableStateOf<List<MusicFolder>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
     var scanTick by remember { mutableIntStateOf(0) }
+    // 只有设置页那一行主动触发的扫描才转圈 + 完成后 toast；冷启动和规则页重扫不打扰用户。
+    var rescanRequested by remember { mutableStateOf(false) }
+    // 扫描时从曲库剔掉的「未解密加密文件」数，设置页解锁入口拿它显示引导
+    var skippedEncrypted by remember { mutableIntStateOf(0) }
     // 扫描规则改了要重扫（scanTick）＋让设置页那行副标题刷新（scanRuleTick）。
     // settings 是普通对象，读它的属性不会触发重组，所以用这个计数当 key。
     var scanRuleTick by remember { mutableIntStateOf(0) }
@@ -644,14 +648,34 @@ private fun AppShell() {
         tracks.filter { it.id in ids }
     }
     LaunchedEffect(Unit) {
-        if (settings.eqEnabled) eq.setEnabled(context, true)
-        // 冷启动把响度/环绕声也摆回去，别只在设置页点一次才生效
-        eq.setLoudness(settings.loudnessMb)
-        eq.setVirtualizer(settings.virtualizerOn)
-        // 音效风格：PlaybackService 里也会恢复一次（它可能先于 App 被拉起），
-        // 这里同步是为了让 UI 的高亮与参数总线一致
-        SoundProfile.restore(settings.soundStyleId)
+        // 音效风格：PlaybackService 里也会恢复一次（它可能先于 App 被拉起）
+        if (settings.soundStyleId == SoundProfile.CUSTOM_ID) {
+            // 「自定义」没有对应的 SoundStyle，只能从精调快照恢复
+            if (!SoundProfile.restoreTuning(settings.soundTuning)) SoundProfile.disable()
+        } else {
+            SoundProfile.restore(settings.soundStyleId)
+        }
         soundStyleId = settings.soundStyleId
+
+        // 系统 effect 与 DSP 只能留一条链（v-1.0.1）。
+        //
+        // 旧版本会把「DSP 风格」和「系统响度/均衡器」同时恢复，等于两层叠加；
+        // 升级过来的用户 SharedPreferences 里可能还留着 loudnessMb=200（全景声那档），
+        // 冷启动一恢复就是「明明关了音效还有电流声」。所以这里以 DSP 为准做一次收敛：
+        // 只要选了任何 DSP 风格，系统那套一律旁路掉。
+        if (settings.soundStyleId != SoundStyles.OFF_ID) {
+            eq.bypass()
+            settings.loudnessMb = 0
+            settings.virtualizerOn = false
+            settings.eqEnabled = false
+        } else {
+            if (settings.eqEnabled) eq.setEnabled(context, true)
+            // 老数据里的响度值可能超过新上限，读的时候夹一下
+            val mb = settings.loudnessMb.coerceIn(0, PresetEq.MAX_LOUDNESS_MB)
+            if (mb != settings.loudnessMb) settings.loudnessMb = mb
+            eq.setLoudness(mb)
+            eq.setVirtualizer(settings.virtualizerOn)
+        }
         // 账号 Cookie 注入给在线搜索层：没登录时这里就是 null，行为与以前一致
         OnlineSearch.cookieProvider = { source -> accounts.cookie(source) }
         // 取流过程中补齐的 cookie（QQ 的 qm_keyst 自愈）要写回去，否则下次又缺
@@ -748,7 +772,11 @@ private fun AppShell() {
     }
 
     LaunchedEffect(granted, scanTick) {
-        if (!granted) return@LaunchedEffect
+        if (!granted) {
+            // 没授权时点扫描行不会真的扫，别让「转圈 + 待 toast」状态残留到下次
+            rescanRequested = false
+            return@LaunchedEffect
+        }
         // 每次扫描都重新读一遍规则：用户在「扫描规则」页改动后只需要 scanTick++，
         // 不必把 minDuration / excludedFolders 复制成 Compose State 再同步。
         val rules = MediaStoreScanner.Rules(
@@ -765,11 +793,20 @@ private fun AppShell() {
         }
         scanning = true
         val scanned = MediaStoreScanner.scan(context, rules)
+        skippedEncrypted = MediaStoreScanner.lastSkippedEncrypted
         val unlockedTracks = UnlockRepository.listUnlocked(context)
         tracks = scanned + unlockedTracks
         folders = MediaStoreScanner.foldersOf(scanned)
         MediaStoreScanner.saveCache(context, scanned)
         scanning = false
+        if (rescanRequested) {
+            rescanRequested = false
+            android.widget.Toast.makeText(
+                context,
+                "曲库扫描完成 · ${scanned.size} 首 · ${folders.size} 个目录",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
         metaMatchTick++
     }
 
@@ -1045,7 +1082,8 @@ private fun AppShell() {
                                 albumCount = tracks.map { it.album }.distinct().size,
                                 folderCount = folders.size,
                                 versionName = versionName,
-                                onRescan = { scanTick++ },
+                                onRescan = { rescanRequested = true; scanTick++ },
+                                rescanning = rescanRequested && scanning,
                                 soundStyleName = SoundStyles.byId(soundStyleId)?.name ?: "原声",
                                 onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
                                 reportSummary = if (reportOn) {
@@ -1112,8 +1150,14 @@ private fun AppShell() {
                                 },
                                 sleepValue = sleepMinutes,
                                 onSelectSleep = { m -> sleepMinutes = m },
-                                unlockSummary = remember(unlockTick, allFilesGranted) {
-                                    settings.unlockSummary(allFilesGranted)
+                                unlockSummary = remember(unlockTick, allFilesGranted, skippedEncrypted) {
+                                    // 扫描时剔掉的未解密文件优先提示：它们就是「点了播不了」的那批，
+                                    // 让用户一眼知道要去解锁页，而不是以为曲库少歌了。
+                                    if (skippedEncrypted > 0) {
+                                        "曲库外有 $skippedEncrypted 个加密文件待解锁 · 点此处理"
+                                    } else {
+                                        settings.unlockSummary(allFilesGranted)
+                                    }
                                 },
                                 allFilesLabel = if (allFilesGranted) "已授予" else "未授予",
                                 onOpenAllFiles = {
@@ -1414,22 +1458,36 @@ private fun AppShell() {
                         player = player,
                         currentStyleId = soundStyleId,
                         onSelectStyle = { style ->
-                            // 先落 DSP 参数（媒体流本身），再用系统 effect 补一层染色。
-                            // 环绕不交给系统 Virtualizer：宽度已经在 DSP 里按 mid/side 算过，
-                            // 两层叠加会把中置声像推塌，反而糊。
+                            // 风格只走 DSP 一条链（v-1.0.1）。
                             SoundProfile.apply(style)
                             settings.soundStyleId = style.id
                             soundStyleId = style.id
-                            eq.updateBass(style.systemBass)
-                            eq.setReverb(style.reverb)
-                            eq.setLoudness((style.loudnessDb * 100).toInt())
-                            eq.updateVirtualizer(0)
-                            settings.loudnessMb = (style.loudnessDb * 100).toInt()
+                            // 系统 effect 全部**真正释放**，不是只把 enabled 置 false。
+                            // 旧版在这里还叠了 BassBoost/Reverb/Loudness：DSP 已经把低频抬了 8dB
+                            // 并限幅到 0.98，系统那层在它**之后**又抬一次 → 越限就削波，
+                            // 这就是「全景声炸麦」。而只关开关不释放句柄时，部分机型的 HAL
+                            // 仍按残留的 targetGain 处理，于是「关了音效还有电流声」。
+                            eq.bypass()
+                            settings.loudnessMb = 0
                             settings.virtualizerOn = false
-                            // 系统 EQ 与 DSP 的 10 段是同一件事：两个都开等于把同一频段抬两次，
-                            // 而且 DSP 的软限幅在系统 EQ 之前，管不到后者的削波。
-                            // 风格由 DSP 负责，这里的系统 EQ 一律让位（曲线保留，随时能切回去）。
-                            eq.updateEqEnabled(false)
+                            // 系统 EQ 与 DSP 的 10 段是同一件事：两个都开等于把同一频段抬两次
+                            settings.eqEnabled = false
+                            // 选预设就不再是「自定义」，清掉精调快照免得起歧义
+                            settings.soundTuning = ""
+                        },
+                        onTune = { b, c, w ->
+                            // 精调走的是「微调」路径：DSP 只重算系数、不清滤波器状态，
+                            // 否则滑块每动一帧都要淡入一次，拖一下就听不到了。
+                            SoundProfile.setBass(b)
+                            SoundProfile.setClarity(c)
+                            SoundProfile.setWidth(w)
+                            settings.soundStyleId = SoundProfile.CUSTOM_ID
+                            settings.soundTuning = SoundProfile.snapshot()
+                            soundStyleId = SoundProfile.CUSTOM_ID
+                            // 手调 DSP 等于接管，系统那条链必须让位
+                            eq.bypass()
+                            settings.loudnessMb = 0
+                            settings.virtualizerOn = false
                             settings.eqEnabled = false
                         },
                         // 套预设 = 均衡器接管，落盘开关也要跟上，冷启动才恢复
@@ -1447,6 +1505,17 @@ private fun AppShell() {
                         onLoudness = { mb ->
                             settings.loudnessMb = mb
                             eq.setLoudness(mb)
+                        },
+                        // 兜底：出问题时一键把所有处理（含系统句柄）真关掉
+                        onBypassAll = {
+                            SoundProfile.disable()
+                            settings.soundStyleId = SoundStyles.OFF_ID
+                            settings.soundTuning = ""
+                            soundStyleId = SoundStyles.OFF_ID
+                            eq.bypass()
+                            settings.eqEnabled = false
+                            settings.loudnessMb = 0
+                            settings.virtualizerOn = false
                         },
                         onBack = { closePush() },
                         modifier = pageModifier,

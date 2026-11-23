@@ -1,5 +1,12 @@
 package com.re.music.feature.settings
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -25,6 +32,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
@@ -84,6 +95,10 @@ private data class Entry(
     val expandable: Boolean = false,
     /** 可点行显示箭头；只读行不显示。 */
     val onClick: (() -> Unit)? = null,
+    /** 点了就地执行、没有二级页的行不画箭头（如「重新扫描曲库」）。 */
+    val showChevron: Boolean = true,
+    /** 就地动作正在跑：行尾画转圈图标，代替原本就没有的箭头。 */
+    val busy: Boolean = false,
 )
 
 @Composable
@@ -95,6 +110,8 @@ fun SettingsPage(
     folderCount: Int,
     versionName: String,
     onRescan: () -> Unit,
+    /** 设置页主动触发的曲库扫描正在进行；只在这时用转圈图标。 */
+    rescanning: Boolean = false,
     onOpenUnlock: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenPlugins: () -> Unit = {},
@@ -140,11 +157,13 @@ fun SettingsPage(
                 title = "重新扫描曲库",
                 subtitle = "$trackCount 首 · $albumCount 张专辑 · $folderCount 个目录",
                 onClick = onRescan,
+                showChevron = false,
+                busy = rescanning,
             ),
             Entry(
                 icon = MiuixIcons.Folder,
                 title = "解锁加密音乐",
-                subtitle = "NCM / KGM / QMC 加密文件",
+                subtitle = unlockSummary,
                 trailingText = allFilesLabel,
                 onClick = onOpenUnlock,
             ),
@@ -496,10 +515,14 @@ private fun SettingRow(entry: Entry) {
                 maxLines = 1,
             )
         }
-        // 行尾箭头按「点了会发生什么」区分：
+        // 行尾图标按「点了会发生什么」区分：
+        // 就地执行且正在跑 → 转圈；没有二级页 → 什么都不画；
         // 进二级页 → 朝右的 ›（系统惯例，表示还有一层）；
         // 弹窗选择（倍速 / 睡眠）→ 朝下的 ▾，表示就地展开一个面板。
-        if (entry.onClick != null) {
+        if (entry.busy) {
+            Spacer(Modifier.width(8.dp))
+            RowProgressSpinner(colors.primary)
+        } else if (entry.onClick != null && entry.showChevron) {
             Spacer(Modifier.width(8.dp))
             Icon(
                 imageVector = if (entry.expandable) MiuixIcons.ExpandMore else MiuixIcons.ChevronForward,
@@ -508,6 +531,33 @@ private fun SettingRow(entry: Entry) {
                 tint = tertiary,
             )
         }
+    }
+}
+
+/** 就地执行的忙碌指示：18dp 旋转弧线，不引新依赖，也不占二级页箭头的位置。 */
+@Composable
+private fun RowProgressSpinner(color: Color) {
+    val rotation by rememberInfiniteTransition(label = "rowSpinner").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "rowSpinnerRotation",
+    )
+    Canvas(Modifier.size(18.dp)) {
+        val stroke = 2.dp.toPx()
+        val inset = stroke / 2
+        drawArc(
+            color = color,
+            startAngle = rotation,
+            sweepAngle = 270f,
+            useCenter = false,
+            topLeft = Offset(inset, inset),
+            size = Size(size.width - stroke, size.height - stroke),
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
     }
 }
 

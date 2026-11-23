@@ -1,16 +1,15 @@
 package com.re.music.play.dsp
 
 /**
- * 音效风格：一套参数同时喂给两条链——
- * 1. [DspAudioProcessor]（自研 DSP，媒体流解码后、进 AudioTrack 前处理，精确可控）；
- * 2. 系统 audiofx（低音增强 / 混响 / 响度），在 DSP 之后再做一层染色。
+ * 音效风格：**只描述 DSP 这一层**。
  *
- * 为什么不直接调手机的杜比/DTS：那是厂商在 HAL 层的 effect，
- * 第三方 App 只能通过隐藏的 `AudioEffect(Descriptor)` 构造句柄，Android 9 起被 hiddenapi 拦掉。
- * 所以这里用「自己算」的方式把听感做出来，厂商音效交给用户在系统设置里开（见 VendorSound）。
+ * v-1.0.1 起把 `systemBass / reverb / loudnessDb` 三个字段删掉了，原因是实测炸麦：
+ * 选「全景声」时 DSP 抬 +8dB 低频，系统 BassBoost 260 再抬一次，LoudnessEnhancer 又加 +2dB，
+ * 而 DSP 的限幅器在系统 effect **之前**——它管不到后面那层削波，于是直接轰耳。
  *
- * 频段固定 10 段，与 [com.re.music.play.EqPreset] 的曲线口径一致，
- * 落不到设备真实频段也不用管——DSP 的 biquad 是自由频率，不依赖厂家的 EQ 实现。
+ * 结论：**一个风格只走一条链**。要做宽场、低频、通透，全在 [DspAudioProcessor] 里算完，
+ * 系统那套（BassBoost / Virtualizer / Reverb / Loudness）默认全关，只在用户主动去
+ * 「设备音效」里开，且那时 DSP 的风格会退到「原声」让位。
  */
 data class SoundStyle(
     val id: String,
@@ -22,16 +21,8 @@ data class SoundStyle(
     val bassDb: Float = 0f,
     /** 人声清晰度：2.8kHz 附近的 peaking 提升（dB）。 */
     val clarityDb: Float = 0f,
-    /** 立体声宽度，1.0 = 原样，>1 更宽，<1 更收。 */
+    /** 立体声宽度，1.0 = 原样，上限 1.45（再高会把中置声像推塌）。 */
     val width: Float = 1f,
-    /** 软限幅，防止低音拉高后削波；HiFi 纯净档可以关。 */
-    val limiter: Boolean = true,
-    /** 系统 BassBoost strength（0..1000），0 = 不动系统 effect。 */
-    val systemBass: Int = 0,
-    /** PresetReverb 编号，0 = 无混响。 */
-    val reverb: Int = 0,
-    /** 系统响度增强（dB）。 */
-    val loudnessDb: Double = 0.0,
 )
 
 /** DSP 频段中心频率（Hz）。 */
@@ -43,84 +34,79 @@ object SoundStyles {
 
     const val OFF_ID = "off"
 
+    /**
+     * 各风格的增益都做了收敛（原版低频到 +8dB、width 到 1.9）。
+     *
+     * 收敛依据不是「怕吵」，而是**物理余量**：16-bit PCM 的满刻度就那么多，
+     * 低频段三个 section（31/62/125 + 低音搁架）会叠加，+8dB 叠完等于把余量吃光，
+     * 任何一段本来就录得响的曲子都会顶到天花板。现在最大叠加约 +11dB，
+     * 配合 pre-gain 与限制器，听感仍在但不会再破。
+     */
     val all: List<SoundStyle> = listOf(
         SoundStyle(
             id = OFF_ID,
             name = "原声",
             subtitle = "关掉 DSP 与系统音效，听见解码器本来的样子",
             gains = List(10) { 0f },
-            limiter = false,
         ),
         SoundStyle(
             id = "atmos",
             name = "全景声",
             subtitle = "宽声场 + 低频包围，杜比全景声那种「头顶也有声」的听感",
-            gains = listOf(3f, 4f, 2f, 0f, -1f, 0f, 1f, 2f, 3f, 2f),
-            bassDb = 3.5f,
-            clarityDb = 1.5f,
-            width = 1.55f,
-            systemBass = 260,
-            reverb = 4,
-            loudnessDb = 2.0,
+            gains = listOf(2f, 2.5f, 1.5f, 0f, -1f, 0f, 1f, 1.5f, 2f, 1.5f),
+            bassDb = 2.0f,
+            clarityDb = 1.0f,
+            width = 1.40f,
         ),
         SoundStyle(
             id = "dtsx",
             name = "DTS:X 风格",
             subtitle = "分离度优先：声像拉宽、细节前移，DTS 系那种锋利感",
-            gains = listOf(2f, 3f, 1f, -1f, -1f, 0f, 1f, 3f, 4f, 3f),
-            bassDb = 2.5f,
+            gains = listOf(2f, 2.5f, 1f, 0f, -1f, 0f, 1f, 2.5f, 3f, 2.5f),
+            bassDb = 1.5f,
             clarityDb = 1.0f,
-            width = 1.75f,
-            systemBass = 180,
-            reverb = 3,
-            loudnessDb = 1.5,
+            width = 1.42f,
         ),
         SoundStyle(
             id = "vocal",
             name = "清澈人声",
             subtitle = "齿音收一收、中频抬起来，人声贴耳",
             gains = listOf(-2f, -1f, 0f, 1f, 2f, 3f, 3f, 2f, 0f, -1f),
-            bassDb = -1.5f,
-            clarityDb = 4.5f,
+            bassDb = -1.0f,
+            clarityDb = 4.0f,
             width = 1.05f,
         ),
         SoundStyle(
             id = "bass",
             name = "超重低音",
             subtitle = "下潜与冲击力优先，鼓点砸得下去",
-            gains = listOf(8f, 7f, 5f, 2f, -1f, -1f, -1f, 0f, 1f, 0f),
-            bassDb = 8f,
+            gains = listOf(6f, 5f, 3.5f, 1.5f, -1f, -1f, -1f, 0f, 1f, 0f),
+            bassDb = 5.0f,
             width = 1.0f,
-            systemBass = 520,
-            loudnessDb = 2.5,
         ),
         SoundStyle(
             id = "wide3d",
             name = "3D 丽音",
             subtitle = "极致声场，耳机里像坐在舞台中央",
             gains = listOf(1f, 2f, 0f, -1f, 0f, 1f, 2f, 3f, 3f, 2f),
-            bassDb = 1.5f,
+            bassDb = 1.0f,
             clarityDb = 1.0f,
-            width = 1.9f,
-            reverb = 5,
+            width = DspAudioProcessor.MAX_WIDTH,
         ),
         SoundStyle(
             id = "hifi",
             name = "HiFi 母带",
-            subtitle = "完全不染色，只做位深对齐——给好录音留空间",
+            subtitle = "不染色，只做位深对齐与峰值保护——给好录音留空间",
             gains = List(10) { 0f },
-            limiter = false,
         ),
         SoundStyle(
             id = "edm",
             name = "动感电音",
             subtitle = "次低频与高频空气感同时拉满，适合电子与舞曲",
-            gains = listOf(5f, 5f, 2f, -1f, -1f, 0f, 2f, 4f, 5f, 4f),
-            bassDb = 5f,
+            gains = listOf(4f, 4f, 1.5f, 0f, -1f, 0f, 1.5f, 3f, 4f, 3f),
+            bassDb = 4.0f,
             clarityDb = 1.5f,
             width = 1.25f,
-            systemBass = 380,
-            loudnessDb = 2.0,
         ),
         SoundStyle(
             id = "night",
@@ -130,7 +116,6 @@ object SoundStyles {
             bassDb = -3f,
             clarityDb = 2f,
             width = 1.0f,
-            loudnessDb = 3.0,
         ),
         SoundStyle(
             id = "outdoor",
@@ -139,18 +124,15 @@ object SoundStyles {
             gains = listOf(-2f, -1f, 0f, 2f, 4f, 3f, 2f, 1f, 1f, 0f),
             clarityDb = 3f,
             width = 1.15f,
-            loudnessDb = 4.0,
         ),
         SoundStyle(
             id = "car",
             name = "车载",
             subtitle = "补中频、收极端低频，车厢里引擎声再大也不糊",
             gains = listOf(2f, 3f, 2f, 1f, 2f, 3f, 2f, 1f, 0f, -1f),
-            bassDb = 2f,
+            bassDb = 1.5f,
             clarityDb = 3f,
-            width = 1.3f,
-            systemBass = 220,
-            loudnessDb = 2.0,
+            width = 1.30f,
         ),
     )
 
@@ -196,8 +178,19 @@ object SoundProfile {
     var width: Float = 1f
         private set
 
+    /** 精调过任意一项之后落这个 id，界面上不再高亮任何预设。 */
+    const val CUSTOM_ID = "custom"
+
+    /**
+     * 这次 revision 变化是**微调**还是**换风格**，决定 DSP 要不要清状态 + 淡入。
+     *
+     * 换风格（[apply] / [disable]）：参数是跳变的，必须清状态并淡入，否则爆音。
+     * 拖滑块微调（[setBass] / [setClarity] / [setWidth]）：每帧都在变，
+     * 如果也清状态 + 淡入，拖动一次就是上百次淡入，声音会一直「半响不响」。
+     * 这种连续变化只需要重算系数，滤波器状态保持连续才是正确做法。
+     */
     @Volatile
-    var limiter: Boolean = true
+    var tuningOnly: Boolean = false
         private set
 
     fun apply(style: SoundStyle) {
@@ -210,8 +203,8 @@ object SoundProfile {
         gainsRef = target
         bassDb = style.bassDb
         clarityDb = style.clarityDb
-        width = style.width
-        limiter = style.limiter
+        width = style.width.coerceIn(0.5f, DspAudioProcessor.MAX_WIDTH)
+        tuningOnly = false
         revision++
     }
 
@@ -222,25 +215,100 @@ object SoundProfile {
         bassDb = 0f
         clarityDb = 0f
         width = 1f
-        limiter = true
+        tuningOnly = false
         revision++
     }
 
     fun restore(id: String) {
         val style = SoundStyles.byId(id)
-        if (style == null || style.id == SoundStyles.OFF_ID) disable() else apply(style)
+        if (style == null || style.id == SoundStyles.OFF_ID) {
+            // 精调过的组合要能跨进程恢复（恢复播放时 Service 先起来，UI 还没到）
+            if (id == CUSTOM_ID && enabled) return
+            disable()
+        } else {
+            apply(style)
+        }
     }
 
     /**
-     * 只改立体声宽度，其它参数（EQ / 低音 / 人声）留着。
+     * 精调：在**当前风格**的基础上改单个参数。
      *
-     * 给「用户手动开系统环绕」这条路径用：宽度已经在系统那层做了，
-     * 这里把 mid/side 收到 1.0 让位。两层同时开会把中置声像推塌，反而糊。
+     * 改完把 [styleId] 标成 [CUSTOM_ID]，这样界面知道「已经不是任何预设了」，
+     * 冷启动时 [restore] 也不会把用户手调的结果覆盖回预设值。
+     */
+    fun setBass(db: Float) {
+        val next = db.coerceIn(-8f, 8f)
+        if (next == bassDb) return
+        bassDb = next
+        styleId = CUSTOM_ID
+        enabled = true
+        tuningOnly = true
+        revision++
+    }
+
+    fun setClarity(db: Float) {
+        val next = db.coerceIn(-6f, 6f)
+        if (next == clarityDb) return
+        clarityDb = next
+        styleId = CUSTOM_ID
+        enabled = true
+        tuningOnly = true
+        revision++
+    }
+
+    /**
+     * 立体声宽度。
+     *
+     * 上限 1.45：mid/side 放大的是左右反相成分，超过这个值人声（居中）会被
+     * 相对压下去，声像塌成「两头响中间空」。
      */
     fun setWidth(value: Float) {
-        val next = value.coerceIn(0.5f, 2f)
+        val next = value.coerceIn(0.5f, DspAudioProcessor.MAX_WIDTH)
         if (next == width) return
         width = next
+        styleId = CUSTOM_ID
+        enabled = true
+        tuningOnly = true
         revision++
+    }
+
+    /** 精调结果的整体复位（回原声）。 */
+    fun resetTuning() = disable()
+
+    /**
+     * 把当前参数序列化成一个字符串，供 [com.re.music.data.SettingsStore] 落盘。
+     *
+     * 为什么要存：PlaybackService 可能先于 UI 被系统拉起，它只能靠这份快照恢复；
+     * 不存的话「精调过的声音」每次冷启动都会退回原声。
+     * 格式固定四段 `bass|clarity|width|g1,g2,...,g10`，解析失败就整体作废（不放半截进去）。
+     */
+    fun snapshot(): String = buildString {
+        append(bassDb).append('|')
+        append(clarityDb).append('|')
+        append(width).append('|')
+        for (i in gainsRef.indices) {
+            if (i > 0) append(',')
+            append(gainsRef[i])
+        }
+    }
+
+    fun restoreTuning(raw: String?): Boolean {
+        if (raw.isNullOrBlank()) return false
+        val parts = raw.split('|')
+        if (parts.size != 4) return false
+        val b = parts[0].toFloatOrNull() ?: return false
+        val c = parts[1].toFloatOrNull() ?: return false
+        val w = parts[2].toFloatOrNull() ?: return false
+        val g = parts[3].split(',').mapNotNull { it.toFloatOrNull() }
+        if (g.size != DSP_BANDS.size) return false
+        gainsRef = g.toFloatArray()
+        bassDb = b.coerceIn(-8f, 8f)
+        clarityDb = c.coerceIn(-6f, 6f)
+        width = w.coerceIn(0.5f, DspAudioProcessor.MAX_WIDTH)
+        styleId = CUSTOM_ID
+        enabled = true
+        tuningOnly = false
+        revision++
+        return true
     }
 }

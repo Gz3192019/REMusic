@@ -41,6 +41,16 @@ class SettingsStore(context: Context) {
         set(value) = prefs.edit().putString(KEY_SOUND_STYLE, value).apply()
 
     /**
+     * 精调快照（`bass|clarity|width|10 段增益`）。
+     *
+     * 只在 [soundStyleId] 为 `custom` 时有效。存它是因为 PlaybackService 可能先于 UI
+     * 被拉起，没有这份快照就只能退回原声——用户手调的东西每次冷启动都白调。
+     */
+    var soundTuning: String
+        get() = prefs.getString(KEY_SOUND_TUNING, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_SOUND_TUNING, value).apply()
+
+    /**
      * 明暗模式：0=跟随系统，1=始终亮色，2=始终暗色。
      * 只存整数，主题计算在 ThemePrefs；这里独立持久化，重启后仍在。
      */
@@ -292,6 +302,7 @@ class SettingsStore(context: Context) {
         const val KEY_LOUDNESS = "loudness_mb"
         const val KEY_VIRTUALIZER = "virtualizer_on"
         const val KEY_SOUND_STYLE = "sound_style_id"
+        const val KEY_SOUND_TUNING = "sound_tuning"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_ACCENT = "accent_id"
         const val KEY_ACCENT_MODE = "accent_mode"

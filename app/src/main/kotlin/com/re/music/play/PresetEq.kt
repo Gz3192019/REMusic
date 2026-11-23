@@ -160,11 +160,23 @@ class PresetEq {
         }
     }
 
-    /** 响度增强（毫贝）。0 = 关闭。 */
+    /**
+     * 响度增强（毫贝）。0 = 关闭。
+     *
+     * v-1.0.1 两处收紧，起因是「关了音效还是有电流声」：
+     * 1. 上限从 2000（+20dB）收到 600（+6dB）。LoudnessEnhancer 是**动态**增益，
+     *    安静段落会自动把增益往上推，底噪（量化噪声 + HAL 噪声）一起被放大，
+     *    听感就是持续嘶嘶的电流声——+20dB 时尤其明显。
+     * 2. 关的时候必须把 targetGain 也归零。只 `enabled = false` 的话，
+     *    部分机型的 HAL 仍按上一次的增益处理，等于没关掉。
+     */
     fun setLoudness(mb: Int) {
-        loudnessMb = mb.coerceIn(0, 2000)
+        loudnessMb = mb.coerceIn(0, MAX_LOUDNESS_MB)
         if (loudnessMb == 0) {
-            runCatching { loudness?.enabled = false }
+            runCatching {
+                loudness?.setTargetGain(0)
+                loudness?.enabled = false
+            }
             return
         }
         ensureLoudness()
@@ -485,7 +497,40 @@ class PresetEq {
         available = false
     }
 
+    /**
+     * 彻底旁路：**真正释放**每一个 effect，而不是只 `enabled = false`。
+     *
+     * 这是「关了音效还有电流声」的修复点。只关开关不释放的话，实例仍然挂在
+     * session 0（全局混音输出）上；不同厂商 Effect 实现质量差异很大，有的在
+     * `enabled=false` 后仍按内部残留的 targetGain / preset 处理，等于没关。
+     * 把句柄 release 掉才是干净的。
+     *
+     * `available` 要保留：它表示「这台机器支持系统效果」，与「现在有没有挂上去」是两件事，
+     * 旁路后界面不该把它说成不可用。下次 `setEnabled(true)` 会走 ensureCreated 重建。
+     */
+    fun bypass() {
+        val wasAvailable = available
+        release()
+        available = wasAvailable
+        // 内部状态一并归零，避免界面读到的还是上一轮的值
+        enabled = false
+        eqEnabled = false
+        loudnessMb = 0
+        virtualizerStrength = 0
+        virtualizerEnabled = false
+        bassStrength = 0
+        reverbPreset = 0
+    }
+
     companion object {
+        /**
+         * 响度增强上限（毫贝）= +6dB。
+         *
+         * LoudnessEnhancer 会自动把安静段落推响，代价是底噪一起上来。
+         * +20dB 那档在安静段基本就是在听电流声，所以砍到 +6dB。
+         */
+        const val MAX_LOUDNESS_MB = 600
+
         /** 混响档位名称，下标即 PresetReverb 的 preset 值。 */
         val reverbLabels: List<String> = listOf("关", "小房间", "中房间", "大房间", "礼堂", "剧场", "板式")
 

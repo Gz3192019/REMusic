@@ -9,22 +9,35 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
  * 自研音效 DSP：插在 ExoPlayer 解出 PCM 之后、写进 AudioTrack 之前。
  *
- * 为什么自己写而不是全交给 `android.media.audiofx`：
- * - 系统 [android.media.audiofx.Equalizer] 的频段由厂商决定（常见 5 段，有的 3 段），
- *   而且挂在音频 session 上，机型之间表现差得很远；
- * - DSP 能做到系统 effect 做不到的事：立体声宽度（mid/side）、精确 10 段 biquad、
- *   按样本的软限幅 —— 「杜比全景声」这类听感主要靠这三样拼出来。
+ * v-1.0.1 重写，针对「电流声 / 炸麦轰耳」两处实测症状。旧实现的四个问题：
+ *
+ * 1. **软限幅不是限幅器**。旧代码是 `if (|x|>0.85) 指数压向 1.0` 的静态曲线，
+ *    没有包络也没有释放：鼓点那一下的瞬态照样顶到 0dBFS，听感就是「轰」。
+ *    现在换成**峰值限制器**（0.5ms attack、100ms release、stereo link），
+ *    后面再串一级软膝，数学上保证 |y| ≤ 0.98，不可能削波。
+ * 2. **参数突变不清状态**。切风格时 biquad 系数换了但 z1/z2 还是旧值，
+ *    新系数配旧状态会冲出很大的一下 —— 这就是「切个音效炸一下」。
+ *    现在参数一变就清状态 + 3ms 淡入，把跳变抹掉。
+ * 3. **没有 DC 阻断**。低音搁架 +8dB 长时间把直流分量推起来，扬声器偏在一边，
+ *    听感是持续的「嗡嗡/嘶嘶」。现在 EQ 之后串一个 20Hz 一阶高通。
+ * 4. **输出缓冲每次新分配，且下游没取走就丢整块**。丢块 = 音频空洞，就是咔哒声；
+ *    每块 allocateDirect 又给 GC 添压力。现在复用缓冲 + 排队，一块都不丢。
+ *
+ * 另外补了 **pre-gain**（按最大提升量的一半衰减，留出余量让限制器少干活）
+ * 和 **宽度能量补偿**（mid/side 拉宽后除以 sqrt(width)，音量不会跟着变）。
  *
  * 实现约束（音频线程上跑，一帧都不能卡）：
- * - 只处理 16-bit PCM；其它编码（float、24-bit）直接判为不适用，退回系统原样输出；
+ * - 只处理 16-bit PCM；其它编码判为不适用，退回系统原样输出；
  * - 系数只在 [SoundProfile.revision] 变化时重算，逐样本路径里没有除法、没有分配；
- * - 所有状态都在本对象里，[flush]/[reset] 会清干净，切歌不会带上上一首的残余。
+ * - 所有状态都在本对象里，[flush]/[reset] 清干净，切歌不带上一首的残余。
  */
 class DspAudioProcessor : AudioProcessor {
 
@@ -36,19 +49,46 @@ class DspAudioProcessor : AudioProcessor {
 
     /** 当前输入格式是否被支持；不支持时 [isActive] 为 false，整条链会跳过我们。 */
     private var supported = false
-
-    private var outputBuffer: ByteBuffer = AudioProcessor.EMPTY_BUFFER
     private var inputEnded = false
+
+    /** 已处理待下游取走的块。media3 的契约是「先消费、再喂新的」，队列能兜住偶发的滞后。 */
+    private val pending = ArrayDeque<ByteBuffer>()
+
+    /** 回收池：块大小在播放中基本恒定，复用能省掉每块的 direct 分配。 */
+    private val spare = ArrayDeque<ByteBuffer>()
 
     /** 归一化后的 biquad 系数，每段 5 个：[b0, b1, b2, a1, a2]。 */
     private val coef = DoubleArray(sectionCount * 5)
 
     /** 每段每声道的两个延迟单元（DF2T）。 */
-    private var z1 = DoubleArray(sectionCount * 2)
-    private var z2 = DoubleArray(sectionCount * 2)
+    private var z1 = DoubleArray(0)
+    private var z2 = DoubleArray(0)
 
     private var lastRevision = -1
     private val frame = DoubleArray(2)
+
+    // ---------- 增益与保护状态 ----------
+
+    /** 按最大提升量的一半做衰减，给限制器留余量（half-gain compensation）。 */
+    private var preGain = 1.0
+
+    /** 宽度带来的整体增益补偿，1/sqrt(width)，避免拉宽后整体变响。 */
+    private var width = 1.0
+    private var widthComp = 1.0
+
+    /** 限制器当前增益，1.0 = 不压。stereo link：两声道共用一个，声像不会跑。 */
+    private var limGain = 1.0
+    private var limAttack = 0.0
+    private var limRelease = 0.0
+
+    /** DC blocker 状态（每声道一对）。 */
+    private val dcX = DoubleArray(2)
+    private val dcY = DoubleArray(2)
+    private var dcR = 0.0
+
+    /** 参数切换后的淡入帧数，跨块递减。 */
+    private var rampRemain = 0
+    private var rampTotal = 1
 
     override fun configure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         val ok = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT &&
@@ -64,48 +104,57 @@ class DspAudioProcessor : AudioProcessor {
         z2 = DoubleArray(sectionCount * channelCount)
         lastRevision = -1
         supported = true
-        outputBuffer = AudioProcessor.EMPTY_BUFFER
-        rebuildIfNeeded()
+        pending.clear()
+        rampRemain = 0
+        resetProtection()
         return inputAudioFormat
     }
 
+    /**
+     * 恒为 [supported]。
+     *
+     * 刻意**不随开关变化**：`isActive` 一变，media3 会重建整条渲染链，
+     * 重建本身就会「咔」一声，比音效本身明显得多。开关只影响 [queueInput] 里是否处理。
+     */
     override fun isActive(): Boolean = supported
 
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
-        if (remaining == 0) return
-        // 上一块还没被取走就丢掉这一块：AudioProcessor 的契约是 output 必须先被消费
-        if (outputBuffer.hasRemaining()) {
-            inputBuffer.position(inputBuffer.limit())
-            return
+        if (remaining <= 0) return
+
+        // 回收下游已经消费完的块（同一时刻只有一个能被消费，逐个清即可）
+        while (pending.isNotEmpty() && !pending.first().hasRemaining()) {
+            recycle(pending.removeFirst())
         }
-        val out = ByteBuffer.allocateDirect(remaining).order(ByteOrder.nativeOrder())
+
+        val out = obtain(remaining)
         out.put(inputBuffer)
         out.flip()
 
-        // supported 为 false（没经过 configure，或格式不支持）时一律透传：
-        // channelCount 是 0 的话下面按帧处理会除零，这条判断同时也是护栏。
-        if (SoundProfile.enabled && supported && channelCount > 0) {
+        // supported 为 false（没经过 configure / 格式不支持）或用户选了「原声」时透传
+        if (supported && channelCount > 0 && SoundProfile.enabled) {
+            rebuildIfNeeded()
             process(out)
         }
-
-        outputBuffer = out
+        pending.addLast(out)
     }
 
     override fun queueEndOfStream() {
         inputEnded = true
     }
 
-    override fun getOutput(): ByteBuffer = outputBuffer
+    override fun getOutput(): ByteBuffer = pending.firstOrNull() ?: AudioProcessor.EMPTY_BUFFER
 
-    override fun isEnded(): Boolean = inputEnded && outputBuffer === AudioProcessor.EMPTY_BUFFER
+    override fun isEnded(): Boolean = inputEnded && pending.none { it.hasRemaining() }
 
     override fun flush() {
-        outputBuffer = AudioProcessor.EMPTY_BUFFER
+        while (pending.isNotEmpty()) recycle(pending.removeFirst())
         inputEnded = false
         z1.fill(0.0)
         z2.fill(0.0)
         lastRevision = -1
+        rampRemain = 0
+        resetProtection()
     }
 
     override fun reset() {
@@ -113,6 +162,7 @@ class DspAudioProcessor : AudioProcessor {
         supported = false
         sampleRate = 0
         channelCount = 0
+        spare.clear()
     }
 
     override fun getDurationAfterProcessorApplied(durationUs: Long): Long = durationUs
@@ -120,28 +170,32 @@ class DspAudioProcessor : AudioProcessor {
     // ------------------------------------------------------------------ 处理
 
     private fun process(buffer: ByteBuffer) {
-        // 参数换了就在这块开头重算一次，逐样本路径里不再查版本号
-        rebuildIfNeeded()
         val shorts: ShortBuffer = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
         val total = shorts.remaining()
-        if (total < channelCount) return
-        val frames = total / channelCount
         val ch = channelCount
-        val width = SoundProfile.width.toDouble()
-        val useWidth = ch == 2 && abs(width - 1.0) > 0.001
-        val limiter = SoundProfile.limiter
+        if (total < ch) return
+
+        val frames = total / ch
+        val useWidth = ch == 2 && abs(width - 1.0) > 0.005
+        val pg = preGain
+        val wc = widthComp
+        val w = width
 
         for (f in 0 until frames) {
             val base = f * ch
             for (c in 0 until ch) {
                 frame[c] = shorts.get(base + c) / 32768.0
             }
+
+            // 1) 立体声宽度：mid/side 缩放后按 1/sqrt(width) 补偿能量
             if (useWidth) {
                 val mid = (frame[0] + frame[1]) * 0.5
-                val side = (frame[0] - frame[1]) * 0.5 * width
-                frame[0] = mid + side
-                frame[1] = mid - side
+                val side = (frame[0] - frame[1]) * 0.5 * w
+                frame[0] = (mid + side) * wc
+                frame[1] = (mid - side) * wc
             }
+
+            // 2) 串联 biquad + DC 阻断 + pre-gain
             for (c in 0 until ch) {
                 var x = frame[c]
                 for (s in 0 until sectionCount) {
@@ -152,25 +206,89 @@ class DspAudioProcessor : AudioProcessor {
                     z2[st] = coef[k + 2] * x - coef[k + 4] * y
                     x = y
                 }
-                if (limiter) x = softLimit(x)
-                frame[c] = x
+                // 一阶高通：y = x - x[-1] + R*y[-1]，砍掉 20Hz 以下的直流与次声
+                val yh = x - dcX[c] + dcR * dcY[c]
+                dcX[c] = x
+                dcY[c] = yh
+                frame[c] = yh * pg
             }
+
+            // 3) 峰值限制器（stereo link）→ 软膝兜底 → 参数切换淡入
+            var peak = 0.0
             for (c in 0 until ch) {
-                val v = (frame[c] * 32767.0).toInt().coerceIn(-32768, 32767)
-                shorts.put(base + c, v.toShort())
+                val a = abs(frame[c])
+                if (a > peak) peak = a
+            }
+            if (peak > 0.0) {
+                val need = if (peak > CEILING) CEILING / peak else 1.0
+                limGain = if (need < limGain) {
+                    // attack：向目标压过去，0.5ms 时刻到位，避免单样本硬拐
+                    limGain + (need - limGain) * limAttack
+                } else {
+                    // release：缓慢放回 1.0
+                    limGain + (1.0 - limGain) * limRelease
+                }
+            }
+            val ramp = if (rampRemain > 0) {
+                1.0 - rampRemain.toDouble() / rampTotal
+            } else {
+                1.0
+            }
+            if (rampRemain > 0) rampRemain--
+
+            for (c in 0 until ch) {
+                val v = softKnee(frame[c] * limGain) * ramp
+                val s = (v * 32767.0).toInt().coerceIn(-32768, 32767)
+                shorts.put(base + c, s.toShort())
             }
         }
-        // 采样率和声道数在 configure 时定死，这里只把位置摆回 0 供下游读取
-        buffer.position(0)
-        buffer.limit(total * 2)
     }
 
-    /** 软限幅：0.85 以下原样，以上按指数曲线压向 1.0，听感比硬削波干净。 */
-    private fun softLimit(x: Double): Double {
+    /**
+     * 软膝：0.85 以下线性，以上按指数曲线压向 0.98 并**封顶**。
+     *
+     * 上限 0.98 是硬保证 —— 即使限制器在 attack 的 0.5ms 里漏掉一个瞬态，
+     * 这里也不会让样本越过满刻度，所以扬声器上不会有削波产生的方波边缘。
+     */
+    private fun softKnee(x: Double): Double {
         val a = abs(x)
-        if (a <= 0.85) return x
-        val shaped = 0.85 + 0.15 * (1.0 - exp(-(a - 0.85) / 0.15))
-        return if (x < 0) -shaped else shaped
+        if (a <= KNEE) return x
+        val shaped = KNEE + (CEILING - KNEE) * (1.0 - exp(-(a - KNEE) / (CEILING - KNEE)))
+        return if (x < 0.0) -shaped else shaped
+    }
+
+    private fun resetProtection() {
+        limGain = 1.0
+        dcX.fill(0.0)
+        dcY.fill(0.0)
+        if (sampleRate > 0) {
+            val fs = sampleRate.toDouble()
+            limAttack = 1.0 - exp(-1.0 / (ATTACK_SEC * fs))
+            limRelease = 1.0 - exp(-1.0 / (RELEASE_SEC * fs))
+            dcR = 1.0 - 2.0 * PI * DC_HZ / fs
+        }
+    }
+
+    // ------------------------------------------------------------------ 缓冲
+
+    private fun obtain(size: Int): ByteBuffer {
+        while (spare.isNotEmpty()) {
+            val b = spare.removeLast()
+            if (b.capacity() >= size) {
+                b.clear()
+                b.limit(size)
+                return b
+            }
+        }
+        return ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder())
+    }
+
+    private fun recycle(buffer: ByteBuffer) {
+        // 池子不需要太大：正常时序下同时在途的最多一两块
+        if (spare.size < 4) {
+            buffer.clear()
+            spare.addLast(buffer)
+        }
     }
 
     // ------------------------------------------------------------------ 系数
@@ -178,6 +296,7 @@ class DspAudioProcessor : AudioProcessor {
     private fun rebuildIfNeeded() {
         val rev = SoundProfile.revision
         if (rev == lastRevision) return
+        val first = lastRevision < 0
         lastRevision = rev
         val fs = sampleRate.toDouble()
         if (fs <= 0.0) return
@@ -193,6 +312,29 @@ class DspAudioProcessor : AudioProcessor {
         writeLowShelf(s, 120.0, SoundProfile.bassDb.toDouble(), fs)
         s++
         writePeaking(s, 2800.0.coerceAtMost(fs * 0.45), SoundProfile.clarityDb.toDouble(), 1.0, fs)
+
+        width = SoundProfile.width.toDouble().coerceIn(0.5, MAX_WIDTH.toDouble())
+        widthComp = 1.0 / sqrt(max(1.0, width))
+
+        // 留余量：最大提升量的一半拿来衰减。加倍补偿会让「提升感」全没了，
+        // 完全不补又让限制器一直在压、动态被吃光，取一半是听感与安全的折中。
+        val maxBand = (gains.maxOrNull() ?: 0f).toDouble()
+        val maxBoost = max(0.0, max(maxBand, SoundProfile.bassDb.toDouble())) +
+            max(0.0, min(maxBand, SoundProfile.bassDb.toDouble())) * 0.5
+        preGain = Math.pow(10.0, -maxBoost * 0.5 / 20.0)
+
+        // 换风格：清滤波器状态，再淡入 3ms。
+        // 不清的话新系数配旧状态会冲出非常大的第一下 —— 切风格「炸一下」就是这么来的。
+        //
+        // 拖滑块微调不清：那种变化每帧都在发生，清一次就等于打断一次声音，
+        // 拖一下会听到上百次淡入（半响不响）。微调只换系数，状态保持连续才是对的。
+        if (!first && !SoundProfile.tuningOnly) {
+            z1.fill(0.0)
+            z2.fill(0.0)
+            limGain = 1.0
+            rampTotal = (sampleRate * RAMP_SEC).toInt().coerceIn(32, 4096)
+            rampRemain = rampTotal
+        }
     }
 
     private fun writePeaking(section: Int, freq: Double, db: Double, q: Double, fs: Double) {
@@ -204,13 +346,15 @@ class DspAudioProcessor : AudioProcessor {
         val w0 = 2.0 * PI * freq / fs
         val alpha = sin(w0) / (2.0 * q)
         val cosw = cos(w0)
-        val b0 = 1.0 + alpha * a
-        val b1 = -2.0 * cosw
-        val b2 = 1.0 - alpha * a
-        val a0 = 1.0 + alpha / a
-        val a1 = -2.0 * cosw
-        val a2 = 1.0 - alpha / a
-        writeSection(section, b0, b1, b2, a0, a1, a2)
+        writeSection(
+            section,
+            b0 = 1.0 + alpha * a,
+            b1 = -2.0 * cosw,
+            b2 = 1.0 - alpha * a,
+            a0 = 1.0 + alpha / a,
+            a1 = -2.0 * cosw,
+            a2 = 1.0 - alpha / a,
+        )
     }
 
     private fun writeLowShelf(section: Int, freq: Double, db: Double, fs: Double) {
@@ -224,13 +368,15 @@ class DspAudioProcessor : AudioProcessor {
         val sinw = sin(w0)
         val alpha = sinw / 2.0 * sqrt(2.0)
         val beta = 2.0 * sqrt(a) * alpha
-        val b0 = a * ((a + 1.0) - (a - 1.0) * cosw + beta)
-        val b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosw)
-        val b2 = a * ((a + 1.0) - (a - 1.0) * cosw - beta)
-        val a0 = (a + 1.0) + (a - 1.0) * cosw + beta
-        val a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosw)
-        val a2 = (a + 1.0) + (a - 1.0) * cosw - beta
-        writeSection(section, b0, b1, b2, a0, a1, a2)
+        writeSection(
+            section,
+            b0 = a * ((a + 1.0) - (a - 1.0) * cosw + beta),
+            b1 = 2.0 * a * ((a - 1.0) - (a + 1.0) * cosw),
+            b2 = a * ((a + 1.0) - (a - 1.0) * cosw - beta),
+            a0 = (a + 1.0) + (a - 1.0) * cosw + beta,
+            a1 = -2.0 * ((a - 1.0) + (a + 1.0) * cosw),
+            a2 = (a + 1.0) + (a - 1.0) * cosw - beta,
+        )
     }
 
     private fun writeUnity(section: Int) {
@@ -251,7 +397,8 @@ class DspAudioProcessor : AudioProcessor {
         a1: Double,
         a2: Double,
     ) {
-        if (a0 == 0.0) {
+        // a0 为 0 或非有限值（采样率极低时可能出现）就退化成直通，绝不把坏系数写进滤镜
+        if (a0 == 0.0 || !a0.isFinite() || !b0.isFinite() || !a1.isFinite() || !a2.isFinite()) {
             writeUnity(section)
             return
         }
@@ -261,5 +408,26 @@ class DspAudioProcessor : AudioProcessor {
         coef[k + 2] = b2 / a0
         coef[k + 3] = a1 / a0
         coef[k + 4] = a2 / a0
+    }
+
+    companion object {
+        /** 限制器的目标天花板（-1dBFS）。 */
+        private const val CEILING = 0.891
+
+        /** 软膝起点。 */
+        private const val KNEE = 0.85
+
+        /** 限制器时间常数。attack 要快但不能是 0（0 会产生单样本硬拐，反而更脏）。 */
+        private const val ATTACK_SEC = 0.0005
+        private const val RELEASE_SEC = 0.100
+
+        /** DC blocker 转折频率。 */
+        private const val DC_HZ = 20.0
+
+        /** 参数切换时的淡入时长。 */
+        private const val RAMP_SEC = 0.003
+
+        /** 宽度上限：超过 1.45 后反相成分放大得过头，人声会被推塌。 */
+        const val MAX_WIDTH = 1.45f
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -126,6 +128,22 @@ fun AccountsPage(
     var message by remember { mutableStateOf("") }
     // 保存/清除后自增，触发状态文字重算
     var tick by remember { mutableStateOf(0) }
+    val scope = rememberCoroutineScope()
+
+    // ---- 酷狗 VIP 权益自检 ----
+    // 和「cookie 里有没有令牌」不同：这里真的问酷狗服务端账号此刻有没有 VIP 权益。
+    var vipChecking by remember { mutableStateOf(false) }
+    var vipStatus by remember { mutableStateOf<OnlineSearch.KugouVipStatus?>(null) }
+
+    fun checkKugouVip() {
+        if (vipChecking) return
+        vipChecking = true
+        vipStatus = null
+        scope.launch {
+            vipStatus = OnlineSearch.kugouVipStatus()
+            vipChecking = false
+        }
+    }
 
     // ---- 扫码登录 ----
     var qrMode by remember { mutableStateOf(false) }
@@ -173,6 +191,8 @@ fun AccountsPage(
         accountStore.save(source, merged)
         webMode = false
         tick++
+        // 酷狗：凭证刚更新（尤其是会员中心领完券回来），立刻自查一次账号 VIP 权益
+        if (source == Source.KUGOU) checkKugouVip()
         message = buildString {
             append("已保存 ").append(jar.size).append(" 项：")
             append(OnlineSearch.cookieKeys(merged).take(8).joinToString("、"))
@@ -494,6 +514,56 @@ fun AccountsPage(
                     },
                 ) {
                     Text(if (webMode && benefitMode) "会员中心已打开" else "打开酷狗会员中心", fontSize = 13.sp)
+                }
+            }
+
+            // 账号权益自检：真的向酷狗问一次「这账号此刻能不能播 VIP 曲」，
+            // 不靠 cookie 里有没有令牌猜。领完券回来会自动重查（见 grabCookie）。
+            Spacer(Modifier.height(8.dp))
+            if (accountStore.has(Source.KUGOU)) {
+                LaunchedEffect(current, tick) {
+                    if (current == Source.KUGOU) checkKugouVip()
+                }
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Insets.page)
+                        .clip(RoundedCornerShape(Radii.md))
+                        .background(colors.surface)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "账号 VIP 权益检测",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onBackground,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Button(onClick = { checkKugouVip() }, enabled = !vipChecking) {
+                            Text(if (vipChecking) "检测中…" else "重新检测", fontSize = 12.sp)
+                        }
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    val vs = vipStatus
+                    val statusText = when {
+                        vipChecking -> "正在向酷狗查询账号权益…"
+                        vs == null -> "点「重新检测」查询当前账号的 VIP 是否生效"
+                        vs.state == OnlineSearch.KugouVipState.Active -> "已生效 · VIP 曲可以播放"
+                        vs.state == OnlineSearch.KugouVipState.Inactive -> "未生效 · ${vs.detail}"
+                        vs.state == OnlineSearch.KugouVipState.NoToken -> "凭证缺账号令牌（KuGoo），请重新登录酷狗"
+                        vs.state == OnlineSearch.KugouVipState.NoCookie -> "未登录酷狗"
+                        else -> vs.detail
+                    }
+                    Text(
+                        text = statusText,
+                        fontSize = 11.5.sp,
+                        color = if (vs?.state == OnlineSearch.KugouVipState.Active) {
+                            colors.primary
+                        } else {
+                            colors.onBackgroundVariant
+                        },
+                    )
                 }
             }
         }

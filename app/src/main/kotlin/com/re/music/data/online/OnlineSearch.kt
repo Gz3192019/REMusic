@@ -407,6 +407,73 @@ object OnlineSearch {
     }
 
     /**
+     * 酷狗账号 VIP 权益自检结果。
+     *
+     * 和 [KugouAuthState] 的区别：那个只看 cookie 里有没有令牌（本地可读）；
+     * 这个真的向酷狗服务端查询「这个账号此刻能不能播 VIP 曲」——会员时长是服务端状态，
+     * 本地只能靠一次真实取流去问，App 不伪造、不参与发券。
+     */
+    enum class KugouVipState {
+        /** 没登录酷狗。 */
+        NoCookie,
+        /** 存了 cookie 但没有账号令牌（KuGoo）。 */
+        NoToken,
+        /** 权益生效：探针 VIP 曲能取到播放地址。 */
+        Active,
+        /** 账号能识别，但探针曲取不到地址——VIP 不在有效期。 */
+        Inactive,
+        /** 网络 / 接口异常，无法判定（和「没 VIP」要分开，别冤枉账号）。 */
+        Unknown,
+    }
+
+    data class KugouVipStatus(val state: KugouVipState, val detail: String = "")
+
+    /**
+     * 探针曲：周杰伦《稻香》。
+     *
+     * 2026-11-23 实测：匿名访问 getSongInfo 回「需要付费」且 url 为空，是一首确定的 VIP 曲。
+     * 带登录 cookie 调 getdata 若返回 play_url，就说明该账号此刻真有 VIP 权益——
+     * 这是向酷狗服务端如实查询判权，全程不涉及广告回调 / 发券 / 设备指纹。
+     */
+    private val KUGOU_VIP_PROBE = OnlineSong(
+        source = Source.KUGOU,
+        id = "8909e1809908cd8e3bf6cf85d98b93f0",
+        title = "稻香",
+        artist = "周杰伦",
+        album = "",
+        durationMs = 0,
+        extra = "960399",
+    )
+
+    /**
+     * 主动查询当前酷狗账号的 VIP 权益是否生效。
+     *
+     * 复用取流用的 [kugouWebPlayUrl]：同一条 getdata 接口、同一首探针曲，
+     * 能出地址即 [KugouVipState.Active]，回 30020 或「需要付费」即 [KugouVipState.Inactive]。
+     * 必须在 IO 线程调用（内部走 HttpURLConnection）。
+     */
+    suspend fun kugouVipStatus(): KugouVipStatus = withContext(Dispatchers.IO) {
+        val cookie = cookieOf(Source.KUGOU)
+            ?: return@withContext KugouVipStatus(KugouVipState.NoCookie)
+        if (!cookie.contains("KuGoo=")) {
+            return@withContext KugouVipStatus(KugouVipState.NoToken)
+        }
+        val result = runCatching { kugouWebPlayUrl(KUGOU_VIP_PROBE, cookie) }
+        val url = result.getOrNull()
+        if (!url.isNullOrBlank()) {
+            return@withContext KugouVipStatus(KugouVipState.Active, "探针曲可播，账号 VIP 权益生效")
+        }
+        val err = result.exceptionOrNull()?.message.orEmpty()
+        // 30020 / 需要付费 = 服务端明确判「无权益」；HTTP / 超时 / 解析失败 = 查询本身没成功。
+        val noRight = err.contains("30020") || err.contains("需要付费") || err.contains("err_code")
+        if (noRight) {
+            KugouVipStatus(KugouVipState.Inactive, "酷狗服务端未放行 VIP 曲，会员可能未领取或已过期")
+        } else {
+            KugouVipStatus(KugouVipState.Unknown, "查询失败：$err")
+        }
+    }
+
+    /**
      * 咪咕取流（路子来自参考项目 listen1 的 `migu.js`，实测可用）：
      * `MIGUM3.0/strategy/pc/listen/v1.0`，必须带 `channel=0146951` 与 `uid`，否则回 860002。
      *

@@ -20,7 +20,16 @@ import android.provider.Settings
  */
 object AllFilesAccess {
 
-    /** 系统设置里那一页的名字各 ROM 不一样，跳转失败时退回本应用详情页。 */
+    /**
+     * 带 APP 的 action：直接落到本 App 的「所有文件访问」开关页，一步到位。
+     *
+     * 另一条 `MANAGE_ALL_FILES_ACCESS_PERMISSION`（不带 APP）在 MIUI / HyperOS 上
+     * 即使带上 `package:` 的 data 也解析不到 Activity，会退回应用详情页，
+     * 用户得自己在里面翻「所有文件访问权限」——所以这里必须优先用带 APP 的。
+     */
+    private const val ACTION_MANAGE_APP_ALL_FILES = "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION"
+
+    /** 全局列表页兜底：少数 ROM 只认这一条（列出所有申请了该权限的 App）。 */
     private const val ACTION_MANAGE_ALL_FILES = "android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION"
 
     /** Android 11 以下按老的外部存储权限走，不算敏感权限。 */
@@ -32,14 +41,18 @@ object AllFilesAccess {
     }
 
     /**
-     * 拿一个能跳过去的 Intent：优先「所有文件访问」页，ROM 不认就退到应用详情页。
+     * 拿一个能跳过去的 Intent：优先「直达本 App 的开关页」，ROM 不认再逐级兜底。
      * UI 侧用 ActivityResultLauncher 发出去，回来时重新读 [granted]。
      */
     fun intent(context: Context): Intent {
         val appUri = Uri.parse("package:${context.packageName}")
         val candidates = listOf(
+            // ① 直达本 App 的开关页（真机实测 MIUI/HyperOS 认这条，一步到位）
+            Intent(ACTION_MANAGE_APP_ALL_FILES).setData(appUri),
+            // ② 全局列表页（少数 ROM 只认这条，用户要在列表里找到本 App）
             Intent(ACTION_MANAGE_ALL_FILES).setData(appUri),
             Intent(ACTION_MANAGE_ALL_FILES),
+            // ③ 应用详情页（保底：至少能到 App 信息页）
             Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(appUri),
         )
         return candidates.firstOrNull { pm(context).resolveActivity(it, 0) != null } ?: candidates.last()

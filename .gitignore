@@ -13,6 +13,17 @@ app/build/
 *.apk
 *.sha256
 
+# 内部开发文档：本地保留，不推 GitHub
+docs/策划案.md
+docs/回归清单.md
+docs/回归清单-历史.md
+docs/UI规划.md
+docs/优化审查-2026-11-19.md
+docs/会话压缩稿.md
+
+# 本地临时备份（补丁回滚用，不入库）
+.bak-*/
+
 # 本机环境相关
 local.properties
 .idea/
