@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import com.re.music.data.TrackText
 import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Resolve
@@ -284,7 +285,9 @@ fun SearchPage(
                     title = track.title,
                     subtitle = buildString {
                         append(track.artist)
-                        if (track.album.isNotBlank()) append(" · ").append(track.album)
+                        // 专辑名走同一层清洗：文件里写坏的「J Ⅲ MP3 Player」这类不再占一行
+                        val albumText = TrackText.album(track)
+                        if (albumText.isNotBlank()) append(" · ").append(albumText)
                         if (track.durationMs > 0) append(" · ").append(mmss(track.durationMs))
                     },
                     badge = "本地",

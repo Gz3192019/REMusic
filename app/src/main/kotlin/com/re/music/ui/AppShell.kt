@@ -843,6 +843,7 @@ private fun AppShell() {
         onlineSource = m.onlineSource,
         onlineExtra = m.onlineExtra,
         matchedCoverUrl = m.coverUrl,
+        matchedAlbum = m.album,
         metaMatched = true,
     )
 

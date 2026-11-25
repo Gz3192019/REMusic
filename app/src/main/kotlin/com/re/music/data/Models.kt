@@ -27,6 +27,13 @@ data class Track(
      * 与 [coverUrl] 分开：coverUrl 是曲目自带的封面，这里只存"匹配来的"，便于区分与清理。
      */
     val matchedCoverUrl: String = "",
+    /**
+     * 本地曲目联网匹配到的专辑名。
+     *
+     * 用来兜底文件里写坏的 album 标签：很多下载包的 ID3 把专辑名写成了打包工具/播放器
+     * （实测有一批周杰伦的歌 album 全是「J Ⅲ MP3 Player」），原样顶在「正在播放」下面就很难看。
+     */
+    val matchedAlbum: String = "",
     /** 本地曲目是否命中过网络匹配（命中过即使这次没结果也不反复查，避免每次冷启动狂发请求）。 */
     val metaMatched: Boolean = false,
 )

@@ -86,6 +86,7 @@ import com.re.music.data.LyricLine
 import kotlinx.coroutines.flow.filter
 import kotlin.math.abs
 import com.re.music.data.Track
+import com.re.music.data.TrackText
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.PlayerGlyphs
 import com.re.music.ui.shell.rememberAlbumArt
@@ -281,8 +282,10 @@ fun TrackDetailPage(
                         letterSpacing = 1.4.sp,
                     )
                     Spacer(Modifier.height(2.dp))
+                    // 副标题给「歌手 · 专辑」而不是只有一个专辑：文件里的 album 常是打包工具名
+                    // （实测「J Ⅲ MP3 Player」），TrackText 会把这类值挡掉；歌手始终是准的。
                     Text(
-                        text = if (track.album.isBlank()) sourceLabel else track.album,
+                        text = TrackText.artistAlbum(track, fallback = sourceLabel),
                         fontSize = 12.5.sp,
                         color = colors.onBackgroundVariant,
                         maxLines = 1,
@@ -767,7 +770,9 @@ private fun PillTool(
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
-            .background(colors.surface.copy(alpha = 0.85f))
+            // 不用 surface：浅色主题下它是纯白，压在洗色背景上就是三块白板。
+            // 改用「前景色 7%」的淡淡蒙版，深浅色主题下都只是轻轻托一层，不抢封面。
+            .background(colors.onBackground.copy(alpha = 0.07f))
             .clickable { onClick() }
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

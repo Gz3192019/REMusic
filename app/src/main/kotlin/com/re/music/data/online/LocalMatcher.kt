@@ -50,6 +50,8 @@ object LocalMatcher {
         val onlineExtra: String,
         val coverUrl: String,
         val score: Float,
+        /** 匹配到的专辑名：本地 ID3 的 album 不可信时用它顶上。 */
+        val album: String = "",
     )
 
     // ---------- 磁盘缓存：key = 归一化的 歌手|标题 ----------
@@ -114,6 +116,7 @@ object LocalMatcher {
                         onlineExtra = m.optString("onlineExtra"),
                         coverUrl = m.optString("coverUrl"),
                         score = m.optDouble("score", 0.0).toFloat(),
+                        album = m.optString("album"),
                     )
                     val lyricArr = o.optJSONArray("lyric")
                     val lyric = if (lyricArr == null) emptyList() else buildList {
@@ -145,7 +148,8 @@ object LocalMatcher {
                             .put("onlineSource", m.onlineSource)
                             .put("onlineExtra", m.onlineExtra)
                             .put("coverUrl", m.coverUrl)
-                            .put("score", m.score),
+                            .put("score", m.score)
+                            .put("album", m.album),
                     )
                 }
                 if (entry.lyric.isNotEmpty()) {
@@ -203,6 +207,7 @@ object LocalMatcher {
                 onlineExtra = song.extra,
                 coverUrl = song.coverUrl,
                 score = sc,
+                album = song.album,
             )
         }
         // 走到这里说明缓存里没有这条（有的话开头就返回了），
