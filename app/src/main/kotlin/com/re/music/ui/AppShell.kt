@@ -110,6 +110,7 @@ import com.re.music.feature.settings.ScanRulesPage
 import com.re.music.feature.settings.SettingsPage
 import com.re.music.feature.settings.SoundEffectsPage
 import com.re.music.feature.search.SearchPage as SearchScreen
+import com.re.music.feature.search.SearchSession
 import com.re.music.feature.unlock.UnlockPage as UnlockScreen
 import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
@@ -330,6 +331,9 @@ private fun AppShell() {
 
     // A7 push 页：进入时下层缩放变暗、上层从右侧滑入并带圆角裁切
     var pushRoute by remember { mutableStateOf<PushRoute?>(null) }
+    // 搜索页的关键词与结果：必须挂在这么高的层上。搜索页进播放页时会整页退出组合，
+    // 页面内的 remember 会被销毁，返回就只能重搜（这是之前「点完歌回去搜索结果没了」的原因）。
+    val searchSession = remember { SearchSession() }
     var pushVisible by remember { mutableStateOf(false) }
     // 上一级 push 页，返回时逐层回退（播放页 → 音效 → 返回仍在播放页）
     val pushStack = remember { mutableStateListOf<PushRoute>() }
@@ -705,6 +709,20 @@ private fun AppShell() {
     val player = remember(context) { PlaybackController(context) }
     // 幂等赋值：每轮重组写一次和写多次等价，不用再包 SideEffect
     player.reporter = reporter
+
+    // 播放页标题必须跟着「实际在播的那首」走。
+    // 进播放页时路由里带的 track 是「点下去那一刻的那首」，而 next() / 上一首 / 自动续播
+    // 只改 player.current、不碰路由 —— 以前就会出现在播放页里切歌后，标题还是上一首、
+    // 声音已经是下一首（歌词也按旧 id 取，一起错位）。
+    // 只认同一个队列内的切换：刚 playAll 进页时 Media3 的 current 可能还停在上一首，那一首
+    // 不在新队列里，拿它覆盖会把用户点的歌改成上一首。
+    LaunchedEffect(player.current?.id) {
+        val route = pushRoute as? PushRoute.TrackPage ?: return@LaunchedEffect
+        val now = player.current ?: return@LaunchedEffect
+        if (now.id == route.track.id) return@LaunchedEffect
+        if (player.queue.none { it.id == now.id }) return@LaunchedEffect
+        pushRoute = route.copy(track = now)
+    }
 
     // 最近在听：曲目一换就记一条历史，计数触发首页重组
     var recentsTick by remember { mutableStateOf(0) }
@@ -1756,6 +1774,7 @@ private fun AppShell() {
 
                     is PushRoute.Search -> SearchScreen(
                         localTracks = tracks,
+                        session = searchSession,
                         onBack = { closePush() },
                         onPlayLocal = { track ->
                             val index = tracks.indexOfFirst { it.id == track.id }

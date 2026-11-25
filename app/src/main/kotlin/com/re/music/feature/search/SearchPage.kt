@@ -17,15 +17,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,9 +63,34 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 点在线结果会先解析直链再交给播放层 —— 解不出来（QQ 未登录、酷狗需签名）就在页面上直说，
  * 不做"点了没反应"这种假动作。
  */
+/**
+ * 搜索页的会话状态。
+ *
+ * 为什么要提到外面：搜索页是 push 页，点一首歌进播放页时它会整页退出组合
+ * （`openPush` 落位后把底板 `underRoute` 撤掉，见 AppShell），页面里 `remember` 的东西
+ * 随之全部销毁 —— 返回时关键词、结果、滚动位置都没了，只能重搜一遍。
+ * 状态挂在 AppShell 的 remember 上就能跨页存活。
+ */
+@Stable
+class SearchSession {
+    var keyword by mutableStateOf("")
+    var selected by mutableStateOf<Source?>(null)
+    var localOnly by mutableStateOf(false)
+    var online by mutableStateOf<List<OnlineSong>>(emptyList())
+    var local by mutableStateOf<List<Track>>(emptyList())
+    var loading by mutableStateOf(false)
+    var message by mutableStateOf("")
+    var lastQuery by mutableStateOf("")
+    /** 列表滚动位置：返回时停在上次看到的那一行，而不是跳回顶部 */
+    val listState = LazyListState()
+    /** 点歌序号：连续点两首时，先点那首的解析可能后回来，靠它作废旧结果 */
+    var playToken by mutableStateOf(0)
+}
+
 @Composable
 fun SearchPage(
     localTracks: List<Track>,
+    session: SearchSession,
     onBack: () -> Unit,
     onPlayLocal: (Track) -> Unit,
     onPlayOnline: (OnlineSong, String) -> Unit,
@@ -73,25 +99,17 @@ fun SearchPage(
 ) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
-
-    var keyword by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf<Source?>(null) }
-    var localOnly by remember { mutableStateOf(false) }
-    var online by remember { mutableStateOf<List<OnlineSong>>(emptyList()) }
-    var local by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var loading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    var lastQuery by remember { mutableStateOf("") }
+    val s = session
 
     fun runSearch() {
-        val q = keyword.trim()
-        if (q.isBlank() || loading) return
-        lastQuery = q
-        loading = true
-        message = ""
-        online = emptyList()
+        val q = s.keyword.trim()
+        if (q.isBlank() || s.loading) return
+        s.lastQuery = q
+        s.loading = true
+        s.message = ""
+        s.online = emptyList()
 
-        val localHit = if (selected != null) {
+        val localHit = if (s.selected != null) {
             emptyList()
         } else {
             localTracks.filter { t ->
@@ -100,45 +118,60 @@ fun SearchPage(
                     t.album.contains(q, ignoreCase = true)
             }
         }
-        local = localHit
+        s.local = localHit
 
-        if (localOnly) {
-            loading = false
-            if (localHit.isEmpty()) message = "本地没有匹配的曲目"
+        if (s.localOnly) {
+            s.loading = false
+            if (localHit.isEmpty()) s.message = "本地没有匹配的曲目"
             return
         }
 
         // 先取一次快照：协程里读可空 state 会被后续重组改掉，用 !! 有 NPE 风险
-        val target = selected
+        val target = s.selected
         scope.launch {
-            val result = runCatching {
-                if (target == null) {
+            // 不能用 runCatching 包整段：它会连 CancellationException 一起吞掉，
+            // 页面退出时协程被取消也会被当成「搜索失败」，而且 loading 会一直留在 true
+            // （状态现在挂在 session 上，页面销毁不会重置，下次进来就再也搜不动）。
+            try {
+                val list = if (target == null) {
                     OnlineSearch.searchAll(q)
                 } else {
                     OnlineSearch.search(target, q, 20)
                 }
-            }
-            loading = false
-            result.onSuccess {
-                online = it
-                if (it.isEmpty() && localHit.isEmpty()) message = "没有搜到结果"
-            }.onFailure {
-                message = "在线搜索失败：${it.message ?: "网络不可用"}"
+                s.online = list
+                if (list.isEmpty() && localHit.isEmpty()) s.message = "没有搜到结果"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                s.message = "在线搜索失败：${e.message ?: "网络不可用"}"
+            } finally {
+                s.loading = false
             }
         }
     }
 
     fun playOnline(song: OnlineSong) {
         if (!song.source.playable) {
-            message = "${song.source.label} 目前只做搜索：播放接口需要签名/登录，排在 D2 里"
+            s.message = "${song.source.label} 目前只做搜索：播放接口需要签名/登录，排在 D2 里"
             return
         }
+        // 连着点两首时，先点那首的解析可能后一个回来；不挡住就会把后点的替换掉，
+        // 用户看到的是「列表里点的是 B，播出来是 A」
+        s.playToken += 1
+        val token = s.playToken
         scope.launch {
-            message = ""
-            val url = runCatching { Resolve.url(song) }.getOrNull()
+            s.message = ""
+            val url = try {
+                Resolve.url(song)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (token != s.playToken) return@launch
             if (url.isNullOrBlank()) {
                 // Resolve 已经把「本平台 / 洛雪源 / 跨平台同名」三层的失败原因攒起来了
-                message = Resolve.lastReason.ifBlank {
+                s.message = Resolve.lastReason.ifBlank {
                     "${song.source.label}：没有可用的直链（付费或版权限制）"
                 }
             } else {
@@ -179,8 +212,8 @@ fun SearchPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextField(
-                value = keyword,
-                onValueChange = { keyword = it },
+                value = s.keyword,
+                onValueChange = { s.keyword = it },
                 label = "歌名 / 歌手 / 专辑",
                 useLabelAsPlaceholder = true,
                 singleLine = true,
@@ -189,8 +222,8 @@ fun SearchPage(
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(10.dp))
-            Button(onClick = { runSearch() }, enabled = !loading) {
-                Text(if (loading) "搜索中" else "搜索", fontSize = 14.sp)
+            Button(onClick = { runSearch() }, enabled = !s.loading) {
+                Text(if (s.loading) "搜索中" else "搜索", fontSize = 14.sp)
             }
         }
 
@@ -203,38 +236,38 @@ fun SearchPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             item {
-                SourceChip(label = "全部", selected = selected == null && !localOnly) {
-                    selected = null
-                    localOnly = false
+                SourceChip(label = "全部", selected = s.selected == null && !s.localOnly) {
+                    s.selected = null
+                    s.localOnly = false
                 }
             }
             item {
-                SourceChip(label = "本地", selected = localOnly) {
-                    selected = null
-                    localOnly = true
+                SourceChip(label = "本地", selected = s.localOnly) {
+                    s.selected = null
+                    s.localOnly = true
                 }
             }
             items(Source.all, key = { it.name }) { source ->
-                SourceChip(label = source.label, selected = selected == source) {
-                    selected = source
-                    localOnly = false
+                SourceChip(label = source.label, selected = s.selected == source) {
+                    s.selected = source
+                    s.localOnly = false
                 }
             }
         }
 
         Spacer(Modifier.height(8.dp))
 
-        if (message.isNotBlank()) {
+        if (s.message.isNotBlank()) {
             Text(
-                text = message,
+                text = s.message,
                 fontSize = 12.5.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page),
             )
         }
-        if (lastQuery.isNotBlank() && (local.isNotEmpty() || online.isNotEmpty())) {
+        if (s.lastQuery.isNotBlank() && (s.local.isNotEmpty() || s.online.isNotEmpty())) {
             Text(
-                text = "「$lastQuery」本地 ${local.size} 条 · 在线 ${online.size} 条",
+                text = "「$s.lastQuery」本地 ${s.local.size} 条 · 在线 ${s.online.size} 条",
                 fontSize = 12.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),
@@ -242,10 +275,11 @@ fun SearchPage(
         }
 
         LazyColumn(
+            state = s.listState,
             contentPadding = PaddingValues(bottom = 28.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            items(local, key = { "local-${it.id}" }) { track ->
+            items(s.local, key = { "local-${it.id}" }) { track ->
                 ResultRow(
                     title = track.title,
                     subtitle = buildString {
@@ -259,7 +293,7 @@ fun SearchPage(
                     onClick = { onPlayLocal(track) },
                 )
             }
-            items(online, key = { "${it.source.name}-${it.id}" }) { song ->
+            items(s.online, key = { "${it.source.name}-${it.id}" }) { song ->
                 ResultRow(
                     title = song.title,
                     subtitle = buildString {

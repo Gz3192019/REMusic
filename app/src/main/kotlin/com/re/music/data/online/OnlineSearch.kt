@@ -120,16 +120,19 @@ object OnlineSearch {
 
     suspend fun searchAll(keyword: String, limitPerSource: Int = 12): List<OnlineSong> =
         withContext(Dispatchers.IO) {
-            Source.all.flatMap { source ->
+            val merged = Source.all.flatMap { source ->
                 runCatching { search(source, keyword, limitPerSource) }.getOrDefault(emptyList())
             }
+            // 各源自己排过一次，这里再按跨源相关度归并一次：
+            // 否则「全部」会把某个源整块不合规的结果顶在最前面（实测网易云 12 条全是综艺合唱）。
+            rank(merged, keyword)
         }
 
     suspend fun search(source: Source, keyword: String, limit: Int = 15): List<OnlineSong> =
         withContext(Dispatchers.IO) {
             if (keyword.isBlank()) return@withContext emptyList()
             val q = URLEncoder.encode(keyword, "UTF-8")
-            when (source) {
+            val raw = when (source) {
                 Source.NETEASE -> netease(keyword, q, limit)
                 Source.KUGOU -> kugou(q, limit)
                 Source.KUWO -> kuwo(q, limit)
@@ -137,7 +140,39 @@ object OnlineSearch {
                 Source.MIGU -> migu(q, limit)
                 Source.PLUGIN -> fromPlugins(keyword, limit)
             }
+            // 网易云会多取几倍再重排，这里必须截回 limit，否则单源结果会翻好几倍
+            val ranked = rank(raw, keyword).take(limit)
+            // 封面只为最终展示的这几条查：多取的 90 多条不展示，不值得再发一次批量请求
+            if (source == Source.NETEASE) withNeteaseCover(ranked) else ranked
         }
+
+    /**
+     * 按「和查询词的关系」重新排一次，不删任何结果。
+     *
+     * 各平台默认给的是「综合相关度」：搜歌手名时会把综艺 Live、合唱、翻唱、甚至同名词条混在前排
+     * （实测网易云搜「周杰伦」前 12 条全是《中国新歌声》的现场片段，歌手栏里确实有他，
+     * 但用户点开听一秒就知道「这不是周杰伦的歌」）。这里做的是把它们按相关度分层：
+     * 歌手栏就是这个人 → 歌手栏里有这个人 → 标题里有 → 专辑里有 → 都没有的沉到最后。
+     * `sortedByDescending` 是稳定排序，同分层内保持平台原序，用户往下翻仍能看到全部结果。
+     */
+    private fun rank(songs: List<OnlineSong>, keyword: String): List<OnlineSong> {
+        val q = keyword.trim().lowercase()
+        if (q.isEmpty() || songs.size < 2) return songs
+        fun score(s: OnlineSong): Int {
+            val artist = s.artist.lowercase()
+            val title = s.title.lowercase()
+            return when {
+                artist == q -> 100
+                artist.split('/', '&', ',', '、', ' ').any { it.trim() == q } -> 90
+                artist.contains(q) -> 60
+                title == q -> 50
+                title.contains(q) -> 30
+                s.album.lowercase().contains(q) -> 10
+                else -> 0
+            }
+        }
+        return songs.sortedByDescending { score(it) }
+    }
 
     /** 跑所有启用的脚本源，单个脚本炸了只丢它自己。 */
     private suspend fun fromPlugins(keyword: String, limit: Int): List<OnlineSong> =
@@ -677,8 +712,12 @@ object OnlineSearch {
     // ---------- 各源实现 ----------
 
     private fun netease(keyword: String, q: String, limit: Int): List<OnlineSong> {
+        // 多取一批再本地排序：网易云的综合搜索对歌手名会优先给综艺 Live / 合唱，
+        // 用户想听的独唱往往排在 40 条之后（实测搜「周杰伦」limit=12 时前 12 条没有一首独唱，
+        // 放到 96 条才出现《晴天》《青花瓷》等 10 首）。取 limit*8（上限 100）再交给 rank() 重排。
+        val fetch = (limit * 8).coerceIn(limit, 100)
         val raw = httpPost(
-            "https://music.163.com/api/search/get?s=$q&type=1&limit=$limit&offset=0",
+            "https://music.163.com/api/search/get?s=$q&type=1&limit=$fetch&offset=0",
             headers = authHeaders(Source.NETEASE, mapOf("Referer" to "https://music.163.com/")),
         )
         val root = JSONObject(raw)
@@ -708,8 +747,9 @@ object OnlineSearch {
                 )
             }
         }
-        return withNeteaseCover(result)
+        return result
     }
+
 
     /**
      * 搜索接口不给专辑图，得再查一次详情（`ids=[..]` 支持批量，一次请求搞定整页）。
@@ -808,7 +848,9 @@ object OnlineSearch {
                             .put("num_per_page", limit)
                             .put("page_num", 1)
                             .put("query", keyword)
-                            .put("search_type", 0),
+                            // search_type：0 = 综合（会混进歌单/MV/电台等非单曲条目），1 = 只搜单曲。
+                            // 这个搜索框只用来点歌，取 1 让结果干净。
+                            .put("search_type", 1),
                     ),
             )
         }
