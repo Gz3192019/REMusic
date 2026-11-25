@@ -1,5 +1,7 @@
 package com.re.music.feature.account
 
+import android.content.Context
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.view.ViewGroup
@@ -83,12 +85,42 @@ private fun loginUrl(source: Source): String = when (source) {
 }
 
 /**
- * 酷狗的官方会员中心（PC 站，HTTP 200 实测可用）。
+ * 酷狗移动端会员中心（手机 UA 实测 HTTP 200，`<title>会员中心</title>`）。
  *
- * 选它而不是某个具体活动页（`activity.kugou.com/vip/v-xxxxxxxx`）：那些是限时运营活动，
- * 编号一换就 404；会员中心是长期入口，里面的「每日任务 / 领福利 / 看广告换时长」由酷狗自己维护。
+ * 换掉旧的 `https://vip.kugou.com/`：那是 PC 站，在 WebView 里是桌面布局、满屏「充值 / 特权」，
+ * 手指点不准，也没有任何领取入口。`m.kugou.com/vip/v3/vip.html` 是酷狗移动站首页自己挂的
+ * 会员入口（`href="https://m.kugou.com/vip/v3/vip.html?source_id=..."`），支付弹窗是手机版。
+ *
+ * 但要说清：它也不是「领取页」。每日领 1 日 VIP 的券只在酷狗 App 内发（App 广告位回调发券），
+ * 网页端没有对应入口，所以「领」这一步交给 [openKugouApp]，这个网页只用于看权益 / 续费。
  */
-private const val KUGOU_BENEFIT_URL = "https://vip.kugou.com/"
+private const val KUGOU_BENEFIT_URL = "https://m.kugou.com/vip/v3/vip.html"
+
+/** 酷狗音乐客户端包名：正式版 / 概念版 / 极速版，谁装着就拉谁。 */
+private val KUGOU_PACKAGES = listOf(
+    "com.kugou.android",
+    "com.kugou.android.concept",
+    "com.kugou.android.lite",
+)
+
+/**
+ * 唤起酷狗 App，成功拉起返回 true。
+ *
+ * 为什么必须走 App：酷狗的「每天听歌 / 看 1 秒广告领 1 日 VIP」是 App 内活动，
+ * 发券靠 App 自己的广告位服务端回调，网页端（PC 会员中心、移动会员中心）都不提供领取入口。
+ * 之前那个 `vip.kugou.com` 地址之所以「不对」，就是拿充值页当成了领取页。
+ *
+ * 用 `getLaunchIntentForPackage` 而不是猜 `kugou://` scheme：scheme 的 cmd 参数是内部约定，
+ * 猜错就是一次无提示的失败；启动 Intent 只要装了包就一定能起来，落地页让用户自己点两下更可靠。
+ */
+private fun openKugouApp(context: Context): Boolean {
+    KUGOU_PACKAGES.forEach { pkg ->
+        val intent = context.packageManager.getLaunchIntentForPackage(pkg) ?: return@forEach
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        if (runCatching { context.startActivity(intent) }.isSuccess) return true
+    }
+    return false
+}
 
 /**
  * 账号登录（D5）：每个平台三种入口，最终都落到 `AccountStore`
@@ -486,12 +518,12 @@ fun AccountsPage(
         } else if (current == Source.KUGOU) {
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "酷狗的会员权益绑在账号上，领取只能在酷狗自己的页面里完成（看广告、签到、做任务都算）。\n" +
-                    "下面「打开酷狗会员中心」会把这页嵌进来：在这里登录、领完当天的会员，" +
-                    "回来点一次「刷新权益」，时长就跟着 Cookie 进到取流请求里了。\n" +
-                    "为什么不在自己 App 里接广告换 VIP：酷狗只认它自己广告位的服务端回调，" +
-                    "我们接的广告收益归我们、向酷狗要不到券；硬凑就等于伪造一次「已看完广告」，" +
-                    "让广告主为不存在的曝光付钱——这条不做。",
+                text = "每日领 1 日 VIP 只能在酷狗 App 里完成：我的 → 福利与活动 → 听歌领会员" +
+                    "（浏览 1 秒广告即到账）。网页端没有领取入口——PC 会员中心只讲充值与特权，" +
+                    "移动会员中心也是购买页，所以「领」这一步改成直接唤起酷狗 App。\n" +
+                    "领完回本页点「刷新权益」：会员到期时间写在 Cookie（KuGoo）里，重抓一次就带进取流请求。\n" +
+                    "为什么不自己接广告换 VIP：酷狗只认它自己广告位的服务端回调，我们接的广告" +
+                    "向酷狗要不到券；硬凑等于伪造一次「已看完广告」，让广告主为不存在的曝光付钱——这条不做。",
                 fontSize = 11.5.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page),
@@ -501,7 +533,8 @@ fun AccountsPage(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Insets.page),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Button(
                     onClick = {
@@ -513,7 +546,18 @@ fun AccountsPage(
                         webMode = true
                     },
                 ) {
-                    Text(if (webMode && benefitMode) "会员中心已打开" else "打开酷狗会员中心", fontSize = 13.sp)
+                    Text(if (webMode && benefitMode) "网页已打开" else "会员中心网页", fontSize = 13.sp)
+                }
+                Button(
+                    onClick = {
+                        message = if (openKugouApp(context)) {
+                            "已打开酷狗 App：我的 → 福利与活动 → 听歌领会员，领完回来点「刷新权益」"
+                        } else {
+                            "本机没装酷狗 App——每日 VIP 只能在 App 里领，装好后回来再点一次"
+                        }
+                    },
+                ) {
+                    Text("打开酷狗 App 领会员", fontSize = 13.sp)
                 }
             }
 

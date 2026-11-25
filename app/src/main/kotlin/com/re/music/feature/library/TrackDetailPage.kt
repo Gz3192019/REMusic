@@ -205,12 +205,16 @@ fun TrackDetailPage(
 
         Column(Modifier.fillMaxSize()) {
             // 顶栏：收起 / 正在播放·专辑 / 更多 + 音效
-            Row(
+            //
+            // 标题必须落在屏幕中线上。左边 1 个按钮、右边 2 个，放进 Row 里靠 weight 撑开时
+            // 拿到的是「剩余空间」的中点，会比屏幕中线偏左半个按钮（40dp/2=20dp）——
+            // 这就是之前「正在播放」看着不居中的原因。改成 Box 层叠：标题自己铺满整宽
+            // 再左右留出按钮宽度，两个按钮组各自贴边，谁也不参与中间区域的尺寸分配。
+            Box(
                 Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .height(52.dp)
-                    .padding(horizontal = 4.dp)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onDragEnd = {
@@ -261,17 +265,13 @@ fun TrackDetailPage(
                             }
                         }
                     },
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                RoundIconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = MiuixIcons.ExpandMore,
-                        contentDescription = "收起",
-                        modifier = Modifier.size(26.dp),
-                    )
-                }
+                // 标题：铺满整宽后左右各留 96dp（> 两侧按钮总宽 84dp），文字因此始终以屏幕中线为中心
                 Column(
-                    Modifier.weight(1f),
+                    Modifier
+                        .align(Alignment.Center)
+                        .fillMaxWidth()
+                        .padding(horizontal = 96.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(
@@ -287,23 +287,45 @@ fun TrackDetailPage(
                         color = colors.onBackgroundVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
                     )
                 }
+                Row(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    RoundIconButton(onClick = onBack) {
+                        Icon(
+                            imageVector = MiuixIcons.ExpandMore,
+                            contentDescription = "收起",
+                            modifier = Modifier.size(26.dp),
+                        )
+                    }
+                }
+                Row(
+                    Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     RoundIconButton(onClick = onMore) {
-                    Icon(
-                        imageVector = PlayerGlyphs.MoreHoriz,
-                        contentDescription = "更多",
-                        modifier = Modifier.size(22.dp),
-                        tint = colors.onBackground,
-                    )
-                }
-                RoundIconButton(onClick = onOpenEq) {
-                    Icon(
-                        imageVector = PlayerGlyphs.Tune,
-                        contentDescription = "音效",
-                        modifier = Modifier.size(22.dp),
-                        tint = colors.onBackground,
-                    )
+                        Icon(
+                            imageVector = PlayerGlyphs.MoreHoriz,
+                            contentDescription = "更多",
+                            modifier = Modifier.size(22.dp),
+                            tint = colors.onBackground,
+                        )
+                    }
+                    RoundIconButton(onClick = onOpenEq) {
+                        Icon(
+                            imageVector = PlayerGlyphs.Tune,
+                            contentDescription = "音效",
+                            modifier = Modifier.size(22.dp),
+                            tint = colors.onBackground,
+                        )
+                    }
                 }
             }
 

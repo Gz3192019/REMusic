@@ -17,8 +17,8 @@ android {
         minSdk = 24
         targetSdk = 37
         // 1.0.0 正式版：versionCode 仍按 +1 递增，保证能覆盖已装的 0.15.x 测试包
-        versionCode = 155
-        versionName = "v-1.0.6.MIUI"
+        versionCode = 156
+        versionName = "v-1.0.7.MIUI"
     }
 
     buildFeatures {
