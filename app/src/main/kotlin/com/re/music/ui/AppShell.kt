@@ -1063,6 +1063,12 @@ private fun AppShell() {
                                 onOpenDiscover = {
                                     openPush(PushRoute.Discover)
                                 },
+                                onOpenCharts = {
+                                    openPush(PushRoute.Charts)
+                                },
+                                onOpenPlaylists = {
+                                    openPush(PushRoute.Playlists)
+                                },
                                 onOpenFavorites = {
                                     openPush(PushRoute.Favorites)
                                 },
@@ -1120,17 +1126,8 @@ private fun AppShell() {
                                 onOpenPlugins = {
                                     openPush(PushRoute.Plugins)
                                 },
-                                onOpenPlaylists = {
-                                    openPush(PushRoute.Playlists)
-                                },
                                 onOpenDownloads = {
                                     openPush(PushRoute.Downloads)
-                                },
-                                onOpenCharts = {
-                                    openPush(PushRoute.Charts)
-                                },
-                                onOpenDiscover = {
-                                    openPush(PushRoute.Discover)
                                 },
                                 onOpenSources = {
                                     openPush(PushRoute.Sources)

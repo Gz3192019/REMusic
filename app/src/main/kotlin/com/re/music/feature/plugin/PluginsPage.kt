@@ -10,8 +10,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -24,7 +23,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,15 +30,13 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.plugin.PluginMarket
 import com.re.music.data.plugin.ScriptStore
 import com.re.music.ui.design.Insets
-import com.re.music.ui.design.Radii
+import com.re.music.ui.design.SoftButton
+import com.re.music.ui.design.SubPageCard
+import com.re.music.ui.design.SubPageEmpty
+import com.re.music.ui.design.SubPageHeader
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -49,6 +45,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 三种安装方式：粘贴源码、市场索引（可刷新）、单个脚本 URL。
  * 市场的每一条都要过「https → sha256 → 静态扫描」三层校验，摘要摆在按钮边上，
  * 用户看完再点确认 —— 脚本是能联网的可执行代码，不能一按就装。
+ *
+ * v1.0.9 重排：顶栏换成 [SubPageHeader]，三种安装方式从「一排同权重实心按钮」改成
+ * 带选中态的胶囊（当前打开的那个才是实心），面板内容收进 [SubPageCard]，
+ * 一屏里的视觉层级从「全是块」变成「卡片 + 一个主操作」。
  */
 @Composable
 fun PluginsPage(
@@ -77,151 +77,236 @@ fun PluginsPage(
             .fillMaxSize()
             .background(colors.background),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text("脚本插件", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.onBackground)
-                Text(
-                    "QuickJS 沙箱 · 只有 http 桥能上网",
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
+        SubPageHeader(
+            title = "脚本插件",
+            subtitle = "${plugins.size} 个脚本 · QuickJS 沙箱 · 只有 http 桥能上网",
+            onBack = onBack,
+            actions = {
+                SoftButton(
+                    text = "恢复内置",
+                    onClick = {
+                        store.restoreBuiltins()
+                        message = "已恢复 ${ScriptStore.BUILTINS.size} 个内置源"
+                        refresh()
+                    },
+                    small = true,
                 )
-            }
-            Button(onClick = {
-                store.restoreBuiltins()
-                message = "已恢复 ${ScriptStore.BUILTINS.size} 个内置源"
-                refresh()
-            }) {
-                Text("恢复内置", fontSize = 12.5.sp)
-            }
-        }
+            },
+        )
 
+        // 三种安装方式：只有当前展开的那个是实心，其余退成淡主色
         LazyRow(
             contentPadding = PaddingValues(horizontal = Insets.page),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 2.dp, bottom = 4.dp),
         ) {
             item {
-                Button(onClick = { panel = if (panel == Panel.PASTE) Panel.NONE else Panel.PASTE }) {
-                    Text("粘贴源码", fontSize = 12.5.sp)
-                }
+                SoftButton(
+                    text = "粘贴源码",
+                    onClick = { panel = if (panel == Panel.PASTE) Panel.NONE else Panel.PASTE },
+                    filled = panel == Panel.PASTE,
+                    small = true,
+                )
             }
             item {
-                Button(onClick = {
-                    panel = if (panel == Panel.MARKET) Panel.NONE else Panel.MARKET
-                    if (marketUrl.isBlank()) marketUrl = store.marketUrl
-                }) {
-                    Text("市场", fontSize = 12.5.sp)
-                }
+                SoftButton(
+                    text = "市场",
+                    onClick = {
+                        panel = if (panel == Panel.MARKET) Panel.NONE else Panel.MARKET
+                        if (marketUrl.isBlank()) marketUrl = store.marketUrl
+                    },
+                    filled = panel == Panel.MARKET,
+                    small = true,
+                )
             }
             item {
-                Button(onClick = { panel = if (panel == Panel.URL) Panel.NONE else Panel.URL }) {
-                    Text("单个 URL", fontSize = 12.5.sp)
-                }
+                SoftButton(
+                    text = "单个 URL",
+                    onClick = { panel = if (panel == Panel.URL) Panel.NONE else Panel.URL },
+                    filled = panel == Panel.URL,
+                    small = true,
+                )
             }
         }
 
         when (panel) {
             Panel.PASTE -> {
-                Column(Modifier.padding(horizontal = Insets.page, vertical = 8.dp)) {
+                SubPageCard(Modifier.padding(top = 6.dp)) {
+                    Text(
+                        text = "粘贴脚本源码",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onBackground,
+                    )
+                    Spacer(Modifier.height(8.dp))
                     TextField(
                         value = code,
                         onValueChange = { code = it },
-                        label = "粘贴脚本源码（头部需含 // @name）",
+                        label = "源码（头部需含 // @name）",
                         useLabelAsPlaceholder = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(150.dp),
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = { code = ScriptStore.EXAMPLE }) { Text("载入示例", fontSize = 12.5.sp) }
-                        Button(onClick = {
-                            try {
-                                val plugin = store.install(code)
-                                message = "已导入「${plugin.name}」"
-                                panel = Panel.NONE
-                                code = ""
-                                refresh()
-                            } catch (e: Exception) {
-                                message = e.message ?: "导入失败"
-                            }
-                        }) { Text("导入", fontSize = 12.5.sp) }
+                        SoftButton(
+                            text = "载入示例",
+                            onClick = { code = ScriptStore.EXAMPLE },
+                            small = true,
+                        )
+                        SoftButton(
+                            text = "导入",
+                            onClick = {
+                                try {
+                                    val plugin = store.install(code)
+                                    message = "已导入「${plugin.name}」"
+                                    panel = Panel.NONE
+                                    code = ""
+                                    refresh()
+                                } catch (e: Exception) {
+                                    message = e.message ?: "导入失败"
+                                }
+                            },
+                            filled = true,
+                            small = true,
+                        )
                     }
                 }
             }
 
             Panel.MARKET -> {
-                Column(Modifier.padding(horizontal = Insets.page, vertical = 8.dp)) {
+                SubPageCard(Modifier.padding(top = 6.dp)) {
+                    Text(
+                        text = "市场索引",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onBackground,
+                    )
+                    Spacer(Modifier.height(8.dp))
                     TextField(
                         value = marketUrl,
                         onValueChange = { marketUrl = it },
-                        label = "市场索引地址（https://…/index.json）",
+                        label = "https://…/index.json",
                         useLabelAsPlaceholder = true,
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                     )
-                    Spacer(Modifier.height(8.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            store.marketUrl = marketUrl
-                            scope.launch {
-                                message = "正在拉取索引…"
-                                runCatching { PluginMarket.fetchIndex(marketUrl.trim()) }
-                                    .onSuccess {
-                                        entries = it
-                                        message = "索引里 ${it.size} 个脚本"
-                                    }
-                                    .onFailure { message = "拉取失败：${it.message}" }
-                            }
-                        }) { Text("刷新", fontSize = 12.5.sp) }
+                    Spacer(Modifier.height(10.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        SoftButton(
+                            text = "刷新索引",
+                            onClick = {
+                                store.marketUrl = marketUrl
+                                scope.launch {
+                                    message = "正在拉取索引…"
+                                    runCatching { PluginMarket.fetchIndex(marketUrl.trim()) }
+                                        .onSuccess {
+                                            entries = it
+                                            message = "索引里 ${it.size} 个脚本"
+                                        }
+                                        .onFailure { message = "拉取失败：${it.message}" }
+                                }
+                            },
+                            small = true,
+                        )
+                        Spacer(Modifier.width(10.dp))
                         Text(
-                            text = "索引格式：{\"scripts\":[{name,url,sha256,desc}]}",
-                            fontSize = 11.sp,
+                            text = "格式：{\"scripts\":[{name,url,sha256,desc}]}",
+                            fontSize = 10.5.sp,
                             color = colors.onBackgroundVariant,
-                            modifier = Modifier.align(Alignment.CenterVertically),
+                            maxLines = 2,
+                            modifier = Modifier.weight(1f),
                         )
                     }
                 }
-                LazyColumn(Modifier.height(220.dp)) {
-                    items(entries, key = { it.id }) { entry ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = Insets.page, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = entry.name,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.onBackground,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = buildString {
-                                        if (entry.version.isNotBlank()) append("v").append(entry.version).append(" · ")
-                                        append(if (entry.sha256.isBlank()) "索引未给哈希" else "sha256 ${entry.sha256.take(8)}…")
-                                        if (entry.desc.isNotBlank()) append(" · ").append(entry.desc)
+                if (entries.isNotEmpty()) {
+                    LazyColumn(Modifier.height(240.dp)) {
+                        items(entries, key = { it.id }) { entry ->
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = Insets.page, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = entry.name,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = colors.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            if (entry.version.isNotBlank()) {
+                                                append("v").append(entry.version).append(" · ")
+                                            }
+                                            append(
+                                                if (entry.sha256.isBlank()) "索引未给哈希"
+                                                else "sha256 ${entry.sha256.take(8)}…",
+                                            )
+                                            if (entry.desc.isNotBlank()) append(" · ").append(entry.desc)
+                                        },
+                                        fontSize = 11.sp,
+                                        color = colors.onBackgroundVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                SoftButton(
+                                    text = "检查",
+                                    onClick = {
+                                        scope.launch {
+                                            message = "正在校验…"
+                                            runCatching { PluginMarket.downloadVerified(entry) }
+                                                .onSuccess { (scriptCode, scan) ->
+                                                    pending = Pending(entry, scriptCode, scan.summary)
+                                                    message = ""
+                                                }
+                                                .onFailure { message = "校验未通过：${it.message}" }
+                                        }
                                     },
-                                    fontSize = 11.sp,
-                                    color = colors.onBackgroundVariant,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
+                                    small = true,
                                 )
                             }
-                            Button(onClick = {
+                        }
+                    }
+                }
+            }
+
+            Panel.URL -> {
+                SubPageCard(Modifier.padding(top = 6.dp)) {
+                    Text(
+                        text = "单个脚本直链",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onBackground,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextField(
+                        value = singleUrl,
+                        onValueChange = { singleUrl = it },
+                        label = "https://…/x.js（可带 #sha256=…）",
+                        useLabelAsPlaceholder = true,
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        SoftButton(
+                            text = "检查",
+                            onClick = {
+                                val raw = singleUrl.trim()
+                                val hash = raw.substringAfter("#sha256=", "").lowercase()
+                                val url = raw.substringBefore("#sha256=")
+                                val entry = PluginMarket.Entry(
+                                    url.hashCode().toString(), url, "", "", url, hash,
+                                )
                                 scope.launch {
                                     message = "正在校验…"
                                     runCatching { PluginMarket.downloadVerified(entry) }
@@ -231,38 +316,11 @@ fun PluginsPage(
                                         }
                                         .onFailure { message = "校验未通过：${it.message}" }
                                 }
-                            }) { Text("检查", fontSize = 12.sp) }
-                        }
+                            },
+                            filled = true,
+                            small = true,
+                        )
                     }
-                }
-            }
-
-            Panel.URL -> {
-                Column(Modifier.padding(horizontal = Insets.page, vertical = 8.dp)) {
-                    TextField(
-                        value = singleUrl,
-                        onValueChange = { singleUrl = it },
-                        label = "脚本直链（https://…/x.js，可带 #sha256=…）",
-                        useLabelAsPlaceholder = true,
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = {
-                        val raw = singleUrl.trim()
-                        val hash = raw.substringAfter("#sha256=", "").lowercase()
-                        val url = raw.substringBefore("#sha256=")
-                        val entry = PluginMarket.Entry(url.hashCode().toString(), url, "", "", url, hash)
-                        scope.launch {
-                            message = "正在校验…"
-                            runCatching { PluginMarket.downloadVerified(entry) }
-                                .onSuccess { (scriptCode, scan) ->
-                                    pending = Pending(entry, scriptCode, scan.summary)
-                                    message = ""
-                                }
-                                .onFailure { message = "校验未通过：${it.message}" }
-                        }
-                    }) { Text("检查", fontSize = 12.5.sp) }
                 }
             }
 
@@ -270,44 +328,39 @@ fun PluginsPage(
         }
 
         pending?.let { job ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Insets.page)
-                    .padding(vertical = 6.dp)
-                    .clip(RoundedCornerShape(Radii.md))
-                    .background(colors.surface)
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "校验通过：${job.entry.name}",
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onBackground,
+            SubPageCard(Modifier.padding(top = 6.dp)) {
+                Text(
+                    text = "校验通过：${job.entry.name}",
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onBackground,
+                )
+                Text(
+                    text = job.summary,
+                    fontSize = 11.5.sp,
+                    color = colors.onBackgroundVariant,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SoftButton(
+                        text = "安装",
+                        onClick = {
+                            runCatching {
+                                store.install(job.code, "m" + PluginMarket.sha256(job.code).take(10))
+                            }.onSuccess {
+                                message = "已安装「${it.name}」"
+                                pending = null
+                                singleUrl = ""
+                                refresh()
+                            }.onFailure { message = it.message ?: "安装失败" }
+                        },
+                        filled = true,
+                        small = true,
                     )
-                    Text(
-                        text = job.summary,
-                        fontSize = 11.5.sp,
-                        color = colors.onBackgroundVariant,
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                    SoftButton(text = "取消", onClick = { pending = null }, small = true)
                 }
-                Spacer(Modifier.size(8.dp))
-                Button(onClick = {
-                    runCatching {
-                        store.install(job.code, "m" + PluginMarket.sha256(job.code).take(10))
-                    }.onSuccess {
-                        message = "已安装「${it.name}」"
-                        pending = null
-                        singleUrl = ""
-                        refresh()
-                    }.onFailure { message = it.message ?: "安装失败" }
-                }) { Text("安装", fontSize = 12.5.sp) }
-                Spacer(Modifier.size(6.dp))
-                Button(onClick = { pending = null }) { Text("取消", fontSize = 12.5.sp) }
             }
         }
 
@@ -316,34 +369,21 @@ fun PluginsPage(
                 text = message,
                 fontSize = 12.5.sp,
                 color = colors.onBackgroundVariant,
-                modifier = Modifier.padding(horizontal = Insets.page, vertical = 4.dp),
+                modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),
             )
         }
 
         if (plugins.isEmpty()) {
-            Text(
-                text = "还没有脚本。内置源会在首次启动时自动落下；也可以从市场或 URL 装。",
-                fontSize = 13.sp,
-                color = colors.onBackgroundVariant,
-                modifier = Modifier.padding(horizontal = Insets.page, vertical = 16.dp),
-            )
+            SubPageEmpty(text = "还没有脚本。\n内置源会在首次启动时自动落下，也可以从市场或 URL 装。")
             return@Column
         }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 28.dp),
+            contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
         ) {
             items(plugins, key = { it.id }) { plugin ->
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Insets.page)
-                        .padding(vertical = 8.dp)
-                        .clip(RoundedCornerShape(Radii.md))
-                        .background(colors.surface)
-                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                ) {
+                SubPageCard(Modifier.padding(bottom = 8.dp)) {
                     Text(
                         text = plugin.name,
                         fontSize = 15.sp,
@@ -364,18 +404,32 @@ fun PluginsPage(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(onClick = {
-                            store.setEnabled(plugin.id, !plugin.enabled)
-                            message = if (plugin.enabled) "已停用「${plugin.name}」" else "已启用「${plugin.name}」"
-                            refresh()
-                        }) { Text(if (plugin.enabled) "停用" else "启用", fontSize = 12.5.sp) }
-                        Button(onClick = {
-                            store.remove(plugin.id)
-                            message = "已删除「${plugin.name}」"
-                            refresh()
-                        }) { Text("删除", fontSize = 12.5.sp) }
+                        // 只有「启用」是实心的：停用态是用户需要主动点的那一下
+                        SoftButton(
+                            text = if (plugin.enabled) "停用" else "启用",
+                            onClick = {
+                                store.setEnabled(plugin.id, !plugin.enabled)
+                                message = if (plugin.enabled) {
+                                    "已停用「${plugin.name}」"
+                                } else {
+                                    "已启用「${plugin.name}」"
+                                }
+                                refresh()
+                            },
+                            filled = !plugin.enabled,
+                            small = true,
+                        )
+                        SoftButton(
+                            text = "删除",
+                            onClick = {
+                                store.remove(plugin.id)
+                                message = "已删除「${plugin.name}」"
+                                refresh()
+                            },
+                            small = true,
+                        )
                     }
                 }
             }

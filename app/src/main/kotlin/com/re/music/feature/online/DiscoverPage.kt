@@ -42,6 +42,8 @@ import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import com.re.music.ui.design.SoftButton
+import com.re.music.ui.design.SubPageHeader
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
@@ -146,41 +148,20 @@ fun DiscoverPage(
             .fillMaxSize()
             .background(colors.background),
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = {
+        // 顶栏走统一外壳：返回键在详情子页里先「回列表」，再退页面
+        SubPageHeader(
+            title = opened?.name ?: "发现",
+            subtitle = opened?.let { "${it.source.label} · ${it.tracks.size} 首" }
+                ?: "每日推荐 · 推荐歌单 · 歌单导入",
+            onBack = {
                 if (opened != null) {
                     opened = null
                     message = ""
                 } else {
                     onBack()
                 }
-            }) {
-                Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = opened?.name ?: "发现",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = opened?.let { "${it.source.label} · ${it.tracks.size} 首" }
-                        ?: "每日推荐 · 推荐歌单 · 歌单导入",
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
-                )
-            }
-        }
+            },
+        )
 
         val page = opened
         if (page != null) {
@@ -243,9 +224,12 @@ fun DiscoverPage(
                     )
                     Spacer(Modifier.height(8.dp))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        Button(onClick = { openTarget() }, enabled = !opening) {
-                            Text(if (opening) "打开中…" else "打开", fontSize = 13.sp)
-                        }
+                        SoftButton(
+                            text = if (opening) "打开中…" else "打开",
+                            onClick = { openTarget() },
+                            enabled = !opening,
+                            filled = true,
+                        )
                     }
                 }
             }
@@ -271,10 +255,8 @@ fun DiscoverPage(
                             fontSize = 12.5.sp,
                             color = colors.onBackgroundVariant,
                         )
-                        Spacer(Modifier.height(6.dp))
-                        Button(onClick = onOpenAccounts) {
-                            Text("去登录网易云", fontSize = 13.sp)
-                        }
+                        Spacer(Modifier.height(8.dp))
+                        SoftButton(text = "去登录网易云", onClick = onOpenAccounts, small = true)
                     }
                 } else {
                     LazyRow(

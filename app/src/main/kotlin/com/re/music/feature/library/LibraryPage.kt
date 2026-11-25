@@ -59,6 +59,7 @@ import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.icon.extended.NotesFill
 import top.yukonga.miuix.kmp.icon.extended.Playlist
 import top.yukonga.miuix.kmp.icon.extended.Search
+import top.yukonga.miuix.kmp.icon.extended.TopDownloads
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -86,6 +87,9 @@ fun LibraryPage(
     /** 入口卡副标题用；0 表示还没有，文案改成提示去登录/导入。 */
     myPlaylistCount: Int = 0,
     onOpenDiscover: () -> Unit = {},
+    /** 排行榜 / 网络歌单：从设置页挪到首页（设置里放这些入口不合直觉，v1.0.9）。 */
+    onOpenCharts: () -> Unit = {},
+    onOpenPlaylists: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
     onOpenPlaylist: (Source, String) -> Unit = { _, _ -> },
     onPlayTracks: (List<Track>, Int) -> Unit = { _, _ -> },
@@ -255,6 +259,22 @@ fun LibraryPage(
                         icon = MiuixIcons.NotesFill,
                         modifier = Modifier.weight(1f),
                         onClick = onOpenMyPlaylists,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    EntryCard(
+                        title = "排行榜",
+                        subtitle = "网易云公开榜单",
+                        icon = MiuixIcons.TopDownloads,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenCharts,
+                    )
+                    EntryCard(
+                        title = "网络歌单",
+                        subtitle = "各平台歌单与推荐",
+                        icon = MiuixIcons.Playlist,
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenPlaylists,
                     )
                 }
                 Spacer(Modifier.height(16.dp))
