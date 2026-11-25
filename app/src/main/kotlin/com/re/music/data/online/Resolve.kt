@@ -91,7 +91,7 @@ object Resolve {
             if (runCatching { lxAvailable() }.getOrDefault(false).not()) {
                 reasons += "洛雪源：没有启用（可去 设置 → 源管理 安装）"
             }
-            reasons += "其他平台也没有找到能播的版本"
+            reasons += "其他平台没找到同一歌手的可播版本（同名翻唱会被跳过）"
         }
 
         Outcome(null, reasons.distinct().joinToString("；"))
@@ -248,6 +248,17 @@ object Resolve {
             for (hit in hits) {
                 val match = if (loose) sameTitle(hit.title, title) else exactTitle(hit.title, title)
                 if (!match) continue
+                // 标题一样不代表是同一首歌：搜「晴天」能捞出一堆翻唱和现场版，平台不会替你筛。
+                // 这是「点的是这首、播出来是另一首」的主因——只比标题时，跨源兜底很容易
+                // 拿到一个同名翻唱就拿去播了。原曲歌手已知时必须对得上，对不上宁可判失败。
+                if (!artistsOverlap(hit.artist, song.artist)) continue
+                // 第二道：时长差太多说明不是同一个录音。同名翻唱经常差几十秒，
+                // 而同一首歌跨平台的差异一般在几秒内，20 秒的余量足够宽松。
+                if (song.durationMs > 0 && hit.durationMs > 0 &&
+                    kotlin.math.abs(song.durationMs - hit.durationMs) > 20_000
+                ) {
+                    continue
+                }
                 if (!seen.add(hit.source.name + "#" + hit.id)) continue
                 out += hit
                 if (out.size >= limit) return out
@@ -255,6 +266,35 @@ object Resolve {
         }
         return out
     }
+
+    /**
+     * 演唱者是否对得上：两边都拆成作者列表，任意一位相同就算同一批人。
+     *
+     * 为什么必须查这一步：跨源兜底拿的是「搜同名曲」的结果，翻唱、改编、他人翻录都会
+     * 以完全相同的标题出现。只校验标题就会出现「点周杰伦的《晴天》，播出来是别人的翻唱」。
+     * 原曲歌手本身是「未知歌手」时无从比对，退回只看标题（否则这类歌一首也解析不出来）。
+     */
+    private fun artistsOverlap(candidate: String, target: String): Boolean {
+        val want = splitArtists(target)
+        if (want.isEmpty()) return true
+        val got = splitArtists(candidate)
+        if (got.isEmpty()) return false
+        return got.any { g -> want.any { w -> sameArtist(g, w) } }
+    }
+
+    private fun sameArtist(a: String, b: String): Boolean {
+        if (a == b) return true
+        // 只有两个字以上的名字才做包含判断：「周杰伦」vs「周杰伦 / 费玉清」是同一批人，
+        // 而单字/缩写互相包含会把不相干的歌手认成同一个
+        if (minOf(a.length, b.length) < 2) return false
+        return a.contains(b) || b.contains(a)
+    }
+
+    private fun splitArtists(raw: String): List<String> =
+        raw.split('/', '&', ',', '，', '、', ';', '；', '·')
+            .map { it.trim().lowercase() }
+            .filter { it.isNotEmpty() && !it.contains("未知") && !it.contains("unknown") }
+            .distinct()
 
     /** 归一化后完全一致——用来区分「原版」和「网友改编 / Live / 重制」。 */
     private fun exactTitle(a: String, b: String): Boolean {
