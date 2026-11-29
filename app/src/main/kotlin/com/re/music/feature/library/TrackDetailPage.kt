@@ -73,7 +73,6 @@ import com.re.music.ui.design.glassPress
 import com.re.music.ui.playback.DynamicFlowBackground
 import com.re.music.ui.playback.rememberDynamicFlowBackgroundState
 import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
@@ -1162,17 +1161,17 @@ private fun LyricsPanel(
                         else -> 0.38f
                     }
                     val textAlpha by animateFloatAsState(targetAlpha, tween(240), label = "lyricAlpha")
-                    // 离焦点越远越糊，但只给 3 行以外、封顶 3dp（lab9 的 6dp 整屏都发虚，
-                    // 用户反馈太糊；这里把「看得清」放在第一位）。
-                    val blurDp by animateFloatAsState(
-                        targetValue = when {
-                            browsing -> 0f
-                            dist <= 1 -> 0f
-                            else -> ((dist - 1) * 1.2f).coerceAtMost(3f)
-                        },
-                        animationSpec = tween(300),
-                        label = "lyricBlur",
-                    )
+                    // lab15：整段距离模糊全删。用户两轮都说「糊、丑」，且 blurEffect 是 RenderEffect，
+                    // 和这套机器上的着色器崩是同一类风险；层次改由字号 + 透明度承担。
+                    // 本句演唱进度（0→1）：译文行只跟着它整体提亮，绝不参与逐字扫动。
+                    val lineProgress = when {
+                        isPlayingLine -> {
+                            val span = line.spanMs.coerceAtLeast(1L)
+                            ((smoothPosition - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
+                        }
+                        line.timeMs < smoothPosition -> 1f
+                        else -> 0f
+                    }
                     val barHeight by animateDpAsState(
                         when {
                             isPlayingLine -> 30.dp
@@ -1220,8 +1219,7 @@ private fun LyricsPanel(
                         )
                         Column(
                             Modifier
-                                .padding(horizontal = 10.dp, vertical = 2.dp)
-                                .blur(blurDp.dp),
+                                .padding(horizontal = 10.dp, vertical = 2.dp),
                         ) {
                             LyricTextWipe(
                                 text = line.text,
@@ -1238,13 +1236,20 @@ private fun LyricsPanel(
                             )
                             // 双语：同时间戳的第二条文本挂在下面一行。
                             // 字号固定 16sp / 行高 22sp（照 Melox LYRIC_TRANSLATION_*），不随当前行缩放。
+                            // lab15：译文只做「整句」透明度联动（本句唱到几成就亮几分），
+                            // 不再跟着原文逐字扫——否则看起来是上下两排一起走。
                             line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
+                                val transAlpha = when {
+                                    isPlayingLine -> 0.52f + 0.33f * lineProgress
+                                    lineProgress >= 1f -> 0.85f
+                                    else -> 0.48f
+                                }
                                 Text(
                                     text = translation,
                                     fontSize = 16.sp,
                                     lineHeight = 22.sp,
                                     fontWeight = FontWeight.Normal,
-                                    color = colors.onBackgroundVariant.copy(alpha = 0.85f * textAlpha),
+                                    color = colors.onBackgroundVariant.copy(alpha = transAlpha * textAlpha),
                                     modifier = Modifier.padding(top = 2.dp),
                                 )
                             }
@@ -1540,6 +1545,7 @@ private fun FlippingArtwork(
         }
     }
 }
+
 
 
 
