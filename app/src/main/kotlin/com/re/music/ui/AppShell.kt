@@ -158,6 +158,9 @@ private val pageSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 420f)
 /** push 页进场弹簧：参考系统的侧滑手感，略带回弹但不拖沓。 */
 private val pushSpring = spring<Float>(dampingRatio = 0.9f, stiffness = 380f)
 
+/** 播放页 sheet 的位移缓动：起手快、落地稳，避免和弹簧叠加后过冲（lab18）。 */
+private val sheetEase = androidx.compose.animation.core.FastOutSlowInEasing
+
 // ---------------------------------------------------------------- 预返回动画参数
 // 算法照抄 StegoTank（SetGo）的 AospSuiteTransition / CrossActivityPredictive:
 // 卡片跟着手势缩放 + 沿手势方向推开，松手后滑行到站、尾部才淡出。
@@ -1240,6 +1243,15 @@ private fun AppShell() {
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
+                            // lab18：播放页（sheet）升起时，迷你播放器跟着往下沉一点、淡一半，
+                            // 让「从胶囊长成全屏」这层关系看得出来，而不是两张皮各走各的
+                            .graphicsLayer {
+                                if (pushRoute is PushRoute.TrackPage) {
+                                    val p = pushProgress.value.coerceIn(0f, 1f)
+                                    translationY = 24.dp.toPx() * p
+                                    alpha = 1f - 0.5f * p
+                                }
+                            }
                             .padding(horizontal = 12.dp),
                     ) {
                         // 滑动切歌时的目标预览：从队列里取当前曲目前后各一首
@@ -1394,11 +1406,24 @@ private fun AppShell() {
                                         // ---- 静止 / 程序化进出 ----
                                         else -> {
                                             val p = pushProgress.value * entryProgress.value
-                                            translationX = w * (1f - p)
-                                            scaleX = 1f
-                                            scaleY = 1f
-                                            translationY = 0f
-                                            alpha = 1f
+                                            if (route is PushRoute.TrackPage) {
+                                                // lab18：播放页不再从右侧横推，改成 Melox 那种「从底部升起」的
+                                                // sheet：位移走竖向、轻微放大（0.94→1），圆角保持 Radii.lg，
+                                                // 收起来时正好压回迷你播放器的位置。
+                                                val e = sheetEase.transform(p)
+                                                translationX = 0f
+                                                translationY = h * (1f - e) * 1.02f
+                                                val s = 0.94f + 0.06f * e
+                                                scaleX = s
+                                                scaleY = s
+                                                alpha = 1f
+                                            } else {
+                                                translationX = w * (1f - p)
+                                                scaleX = 1f
+                                                scaleY = 1f
+                                                translationY = 0f
+                                                alpha = 1f
+                                            }
                                         }
                                     }
                                 }
