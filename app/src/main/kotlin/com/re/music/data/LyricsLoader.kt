@@ -5,22 +5,42 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** 一行歌词。 */
-data class LyricLine(val timeMs: Long, val text: String)
+/** 逐字时间：`<mm:ss.xx>` 增强 LRC 才有的粒度，没有就留空走整行插值。 */
+data class LyricWord(val text: String, val startMs: Long, val endMs: Long)
 
 /**
- * 同名 .lrc 歌词解析。
+ * 一行歌词（lab8 起带翻译与行尾时间）。
  *
- * 只认最常见的两种行：`[mm:ss]词` 和 `[mm:ss.mmm]`，多时间标签按同一句拆开。
- * 没有 .lrc 就返回空列表，播放页据此隐藏歌词区，不编造内容。
+ * `translation` 来自同时间戳的第二条文本——双语 LRC 最常见的写法就是
+ * `[00:12.00]原文` 紧跟一条 `[00:12.00]译文`，以前被去重逻辑整段吞掉。
+ * `endMs` 是下一行的起始时间，用来给「逐字点亮」算插值；`words` 有值时按词推进。
+ */
+data class LyricLine(
+    val timeMs: Long,
+    val text: String,
+    val translation: String? = null,
+    val endMs: Long = timeMs,
+    val words: List<LyricWord> = emptyList(),
+) {
+    /** 这一行的演唱时长，最少按 800ms 算，免得短句瞬间全亮。 */
+    val spanMs: Long get() = (endMs - timeMs).takeIf { it > 0 } ?: 800L
+}
+
+/**
+ * 歌词解析（lab8 重写）。
+ *
+ * 相比旧版只认 `[mm:ss.mmm]词`，现在多认这些：
+ * - `[ti:]` `[ar:]` `[al:]` `[by:]` `[offset:±N]` 等元信息标签（旧版会把带时间的行漏出来）；
+ * - 同一时间戳的第二条文本当翻译，不再按重复行丢掉；
+ * - 增强 LRC 的逐字标签 `<mm:ss.xx>`，解成 [LyricWord]；
+ * - 一行多个时间标签、一行里塞多句（`\n`）都拆开。
  */
 object LyricsLoader {
 
-    /**
-     * LRC 时间标签。提成常量只编译一次——每次切歌都会走 [parseText]，
-     * 原来写在函数体里等于每首歌都重新编译一次正则。
-     */
-    private val TIME_TAG = Regex("""\[(\d{1,2}):(\d{1,2})(?:\.(\d{1,3}))?]""")
+    private val TIME_TAG = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
+    private val WORD_TAG = Regex("""<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>""")
+    private val OFFSET_TAG = Regex("""\[offset:\s*([+-]?\d+)]""", RegexOption.IGNORE_CASE)
+    private val META_TAG = Regex("""^\[[a-zA-Z]+:.*]$""")
 
     suspend fun load(context: Context, path: String): List<LyricLine> {
         if (path.isBlank()) return emptyList()
@@ -35,25 +55,96 @@ object LyricsLoader {
 
     /** 在线歌词（接口直接给 LRC 文本）也走这一套解析。 */
     fun parseText(raw: String): List<LyricLine> {
-        val lines = mutableListOf<LyricLine>()
-        raw.lineSequence().forEach { line ->
+        val offsetMs = OFFSET_TAG.find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
+
+        data class Entry(val ms: Long, val text: String, val words: List<Pair<Long, String>>)
+
+        val entries = mutableListOf<Entry>()
+        raw.lineSequence().forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isEmpty() || META_TAG.matches(line)) return@forEach
             val tags = TIME_TAG.findAll(line).toList()
             if (tags.isEmpty()) return@forEach
-            val text = line.substring(tags.last().range.last + 1).trim()
-            if (text.isEmpty()) return@forEach
+            val body = line.substring(tags.last().range.last + 1).trim()
+            // 一行多句：`\n` 是歌词里真实的换行转义，按时间分摊不了就整段保留成一句
+            val texts = if (body.contains("\\n")) body.split("\\n") else listOf(body)
+
             tags.forEach { tag ->
-                val min = tag.groupValues[1].toLong()
-                val sec = tag.groupValues[2].toLong()
-                val frac = tag.groupValues[3]
-                val millis = when (frac.length) {
-                    0 -> 0L
-                    1 -> frac.toLong() * 100
-                    2 -> frac.toLong() * 10
-                    else -> frac.take(3).toLong()
+                val ms = tagTimeMs(tag.groupValues) + offsetMs
+                texts.forEach { text ->
+                    val wordMatches = WORD_TAG.findAll(text).toList()
+                    val clean = if (wordMatches.isEmpty()) {
+                        text
+                    } else {
+                        // 逐字标签在文本里是内联的，去掉标签后剩下的才是可见文字
+                        WORD_TAG.replace(text, "")
+                    }.trim()
+                    entries += Entry(
+                        ms = ms,
+                        text = clean,
+                        words = wordMatches.map { m ->
+                            tagTimeMs(m.groupValues) + offsetMs to ""
+                        },
+                    )
                 }
-                lines += LyricLine(min * 60_000 + sec * 1000 + millis, text)
             }
         }
-        return lines.sortedBy { it.timeMs }
+
+        if (entries.isEmpty()) return emptyList()
+        entries.sortBy { it.ms }
+
+        // 行尾时间取自「下一个不同的时间点」，最后一个给 4 秒兜底。
+        // 用去重后的时间轴，否则双语那两条同时间戳的译文会把上一行的 endMs 压成 0。
+        val distinctTimes = entries.map { it.ms }.distinct().sorted()
+        val lines = mutableListOf<LyricLine>()
+        entries.forEachIndexed { index, entry ->
+            if (entry.text.isEmpty()) return@forEachIndexed
+            val nextTime = distinctTimes.firstOrNull { it > entry.ms }
+            val prev = lines.lastOrNull()
+            // 同时间戳的第二条文本 = 译文，挂到上一行，不再新增行
+            if (prev != null && prev.timeMs == entry.ms && prev.text != entry.text) {
+                lines[lines.lastIndex] = prev.copy(translation = entry.text)
+                return@forEachIndexed
+            }
+            lines += LyricLine(
+                timeMs = entry.ms,
+                text = entry.text,
+                endMs = nextTime ?: (entry.ms + 4_000L),
+                words = splitWords(entry.text, entry.words, nextTime ?: (entry.ms + 4_000L)),
+            )
+        }
+        // punctuation-only 行（"♪"、"…"）只当时长边界，不显示
+        return lines.filter { it.text.count { c -> c.isLetterOrDigit() } > 0 }
+    }
+
+    /** 逐字标签只给了每段的起点，按「下一段起点」补齐区间。 */
+    private fun splitWords(
+        text: String,
+        starts: List<Pair<Long, String>>,
+        lineEnd: Long,
+    ): List<LyricWord> {
+        if (starts.size < 2 || text.isEmpty()) return emptyList()
+        // 标签数通常比字数少（按词/句块打点），按标签顺序把文字均分给每一段
+        val segments = starts.size
+        val charsPer = text.length.toFloat() / segments
+        return starts.mapIndexed { index, (start, _) ->
+            val from = (charsPer * index).toInt().coerceIn(0, text.length)
+            val to = (charsPer * (index + 1)).toInt().coerceIn(from, text.length)
+            val end = starts.getOrNull(index + 1)?.first ?: lineEnd
+            LyricWord(text.substring(from, to), start, end)
+        }.filter { it.text.isNotEmpty() }
+    }
+
+    private fun tagTimeMs(groups: List<String>): Long {
+        val min = groups.getOrNull(1)?.toLongOrNull() ?: 0L
+        val sec = groups.getOrNull(2)?.toLongOrNull() ?: 0L
+        val frac = groups.getOrNull(3).orEmpty()
+        val millis = when (frac.length) {
+            0 -> 0L
+            1 -> frac.toLong() * 100
+            2 -> frac.toLong() * 10
+            else -> frac.take(3).toLong()
+        }
+        return min * 60_000 + sec * 1000 + millis
     }
 }

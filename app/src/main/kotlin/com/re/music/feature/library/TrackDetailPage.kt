@@ -59,6 +59,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -74,6 +75,8 @@ import com.re.music.ui.playback.rememberDynamicFlowBackgroundState
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -89,6 +92,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.TextUnit
 import com.re.music.data.LyricLine
 import kotlinx.coroutines.flow.filter
 import kotlin.math.abs
@@ -511,6 +515,7 @@ fun TrackDetailPage(
                     1 -> LyricsPanel(
                         lyrics = lyrics,
                         positionMs = positionMs,
+                        isPlaying = isPlaying,
                         onSeek = onSeek,
                         modifier = Modifier
                             .fillMaxSize()
@@ -966,10 +971,25 @@ private fun ScrubBar(
 private fun LyricsPanel(
     lyrics: List<LyricLine>,
     positionMs: Long,
+    isPlaying: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    // 进度回填只有 ~500ms 一次（PlaybackController.syncProgress），逐字点亮要帧级时钟：
+    // 以最近的 positionMs 为锚、播放中用帧时间补齐，暂停就停在锚点，不虚推。
+    var smoothPosition by remember { mutableLongStateOf(positionMs) }
+    LaunchedEffect(positionMs, isPlaying) {
+        smoothPosition = positionMs
+        if (!isPlaying) return@LaunchedEffect
+        val anchorMs = positionMs
+        var anchorAt = 0L
+        while (true) {
+            val now = withFrameNanos { it }
+            if (anchorAt == 0L) anchorAt = now
+            smoothPosition = anchorMs + (now - anchorAt) / 1_000_000L
+        }
+    }
     val currentIndex = if (lyrics.isEmpty()) {
         0
     } else {
@@ -1187,15 +1207,31 @@ private fun LyricsPanel(
                                     },
                                 ),
                         )
-                        Text(
-                            text = line.text,
-                            fontSize = fontSp.sp,
-                            fontWeight = if (active || isPlayingLine) FontWeight.SemiBold else FontWeight.Normal,
-                            // 正在唱的那句始终是主色，浏览时也能一眼看到唱到哪了
-                            color = if (isPlayingLine) colors.primary else colors.onBackground.copy(alpha = textAlpha),
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp),
-                            textAlign = TextAlign.Start,
-                        )
+                        Column(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) {
+                            LyricTextWipe(
+                                text = line.text,
+                                fontSize = fontSp.sp,
+                                fontWeight = if (active || isPlayingLine) FontWeight.SemiBold else FontWeight.Normal,
+                                baseColor = if (isPlayingLine) {
+                                    colors.primary.copy(alpha = 0.38f)
+                                } else {
+                                    colors.onBackground.copy(alpha = textAlpha)
+                                },
+                                fillColor = colors.primary,
+                                // 正在唱的那句：按行内时间（有逐字标签就按词）从左往右点亮
+                                fill = if (isPlayingLine) lyricFill(line, smoothPosition) else 0f,
+                            )
+                            // 双语：同时间戳的第二条文本挂在下面一行，字号随当前行缩放
+                            line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
+                                Text(
+                                    text = translation,
+                                    fontSize = (fontSp * 0.62f).sp,
+                                    fontWeight = FontWeight.Normal,
+                                    color = colors.onBackgroundVariant.copy(alpha = 0.9f * textAlpha),
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -1339,6 +1375,58 @@ private fun trackDuration(ms: Long): String {
     val min = totalSec / 60
     val sec = totalSec % 60
     return "$min:${sec.toString().padStart(2, '0')}"
+}
+
+/**
+ * 逐字点亮的歌词文本：底层是暗色整句，上层同一句用主色、按 [fill] 比例裁掉右侧还没唱到的部分。
+ * 两层同字同字号重叠绘制，不靠估宽，所以换行、标点、中英混排都对得上。
+ */
+@Composable
+private fun LyricTextWipe(
+    text: String,
+    fontSize: TextUnit,
+    fontWeight: FontWeight,
+    baseColor: Color,
+    fillColor: Color,
+    fill: Float,
+) {
+    val progress = fill.coerceIn(0f, 1f)
+    Box {
+        Text(text = text, fontSize = fontSize, fontWeight = fontWeight, color = baseColor)
+        if (progress > 0f) {
+            Text(
+                text = text,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                color = fillColor,
+                modifier = Modifier.drawWithContent {
+                    clipRect(right = size.width * progress) { this@drawWithContent.drawContent() }
+                },
+            )
+        }
+    }
+}
+
+/** 当前行的点亮进度：有逐字时间就按词累加字符数，没有就按整行时长线性插值。 */
+private fun lyricFill(line: LyricLine, positionMs: Long): Float {
+    if (line.text.isBlank()) return 0f
+    val words = line.words
+    if (words.isEmpty()) {
+        return ((positionMs - line.timeMs).toFloat() / line.spanMs).coerceIn(0f, 1f)
+    }
+    val total = line.text.length.toFloat().coerceAtLeast(1f)
+    var filled = 0f
+    words.forEach { word ->
+        val chars = word.text.length.toFloat()
+        filled += when {
+            positionMs >= word.endMs -> chars
+            positionMs <= word.startMs -> 0f
+            else -> chars * (
+                (positionMs - word.startMs).toFloat() / (word.endMs - word.startMs).coerceAtLeast(1L)
+                )
+        }
+    }
+    return (filled / total).coerceIn(0f, 1f)
 }
 
 
