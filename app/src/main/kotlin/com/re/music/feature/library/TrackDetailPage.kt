@@ -89,7 +89,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -99,6 +102,7 @@ import com.re.music.data.LyricLine
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filter
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import com.re.music.data.Track
 import com.re.music.data.TrackText
@@ -1400,8 +1404,16 @@ private fun trackDuration(ms: Long): String {
 }
 
 /**
- * 逐字点亮的歌词文本：底层是暗色整句，上层同一句用主色、按 [fill] 比例裁掉右侧还没唱到的部分。
- * 两层同字同字号重叠绘制，不靠估宽，所以换行、标点、中英混排都对得上。
+ * 逐字点亮的歌词文本（lab16 重做）。
+ *
+ * 旧实现是「两层同字重叠 + `clipRect(right = 宽度 × 进度)`」，那个做法有两个硬伤：
+ *  1. 只按横向裁，句子一旦折行（长句、双语占宽），上下两行是同一个横向进度一起亮——
+ *     看起来就是「两行一起走」，不是一个字一个字扫。
+ *  2. 裁切基于整个 `Text` 的宽度，标点、英文窄字符会跳着亮，节奏不均匀。
+ *
+ * 现在改成按**字符数**上色：`AnnotatedString` 前缀 N 个字用主色、其余用暗色，
+ * N = 字符数 × 进度。折行、中英混排、标点全部按阅读顺序逐个点亮，天然没有横向裁切问题，
+ * 也省掉一层离屏裁切。
  */
 @Composable
 private fun LyricTextWipe(
@@ -1413,20 +1425,22 @@ private fun LyricTextWipe(
     fill: Float,
 ) {
     val progress = fill.coerceIn(0f, 1f)
-    Box {
-        Text(text = text, fontSize = fontSize, fontWeight = fontWeight, color = baseColor)
-        if (progress > 0f) {
-            Text(
-                text = text,
-                fontSize = fontSize,
-                fontWeight = fontWeight,
-                color = fillColor,
-                modifier = Modifier.drawWithContent {
-                    clipRect(right = size.width * progress) { this@drawWithContent.drawContent() }
-                },
-            )
+    val litCount = (text.length * progress).roundToInt().coerceIn(0, text.length)
+    val styled = remember(text, litCount, baseColor, fillColor) {
+        buildAnnotatedString {
+            if (litCount > 0) {
+                withStyle(SpanStyle(color = fillColor)) {
+                    append(text.substring(0, litCount))
+                }
+            }
+            if (litCount < text.length) {
+                withStyle(SpanStyle(color = baseColor)) {
+                    append(text.substring(litCount))
+                }
+            }
         }
     }
+    Text(text = styled, fontSize = fontSize, fontWeight = fontWeight)
 }
 
 /** 当前行的点亮进度：有逐字时间就按词累加字符数，没有就按整行时长线性插值。 */private fun lyricFill(line: LyricLine, positionMs: Long): Float {
@@ -1545,6 +1559,7 @@ private fun FlippingArtwork(
         }
     }
 }
+
 
 
 
