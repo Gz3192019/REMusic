@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.meloxGlass
 import com.re.music.ui.isInDarkTheme
 import androidx.compose.foundation.border
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -452,30 +453,7 @@ private fun SectionCard(section: Section, backdrop: Backdrop? = null) {
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Insets.page)
-                .clip(shape)
-                .then(
-                    if (backdrop != null) {
-                        Modifier.textureBlur(
-                            backdrop = backdrop,
-                            shape = shape,
-                            blurRadius = 24f,
-                            colors = BlurColors(
-                                blendColors = listOf(
-                                    BlendColorEntry(
-                                        color = colors.surface.copy(
-                                            alpha = if (dark) 0.16f else 0.26f,
-                                        ),
-                                    ),
-                                ),
-                                brightness = if (dark) -0.02f else 0.05f,
-                            ),
-                        )
-                    } else {
-                        Modifier.background(
-                            colors.surface.copy(alpha = if (dark) 0.72f else 0.86f),
-                        )
-                    },
-                )
+                .meloxGlass(backdrop = backdrop, cornerRadius = 24.dp)
                 .border(
                     width = 1.dp,
                     color = colors.onBackground.copy(alpha = if (dark) 0.10f else 0.06f),

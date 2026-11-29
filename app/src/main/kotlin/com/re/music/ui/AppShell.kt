@@ -546,6 +546,9 @@ private fun AppShell() {
     // 而且崩在重绘/启动阶段，连崩溃兜底都写不出栈。
     // 退回实色兜底不影响可读性，只是少了毛玻璃——稳定性优先。
     val backdrop: LayerBackdrop? = if (wallpaperOn) null else backdropRaw
+    // 玻璃材质统一入口（lab12）：算完就写进 holder，全站卡片/工具栏默认从这里取，
+    // 不用逐页加参数；壁纸模式下这里就是 null，所有玻璃表面自动退实色。
+    com.re.music.ui.design.GlassBackdropHolder.current = backdrop
 
     // 宽屏分支（≥600dp 用 NavigationRail 替掉底栏，对齐参考里的 isWideScreen）
     val isWide = LocalConfiguration.current.screenWidthDp >= 600

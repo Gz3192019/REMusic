@@ -298,15 +298,19 @@ fun MeloxTile(
 @Composable
 fun MeloxCard(
     modifier: Modifier = Modifier,
+    /** 玻璃材质用的采样层；默认取全站共享的那块，为 null 时退成半透明 surface。 */
+    backdrop: top.yukonga.miuix.kmp.blur.Backdrop? = GlassBackdropHolder.current,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     Column(
         modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.lg))
-            .background(colors.surface)
-            .border(BorderStroke(1.dp, colors.onBackground.copy(alpha = 0.06f)), RoundedCornerShape(Radii.lg))
+            .meloxGlass(backdrop = backdrop, cornerRadius = Radii.lg)
+            .border(
+                BorderStroke(1.dp, colors.onBackground.copy(alpha = 0.06f)),
+                RoundedCornerShape(Radii.lg),
+            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         content = content,
     )
