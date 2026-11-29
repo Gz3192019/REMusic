@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,6 +116,7 @@ fun SoftButton(
     small: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
+    val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val bg = when {
         !enabled -> colors.primary.copy(alpha = 0.10f)
         filled -> colors.primary
@@ -130,7 +132,13 @@ fun SoftButton(
             .height(if (small) 32.dp else 40.dp)
             .clip(RoundedCornerShape(if (small) 16.dp else 20.dp))
             .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            )
+            .glassPress(interaction, enabled = enabled)
             .padding(horizontal = if (small) 14.dp else 18.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -151,16 +159,7 @@ fun SubPageCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    Column(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = Insets.page)
-            .clip(RoundedCornerShape(Radii.md))
-            .background(colors.surface)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        content = content,
-    )
+    MeloxCard(modifier = modifier.padding(horizontal = Insets.page), content = content)
 }
 
 /** 区块标题：14.5sp 半粗 + 可选右侧动作文字。 */
@@ -225,3 +224,5 @@ fun SubPageEmpty(
         }
     }
 }
+
+

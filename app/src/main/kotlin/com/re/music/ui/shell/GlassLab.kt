@@ -38,6 +38,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.ThemePrefs
 import com.re.music.ui.design.Insets
+import androidx.compose.runtime.mutableStateOf
+import com.re.music.ui.design.ExpandableSection
+import com.re.music.ui.design.MeloxCard
+import com.re.music.ui.design.PopupSurface
+import com.re.music.ui.design.SegmentedTabs
 import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.SubPageCard
 import com.re.music.ui.design.SubPageHeader
@@ -89,6 +94,9 @@ fun GlassLabPage(
     var mode by remember { mutableIntStateOf(0) }
     // 0 = OS4 官方 glassPanel，1 = 水透镜
     var recipe by remember { mutableIntStateOf(1) }
+    // 组件层样张：选项卡 / 展开 / 弹窗
+    var demoSection by remember { mutableIntStateOf(0) }
+    var demoPopup by remember { mutableStateOf(false) }
 
     var refractHeight by remember { mutableFloatStateOf(18f) }
     var refractAmount by remember { mutableFloatStateOf(22f) }
@@ -279,6 +287,71 @@ fun GlassLabPage(
                         }
                     }
 
+                    item("components") {
+                        Column(
+                            Modifier.padding(horizontal = Insets.page),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            // 选项卡 / 展开 / 弹窗：这一组就是「组件层」的现场样张，
+                            // 数值与动效来自 GlassMotion（对 Melox 的 navIndicator / barExpand / popupEnter）。
+                            SegmentedTabs(
+                                items = listOf("选项卡", "展开", "弹窗"),
+                                selectedIndex = demoSection,
+                                onSelect = { demoSection = it },
+                            )
+                            MeloxCard {
+                                when (demoSection) {
+                                    0 -> {
+                                        Text(
+                                            text = "选项卡",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onBackground,
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = "胶囊前缘 0.7/0.4s、后缘 0.75/0.5s：横移时先伸后收，不是整块平移。",
+                                            fontSize = 12.sp,
+                                            lineHeight = 19.sp,
+                                            color = colors.onBackgroundVariant,
+                                        )
+                                    }
+                                    1 -> {
+                                        ExpandableSection(
+                                            title = "展开区",
+                                            subtitle = "barExpand 1/0.3s · barCollapse 1/0.15s",
+                                            initiallyExpanded = true,
+                                        ) {
+                                            Text(
+                                                text = "展开慢、收起快，箭头 180° 旋转。标题行整行可点，不是只有箭头能点。",
+                                                fontSize = 12.sp,
+                                                lineHeight = 19.sp,
+                                                color = colors.onBackgroundVariant,
+                                            )
+                                        }
+                                    }
+                                    else -> {
+                                        Text(
+                                            text = "弹窗",
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = colors.onBackground,
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = "0.9 → 1.0 缩放进来（0.8/0.28s）+ 80ms 淡入；退出 0.95/0.2s + 150ms 淡出。",
+                                            fontSize = 12.sp,
+                                            lineHeight = 19.sp,
+                                            color = colors.onBackgroundVariant,
+                                        )
+                                        Spacer(Modifier.height(10.dp))
+                                        SoftButton(text = "打开弹窗", onClick = { demoPopup = true }, small = true)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     item("note") {
                         Text(
                             text = "这一页不进正式包。确认三件事再谈换主线顶栏 / 底栏：" +
@@ -316,6 +389,25 @@ fun GlassLabPage(
                 NavLabel("播放", false)
                 NavLabel("设置", false)
             }
+        }
+
+        // 弹窗样张：组件层里的 PopupSurface，挂在根 Box 上整页遮罩
+        PopupSurface(visible = demoPopup, onDismiss = { demoPopup = false }) {
+            Text(
+                text = "这是一个弹窗",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onBackground,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "点遮罩关闭。面板是 0.9 → 1.0 的缩放，不是从 0 弹出来。",
+                fontSize = 12.sp,
+                lineHeight = 19.sp,
+                color = colors.onBackgroundVariant,
+            )
+            Spacer(Modifier.height(14.dp))
+            SoftButton(text = "知道了", onClick = { demoPopup = false }, filled = true, small = true)
         }
     }
 }
@@ -475,5 +567,6 @@ private fun MovingColors(modifier: Modifier = Modifier) {
         )
     }
 }
+
 
 
