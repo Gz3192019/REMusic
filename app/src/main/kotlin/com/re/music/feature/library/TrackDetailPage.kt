@@ -94,6 +94,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
 import com.re.music.data.LyricLine
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.filter
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -1052,17 +1053,23 @@ private fun LyricsPanel(
         // 手写 tween：Animatable 的 block 不是 suspend 的，调不了 scrollBy
         suspend fun slide(delta: Float) {
             if (abs(delta) < 1.5f) return
-            val ms = (200 + abs(delta) * 0.8f).toInt().coerceIn(200, 520)
+            // 跟随弹簧（lab9）：照 Melox 的 lyricCenteringSpringStiffness——
+            // 刚度 80 × (1000ms / 相邻两句间隔)²，上限 1200，阻尼 1（不过冲）。
+            // 唱得越快句间越密，弹簧越硬，滚动就始终贴着下一句的时间。
+            val gapMs = latestLyrics.getOrNull(currentIndex + 1)?.timeMs
+                ?.let { it - latestLyrics[currentIndex].timeMs }
+            val stiffness = lyricCenteringSpringStiffness(gapMs)
             var applied = 0f
-            var start = 0L
-            while (true) {
-                val now = withFrameNanos { it }
-                if (start == 0L) start = now
-                val t = ((now - start) / (ms * 1_000_000f)).coerceIn(0f, 1f)
-                val target = delta * FastOutSlowInEasing.transform(t)
-                listState.scrollBy(target - applied)
-                applied = target
-                if (t >= 1f) break
+            coroutineScope {
+                val anim = Animatable(0f)
+                launch {
+                    anim.animateTo(delta, spring(dampingRatio = 1f, stiffness = stiffness))
+                }
+                snapshotFlow { anim.value }.collect { value ->
+                    val step = value - applied
+                    applied = value
+                    if (step != 0f) listState.scrollBy(step)
+                }
             }
         }
 
@@ -1162,6 +1169,13 @@ private fun LyricsPanel(
                         else -> 0.38f
                     }
                     val textAlpha by animateFloatAsState(targetAlpha, tween(240), label = "lyricAlpha")
+                    // 离焦点越远越糊（Melox：距离 × 3，上限压到 6dp 免得整屏一片糊）。
+                    // 用户手动翻歌词时关掉，否则看不清自己翻到哪。
+                    val blurDp by animateFloatAsState(
+                        targetValue = if (!browsing && !active) (dist.coerceAtMost(3) * 2f) else 0f,
+                        animationSpec = tween(300),
+                        label = "lyricBlur",
+                    )
                     val barHeight by animateDpAsState(
                         when {
                             isPlayingLine -> 30.dp
@@ -1207,7 +1221,11 @@ private fun LyricsPanel(
                                     },
                                 ),
                         )
-                        Column(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) {
+                        Column(
+                            Modifier
+                                .padding(horizontal = 10.dp, vertical = 2.dp)
+                                .blur(blurDp.dp),
+                        ) {
                             LyricTextWipe(
                                 text = line.text,
                                 fontSize = fontSp.sp,
@@ -1221,13 +1239,15 @@ private fun LyricsPanel(
                                 // 正在唱的那句：按行内时间（有逐字标签就按词）从左往右点亮
                                 fill = if (isPlayingLine) lyricFill(line, smoothPosition) else 0f,
                             )
-                            // 双语：同时间戳的第二条文本挂在下面一行，字号随当前行缩放
+                            // 双语：同时间戳的第二条文本挂在下面一行。
+                            // 字号固定 16sp / 行高 22sp（照 Melox LYRIC_TRANSLATION_*），不随当前行缩放。
                             line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
                                 Text(
                                     text = translation,
-                                    fontSize = (fontSp * 0.62f).sp,
+                                    fontSize = 16.sp,
+                                    lineHeight = 22.sp,
                                     fontWeight = FontWeight.Normal,
-                                    color = colors.onBackgroundVariant.copy(alpha = 0.9f * textAlpha),
+                                    color = colors.onBackgroundVariant.copy(alpha = 0.85f * textAlpha),
                                     modifier = Modifier.padding(top = 2.dp),
                                 )
                             }
@@ -1236,6 +1256,31 @@ private fun LyricsPanel(
                 }
             }
         }
+
+        // 上下边缘淡出（lab9）：100dp 渐变遮罩，照 Melox 的 LYRIC_EDGE_FADE_DP。
+        // 没有 pointerInput，不挡点击，只把滚出视口的行「吃掉」。
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(100.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(colors.background.copy(alpha = 0.9f), Color.Transparent),
+                    ),
+                ),
+        )
+        Box(
+            Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .height(100.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, colors.background.copy(alpha = 0.9f)),
+                    ),
+                ),
+        )
 
         // 浏览歌词时给一个回位入口，不然滑远了就不知道现在唱到哪
         if (browsing) {
@@ -1407,8 +1452,7 @@ private fun LyricTextWipe(
     }
 }
 
-/** 当前行的点亮进度：有逐字时间就按词累加字符数，没有就按整行时长线性插值。 */
-private fun lyricFill(line: LyricLine, positionMs: Long): Float {
+/** 当前行的点亮进度：有逐字时间就按词累加字符数，没有就按整行时长线性插值。 */private fun lyricFill(line: LyricLine, positionMs: Long): Float {
     if (line.text.isBlank()) return 0f
     val words = line.words
     if (words.isEmpty()) {
@@ -1428,6 +1472,22 @@ private fun lyricFill(line: LyricLine, positionMs: Long): Float {
     }
     return (filled / total).coerceIn(0f, 1f)
 }
+
+/**
+ * 歌词跟随弹簧的刚度，照 Melox `lyricCenteringSpringStiffness`：
+ * 基准 80，按「1000ms / 相邻两句间隔」的平方放大（唱得越快越硬），封顶 1200。
+ * 间隔取不到（最后一句 / 时间乱序）就退回基准，保证永远是一根阻尼 1 的弹簧。
+ */
+private fun lyricCenteringSpringStiffness(gapMs: Long?): Float {
+    val gap = gapMs?.takeIf { it > 0L } ?: return LYRIC_CENTERING_BASE_STIFFNESS
+    val ratio = (LYRIC_CENTERING_REFERENCE_INTERVAL_MS / gap.toFloat()).coerceAtLeast(1f)
+    return (LYRIC_CENTERING_BASE_STIFFNESS * ratio * ratio)
+        .coerceAtMost(LYRIC_CENTERING_MAX_STIFFNESS)
+}
+
+private const val LYRIC_CENTERING_BASE_STIFFNESS = 80f
+private const val LYRIC_CENTERING_REFERENCE_INTERVAL_MS = 1_000f
+private const val LYRIC_CENTERING_MAX_STIFFNESS = 1_200f
 
 
 
