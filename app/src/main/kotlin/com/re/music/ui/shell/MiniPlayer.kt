@@ -145,6 +145,7 @@ fun MiniPlayer(
     var capsuleWidth by remember { mutableFloatStateOf(1f) }
     var dragRaw by remember { mutableFloatStateOf(0f) }
     var armedDirection by remember { mutableIntStateOf(0) }
+    var gestureActive by remember { mutableStateOf(false) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
 
     fun settleToZero() {
@@ -173,16 +174,28 @@ fun MiniPlayer(
                     onDragStart = {
                         settleJob?.cancel()
                         armedDirection = 0
+                        gestureActive = true
                     },
                     onDragEnd = {
+                        gestureActive = false
                         val travelled = dragRaw
                         when {
-                            travelled <= -swipeThresholdPx -> onNext()
-                            travelled >= swipeThresholdPx -> onPrevious()
+                            travelled <= -swipeThresholdPx -> {
+                                // 已经切歌：位移直接归零，不再回弹——回弹会让方向提示反着闪一下
+                                dragRaw = 0f
+                                onNext()
+                            }
+                            travelled >= swipeThresholdPx -> {
+                                dragRaw = 0f
+                                onPrevious()
+                            }
+                            else -> settleToZero()
                         }
+                    },
+                    onDragCancel = {
+                        gestureActive = false
                         settleToZero()
                     },
-                    onDragCancel = { settleToZero() },
                     onHorizontalDrag = { change, amount ->
                         change.consume()
                         dragRaw += amount
@@ -360,8 +373,8 @@ fun MiniPlayer(
             )
         }
 
-        // 滑动中的方向提示：越过 2% 才出现，透明度跟手位移一起涨
-        if (abs(swipeFraction) > 0.02f) {
+        // 滑动中的方向提示：只在手指还按着时出现，避免松手回弹时反方向闪一下
+        if (gestureActive && abs(swipeFraction) > 0.02f) {
             Box(
                 Modifier
                     .align(Alignment.Center)

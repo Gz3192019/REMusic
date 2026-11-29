@@ -21,7 +21,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -85,6 +88,7 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.LyricLine
 import kotlinx.coroutines.flow.filter
 import kotlin.math.abs
+import kotlin.math.roundToLong
 import com.re.music.data.Track
 import com.re.music.data.TrackText
 import com.re.music.ui.design.Insets
@@ -95,6 +99,8 @@ import com.re.music.ui.isInDarkTheme
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
@@ -186,6 +192,7 @@ fun TrackDetailPage(
         // 取色洗底（全版本）：Melox 的播放页背景是「封面色提饱和 → 往背景色渐隐」。
         // 本项目此前低版本（无 RenderEffect）只能看到纯 background，没有跟封面有关的色；
         // 这里补一层取色渐变，Android 12 以下也有主题色可看，12+ 再叠模糊封面增强。
+        // 顶部权重刻意压低（0.16 / 0.10）：顶栏文字压在背景上，取色一浓就糊。
         val dark = isInDarkTheme()
         val wash = rememberArtworkColor(art)?.boostSaturation(2.0f)
         if (wash != null) {
@@ -194,8 +201,8 @@ fun TrackDetailPage(
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            0.0f to wash.copy(alpha = if (dark) 0.55f else 0.42f),
-                            0.38f to wash.copy(alpha = if (dark) 0.26f else 0.20f),
+                            0.0f to wash.copy(alpha = if (dark) 0.16f else 0.10f),
+                            0.42f to wash.copy(alpha = if (dark) 0.34f else 0.26f),
                             1.0f to colors.background,
                         ),
                     ),
@@ -211,7 +218,7 @@ fun TrackDetailPage(
                 modifier = Modifier
                     .fillMaxSize()
                     .blur(80.dp),
-                alpha = 0.42f,
+                alpha = 0.3f,
             )
         }
         Box(
@@ -222,6 +229,22 @@ fun TrackDetailPage(
                         0.0f to Color.Transparent,
                         0.42f to colors.background.copy(alpha = 0.6f),
                         0.9f to colors.background,
+                    ),
+                ),
+        )
+
+        // 顶栏护底：背景取色 + 模糊封面在顶部会压低文字对比度，
+        // 这里压一层与页面底色同色的渐隐（亮色主题就是白色纱），只盖到顶栏下方一点。
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(140.dp)
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to colors.background.copy(alpha = 0.55f),
+                        0.55f to colors.background.copy(alpha = 0.22f),
+                        1.0f to Color.Transparent,
                     ),
                 ),
         )
@@ -812,7 +835,15 @@ private fun PillTool(
     }
 }
 
-/** 8dp 粗胶囊进度条 + 18dp 圆头，点按能跳、拖动松手才 seek。 */
+/**
+ * 进度条：照 Melox 的 `PlayerProgress` 观感（Miuix 线性指示器 + 按下加粗）。
+ *
+ * 之前是 8dp 轨道 + 18dp 圆头，视觉上像老式滑块。Melox 的做法是：
+ * - 静止 **6dp**，按下拉到 **12dp** 并左右各撑出 4dp（`spring(0.85/550)`），松手弹回；
+ * - 没有圆头滑块，整条就是指示器本体；
+ * - 前景取主色 @60%，轨道取前景 @30%（同一色系的淡色，不是灰）；
+ * - 触摸目标 24dp，按下即跳转，拖动跟手，松手才真的 seek。
+ */
 @Composable
 private fun ScrubBar(
     positionMs: Long,
@@ -821,64 +852,87 @@ private fun ScrubBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    var dragging by remember { mutableStateOf<Float?>(null) }
-    val base = if (durationMs > 0) (positionMs.toFloat() / durationMs) else 0f
-    val fraction = (dragging ?: base).coerceIn(0f, 1f)
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    var seekingMs by remember { mutableFloatStateOf(positionMs.toFloat()) }
+    var seeking by remember { mutableStateOf(false) }
+    val displayed = if (seeking) {
+        seekingMs.coerceIn(0f, safeDuration.toFloat())
+    } else {
+        positionMs.coerceIn(0L, safeDuration).toFloat()
+    }
+    val fraction = (displayed / safeDuration.toFloat()).coerceIn(0f, 1f)
+
+    val barHeight by animateDpAsState(
+        targetValue = if (seeking) 12.dp else 6.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 550f),
+        label = "scrubHeight",
+    )
+    val barExpansion by animateDpAsState(
+        targetValue = if (seeking) 8.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 550f),
+        label = "scrubExpansion",
+    )
+    val indicator = colors.primary.copy(alpha = 0.6f)
 
     Column(modifier) {
         BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
-                .height(22.dp),
-            contentAlignment = Alignment.CenterStart,
+                .height(24.dp),
         ) {
             val trackWidth = maxWidth
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(RoundedCornerShape(4.dp))
-                    .background(colors.onBackgroundVariant.copy(alpha = 0.22f))
-                    .pointerInput(durationMs) {
-                        detectTapGestures { offset ->
-                            if (durationMs > 0) {
-                                onSeek(((offset.x / size.width) * durationMs).toLong())
+                    .height(24.dp)
+                    .pointerInput(safeDuration) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            fun positionAt(x: Float): Long {
+                                val f = if (size.width == 0) 0f else (x / size.width).coerceIn(0f, 1f)
+                                seekingMs = f * safeDuration.toFloat()
+                                return seekingMs.roundToLong()
+                            }
+                            positionAt(down.position.x)
+                            seeking = true
+                            down.consume()
+                            var completed = false
+                            try {
+                                completed = drag(down.id) { change ->
+                                    positionAt(change.position.x)
+                                    change.consume()
+                                }
+                                if (completed) onSeek(seekingMs.roundToLong())
+                            } finally {
+                                seeking = false
                             }
                         }
-                    }
-                    .pointerInput(durationMs) {
-                        detectDragGestures(
-                            onDragEnd = {
-                                dragging?.let { if (durationMs > 0) onSeek((it * durationMs).toLong()) }
-                                dragging = null
-                            },
-                            onDragCancel = { dragging = null },
-                        ) { change, _ ->
-                            dragging = (change.position.x / size.width).coerceIn(0f, 1f)
-                        }
                     },
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth(fraction)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(4.dp))
-                        .background(colors.primary),
+                LinearProgressIndicator(
+                    progress = { fraction },
+                    colors = ProgressIndicatorDefaults.progressIndicatorColors(
+                        foregroundColor = indicator,
+                        backgroundColor = indicator.copy(alpha = 0.3f),
+                    ),
+                    height = barHeight,
+                    modifier = Modifier.width(trackWidth + barExpansion),
                 )
             }
-            Box(
-                Modifier
-                    .offset(x = trackWidth * fraction - 9.dp)
-                    .size(18.dp)
-                    .clip(CircleShape)
-                    .background(colors.background)
-                    .border(1.dp, colors.onBackgroundVariant.copy(alpha = 0.35f), CircleShape),
-            )
         }
         Spacer(Modifier.height(8.dp))
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(trackDuration((fraction * durationMs).toLong()), fontSize = 11.5.sp, color = colors.onBackgroundVariant)
-            Text(trackDuration(durationMs), fontSize = 11.5.sp, color = colors.onBackgroundVariant)
+            Text(
+                text = trackDuration(displayed.toLong()),
+                fontSize = 11.5.sp,
+                color = colors.onBackgroundVariant,
+            )
+            Text(
+                text = trackDuration(durationMs),
+                fontSize = 11.5.sp,
+                color = colors.onBackgroundVariant,
+            )
         }
     }
 }
