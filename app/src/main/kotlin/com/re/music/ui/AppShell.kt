@@ -24,6 +24,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,6 +50,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,6 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import com.re.music.data.LyricLine
@@ -160,6 +163,9 @@ private val pushSpring = spring<Float>(dampingRatio = 0.9f, stiffness = 380f)
 
 /** 播放页 sheet 的位移缓动：起手快、落地稳，避免和弹簧叠加后过冲（lab18）。 */
 private val sheetEase = androidx.compose.animation.core.FastOutSlowInEasing
+
+/** sheet 收口的弹簧：临界阻尼、响应 0.2s（照 Melox 的 folmeSpring(1f, 0.2f)）。 */
+private val sheetSpring = spring<Float>(dampingRatio = 1f, stiffness = 700f)
 
 // ---------------------------------------------------------------- 预返回动画参数
 // 算法照抄 StegoTank（SetGo）的 AospSuiteTransition / CrossActivityPredictive:
@@ -374,9 +380,20 @@ private fun AppShell() {
         }
     }
     // 退一层：有上一级就把它放到底层，当前页滑出的同时它就露出来，一次滑到位
+    // 播放页 sheet 的独立进度（lab19）：0 = 停在底部（等同迷你播放器位置），1 = 全屏。
+    // 跟手时拖多少就多少，松手再由 sheetSpring 收口；其它 push 页完全不看这个值。
+    val sheetProgress = remember { Animatable(1f) }
+    var sheetDragging by remember { mutableStateOf(false) }
+    // 跟手期间的实时进度：直接写状态，不走 Animatable（每帧一次 snapTo 会排队、拖起来黏手）
+    var sheetFollow by remember { mutableFloatStateOf(0f) }
     val closePush: () -> Unit = {
         if (pushStack.isNotEmpty()) {
             underRoute = pushStack.removeAt(pushStack.lastIndex)
+        }
+        // 播放页退出时进度也一起往下走，否则几何停在 1、页面会瞬间消失
+        if (pushRoute is PushRoute.TrackPage) {
+            sheetDragging = false
+            scope.launch { sheetProgress.animateTo(0f, sheetSpring) }
         }
         pushVisible = false
     }
@@ -415,8 +432,11 @@ private fun AppShell() {
         }
     }
     // 退场动画播完再释放页面内容：底层目标页提升为顶层，位置不变（进度已归位）
-    LaunchedEffect(pushVisible, pushProgress.value) {
-        if (!pushVisible && pushProgress.value == 0f) {
+    // lab19：播放页还要等 sheetProgress 归零，否则进度停在半空时页面就没了。
+    LaunchedEffect(pushVisible, pushProgress.value, sheetProgress.value) {
+        val sheetDone = pushRoute !is PushRoute.TrackPage || sheetProgress.value == 0f
+        if (!pushVisible && pushProgress.value == 0f && sheetDone) {
+            sheetProgress.snapTo(1f)
             val restore = underRoute
             underRoute = null
             if (restore != null) {
@@ -1247,7 +1267,8 @@ private fun AppShell() {
                             // 让「从胶囊长成全屏」这层关系看得出来，而不是两张皮各走各的
                             .graphicsLayer {
                                 if (pushRoute is PushRoute.TrackPage) {
-                                    val p = pushProgress.value.coerceIn(0f, 1f)
+                                    val p = (if (sheetDragging) sheetFollow else sheetProgress.value)
+                                        .coerceIn(0f, 1f)
                                     translationY = 24.dp.toPx() * p
                                     alpha = 1f - 0.5f * p
                                 }
@@ -1294,8 +1315,44 @@ private fun AppShell() {
                             },
                             onOpen = {
                                 val playing = player.current
-                                if (playing != null) {
+                                if (playing != null && pushRoute !is PushRoute.TrackPage) {
+                                    sheetDragging = false
+                                    scope.launch {
+                                        sheetProgress.snapTo(0f)
+                                        openPush(PushRoute.TrackPage(playing))
+                                        sheetProgress.animateTo(1f, sheetSpring)
+                                    }
+                                }
+                            },
+                            // lab19：上滑跟手——一开始竖向拖动就把播放页组合进来，进度由手指驱动
+                            onExpandStart = {
+                                val playing = player.current
+                                if (playing != null && pushRoute !is PushRoute.TrackPage) {
+                                    sheetFollow = 0f
+                                    sheetDragging = true
                                     openPush(PushRoute.TrackPage(playing))
+                                }
+                            },
+                            onExpandFraction = { f ->
+                                if (sheetDragging && pushRoute is PushRoute.TrackPage) {
+                                    sheetFollow = f.coerceIn(0f, 1f)
+                                }
+                            },
+                            onExpandFinish = { f ->
+                                if (sheetDragging && pushRoute is PushRoute.TrackPage) {
+                                    val target = f.coerceIn(0f, 1f)
+                                    sheetFollow = target
+                                    scope.launch {
+                                        // 先把手势值交给 Animatable，再撤掉 dragging，保证切换那一帧不跳
+                                        sheetProgress.snapTo(target)
+                                        sheetDragging = false
+                                        if (target >= 0.35f) {
+                                            sheetProgress.animateTo(1f, sheetSpring)
+                                        } else {
+                                            sheetProgress.animateTo(0f, sheetSpring)
+                                            if (pushRoute is PushRoute.TrackPage) pushVisible = false
+                                        }
+                                    }
                                 }
                             },
                             backdrop = backdrop,
@@ -1330,6 +1387,7 @@ private fun AppShell() {
                 val scrimProgress = when {
                     gestureCommitting -> (1f - gestureCommit).coerceIn(0f, 1f)
                     gestureProgress >= 0f -> 1f - backSpread(gestureProgress)
+                    pushRoute is PushRoute.TrackPage -> if (sheetDragging) sheetFollow else sheetProgress.value
                     else -> pushProgress.value
                 }
                 Box(
@@ -1407,10 +1465,14 @@ private fun AppShell() {
                                         else -> {
                                             val p = pushProgress.value * entryProgress.value
                                             if (route is PushRoute.TrackPage) {
-                                                // lab18：播放页不再从右侧横推，改成 Melox 那种「从底部升起」的
-                                                // sheet：位移走竖向、轻微放大（0.94→1），圆角保持 Radii.lg，
-                                                // 收起来时正好压回迷你播放器的位置。
-                                                val e = sheetEase.transform(p)
+                                                // lab18/lab19：播放页是从底部升起的 sheet，几何由
+                                                // sheetProgress × entryProgress 驱动（拖多少升多少，松手弹簧收口；
+                                                // 从列表点开时 sheetProgress 已是 1，由 entryProgress 负责升起）。
+                                                val e = sheetEase.transform(
+                                                    (
+                                                        if (sheetDragging) sheetFollow else sheetProgress.value
+                                                        ).coerceIn(0f, 1f) * entryProgress.value.coerceIn(0f, 1f),
+                                                )
                                                 translationX = 0f
                                                 translationY = h * (1f - e) * 1.02f
                                                 val s = 0.94f + 0.06f * e
@@ -1432,7 +1494,60 @@ private fun AppShell() {
                     )
 
                 when (route) {
-                    is PushRoute.TrackPage -> TrackDetailPage(
+                    is PushRoute.TrackPage -> Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            // lab19：只在顶部 200dp 带内响应「下滑收起」，跟手进度直接驱动 sheetProgress；
+                            // 更靠下的竖滑留给歌词滚动，不抢手势。
+                            .pointerInput(Unit) {
+                                val bandPx = 200.dp.toPx()
+                                var grabbed = false
+                                var startP = 1f
+                                detectVerticalDragGestures(
+                                    onDragStart = { pos ->
+                                        grabbed = pos.y <= bandPx
+                                        if (grabbed) {
+                                            startP = if (sheetDragging) sheetFollow else sheetProgress.value
+                                            sheetFollow = startP
+                                            sheetDragging = true
+                                        }
+                                    },
+                                    onVerticalDrag = { change, dy ->
+                                        if (grabbed) {
+                                            change.consume()
+                                            val span = (size.height * 0.5f).coerceAtLeast(1f)
+                                            sheetFollow = (startP - dy / span).coerceIn(0f, 1f)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (grabbed) {
+                                            grabbed = false
+                                            val target = sheetFollow
+                                            scope.launch {
+                                                sheetProgress.snapTo(target)
+                                                sheetDragging = false
+                                                if (target < 0.65f) {
+                                                    closePush()
+                                                } else {
+                                                    sheetProgress.animateTo(1f, sheetSpring)
+                                                }
+                                            }
+                                        }
+                                    },
+                                    onDragCancel = {
+                                        if (grabbed) {
+                                            grabbed = false
+                                            scope.launch {
+                                                sheetProgress.snapTo(sheetFollow)
+                                                sheetDragging = false
+                                                sheetProgress.animateTo(1f, sheetSpring)
+                                            }
+                                        }
+                                    },
+                                )
+                            },
+                    ) {
+                    TrackDetailPage(
                         track = route.track,
                         isPlaying = player.isPlaying,
                         positionMs = player.positionMs,
@@ -1495,6 +1610,7 @@ private fun AppShell() {
                         onBack = { closePush() },
                         modifier = pageModifier,
                     )
+                    }
 
                     is PushRoute.Accounts -> AccountsPage(
                         accountStore = accounts,

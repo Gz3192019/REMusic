@@ -15,6 +15,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +52,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpC
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -113,6 +117,12 @@ fun MiniPlayer(
     /** 队列里的下一首 / 上一首，只用于滑动时预览目标歌名。 */
     nextTrack: Track? = null,
     previousTrack: Track? = null,
+    /** 上滑展开（lab19）：手指开始竖向拖时通知外壳把播放页组合进来。 */
+    onExpandStart: () -> Unit = {},
+    /** 跟手进度 0..1（1 = 已经升到顶）。 */
+    onExpandFraction: (Float) -> Unit = {},
+    /** 松手：传最终进度，< 0 表示手势被取消。 */
+    onExpandFinish: (Float) -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
     val shape = RoundedCornerShape(percent = 50)
@@ -156,6 +166,10 @@ fun MiniPlayer(
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val density = LocalDensity.current
+    // 上滑展开的位移基准：屏幕高度 55% 走完全程（拖到一半屏幕就升到顶，跟 Melox 的手感近似）
+    val expandSpanPx = with(density) {
+        (LocalConfiguration.current.screenHeightDp * 0.55f).dp.toPx()
+    }.coerceAtLeast(1f)
     val swipeThresholdPx = with(density) { 56.dp.toPx() }
     val swipeLimitPx = with(density) { 4.dp.toPx() }
     var capsuleWidth by remember { mutableFloatStateOf(1f) }
@@ -200,53 +214,87 @@ fun MiniPlayer(
             .fillMaxWidth()
             .height(MiniPlayerHeight)
             .onSizeChanged { capsuleWidth = it.width.toFloat().coerceAtLeast(1f) }
+            // lab19：横向滑切歌 + 竖向上滑展开，同一份手势里先锁方向，再各走各的分支。
+            // 方向一旦定了就不再改（否则斜着拖会在两个功能之间来回抖）。
             .pointerInput(track.title, track.path) {
-                detectHorizontalDragGestures(
-                    onDragStart = {
-                        settleJob?.cancel()
-                        armedDirection = 0
-                        gestureActive = true
-                    },
-                    onDragEnd = {
-                        gestureActive = false
-                        val travelled = dragRaw
-                        hintDirection = 0
-                        armedDirection = 0
-                        when {
-                            travelled <= -swipeThresholdPx -> {
-                                // 已经切歌：位移直接归零，不再回弹——回弹会让方向提示反着闪一下
-                                dragRaw = 0f
-                                onNext()
+                val slop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    settleJob?.cancel()
+                    armedDirection = 0
+                    gestureActive = true
+                    var hAcc = 0f
+                    var vAcc = 0f
+                    var mode = 0 // 0 未定 / 1 横滑切歌 / 2 上滑展开
+                    var expandDrawn = 0f
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
+                        val delta = change.positionChange()
+                        hAcc += delta.x
+                        vAcc += delta.y
+                        if (mode == 0 &&
+                            (abs(hAcc) > slop || abs(vAcc) > slop)
+                        ) {
+                            mode = if (abs(vAcc) > abs(hAcc)) 2 else 1
+                            if (mode == 2) {
+                                expandDrawn = vAcc
+                                onExpandStart()
                             }
-                            travelled >= swipeThresholdPx -> {
-                                dragRaw = 0f
-                                onPrevious()
+                        }
+                        when (mode) {
+                            1 -> {
+                                change.consume()
+                                dragRaw += delta.x
+                                val direction = when {
+                                    dragRaw <= -swipeThresholdPx -> -1
+                                    dragRaw >= swipeThresholdPx -> 1
+                                    else -> 0
+                                }
+                                if (direction != armedDirection) {
+                                    if (direction != 0) {
+                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    }
+                                    armedDirection = direction
+                                }
+                                if (direction != 0) hintDirection = direction
                             }
-                            else -> settleToZero()
+                            2 -> {
+                                change.consume()
+                                expandDrawn += delta.y
+                                onExpandFraction((-expandDrawn / expandSpanPx).coerceIn(0f, 1f))
+                            }
                         }
-                    },
-                    onDragCancel = {
-                        gestureActive = false
-                        hintDirection = 0
-                        armedDirection = 0
-                        settleToZero()
-                    },
-                    onHorizontalDrag = { change, amount ->
-                        change.consume()
-                        dragRaw += amount
-                        val direction = when {
-                            dragRaw <= -swipeThresholdPx -> -1
-                            dragRaw >= swipeThresholdPx -> 1
-                            else -> 0
+                        if (event.changes.all { !it.pressed }) break
+                    }
+                    gestureActive = false
+                    when (mode) {
+                        1 -> {
+                            val travelled = dragRaw
+                            hintDirection = 0
+                            armedDirection = 0
+                            when {
+                                travelled <= -swipeThresholdPx -> {
+                                    dragRaw = 0f
+                                    onNext()
+                                }
+                                travelled >= swipeThresholdPx -> {
+                                    dragRaw = 0f
+                                    onPrevious()
+                                }
+                                else -> settleToZero()
+                            }
                         }
-                        if (direction != armedDirection) {
-                            if (direction != 0) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            armedDirection = direction
+                        2 -> {
+                            hintDirection = 0
+                            armedDirection = 0
+                            dragRaw = 0f
+                            onExpandFinish((-expandDrawn / expandSpanPx).coerceIn(0f, 1f))
                         }
-                        // 提示方向一旦越过阈值就锁住，回拖也不再翻面（避免抖动）
-                        if (direction != 0) hintDirection = direction
-                    },
-                )
+                        else -> settleToZero()
+                    }
+                }
             },
     ) {
         // 下缘往下扩散的柔光：染色越强越明显，品牌蓝不染色时不出现。

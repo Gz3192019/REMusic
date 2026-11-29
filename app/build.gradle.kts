@@ -20,7 +20,7 @@ android {
         // 实验分支 feat/miuix-rc02-glass：从 161 起独立占用号段，主干下次发版从 162 开始，
         // 两边不共用 versionCode；分支名靠 versionName 的 -labN 后缀区分。
         versionCode = 161
-        versionName = "v-1.0.11.MIUI-lab18"
+        versionName = "v-1.0.11.MIUI-lab19"
     }
 
     buildFeatures {
@@ -95,6 +95,7 @@ dependencies {
     // 解密核心的单元测试（纯 JVM，不需要真机/模拟器）
     testImplementation("junit:junit:4.13.2")
 }
+
 
 
 
