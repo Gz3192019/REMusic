@@ -10,6 +10,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +33,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import com.re.music.ui.design.glassPress
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -134,6 +136,8 @@ fun MiniPlayer(
     // BlendColorEntry 默认 SrcOver——color.alpha 是「盖住背景的权重」，不是透明度。
     // 上一版亮 0.38/暗 0.26 盖掉大半背景，所以看着像实心；这里压到很低，让背后内容透上来。
     val blendAlpha = if (dark) 0.12f else 0.16f
+    // 按下整块缩进（Melox glassPress 同款），替代 ripple
+    val capsuleInteraction = remember { MutableInteractionSource() }
 
     // 左右滑切歌（照 Melox 的 mini player 手势）：跟手位移只给 4dp 的「橡皮筋」量，
     // 真正决定切歌的是累计位移越过阈值，越过的瞬间给一次触感反馈。
@@ -260,7 +264,8 @@ fun MiniPlayer(
                     },
                 )
                 .border(1.dp, edge, shape)
-                .clickable { onOpen() },
+                .clickable(interactionSource = capsuleInteraction, indication = null) { onOpen() }
+                .glassPress(capsuleInteraction),
         ) {
         Row(
             modifier = Modifier
@@ -471,5 +476,6 @@ private fun RoundChip(onClick: () -> Unit, content: @Composable () -> Unit) {
         contentAlignment = Alignment.Center,
     ) { content() }
 }
+
 
 

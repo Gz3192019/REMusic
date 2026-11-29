@@ -20,7 +20,7 @@ android {
         // 实验分支 feat/miuix-rc02-glass：从 161 起独立占用号段，主干下次发版从 162 开始，
         // 两边不共用 versionCode；分支名靠 versionName 的 -labN 后缀区分。
         versionCode = 161
-        versionName = "v-1.0.11.MIUI-lab3"
+        versionName = "v-1.0.11.MIUI-lab4"
     }
 
     buildFeatures {
@@ -74,8 +74,12 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.5-rc02")
     implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc02")
     implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc02")
-    // 液态玻璃：Melox（miuix 作者推荐的同栈播放器）用的就是这套 BackdropEffect + Lens 组合
-    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc02")
+    // 液态玻璃：官方 miuix-glass，但用**本地修补版**（见 libs/README.md）
+    // Maven 上的 0.9.5-rc02 着色器写了 `const float2 kVogel[25] = float2[25](...)`，
+    // 小米 MTK / 澎湃OS 的 SkSL 编译器不接受数组构造 → RuntimeShader 构造即抛 IllegalArgumentException，
+    // 而且发生在 draw 阶段，应用层 try/catch 抓不到。上游 ec9c4773 已改成逐点展开，只是还没发版；
+    // 这里只把官方 AAR 里的 GlassShaderKt 换成上游修复版，其余二进制原封不动。
+    implementation(files("libs/miuix-glass-0.9.5-rc02-fix.aar"))
 
     // 随机 / 循环 / 上下一首：Miuix extended 图标集（0.9.4、0.9.5-beta01 都核过，共 156 枚，
     // 没有 Shuffle/Repeat/Skip 这一类），改用 Google Material Rounded 图标的原始路径数据，
@@ -91,6 +95,8 @@ dependencies {
     // 解密核心的单元测试（纯 JVM，不需要真机/模拟器）
     testImplementation("junit:junit:4.13.2")
 }
+
+
 
 
 

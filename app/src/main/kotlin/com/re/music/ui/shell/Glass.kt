@@ -26,5 +26,15 @@ fun rememberGlassBackdrop(baseColor: Color): LayerBackdrop? {
     }
 }
 
-/** 当前设备是否真的能做玻璃。 */
+/**
+ * 当前设备是否真的能做玻璃。
+ *
+ * 只剩一道门槛：Android 13（miuix-blur 的硬要求）。
+ *
+ * 曾经还有第二道「AGSL 编译器认不认 `float2[N](...)` 数组构造」的探测，用来绕开
+ * miuix-glass 0.9.5-rc02 的着色器 bug（`kVogel[25]` 那种常量数组构造在小米 MTK 机型上编译不过，
+ * 崩溃发生在 draw 阶段，catch 不住）。现在那个 bug 已经通过 `libs/miuix-glass-0.9.5-rc02-fix.aar`
+ * 从二进制层面修掉了（换用上游 ec9c4773 的逐点展开版着色器），所以探测没有意义，删掉。
+ * 注释留在 `libs/README.md` 里，免得以后再踩一遍。
+ */
 fun isGlassSupported(): Boolean = Build.VERSION.SDK_INT >= BLUR_MIN_SDK

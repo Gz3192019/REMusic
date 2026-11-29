@@ -50,7 +50,6 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
 import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShape
-import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
@@ -77,8 +76,8 @@ fun GlassLabPage(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val shaderOk = isRuntimeShaderSupported()
-    val glassOk = isGlassSupported() && shaderOk
+    // 官方玻璃的着色器已经在 libs 里换成上游修复版（rc02 的数组构造在这台机器上编译不过）。
+    val glassOk = isGlassSupported()
 
     // 两层采样。低于 Android 13 直接不建，所有玻璃表面走实色 fallback。
     val pageBackdrop: LayerBackdrop? =
@@ -155,7 +154,7 @@ fun GlassLabPage(
                             )
                             Spacer(Modifier.height(8.dp))
                             StatusLine("Android", "API ${Build.VERSION.SDK_INT}")
-                            StatusLine("RuntimeShader", if (shaderOk) "可用" else "不可用")
+                            StatusLine("玻璃着色器", "上游 ec9c4773 修复版")
                             StatusLine("采样层", if (glassOk) "page + wallpaper 两层" else "未创建")
                             StatusLine("背景", if (effectiveMode == 1) "真实壁纸" else "动效色带")
                             StatusLine("当前配方", if (recipe == 1) "水透镜 · 色散 ${pct(chroma)}" else "OS4 官方玻璃")
@@ -476,3 +475,5 @@ private fun MovingColors(modifier: Modifier = Modifier) {
         )
     }
 }
+
+
