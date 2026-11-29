@@ -1235,6 +1235,23 @@ private fun AppShell() {
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp),
                     ) {
+                        // 滑动切歌时的目标预览：从队列里取当前曲目前后各一首
+                        val queueList = player.queue
+                        val currentIndexInQueue = player.current?.let { now ->
+                            queueList.indexOfFirst { it.id == now.id }
+                        } ?: -1
+                        val nextTrack = if (queueList.isNotEmpty() && currentIndexInQueue >= 0) {
+                            queueList.getOrNull(currentIndexInQueue + 1)
+                                ?: if (queueList.size > 1) queueList.first() else null
+                        } else {
+                            null
+                        }
+                        val previousTrack = if (queueList.isNotEmpty() && currentIndexInQueue >= 0) {
+                            queueList.getOrNull(currentIndexInQueue - 1)
+                                ?: if (queueList.size > 1) queueList.last() else null
+                        } else {
+                            null
+                        }
                         MiniPlayer(
                             track = player.current ?: tracks.firstOrNull() ?: SampleLibrary.nowPlaying,
                             isPlaying = player.isPlaying,
@@ -1263,6 +1280,8 @@ private fun AppShell() {
                                 }
                             },
                             backdrop = backdrop,
+                            nextTrack = nextTrack,
+                            previousTrack = previousTrack,
                         )
                         Spacer(Modifier.height(8.dp))
                         if (!isWide) {

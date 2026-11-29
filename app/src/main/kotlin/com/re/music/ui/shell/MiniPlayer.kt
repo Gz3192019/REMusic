@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -52,6 +53,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
@@ -102,6 +104,9 @@ fun MiniPlayer(
     onOpen: () -> Unit,
     backdrop: Backdrop?,
     modifier: Modifier = Modifier,
+    /** 队列里的下一首 / 上一首，只用于滑动时预览目标歌名。 */
+    nextTrack: Track? = null,
+    previousTrack: Track? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     val shape = RoundedCornerShape(percent = 50)
@@ -149,8 +154,23 @@ fun MiniPlayer(
     var capsuleWidth by remember { mutableFloatStateOf(1f) }
     var dragRaw by remember { mutableFloatStateOf(0f) }
     var armedDirection by remember { mutableIntStateOf(0) }
+    // 滑动方向提示：只在拖动回调里赋值，不再从 dragRaw 反推。
+    // 旧版用 `if (swipeFraction < 0) "下一首" else "上一首"` 现算，切歌那一帧 dragRaw 被清零、
+    // 位移符号还没跟上，就会把「下一首」翻成「上一首」闪一下——这就是你看到的那下抖动。
+    var hintDirection by remember { mutableIntStateOf(0) }
     var gestureActive by remember { mutableStateOf(false) }
     var settleJob by remember { mutableStateOf<Job?>(null) }
+
+    // 换歌 = 手势已经生效：提示、残余位移、回弹任务全清，
+    // 否则旧方向会拖到新歌的第一帧继续画。
+    LaunchedEffect(track.id, track.path) {
+        hintDirection = 0
+        armedDirection = 0
+        gestureActive = false
+        settleJob?.cancel()
+        settleJob = null
+        dragRaw = 0f
+    }
 
     fun settleToZero() {
         settleJob?.cancel()
@@ -183,6 +203,8 @@ fun MiniPlayer(
                     onDragEnd = {
                         gestureActive = false
                         val travelled = dragRaw
+                        hintDirection = 0
+                        armedDirection = 0
                         when {
                             travelled <= -swipeThresholdPx -> {
                                 // 已经切歌：位移直接归零，不再回弹——回弹会让方向提示反着闪一下
@@ -198,6 +220,8 @@ fun MiniPlayer(
                     },
                     onDragCancel = {
                         gestureActive = false
+                        hintDirection = 0
+                        armedDirection = 0
                         settleToZero()
                     },
                     onHorizontalDrag = { change, amount ->
@@ -212,6 +236,8 @@ fun MiniPlayer(
                             if (direction != 0) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             armedDirection = direction
                         }
+                        // 提示方向一旦越过阈值就锁住，回拖也不再翻面（避免抖动）
+                        if (direction != 0) hintDirection = direction
                     },
                 )
             },
@@ -277,22 +303,24 @@ fun MiniPlayer(
 
             Spacer(Modifier.width(10.dp))
 
-            Column(Modifier.weight(1f)) {
-                Text(
+            Column(
+                Modifier
+                    .weight(1f)
+                    // 拖动时歌名淡一档，给中间的目标歌名让位（Melox 同样把底层信息压暗）
+                    .graphicsLayer { alpha = 1f - 0.55f * abs(swipeFraction) },
+            ) {
+                CrossFadeCaption(
                     text = track.title,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
                 Spacer(Modifier.height(2.dp))
-                Text(
+                CrossFadeCaption(
                     text = track.artist.ifBlank { "未知艺术家" },
                     fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Normal,
                     color = colors.onBackgroundVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -378,25 +406,65 @@ fun MiniPlayer(
             )
         }
 
-        // 滑动中的方向提示：只在手指还按着时出现，避免松手回弹时反方向闪一下
-        if (gestureActive && abs(swipeFraction) > 0.02f) {
+        // 滑动中的目标预览：不写「下一首 / 上一首」四个字，直接把目标歌名亮出来
+        // （Melox 在拖动时显示 expected metadata 的做法），方向由 hintDirection 锁定，回拖不翻面。
+        if (gestureActive && hintDirection != 0 && abs(swipeFraction) > 0.02f) {
+            val target = if (hintDirection < 0) nextTrack else previousTrack
+            val label = target?.title?.takeIf { it.isNotBlank() }
+                ?: if (hintDirection < 0) "下一首" else "上一首"
             Box(
                 Modifier
                     .align(Alignment.Center)
+                    .widthIn(max = 168.dp)
+                    .graphicsLayer { alpha = abs(swipeFraction).coerceIn(0f, 1f) }
                     .clip(RoundedCornerShape(percent = 50))
-                    .background(colors.background.copy(alpha = (0.92f * abs(swipeFraction)).coerceIn(0f, 0.92f)))
-                    .padding(horizontal = 16.dp, vertical = 7.dp),
+                    .background(colors.background.copy(alpha = 0.94f))
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
             ) {
                 Text(
-                    text = if (swipeFraction < 0f) "下一首" else "上一首",
-                    fontSize = 13.sp,
+                    text = label,
+                    fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
         }
         }
     }
+}
+
+/**
+ * 歌名 / 歌手的交叉淡入淡出：换歌时旧字先 150ms 淡出，新字 80ms 淡入
+ * （时长取自 [com.re.music.ui.design.GlassMotion] 的 fadeOut / fadeIn）。
+ * 用「淡出→换字→淡入」而不是并排两层，是为了在 68dp 高的胶囊里不出现双行叠字。
+ */
+@Composable
+private fun CrossFadeCaption(
+    text: String,
+    fontSize: TextUnit,
+    fontWeight: FontWeight,
+    color: Color,
+) {
+    val alpha = remember { Animatable(1f) }
+    var shown by remember { mutableStateOf(text) }
+    LaunchedEffect(text) {
+        if (shown != text) {
+            alpha.animateTo(0f, tween(150))
+            shown = text
+            alpha.animateTo(1f, tween(80))
+        }
+    }
+    Text(
+        text = shown,
+        fontSize = fontSize,
+        fontWeight = fontWeight,
+        color = color,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.graphicsLayer { this.alpha = alpha.value },
+    )
 }
 
 /** 播放时匀速转的圆封面；暂停即停在当前角度。 */
