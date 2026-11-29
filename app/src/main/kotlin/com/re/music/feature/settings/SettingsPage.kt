@@ -129,6 +129,8 @@ fun SettingsPage(
     onSelectSleep: (Int) -> Unit = {},
     personalizeSummary: String = "跟随系统 · 默认",
     onOpenPersonalize: () -> Unit = {},
+    /** 玻璃实验室（实验分支用，验证 miuix-glass）。 */
+    onOpenGlassLab: () -> Unit = {},
     /** v0.15.60 起不再单独成行：取色入口并回主题调色台。保留参数以免调用方改签名。 */
     onPickImage: () -> Unit = {},
     onPickWallpaper: () -> Unit = {},
@@ -210,6 +212,13 @@ fun SettingsPage(
                 subtitle = "颜色 · 明暗 · 取色来源 · 实时预览",
                 trailingText = personalizeSummary,
                 onClick = onOpenPersonalize,
+            ),
+            Entry(
+                icon = MiuixIcons.Play,
+                title = "玻璃实验室",
+                subtitle = "实验 · miuix-glass 液态玻璃对照",
+                trailingText = "实验",
+                onClick = onOpenGlassLab,
             ),
         )),
         Section("在线音乐", listOf(

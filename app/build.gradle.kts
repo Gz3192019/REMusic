@@ -62,15 +62,18 @@ dependencies {
     implementation("androidx.media3:media3-session:1.7.1")
 
     // Compose Multiplatform（Android 目标）
-    implementation("org.jetbrains.compose.foundation:foundation:1.12.0")
-    implementation("org.jetbrains.compose.ui:ui:1.12.0")
-    implementation("org.jetbrains.compose.animation:animation:1.12.0")
+    // 1.13.0-rc01：Miuix 0.9.5-rc02 的 AAR 就是按这个版本编译的，跨版本会撞 API
+    implementation("org.jetbrains.compose.foundation:foundation:1.13.0-rc01")
+    implementation("org.jetbrains.compose.ui:ui:1.13.0-rc01")
+    implementation("org.jetbrains.compose.animation:animation:1.13.0-rc01")
 
-    // Miuix 0.9.5-beta02（Maven Central 当前最新；0.9.5 新增 miuix-glass 组件模块）
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-beta02")
-    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.5-beta02")
-    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-beta02")
-    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-beta02")
+    // Miuix 0.9.5-rc02（Maven Central 当前最新正式序列；含 miuix-glass 玻璃组件模块）
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc02")
+    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.5-rc02")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc02")
+    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc02")
+    // 液态玻璃：Melox（miuix 作者推荐的同栈播放器）用的就是这套 BackdropEffect + Lens 组合
+    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc02")
 
     // 随机 / 循环 / 上下一首：Miuix extended 图标集（0.9.4、0.9.5-beta01 都核过，共 156 枚，
     // 没有 Shuffle/Repeat/Skip 这一类），改用 Google Material Rounded 图标的原始路径数据，

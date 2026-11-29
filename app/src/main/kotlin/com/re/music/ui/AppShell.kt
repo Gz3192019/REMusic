@@ -121,6 +121,7 @@ import com.re.music.ui.design.Radii
 import com.re.music.ui.design.TopBarMetrics
 import com.re.music.ui.shell.AlbumArtCache
 import com.re.music.ui.shell.GlassNavBar
+import com.re.music.ui.shell.GlassLabPage
 import com.re.music.ui.shell.GlassTopBar
 import com.re.music.ui.shell.MiniPlayer
 import com.re.music.ui.shell.MiniPlayerHeight
@@ -279,6 +280,8 @@ private sealed interface PushRoute {
     data object Report : PushRoute
     /** 关于页（设置顶栏右上角进，v0.15.62）。 */
     data object About : PushRoute
+    /** 玻璃实验室（实验分支：验证 miuix-glass 液态玻璃，不进正式包）。 */
+    data object GlassLab : PushRoute
 }
 
 @Composable
@@ -1140,6 +1143,7 @@ private fun AppShell() {
                                     ) else ThemePrefs.presetLabel()
                                 }",
                                 onOpenPersonalize = { openPush(PushRoute.Personalize) },
+                                onOpenGlassLab = { openPush(PushRoute.GlassLab) },
                                 scanRuleSummary = remember(scanRuleTick, tracks.size) {
                                     settings.scanRuleSummary()
                                 },
@@ -1563,6 +1567,11 @@ private fun AppShell() {
                     )
 
                     is PushRoute.About -> AboutPage(
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.GlassLab -> GlassLabPage(
                         onBack = { closePush() },
                         modifier = pageModifier,
                     )
