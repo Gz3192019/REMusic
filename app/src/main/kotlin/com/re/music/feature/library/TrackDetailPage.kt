@@ -1162,10 +1162,14 @@ private fun LyricsPanel(
                         else -> 0.38f
                     }
                     val textAlpha by animateFloatAsState(targetAlpha, tween(240), label = "lyricAlpha")
-                    // 离焦点越远越糊（Melox：距离 × 3，上限压到 6dp 免得整屏一片糊）。
-                    // 用户手动翻歌词时关掉，否则看不清自己翻到哪。
+                    // 离焦点越远越糊，但只给 3 行以外、封顶 3dp（lab9 的 6dp 整屏都发虚，
+                    // 用户反馈太糊；这里把「看得清」放在第一位）。
                     val blurDp by animateFloatAsState(
-                        targetValue = if (!browsing && !active) (dist.coerceAtMost(3) * 2f) else 0f,
+                        targetValue = when {
+                            browsing -> 0f
+                            dist <= 1 -> 0f
+                            else -> ((dist - 1) * 1.2f).coerceAtMost(3f)
+                        },
                         animationSpec = tween(300),
                         label = "lyricBlur",
                     )
@@ -1249,31 +1253,6 @@ private fun LyricsPanel(
                 }
             }
         }
-
-        // 上下边缘淡出（lab9）：100dp 渐变遮罩，照 Melox 的 LYRIC_EDGE_FADE_DP。
-        // 没有 pointerInput，不挡点击，只把滚出视口的行「吃掉」。
-        Box(
-            Modifier
-                .align(Alignment.TopCenter)
-                .fillMaxWidth()
-                .height(100.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(colors.background.copy(alpha = 0.9f), Color.Transparent),
-                    ),
-                ),
-        )
-        Box(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .height(100.dp)
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color.Transparent, colors.background.copy(alpha = 0.9f)),
-                    ),
-                ),
-        )
 
         // 浏览歌词时给一个回位入口，不然滑远了就不知道现在唱到哪
         if (browsing) {

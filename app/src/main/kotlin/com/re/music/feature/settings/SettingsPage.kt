@@ -46,6 +46,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.Insets
+import com.re.music.ui.isInDarkTheme
+import androidx.compose.foundation.border
+import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.blur.BlendColorEntry
+import top.yukonga.miuix.kmp.blur.BlurColors
+import top.yukonga.miuix.kmp.blur.textureBlur
 import com.re.music.ui.design.Radii
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -143,6 +149,8 @@ fun SettingsPage(
     onOpenSoundEffects: () -> Unit = {},
     reportSummary: String = "默认关闭 · 只上报在线曲目",
     onOpenReport: () -> Unit = {},
+    /** 玻璃材质：和迷你播放器同一块 backdrop，取不到就退成半透明 surface。 */
+    backdrop: Backdrop? = null,
 ) {
     val colors = MiuixTheme.colorScheme
 
@@ -273,7 +281,7 @@ fun SettingsPage(
         modifier = Modifier.fillMaxSize(),
     ) {
         items(sections) { section ->
-            SectionCard(section)
+            SectionCard(section, backdrop)
             Spacer(Modifier.height(14.dp))
         }
         item { Spacer(Modifier.height(24.dp)) }
@@ -417,11 +425,21 @@ private fun SleepDialog(currentMinutes: Int, onConfirm: (Int) -> Unit, onDismiss
     }
 }
 
-/** 老版 _Section：小标题 + 16 圆角卡，组内行之间缩进 52dp 的 hairline。 */
+/**
+ * 小标题 + 玻璃卡（lab11 对标 Melox 的设置材质）。
+ *
+ * 之前是 16 圆角的纯色 surface，和播放页的玻璃不在一个语言里；
+ * 现在圆角抬到 22、叠 `textureBlur`（同一块 backdrop、24 半径、只压一层薄 blend），
+ * 再补 1dp 极淡描边——曲库/播放页里的卡片和这里终于是一套材质。
+ * blur 不可用（低版本或壁纸模式下 backdrop 为 null）就退成 0.86 半透明 surface，不硬编码实色。
+ * 行间分隔线由 `dividerLine` 换成 6% 的 `onBackground`，在玻璃上不会显成一条黑杠。
+ */
 @Composable
-private fun SectionCard(section: Section) {
+private fun SectionCard(section: Section, backdrop: Backdrop? = null) {
     val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val dark = isInDarkTheme()
+    val shape = RoundedCornerShape(22.dp)
     Column(Modifier.fillMaxWidth()) {
         Text(
             text = section.title,
@@ -434,8 +452,35 @@ private fun SectionCard(section: Section) {
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Insets.page)
-                .clip(RoundedCornerShape(Radii.md))
-                .background(colors.surface),
+                .clip(shape)
+                .then(
+                    if (backdrop != null) {
+                        Modifier.textureBlur(
+                            backdrop = backdrop,
+                            shape = shape,
+                            blurRadius = 24f,
+                            colors = BlurColors(
+                                blendColors = listOf(
+                                    BlendColorEntry(
+                                        color = colors.surface.copy(
+                                            alpha = if (dark) 0.16f else 0.26f,
+                                        ),
+                                    ),
+                                ),
+                                brightness = if (dark) -0.02f else 0.05f,
+                            ),
+                        )
+                    } else {
+                        Modifier.background(
+                            colors.surface.copy(alpha = if (dark) 0.72f else 0.86f),
+                        )
+                    },
+                )
+                .border(
+                    width = 1.dp,
+                    color = colors.onBackground.copy(alpha = if (dark) 0.10f else 0.06f),
+                    shape = shape,
+                ),
         ) {
             section.rows.forEachIndexed { index, entry ->
                 if (index > 0) {
@@ -444,7 +489,7 @@ private fun SectionCard(section: Section) {
                             .padding(start = 52.dp)
                             .height(1.dp)
                             .fillMaxWidth()
-                            .background(colors.dividerLine),
+                            .background(colors.onBackground.copy(alpha = 0.06f)),
                     )
                 }
                 SettingRow(entry)

@@ -1106,6 +1106,7 @@ private fun AppShell() {
                             else -> SettingsPage(
                                 listState = listStates[2],
                                 contentPadding = pagePadding,
+                                backdrop = backdrop,
                                 trackCount = tracks.size,
                                 albumCount = tracks.map { it.album }.distinct().size,
                                 folderCount = folders.size,
