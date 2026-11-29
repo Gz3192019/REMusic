@@ -73,7 +73,7 @@ gradlew.bat assembleDebug      # Windows
 | 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
 | versionCode / versionName | 160 / `v-1.0.11.MIUI` |
-| 实验分支（`feat/miuix-rc02-glass`） | 161 / `v-1.0.11.MIUI-lab13`（Miuix 0.9.5-rc02 + 本地修补 glass + 动态流背景 + 组件层 + 迷你播放器滑动 + 歌词引擎 + 封面翻转 + 全站玻璃材质（textureBlur 版），未合 main）。**分支与主干不共用 versionCode**：分支占用 161，主干下次发版从 162 起；分支内迭代靠 `-labN` 后缀递增 |
+| 实验分支（`feat/miuix-rc02-glass`） | 161 / `v-1.0.11.MIUI-lab14`（Miuix 0.9.5-rc02 + 本地修补 glass + 动态流背景 + 组件层 + 迷你播放器滑动 + 歌词引擎 + 封面翻转 + 全站玻璃材质（纯绘制版，无着色器），未合 main）。**分支与主干不共用 versionCode**：分支占用 161，主干下次发版从 162 起；分支内迭代靠 `-labN` 后缀递增 |
 
 ## 目录
 
@@ -115,6 +115,7 @@ app/src/main/kotlin/com/re/music/
 - [Media3](https://github.com/androidx/media) —— 播放与媒体会话
 - [QuickJS](https://bellard.org/quickjs/) —— 音源脚本运行时
 - [洛雪音乐](https://github.com/lyswhut/lx-music-desktop) —— 自定义音源协议
+
 
 
 

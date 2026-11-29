@@ -50,9 +50,6 @@ import com.re.music.ui.design.meloxGlass
 import com.re.music.ui.isInDarkTheme
 import androidx.compose.foundation.border
 import top.yukonga.miuix.kmp.blur.Backdrop
-import top.yukonga.miuix.kmp.blur.BlendColorEntry
-import top.yukonga.miuix.kmp.blur.BlurColors
-import top.yukonga.miuix.kmp.blur.textureBlur
 import com.re.music.ui.design.Radii
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -571,4 +568,5 @@ private fun RowProgressSpinner(color: Color) {
         )
     }
 }
+
 
