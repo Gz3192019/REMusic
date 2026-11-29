@@ -12,14 +12,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -28,9 +36,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.ui.ThemePrefs
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.SoftButton
+import com.re.music.ui.design.SubPageCard
 import com.re.music.ui.design.SubPageHeader
+import com.re.music.ui.isInDarkTheme
+import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.glass.glassPanel
@@ -38,16 +52,24 @@ import top.yukonga.miuix.kmp.material.GlassDefaults
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import java.io.File
 
 /**
- * 玻璃实验室（实验分支专用，验证 miuix-glass 0.9.5-rc02 的液态玻璃）。
+ * 玻璃实验室（实验分支专用，不随正式包上线）。
  *
- * 结构照官方示例 GlassPage 的分层来：
- * - **采样层**（彩色动态背景）挂 [Modifier.layerBackdrop]，只负责被录进 GraphicsLayer；
- * - **玻璃层**必须画在采样层之外（同级覆盖），否则采样自己 → 画面循环、直接崩。
+ * **分层照官方 `example/shared/.../GlassPage.kt` 的分解来，这是这次改写的重点**：
  *
- * 之前壁纸模式的闪退就是这么来的：backdrop 和壁纸挂进同一子树。这里严格分开，
- * 并且在不支持 RuntimeShader 的设备上 outright 退回实色卡片（[glassPanel] 的 fallback）。
+ * 1. `pageBackdrop` 记「背景 + 顶栏 + 列表」——给页面级玻璃用（底栏、浮层）。
+ * 2. `wallpaperBackdrop` 只记背景——给列表内的玻璃卡用。
+ * 3. 所有玻璃表面都画在这两层**之外**。
+ *
+ * 为什么要两层：卡片本身在 `pageBackdrop` 的子树里，如果它也拿 `pageBackdrop`，
+ * 就会把「正在画自己的这一帧」录进去，形成采样自循环——v0.15.81 壁纸闪退的
+ * 结论就是这条路径（当时没有栈，只能靠排除法，所以那时干脆「开壁纸就关玻璃」）。
+ * 官方示例给的解法不是关掉，而是**换一层采样**：卡片采「只有壁纸」的那层。
+ *
+ * 背景有两种：动态色带（纯验证折射）和真实壁纸（验证当初崩的那条路径）。
+ * 壁纸模式刻意用清晰原图 + 轻遮罩，和首页的降采样柔化不同，只为看清折射差异。
  */
 @Composable
 fun GlassLabPage(
@@ -56,140 +78,316 @@ fun GlassLabPage(
 ) {
     val colors = MiuixTheme.colorScheme
     val shaderOk = isRuntimeShaderSupported()
-    // 低于 Android 13 不建 backdrop：类解析阶段就可能崩，判断必须在调用点
-    val backdrop = if (isGlassSupported() && shaderOk) {
-        rememberLayerBackdrop { drawContent() }
-    } else {
-        null
-    }
+    val glassOk = isGlassSupported() && shaderOk
 
-    val fallbackCard = Modifier.background(
-        color = colors.surface.copy(alpha = 0.92f),
-        shape = GlassShape(RadiiCard),
-    )
+    // 两层采样。低于 Android 13 直接不建，所有玻璃表面走实色 fallback。
+    val pageBackdrop: LayerBackdrop? =
+        if (glassOk) rememberLayerBackdrop { drawContent() } else null
+    val wallpaperBackdrop: LayerBackdrop? =
+        if (glassOk) rememberLayerBackdrop { drawContent() } else null
+
+    // 0 = 动效色带，1 = 真实壁纸
+    var mode by remember { mutableIntStateOf(0) }
+    // 0 = OS4 官方 glassPanel，1 = 水透镜
+    var recipe by remember { mutableIntStateOf(1) }
+
+    var refractHeight by remember { mutableFloatStateOf(18f) }
+    var refractAmount by remember { mutableFloatStateOf(22f) }
+    var chroma by remember { mutableFloatStateOf(0.18f) }
+    val lens = LensParams(refractHeight, refractAmount, chroma)
+
+    val wallpaperPath = ThemePrefs.wallpaperPathValue
+    val hasWallpaper = wallpaperPath.isNotBlank() && File(wallpaperPath).exists()
+    val effectiveMode = if (mode == 1 && !hasWallpaper) 0 else mode
 
     Box(modifier.fillMaxSize()) {
 
-        // ---- 采样层：色彩在动，玻璃上才看得出折射 ----
-        MovingColors(
-            modifier = Modifier
+        // ---- A：整页采样层（背景 + 顶栏 + 列表） ----
+        Box(
+            Modifier
                 .fillMaxSize()
-                .then(if (backdrop != null) Modifier.layerBackdrop(backdrop) else Modifier),
-        )
+                .then(pageBackdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier),
+        ) {
 
-        // ---- 覆盖层：顶栏 + 玻璃卡片，全部在采样层之外 ----
-        Column(Modifier.fillMaxSize()) {
-
-            SubPageHeader(
-                title = "玻璃实验室",
-                subtitle = "miuix-glass · 0.9.5-rc02",
-                onBack = onBack,
-            )
-
-            Spacer(Modifier.height(24.dp))
-
-            Column(
+            // ---- B：只记背景的采样层，供列表内卡片 ----
+            Box(
                 Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Insets.page),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                    .fillMaxSize()
+                    .then(wallpaperBackdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
+                    // 首页设了壁纸时 colors.background 是透明的（让壁纸透出来），
+                    // 实验室要自己铺一层实底，否则采到的是透明黑。
+                    .background(colors.background.copy(alpha = 1f)),
             ) {
-
-                // 1. 状态卡：先把"能不能跑"摆出来，别拿感觉猜
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .glassPanel(
-                            backdrop = backdrop,
-                            shape = GlassShape(24.dp),
-                            style = GlassDefaults.Style,
-                            fallback = fallbackCard,
-                        )
-                        .padding(20.dp),
-                ) {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text(
-                            text = if (backdrop != null) "液态玻璃已启用" else "已退回实色（设备不支持）",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.onBackground,
-                        )
-                        StatusLine("Android", "API ${Build.VERSION.SDK_INT}")
-                        StatusLine("RuntimeShader", if (shaderOk) "可用" else "不可用")
-                        StatusLine("采样层", if (backdrop != null) "LayerBackdrop 已挂" else "未创建")
-                        StatusLine("玻璃风格", "GlassDefaults.Style · 折射开")
-                    }
-                }
-
-                // 2. 折射观察卡：半透明内容压在动效背景上，看边缘有没有被"掰弯"
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .glassPanel(
-                            backdrop = backdrop,
-                            shape = GlassShape(28.dp),
-                            style = GlassDefaults.Style,
-                            alpha = 0.9f,
-                            fallback = fallbackCard,
-                        )
-                        .padding(horizontal = 22.dp, vertical = 40.dp),
-                ) {
-                    Text(
-                        text = "把这块玻璃盖在流动的色带上看边缘：真玻璃会把背后的颜色吸过来一圈，\n实色遮罩则是死板的一层灰。滑动页面时折射应跟着内容一起走。",
-                        fontSize = 13.sp,
-                        lineHeight = 21.sp,
-                        color = colors.onBackground,
+                when (effectiveMode) {
+                    0 -> MovingColors(Modifier.fillMaxSize())
+                    else -> HomeWallpaper(
+                        path = wallpaperPath,
+                        blurDp = 0f,
+                        scrim = 0.18f,
+                        dark = isInDarkTheme(),
+                        modifier = Modifier.fillMaxSize(),
                     )
                 }
+            }
 
-                // 3. 圆角版：smoothing 与圆角的观感差异
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(88.dp)
-                            .glassPanel(
-                                backdrop = backdrop,
-                                shape = GlassShape(44.dp),
-                                fallback = fallbackCard,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("胶囊", fontSize = 13.sp, color = colors.onBackground)
-                    }
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .height(88.dp)
-                            .glassPanel(
-                                backdrop = backdrop,
-                                shape = GlassShape(12.dp),
-                                fallback = fallbackCard,
-                            ),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("小圆角", fontSize = 13.sp, color = colors.onBackground)
-                    }
-                }
+            Column(Modifier.fillMaxSize()) {
 
-                Text(
-                    text = "这一页不进正式包：确认折射、边缘高光与滑动性能都过关后再谈替换现有自绘玻璃。",
-                    fontSize = 12.sp,
-                    lineHeight = 19.sp,
-                    color = colors.onBackgroundVariant,
-                    modifier = Modifier.padding(horizontal = 4.dp),
+                SubPageHeader(
+                    title = "玻璃实验室",
+                    subtitle = "miuix-glass 0.9.5-rc02 · 双层采样",
+                    onBack = onBack,
                 )
 
-                Spacer(Modifier.height(48.dp))
+                LazyColumn(
+                    Modifier.fillMaxSize(),
+                    // 底部留白让内容能滚到底栏底下，才看得出「折射跟着内容走」
+                    contentPadding = PaddingValues(top = 4.dp, bottom = 132.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+
+                    item("status") {
+                        SubPageCard {
+                            Text(
+                                text = if (glassOk) "液态玻璃已启用" else "已退回实色（设备不支持）",
+                                fontSize = 17.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.onBackground,
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            StatusLine("Android", "API ${Build.VERSION.SDK_INT}")
+                            StatusLine("RuntimeShader", if (shaderOk) "可用" else "不可用")
+                            StatusLine("采样层", if (glassOk) "page + wallpaper 两层" else "未创建")
+                            StatusLine("背景", if (effectiveMode == 1) "真实壁纸" else "动效色带")
+                            StatusLine("当前配方", if (recipe == 1) "水透镜 · 色散 ${pct(chroma)}" else "OS4 官方玻璃")
+                        }
+                    }
+
+                    item("switch") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Insets.page),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SoftButton(
+                                text = "动效色带",
+                                onClick = { mode = 0 },
+                                filled = effectiveMode == 0,
+                                small = true,
+                            )
+                            SoftButton(
+                                text = if (hasWallpaper) "真实壁纸" else "壁纸（未设置）",
+                                onClick = { mode = 1 },
+                                filled = effectiveMode == 1,
+                                enabled = hasWallpaper,
+                                small = true,
+                            )
+                            Spacer(Modifier.weight(1f))
+                            SoftButton(
+                                text = if (recipe == 1) "水透镜" else "OS4 玻璃",
+                                onClick = { recipe = if (recipe == 1) 0 else 1 },
+                                filled = true,
+                                small = true,
+                            )
+                        }
+                    }
+
+                    item("ab") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Insets.page),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            LabGlass(
+                                backdrop = wallpaperBackdrop,
+                                recipe = 0,
+                                shape = GlassShape(24.dp),
+                                lens = lens,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(132.dp),
+                            ) {
+                                CenterLabel("OS4 玻璃")
+                            }
+                            LabGlass(
+                                backdrop = wallpaperBackdrop,
+                                recipe = 1,
+                                shape = GlassShape(24.dp),
+                                lens = lens,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(132.dp),
+                            ) {
+                                CenterLabel("水透镜")
+                            }
+                        }
+                    }
+
+                    item("big") {
+                        LabGlass(
+                            backdrop = wallpaperBackdrop,
+                            recipe = recipe,
+                            shape = GlassShape(28.dp),
+                            lens = lens,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = Insets.page)
+                                .height(168.dp),
+                            contentPadding = PaddingValues(horizontal = 22.dp, vertical = 26.dp),
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = if (recipe == 1) "看边缘：色带被拽进来一圈" else "看整体：整面被揉匀 + 边缘晕边",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = colors.onBackground,
+                                )
+                                Text(
+                                    text = if (recipe == 1) {
+                                        "折射只发生在外圈 ${refractHeight.toInt()}dp 带宽内，" +
+                                            "中心应当保持平直。色散越强，轮廓上的彩虹越明显。"
+                                    } else {
+                                        "OS4 材质是整面着色 + 边缘高光，不做局部折射；" +
+                                            "对比透镜卡能一眼分出两种观感。"
+                                    },
+                                    fontSize = 12.sp,
+                                    lineHeight = 19.sp,
+                                    color = colors.onBackgroundVariant,
+                                )
+                            }
+                        }
+                    }
+
+                    item("sliders") {
+                        SubPageCard {
+                            Text(
+                                text = "水透镜参数（只影响 recipe = 水透镜）",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = colors.onBackground,
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            ParamRow("折射带宽", refractHeight, 0f, 40f, "${refractHeight.toInt()}dp") {
+                                refractHeight = it
+                            }
+                            ParamRow("折射强度", refractAmount, 0f, 40f, "${refractAmount.toInt()}dp") {
+                                refractAmount = it
+                            }
+                            ParamRow("色散", chroma, 0f, 0.4f, pct(chroma)) {
+                                chroma = it
+                            }
+                        }
+                    }
+
+                    item("note") {
+                        Text(
+                            text = "这一页不进正式包。确认三件事再谈换主线顶栏 / 底栏：" +
+                                "壁纸模式下不闪退；边缘折射成立且不溢出轮廓；滑动与返回手势帧率可接受。",
+                            fontSize = 12.sp,
+                            lineHeight = 19.sp,
+                            color = colors.onBackgroundVariant,
+                            modifier = Modifier.padding(horizontal = Insets.page + 4.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // ---- 覆盖层：底部玻璃条，采「整页」层（A 之外，不会自采样） ----
+        LabGlass(
+            backdrop = pageBackdrop,
+            recipe = recipe,
+            shape = GlassShape(30.dp),
+            lens = lens,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 26.dp)
+                .widthIn(max = 340.dp)
+                .fillMaxWidth()
+                .height(60.dp),
+            contentPadding = PaddingValues(horizontal = 8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxSize(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                NavLabel("曲库", true)
+                NavLabel("播放", false)
+                NavLabel("设置", false)
             }
         }
     }
 }
 
-private val RadiiCard = 24.dp
+/** 水透镜的可调参数，整页共用一份，改滑杆时所有透镜卡一起变。 */
+private data class LensParams(
+    val height: Float,
+    val amount: Float,
+    val chroma: Float,
+)
+
+/**
+ * 一块玻璃表面。`recipe = 0` 走官方 `glassPanel`，`recipe = 1` 走水透镜。
+ * 没有 backdrop（低版本 / 未建层）时两者都退回实色 —— 透镜不自己去解析 shader 类。
+ */
+@Composable
+private fun LabGlass(
+    backdrop: LayerBackdrop?,
+    recipe: Int,
+    shape: GlassShape,
+    lens: LensParams,
+    modifier: Modifier = Modifier,
+    contentPadding: PaddingValues = PaddingValues(0.dp),
+    content: @Composable () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val solid = Modifier.background(colors.surface.copy(alpha = 0.94f), shape)
+
+    val surface = if (recipe == 1 && backdrop != null) {
+        Modifier
+            .liquidLensGlass(
+                backdrop = backdrop,
+                shape = shape,
+                blurRadius = 10.dp,
+                refractionHeight = lens.height.dp,
+                refractionAmount = lens.amount.dp,
+                chromaticAberration = lens.chroma,
+            )
+            // 透镜本身不做整面着色，压一层 8% 的底色免得卡片里的字糊在色带上
+            .background(colors.surface.copy(alpha = 0.08f), shape)
+    } else {
+        Modifier.glassPanel(
+            backdrop = backdrop,
+            shape = shape,
+            style = GlassDefaults.Style,
+            fallback = solid,
+        )
+    }
+
+    Box(modifier.then(surface).padding(contentPadding)) { content() }
+}
+
+@Composable
+private fun CenterLabel(text: String) {
+    val colors = MiuixTheme.colorScheme
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Text(text = text, fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
+    }
+}
+
+@Composable
+private fun NavLabel(text: String, active: Boolean) {
+    val colors = MiuixTheme.colorScheme
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+        color = if (active) colors.primary else colors.onBackground,
+        modifier = Modifier.padding(horizontal = 14.dp),
+    )
+}
 
 @Composable
 private fun StatusLine(label: String, value: String) {
@@ -199,6 +397,41 @@ private fun StatusLine(label: String, value: String) {
         Text(value, fontSize = 12.5.sp, color = colors.onBackground)
     }
 }
+
+@Composable
+private fun ParamRow(
+    label: String,
+    value: Float,
+    from: Float,
+    to: Float,
+    valueText: String,
+    onValueChange: (Float) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            color = colors.onBackgroundVariant,
+            modifier = Modifier.width(64.dp),
+        )
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = from..to,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = valueText,
+            fontSize = 11.sp,
+            color = colors.primary,
+            modifier = Modifier.width(46.dp),
+        )
+    }
+}
+
+private fun pct(v: Float): String = "${(v * 100).toInt()}%"
 
 /** 会动的彩色背景：三团色斑缓慢漂移，玻璃盖上去才有可看的折射。 */
 @Composable
