@@ -80,6 +80,9 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlin.math.PI
+import kotlin.math.sin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -629,21 +632,11 @@ private fun CoverFace(
                     .background(colors.surface),
                 contentAlignment = Alignment.Center,
             ) {
-                if (art != null) {
-                    Image(
-                        bitmap = art,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                } else {
-                    Text(
-                        text = track.title.take(1),
-                        fontSize = 56.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.primary,
-                    )
-                }
+            FlippingArtwork(
+                art = art,
+                fallbackText = track.title.take(1),
+                modifier = Modifier.fillMaxSize(),
+            )
             }
 
             Spacer(Modifier.height(26.dp))
@@ -1488,6 +1481,86 @@ private fun lyricCenteringSpringStiffness(gapMs: Long?): Float {
 private const val LYRIC_CENTERING_BASE_STIFFNESS = 80f
 private const val LYRIC_CENTERING_REFERENCE_INTERVAL_MS = 1_000f
 private const val LYRIC_CENTERING_MAX_STIFFNESS = 1_200f
+
+/**
+ * 封面翻转（lab10，照 Melox 的 ArtworkFlipAnimation）。
+ *
+ * 换歌时整块封面绕 Y 轴翻 180°：先冲到 1.04 再被阻尼 1 / 刚度 100 的弹簧收回到 1.0
+ * （Melox 的 ARTWORK_FLIP_OVERSHOOT + spring(1f, 100f)）。翻到侧面（sin(π·p) 最大）时压
+ * 一点透明度遮住「只剩一条边」那一瞬；cameraDistance 照它家的 maxOf(w,h) × 3 / 72。
+ * 连续同专辑的下一首共用同一张位图时不翻（跟 Melox「identical artwork」一致）。
+ */
+@Composable
+private fun FlippingArtwork(
+    art: ImageBitmap?,
+    fallbackText: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    var frontArt by remember { mutableStateOf(art) }
+    var backArt by remember { mutableStateOf<ImageBitmap?>(null) }
+    val progress = remember { Animatable(1f) }
+
+    LaunchedEffect(art) {
+        if (progress.isRunning) {
+            // 翻到一半新封面才加载完：只更新背面，不打断这一轮
+            backArt = art
+            return@LaunchedEffect
+        }
+        if (art == null) {
+            frontArt = null
+            return@LaunchedEffect
+        }
+        if (frontArt == null) {
+            // 首张封面直接落位，不从黑底翻过来
+            frontArt = art
+            progress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        if (art === frontArt) return@LaunchedEffect
+        backArt = art
+        progress.snapTo(0f)
+        progress.animateTo(1.04f, tween(420, easing = FastOutSlowInEasing))
+        progress.animateTo(
+            1f,
+            spring(dampingRatio = 1f, stiffness = 100f, visibilityThreshold = 0.001f),
+        )
+        frontArt = backArt
+        backArt = null
+        progress.snapTo(1f)
+    }
+
+    val p = progress.value
+    val showBack = p >= 0.5f
+    val sideOnAlpha = 1f - 0.55f * sin(PI * p.coerceIn(0f, 1f)).toFloat()
+    val rotation = if (showBack) 180f * p - 180f else 180f * p
+
+    Box(
+        modifier.graphicsLayer {
+            rotationY = rotation
+            cameraDistance = maxOf(size.width, size.height, 1f) * 3f / 72f
+            alpha = sideOnAlpha.coerceIn(0f, 1f)
+        },
+        contentAlignment = Alignment.Center,
+    ) {
+        val current = if (showBack) backArt else frontArt
+        if (current != null) {
+            Image(
+                bitmap = current,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                text = fallbackText,
+                fontSize = 56.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.primary,
+            )
+        }
+    }
+}
 
 
 
