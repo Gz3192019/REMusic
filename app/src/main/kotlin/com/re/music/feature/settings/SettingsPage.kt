@@ -453,7 +453,7 @@ private fun SectionCard(section: Section, backdrop: Backdrop? = null) {
             Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Insets.page)
-                .meloxGlass(backdrop = backdrop, cornerRadius = 24.dp)
+                .meloxGlass(backdrop = backdrop, cornerRadius = 22.dp)
                 .border(
                     width = 1.dp,
                     color = colors.onBackground.copy(alpha = if (dark) 0.10f else 0.06f),

@@ -548,7 +548,10 @@ private fun AppShell() {
     val backdrop: LayerBackdrop? = if (wallpaperOn) null else backdropRaw
     // 玻璃材质统一入口（lab12）：算完就写进 holder，全站卡片/工具栏默认从这里取，
     // 不用逐页加参数；壁纸模式下这里就是 null，所有玻璃表面自动退实色。
-    com.re.music.ui.design.GlassBackdropHolder.current = backdrop
+    // 只在真的换了实例时才写：在组合里反复写 snapshot state 会把自己标脏。
+    if (com.re.music.ui.design.GlassBackdropHolder.current !== backdrop) {
+        com.re.music.ui.design.GlassBackdropHolder.current = backdrop
+    }
 
     // 宽屏分支（≥600dp 用 NavigationRail 替掉底栏，对齐参考里的 isWideScreen）
     val isWide = LocalConfiguration.current.screenWidthDp >= 600
