@@ -2,12 +2,15 @@ package com.re.music.ui.shell
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -25,7 +28,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -33,7 +41,12 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpC
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -56,6 +69,10 @@ import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
 import top.yukonga.miuix.kmp.icon.extended.Pause
 import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.abs
+import kotlin.math.sign
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
 
 /** 迷你播放器高度，外壳留白要据此累加。 */
 val MiniPlayerHeight: Dp = 68.dp
@@ -118,11 +135,69 @@ fun MiniPlayer(
     // 上一版亮 0.38/暗 0.26 盖掉大半背景，所以看着像实心；这里压到很低，让背后内容透上来。
     val blendAlpha = if (dark) 0.12f else 0.16f
 
+    // 左右滑切歌（照 Melox 的 mini player 手势）：跟手位移只给 4dp 的「橡皮筋」量，
+    // 真正决定切歌的是累计位移越过阈值，越过的瞬间给一次触感反馈。
+    val scope = rememberCoroutineScope()
+    val haptics = LocalHapticFeedback.current
+    val density = LocalDensity.current
+    val swipeThresholdPx = with(density) { 56.dp.toPx() }
+    val swipeLimitPx = with(density) { 4.dp.toPx() }
+    var capsuleWidth by remember { mutableFloatStateOf(1f) }
+    var dragRaw by remember { mutableFloatStateOf(0f) }
+    var armedDirection by remember { mutableIntStateOf(0) }
+    var settleJob by remember { mutableStateOf<Job?>(null) }
+
+    fun settleToZero() {
+        settleJob?.cancel()
+        settleJob = scope.launch {
+            val from = dragRaw
+            if (from == 0f) return@launch
+            Animatable(from).animateTo(
+                targetValue = 0f,
+                animationSpec = spring(dampingRatio = 0.5f, stiffness = 300f),
+            ) { dragRaw = value }
+            dragRaw = 0f
+        }
+    }
+
+    val swipeFraction = (dragRaw / capsuleWidth).coerceIn(-1f, 1f)
+
     // 外层不 clip：承载向下溢出的主题色柔光（「往下透」的直观效果）。
     Box(
         modifier
             .fillMaxWidth()
-            .height(MiniPlayerHeight),
+            .height(MiniPlayerHeight)
+            .onSizeChanged { capsuleWidth = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(track.title, track.path) {
+                detectHorizontalDragGestures(
+                    onDragStart = {
+                        settleJob?.cancel()
+                        armedDirection = 0
+                    },
+                    onDragEnd = {
+                        val travelled = dragRaw
+                        when {
+                            travelled <= -swipeThresholdPx -> onNext()
+                            travelled >= swipeThresholdPx -> onPrevious()
+                        }
+                        settleToZero()
+                    },
+                    onDragCancel = { settleToZero() },
+                    onHorizontalDrag = { change, amount ->
+                        change.consume()
+                        dragRaw += amount
+                        val direction = when {
+                            dragRaw <= -swipeThresholdPx -> -1
+                            dragRaw >= swipeThresholdPx -> 1
+                            else -> 0
+                        }
+                        if (direction != armedDirection) {
+                            if (direction != 0) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            armedDirection = direction
+                        }
+                    },
+                )
+            },
     ) {
         // 下缘往下扩散的柔光：染色越强越明显，品牌蓝不染色时不出现。
         if (capsuleTint > 0.001f) {
@@ -147,6 +222,9 @@ fun MiniPlayer(
         Box(
             Modifier
                 .fillMaxSize()
+                .graphicsLayer {
+                    translationX = swipeLimitPx * sign(swipeFraction) * EaseOut.transform(abs(swipeFraction))
+                }
                 .clip(shape)
                 .then(
                     if (backdrop != null) {
@@ -280,6 +358,24 @@ fun MiniPlayer(
                     .fillMaxHeight()
                     .background(colors.primary),
             )
+        }
+
+        // 滑动中的方向提示：越过 2% 才出现，透明度跟手位移一起涨
+        if (abs(swipeFraction) > 0.02f) {
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(colors.background.copy(alpha = (0.92f * abs(swipeFraction)).coerceIn(0f, 0.92f)))
+                    .padding(horizontal = 16.dp, vertical = 7.dp),
+            ) {
+                Text(
+                    text = if (swipeFraction < 0f) "下一首" else "上一首",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onBackground,
+                )
+            }
         }
         }
     }

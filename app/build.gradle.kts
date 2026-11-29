@@ -16,9 +16,11 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 1.0.0 正式版：versionCode 仍按 +1 递增，保证能覆盖已装的 0.15.x 测试包
-        versionCode = 160
-        versionName = "v-1.0.11.MIUI"
+        // 主干：160 / v-1.0.11.MIUI（main 分支，未合实验分支前不动）
+        // 实验分支 feat/miuix-rc02-glass：从 161 起独立占用号段，主干下次发版从 162 开始，
+        // 两边不共用 versionCode；分支名靠 versionName 的 -labN 后缀区分。
+        versionCode = 161
+        versionName = "v-1.0.11.MIUI-lab2"
     }
 
     buildFeatures {

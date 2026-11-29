@@ -73,6 +73,7 @@ gradlew.bat assembleDebug      # Windows
 | 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
 | versionCode / versionName | 160 / `v-1.0.11.MIUI` |
+| 实验分支（`feat/miuix-rc02-glass`） | 161 / `v-1.0.11.MIUI-lab2`（Miuix 0.9.5-rc02 + glass，未合 main）。**分支与主干不共用 versionCode**：分支占用 161，主干下次发版从 162 起；分支内迭代靠 `-labN` 后缀递增 |
 
 ## 目录
 

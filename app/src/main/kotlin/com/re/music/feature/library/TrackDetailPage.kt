@@ -89,6 +89,9 @@ import com.re.music.data.Track
 import com.re.music.data.TrackText
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.PlayerGlyphs
+import com.re.music.ui.design.boostSaturation
+import com.re.music.ui.design.rememberArtworkColor
+import com.re.music.ui.isInDarkTheme
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -180,6 +183,25 @@ fun TrackDetailPage(
             }
             .background(colors.background),
     ) {
+        // 取色洗底（全版本）：Melox 的播放页背景是「封面色提饱和 → 往背景色渐隐」。
+        // 本项目此前低版本（无 RenderEffect）只能看到纯 background，没有跟封面有关的色；
+        // 这里补一层取色渐变，Android 12 以下也有主题色可看，12+ 再叠模糊封面增强。
+        val dark = isInDarkTheme()
+        val wash = rememberArtworkColor(art)?.boostSaturation(2.0f)
+        if (wash != null) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to wash.copy(alpha = if (dark) 0.55f else 0.42f),
+                            0.38f to wash.copy(alpha = if (dark) 0.26f else 0.20f),
+                            1.0f to colors.background,
+                        ),
+                    ),
+            )
+        }
+
         // 洗色背景：封面放大模糊成一片色，再压一层由透明到背景色的遮罩
         if (art != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             Image(
@@ -189,7 +211,7 @@ fun TrackDetailPage(
                 modifier = Modifier
                     .fillMaxSize()
                     .blur(80.dp),
-                alpha = 0.5f,
+                alpha = 0.42f,
             )
         }
         Box(
