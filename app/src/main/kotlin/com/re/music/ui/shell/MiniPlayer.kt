@@ -1,9 +1,12 @@
 package com.re.music.ui.shell
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.EaseOut
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -11,6 +14,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -60,7 +64,9 @@ import com.re.music.data.Track
 import top.yukonga.miuix.kmp.basic.Icon
 import com.re.music.ui.ThemePrefs
 import com.re.music.ui.design.Accent
+import com.re.music.ui.design.GlassMotion
 import com.re.music.ui.design.PlayerGlyphs
+import com.re.music.ui.design.rememberMeloxHighlight
 import com.re.music.ui.isInDarkTheme
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.Backdrop
@@ -110,6 +116,7 @@ fun MiniPlayer(
 ) {
     val colors = MiuixTheme.colorScheme
     val shape = RoundedCornerShape(percent = 50)
+    val capsuleHighlight = rememberMeloxHighlight()
     val dark = isInDarkTheme()
 
     // 液态玻璃染色：比全站轻一档，且过渡更慢（900ms）——换色/换歌时「稍微晚一点」跟上主色。
@@ -290,8 +297,11 @@ fun MiniPlayer(
                     },
                 )
                 .border(1.dp, edge, shape)
+                // lab17：胶囊按下时手指位置的一团光，画在染色层之上、内容之下
+                .then(capsuleHighlight.modifier)
                 .clickable(interactionSource = capsuleInteraction, indication = null) { onOpen() }
-                .glassPress(capsuleInteraction),
+                .glassPress(capsuleInteraction)
+                .then(capsuleHighlight.gestureModifier),
         ) {
         Row(
             modifier = Modifier
@@ -340,20 +350,43 @@ fun MiniPlayer(
                     tint = colors.onBackgroundVariant,
                 )
             }
+            val playInteraction = remember { MutableInteractionSource() }
+            val playPressed by playInteraction.collectIsPressedAsState()
+            val playScale by animateFloatAsState(
+                targetValue = GlassMotion.playerControlPressScale(playPressed),
+                animationSpec = tween(
+                    durationMillis = GlassMotion.playerControlPressDuration(playPressed),
+                    easing = LinearOutSlowInEasing,
+                ),
+                label = "miniPlayPress",
+            )
             Box(
                 modifier = Modifier
                     .size(40.dp)
+                    .graphicsLayer {
+                        scaleX = playScale
+                        scaleY = playScale
+                    }
                     .clip(CircleShape)
                     .background(colors.primary)
-                    .clickable { onTogglePlay() },
+                    .clickable(
+                        interactionSource = playInteraction,
+                        indication = null,
+                    ) { onTogglePlay() },
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    imageVector = if (isPlaying) PlayerGlyphs.Pause else PlayerGlyphs.Play,
-                    contentDescription = if (isPlaying) "暂停" else "播放",
-                    modifier = Modifier.size(23.dp),
-                    tint = colors.background,
-                )
+                AnimatedContent(
+                    targetState = isPlaying,
+                    transitionSpec = { GlassMotion.playerControlIcon() },
+                    label = "miniPlayIcon",
+                ) { playing ->
+                    Icon(
+                        imageVector = if (playing) PlayerGlyphs.Pause else PlayerGlyphs.Play,
+                        contentDescription = if (playing) "暂停" else "播放",
+                        modifier = Modifier.size(23.dp),
+                        tint = colors.background,
+                    )
+                }
             }
             RoundChip(onClick = onNext) {
                 Icon(
@@ -536,14 +569,19 @@ private fun SpinningCover(track: Track, playing: Boolean) {
  */
 @Composable
 private fun RoundChip(onClick: () -> Unit, content: @Composable () -> Unit) {
+    // lab17：按下时手指位置亮一团光（纯绘制），照 Melox InteractiveHighlight
+    val highlight = rememberMeloxHighlight(spotRadius = 40.dp)
     Box(
         Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .clickable { onClick() },
+            .clickable { onClick() }
+            .then(highlight.modifier)
+            .then(highlight.gestureModifier),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
+
 
 
 

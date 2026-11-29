@@ -107,7 +107,9 @@ import kotlin.math.roundToLong
 import com.re.music.data.Track
 import com.re.music.data.TrackText
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.GlassMotion
 import com.re.music.ui.design.PlayerGlyphs
+import com.re.music.ui.design.rememberMeloxHighlight
 import com.re.music.ui.design.boostSaturation
 import com.re.music.ui.design.rememberArtworkColor
 import com.re.music.ui.isInDarkTheme
@@ -713,18 +715,21 @@ private fun CoverFace(
                         tint = if (hasPrevious) colors.onBackground else colors.onBackgroundVariant,
                     )
                 }
-                // 主键照老版 _PlayButton：72dp 主色圆 + 光晕 + 40dp 图标，按压缩到 0.92，
-                // 播放/暂停切换时图标做一次弹性缩放（AnimatedSwitcher + spring 的同一套手感）
+                // 主键照老版 _PlayButton：72dp 主色圆 + 光晕 + 40dp 图标。
+                // lab17：按压与图标切换的数值改成 Melox 的 `PlayerControlPressFeedback` /
+                // `playerControlIconTransition`——0.94 缓入缓出（按下 100 / 松开 140），
+                // 图标 180ms 延迟 130 缩放淡入 + 旧图标 120ms 缩到 0.5，不再用弹性 spring。
                 val interaction = remember { MutableInteractionSource() }
                 val pressed by interaction.collectIsPressedAsState()
                 val pressScale by animateFloatAsState(
-                    targetValue = if (pressed) 0.92f else 1f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                        stiffness = Spring.StiffnessLow,
+                    targetValue = GlassMotion.playerControlPressScale(pressed),
+                    animationSpec = tween(
+                        durationMillis = GlassMotion.playerControlPressDuration(pressed),
+                        easing = LinearOutSlowInEasing,
                     ),
                     label = "playPress",
                 )
+                val playHighlight = rememberMeloxHighlight(spotRadius = 72.dp)
                 Box(contentAlignment = Alignment.Center) {
                     Box(
                         Modifier
@@ -735,23 +740,17 @@ private fun CoverFace(
                             }
                             .clip(CircleShape)
                             .background(colors.primary)
+                            .then(playHighlight.modifier)
                             .clickable(
                                 interactionSource = interaction,
                                 indication = null,
-                            ) { onTogglePlay() },
+                            ) { onTogglePlay() }
+                            .then(playHighlight.gestureModifier),
                         contentAlignment = Alignment.Center,
                     ) {
                         AnimatedContent(
                             targetState = isPlaying,
-                            transitionSpec = {
-                                (scaleIn(
-                                    initialScale = 0.6f,
-                                    animationSpec = spring(
-                                        dampingRatio = Spring.DampingRatioMediumBouncy,
-                                        stiffness = Spring.StiffnessLow,
-                                    ),
-                                ) + fadeIn()) togetherWith (scaleOut(targetScale = 0.6f) + fadeOut())
-                            },
+                            transitionSpec = { GlassMotion.playerControlIcon() },
                             label = "playIcon",
                         ) { playing ->
                             Icon(
@@ -803,6 +802,7 @@ private fun CoverFace(
 @Composable
 private fun RoundIconButton(onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
     val interaction = remember { MutableInteractionSource() }
+    val highlight = rememberMeloxHighlight(spotRadius = 40.dp)
     Box(
         Modifier
             .size(40.dp)
@@ -814,7 +814,9 @@ private fun RoundIconButton(onClick: () -> Unit, enabled: Boolean = true, conten
                 enabled = enabled,
                 onClick = onClick,
             )
-            .glassPress(interaction, enabled = enabled),
+            .glassPress(interaction, enabled = enabled)
+            .then(highlight.modifier)
+            .then(highlight.gestureModifier),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -827,6 +829,7 @@ private fun PillTool(
 ) {
     val colors = MiuixTheme.colorScheme
     val interaction = remember { MutableInteractionSource() }
+    val highlight = rememberMeloxHighlight(spotRadius = 48.dp)
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
@@ -835,6 +838,8 @@ private fun PillTool(
             .background(colors.onBackground.copy(alpha = 0.07f))
             .clickable(interactionSource = interaction, indication = null) { onClick() }
             .glassPress(interaction)
+            .then(highlight.modifier)
+            .then(highlight.gestureModifier)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

@@ -62,4 +62,7 @@ fun Modifier.meloxGlass(
                 listOf(base.copy(alpha = topAlpha), base.copy(alpha = bottomAlpha)),
             ),
         )
+        // lab17：边缘那一圈亮线 + 底部下沉暗晕，取代原来的单色 1dp 描边
+        .meloxEdgeStroke(shape, dark)
+        .meloxFloatShadow(dark)
 }

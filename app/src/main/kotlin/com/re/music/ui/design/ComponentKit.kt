@@ -306,11 +306,8 @@ fun MeloxCard(
     Column(
         modifier
             .fillMaxWidth()
+            // meloxGlass 里已经带了边缘高光与底部暗晕，这里不再叠单色描边
             .meloxGlass(backdrop = backdrop, cornerRadius = Radii.lg)
-            .border(
-                BorderStroke(1.dp, colors.onBackground.copy(alpha = 0.06f)),
-                RoundedCornerShape(Radii.lg),
-            )
             .padding(horizontal = 14.dp, vertical = 12.dp),
         content = content,
     )

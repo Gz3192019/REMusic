@@ -1,5 +1,11 @@
 package com.re.music.ui.design
 
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.SpringSpec
@@ -110,5 +116,51 @@ object GlassMotion {
 
     /** 淡出：150ms 线性，比淡入慢，避免读成一闪。 */
     fun fadeOut(): FiniteAnimationSpec<Float> = tween(durationMillis = 150, easing = androidx.compose.animation.core.LinearEasing)
+
+    // ---- 播放控件 ------------------------------------------------------------
+
+    /** 播放 / 暂停图标互换，照 Melox `playerControlIconTransition`：
+     *  新图标延迟 130ms 再用 180ms 缩放淡入（起始 0.6），旧图标 20ms 后 120ms 淡出、
+     *  140ms 缩到 0.5；两者叠加时短暂同屏，读起来像"图标翻了一下"而不是硬切。 */
+    fun playerControlIcon(): ContentTransform =
+        ContentTransform(
+            targetContentEnter =
+            fadeIn(
+                androidx.compose.animation.core.tween(
+                    durationMillis = 180,
+                    delayMillis = 130,
+                    easing = androidx.compose.animation.core.LinearOutSlowInEasing,
+                ),
+            ) + scaleIn(
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = 180,
+                    delayMillis = 130,
+                    easing = androidx.compose.animation.core.LinearOutSlowInEasing,
+                ),
+                initialScale = 0.6f,
+            ),
+            initialContentExit =
+            fadeOut(
+                androidx.compose.animation.core.tween(
+                    durationMillis = 120,
+                    delayMillis = 20,
+                    easing = androidx.compose.animation.core.LinearEasing,
+                ),
+            ) + scaleOut(
+                animationSpec = androidx.compose.animation.core.tween(
+                    durationMillis = 140,
+                    easing = androidx.compose.animation.core.LinearOutSlowInEasing,
+                ),
+                targetScale = 0.5f,
+            ),
+            sizeTransform = SizeTransform(clip = false),
+        )
+
+    /** 播放控件按压：0.94，按下 100ms、松开 140ms，缓入缓出（不用弹簧）。 */
+    fun playerControlPressScale(pressed: Boolean): Float = if (pressed) 0.94f else 1f
+
+    /** 播放控件按压时长：按下 100ms，松开 140ms。 */
+    fun playerControlPressDuration(pressed: Boolean): Int = if (pressed) 100 else 140
 }
+
 
