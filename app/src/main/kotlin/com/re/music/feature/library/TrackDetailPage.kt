@@ -68,6 +68,10 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.re.music.ui.design.glassPress
+import com.re.music.ui.playback.DynamicFlowBackground
+import com.re.music.ui.playback.rememberDynamicFlowBackgroundState
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -209,18 +213,18 @@ fun TrackDetailPage(
             )
         }
 
-        // 洗色背景：封面放大模糊成一片色，再压一层由透明到背景色的遮罩
-        if (art != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            Image(
-                bitmap = art,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .blur(80.dp),
-                alpha = 0.3f,
-            )
-        }
+        // 动态流背景：Melox 的播放页背景不是「一张静态模糊封面」，而是每帧重算的多层流场
+        //（5×5 网格扭曲 + 6 套模板 + 30fps + 逐帧抖动，纯 android.graphics 软件绘制，API 24 起可用）。
+        // 整个模块从 Melox 的 ui/component/playback/DynamicFlowBackground.kt 移植，常量一个没改。
+        // 它自己带一层上下遮罩，所以我们原来那层「模糊封面」不再需要。
+        val flowState = rememberDynamicFlowBackgroundState()
+        DynamicFlowBackground(
+            state = flowState,
+            artwork = art?.asAndroidBitmap(),
+            animate = isPlaying,
+            modifier = Modifier.fillMaxSize(),
+            dark = isInDarkTheme(),
+        )
         Box(
             Modifier
                 .fillMaxSize()
@@ -796,11 +800,19 @@ private fun CoverFace(
 
 @Composable
 private fun RoundIconButton(onClick: () -> Unit, enabled: Boolean = true, content: @Composable () -> Unit) {
+    val interaction = remember { MutableInteractionSource() }
     Box(
         Modifier
             .size(40.dp)
             .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick),
+            // Melox 的玻璃控件没有水波，只有「按下去整块缩一点」；这里去掉 ripple 改接 glassPress
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                onClick = onClick,
+            )
+            .glassPress(interaction, enabled = enabled),
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -812,13 +824,15 @@ private fun PillTool(
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val interaction = remember { MutableInteractionSource() }
     Row(
         Modifier
             .clip(RoundedCornerShape(50))
             // 不用 surface：浅色主题下它是纯白，压在洗色背景上就是三块白板。
             // 改用「前景色 7%」的淡淡蒙版，深浅色主题下都只是轻轻托一层，不抢封面。
             .background(colors.onBackground.copy(alpha = 0.07f))
-            .clickable { onClick() }
+            .clickable(interactionSource = interaction, indication = null) { onClick() }
+            .glassPress(interaction)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1326,6 +1340,8 @@ private fun trackDuration(ms: Long): String {
     val sec = totalSec % 60
     return "$min:${sec.toString().padStart(2, '0')}"
 }
+
+
 
 
 
