@@ -202,7 +202,9 @@ fun TrackDetailPage(
                 val scale = 1f - dismissT * 0.055f
                 scaleX = scale
                 scaleY = scale
-                alpha = 1f - dismissT * 0.32f
+                // lab25：下拉过程中**恒不透明**。原来按 dismissT 淡到 0.68，
+                // 手指拖到一半时页面下半截会透出底下的胶囊/底栏，看着就是"不透明底"。
+                alpha = 1f
             }
             .background(colors.background),
     ) {
@@ -289,8 +291,11 @@ fun TrackDetailPage(
                                             targetValue = stageHeight,
                                             animationSpec = tween(220, easing = FastOutSlowInEasing),
                                         )
-                                        dismissDrag = 0f
-                                        dismissing = false
+                                        // lab25：**不要**在通知 pop 之后把 dismissDrag 清 0。
+                                        // 清了就会在页面真正被移除之前先弹回原位一帧，
+                                        // 也就是用户看到的"收回去后又蹦出来一下"。
+                                        // 这里保持 dismissing = true / dismissAnim = 屏高，
+                                        // 让页面一直停在屏幕外，由外层把它摘掉。
                                         onBack()
                                     }
                                 } else {
