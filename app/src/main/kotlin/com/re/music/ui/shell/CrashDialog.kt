@@ -32,8 +32,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.re.music.crashLogTime
+import com.re.music.ui.design.MeloxDialog
 import com.re.music.exportCrashLog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -61,15 +61,7 @@ fun CrashDialog(
     var saving by remember { mutableStateOf(false) }
     var savedPath by remember { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = onClose) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+    MeloxDialog(onDismissRequest = onClose) {
             Text(
                 text = "上次运行时崩了",
                 fontSize = 17.sp,
@@ -165,7 +157,6 @@ fun CrashDialog(
                     .clickable(onClick = onClose)
                     .padding(horizontal = 14.dp, vertical = 10.dp),
             )
-        }
     }
 }
 
@@ -204,3 +195,4 @@ private fun PillButton(
         )
     }
 }
+

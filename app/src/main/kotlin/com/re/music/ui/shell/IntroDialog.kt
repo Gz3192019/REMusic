@@ -31,8 +31,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.delay
+import com.re.music.ui.design.MeloxDialog
 import kotlinx.coroutines.flow.collect
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -74,15 +74,10 @@ fun IntroDialog(onConfirm: () -> Unit) {
         }
     }
 
-    Dialog(onDismissRequest = { /* 只能通过「确定」离开 */ }) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
+    MeloxDialog(
+        onDismissRequest = { /* 只能通过「确定」离开 */ },
+        dismissOnClickOutside = false,
+    ) {
             Box(
                 Modifier
                     .size(52.dp)
@@ -198,7 +193,6 @@ fun IntroDialog(onConfirm: () -> Unit) {
                 color = tertiary,
                 textAlign = TextAlign.Center,
             )
-        }
     }
 }
 
@@ -232,3 +226,4 @@ private fun Point(title: String, body: String) {
 }
 
 private const val SECONDS = 10
+

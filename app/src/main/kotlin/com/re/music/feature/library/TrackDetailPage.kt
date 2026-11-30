@@ -27,6 +27,7 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -85,10 +86,12 @@ import kotlin.math.sin
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -109,11 +112,14 @@ import com.re.music.data.TrackText
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.GlassMotion
 import com.re.music.ui.design.PlayerGlyphs
+import com.re.music.ui.design.playerChrome
 import com.re.music.ui.design.rememberMeloxHighlight
+import com.re.music.ui.design.rememberPlayerChromeAlpha
 import com.re.music.ui.design.boostSaturation
 import com.re.music.ui.design.rememberArtworkColor
 import com.re.music.ui.isInDarkTheme
 import com.re.music.ui.shell.rememberAlbumArt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
@@ -193,10 +199,38 @@ fun TrackDetailPage(
     val shownDismiss = if (dismissing) dismissAnim.value else dismissDrag
     val dismissT = (shownDismiss / (stageHeight * 0.42f)).coerceIn(0f, 1f)
 
+    // lab26：顶栏 / 页指示 / 底栏自动淡出（照 Melox PlayerChromeVisibility）。
+    // 播放中空闲 3 秒收起，点一下再叫回来；暂停时一直显示（不然进度区没人知道还能拖）。
+    var chromeVisible by remember { mutableStateOf(true) }
+    var chromeTick by remember { mutableIntStateOf(0) }
+    val chromeAlpha = rememberPlayerChromeAlpha(chromeVisible)
+    val haptics = LocalHapticFeedback.current
+    LaunchedEffect(chromeVisible, chromeTick, isPlaying) {
+        if (chromeVisible && isPlaying) {
+            delay(3000)
+            chromeVisible = false
+        }
+    }
+    val wakeChrome: () -> Unit = {
+        if (!chromeVisible) {
+            chromeVisible = true
+            chromeTick++
+        }
+    }
+
     Box(
         modifier
             .fillMaxSize()
             .onSizeChanged { stageHeight = it.height.toFloat() }
+            // lab26：点空白处切换顶栏/底栏显隐（Melox 同样是「点画面亮出 chrome」）
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onTap = {
+                        chromeVisible = !chromeVisible
+                        chromeTick++
+                    },
+                )
+            }
             .graphicsLayer {
                 translationY = shownDismiss
                 val scale = 1f - dismissT * 0.055f
@@ -332,8 +366,39 @@ fun TrackDetailPage(
                                 dismissDrag = (dismissDrag + dragAmount).coerceAtLeast(0f)
                             }
                         }
+                    }
+                    // lab26：标题栏左右滑切歌（照 Melox PlayerHeaderGestures：阈值 48dp、结束给触感）
+                    .pointerInput(hasNext, hasPrevious) {
+                        val thresholdPx = 48.dp.toPx()
+                        var distance = 0f
+                        detectHorizontalDragGestures(
+                            onDragStart = { distance = 0f },
+                            onDragCancel = { distance = 0f },
+                            onHorizontalDrag = { change, dragAmount ->
+                                change.consume()
+                                distance += dragAmount
+                            },
+                            onDragEnd = {
+                                when {
+                                    distance >= thresholdPx && hasPrevious -> {
+                                        haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                        onPrevious()
+                                    }
+                                    distance <= -thresholdPx && hasNext -> {
+                                        haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                        onNext()
+                                    }
+                                }
+                                distance = 0f
+                            },
+                        )
                     },
             ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .playerChrome(chromeAlpha.value, chromeVisible, wakeChrome),
+                ) {
                 // 标题：铺满整宽后左右各留 96dp（> 两侧按钮总宽 84dp），文字因此始终以屏幕中线为中心
                 Column(
                     Modifier
@@ -397,13 +462,15 @@ fun TrackDetailPage(
                         )
                     }
                 }
+                }
             }
 
             // 三页指示：封面 | 歌词 | 歌曲信息，宽度和颜色都带弹性动画（照老版 AnimatedContainer + spring）
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .height(22.dp),
+                    .height(22.dp)
+                    .playerChrome(chromeAlpha.value, chromeVisible, wakeChrome),
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -552,7 +619,8 @@ fun TrackDetailPage(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Insets.page)
-                    .padding(top = 4.dp, bottom = 10.dp),
+                    .padding(top = 4.dp, bottom = 10.dp)
+                    .playerChrome(chromeAlpha.value, chromeVisible, wakeChrome),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
