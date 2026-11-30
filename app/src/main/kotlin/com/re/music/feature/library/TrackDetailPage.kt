@@ -199,38 +199,19 @@ fun TrackDetailPage(
     val shownDismiss = if (dismissing) dismissAnim.value else dismissDrag
     val dismissT = (shownDismiss / (stageHeight * 0.42f)).coerceIn(0f, 1f)
 
-    // lab26：顶栏 / 页指示 / 底栏自动淡出（照 Melox PlayerChromeVisibility）。
-    // 播放中空闲 3 秒收起，点一下再叫回来；暂停时一直显示（不然进度区没人知道还能拖）。
-    var chromeVisible by remember { mutableStateOf(true) }
-    var chromeTick by remember { mutableIntStateOf(0) }
-    val chromeAlpha = rememberPlayerChromeAlpha(chromeVisible)
+    // lab30：撤掉 lab26 那套「播放中空闲 3 秒自动淡出顶栏/指示/底栏」。
+    // 真机上它把唯一的「收起」入口也一起收走了，用户找不到回到曲库的路，底部的
+    // 播放队列 / 倍速 / 定时 / 看歌词 也一起消失 —— 这种"聪明"得不偿失。
+    // 现在 chrome 恒显示（保留 alpha 机制，之后若做成开关再启用）。
+    val chromeVisible = true
+    val chromeAlpha = rememberPlayerChromeAlpha(true)
+    val wakeChrome: () -> Unit = {}
     val haptics = LocalHapticFeedback.current
-    LaunchedEffect(chromeVisible, chromeTick, isPlaying) {
-        if (chromeVisible && isPlaying) {
-            delay(3000)
-            chromeVisible = false
-        }
-    }
-    val wakeChrome: () -> Unit = {
-        if (!chromeVisible) {
-            chromeVisible = true
-            chromeTick++
-        }
-    }
 
     Box(
         modifier
             .fillMaxSize()
             .onSizeChanged { stageHeight = it.height.toFloat() }
-            // lab26：点空白处切换顶栏/底栏显隐（Melox 同样是「点画面亮出 chrome」）
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onTap = {
-                        chromeVisible = !chromeVisible
-                        chromeTick++
-                    },
-                )
-            }
             .graphicsLayer {
                 translationY = shownDismiss
                 val scale = 1f - dismissT * 0.055f
