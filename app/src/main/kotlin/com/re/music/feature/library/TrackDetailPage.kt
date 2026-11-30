@@ -380,12 +380,12 @@ fun TrackDetailPage(
             ) {
                 Column(
                     Modifier
-                        .align(Alignment.TopStart)
+                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
                         .widthIn(max = 560.dp)
                         .padding(horizontal = 28.dp)
                         .playerChrome(chromeAlpha.value, chromeVisible, wakeChrome),
-                    horizontalAlignment = Alignment.Start,
+                    horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     Text(
@@ -395,7 +395,7 @@ fun TrackDetailPage(
                         color = colors.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Start,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
@@ -404,7 +404,7 @@ fun TrackDetailPage(
                         color = colors.onBackground.copy(alpha = 0.6f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Start,
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -426,8 +426,6 @@ fun TrackDetailPage(
                         isPlaying = isPlaying,
                         hasNext = hasNext,
                         hasPrevious = hasPrevious,
-                        lyrics = lyrics,
-                        positionMs = positionMs,
                         onNext = onNext,
                         onPrevious = onPrevious,
                     )
@@ -505,7 +503,7 @@ fun TrackDetailPage(
     }
 }
 
-/** 封面页：封面 + 封面下的三行歌词预览（有歌词时）。标题/歌手在顶栏，进度与控制由底部负责。 */
+/** 封面页：只放封面（标题/歌手在顶栏，进度与控制由底部详情区负责，封面页默认不挂歌词）。 */
 @Composable
 private fun ArtworkPage(
     track: Track,
@@ -513,8 +511,6 @@ private fun ArtworkPage(
     isPlaying: Boolean,
     hasNext: Boolean,
     hasPrevious: Boolean,
-    lyrics: List<LyricLine>,
-    positionMs: Long,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
 ) {
@@ -617,33 +613,6 @@ private fun ArtworkPage(
                             .fillMaxSize()
                             .padding(innerPadding),
                     )
-                }
-
-                // Melox 封面页下面挂三行歌词（上一句 / 当前句 / 下一句），只在有歌词时出现
-                if (lyrics.isNotEmpty()) {
-                    val current = lyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
-                    Spacer(Modifier.height(18.dp))
-                    Column(
-                        Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        listOf(current - 1, current, current + 1).forEach { index ->
-                            val line = lyrics.getOrNull(index) ?: return@forEach
-                            Text(
-                                text = line.text,
-                                fontSize = if (index == current) 16.sp else 14.sp,
-                                color = colors.onBackground.copy(
-                                    alpha = when {
-                                        index < current -> 0.40f
-                                        index > current -> 0.45f
-                                        else -> 0.95f
-                                    },
-                                ),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                    }
                 }
             }
         }
