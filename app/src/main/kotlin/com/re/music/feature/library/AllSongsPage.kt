@@ -3,10 +3,12 @@ package com.re.music.feature.library
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,11 +18,13 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -30,7 +34,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import com.re.music.ui.design.AlphabetSideBar
 import com.re.music.ui.design.Insets
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -62,6 +68,37 @@ fun AllSongsPage(
     }
     val filtered = albumId?.let { id -> albums.firstOrNull { it.id == id }?.tracks } ?: tracks
     val currentName = albumId?.let { id -> albums.firstOrNull { it.id == id }?.name }
+
+    // lab27：按首字母分组（Melox 的曲库分组逻辑），并在右侧挂字母索引条
+    val ordered = remember(filtered) {
+        filtered.sortedWith(
+            compareBy(
+                {
+                    val index = SectionKeys.order.indexOf(SectionKeys.of(it.title))
+                    if (index < 0) SectionKeys.order.size else index
+                },
+                { it.title },
+            ),
+        )
+    }
+    val sections = remember(ordered) {
+        val map = LinkedHashMap<String, MutableList<Track>>()
+        ordered.forEach { track ->
+            map.getOrPut(SectionKeys.of(track.title)) { mutableListOf() }.add(track)
+        }
+        map.entries.toList()
+    }
+    // 每个分组标题在 LazyColumn 里的起始下标（标题占 1 个 item）
+    val sectionStarts = remember(sections) {
+        var running = 0
+        sections.map { (_, list) ->
+            val start = running
+            running += 1 + list.size
+            start
+        }
+    }
+    val listState = rememberLazyListState()
+    val sectionScope = rememberCoroutineScope()
 
     Column(
         modifier
@@ -109,7 +146,9 @@ fun AllSongsPage(
             }
         }
 
+        Box(Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(bottom = 28.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -123,15 +162,30 @@ fun AllSongsPage(
                     )
                 }
             }
-            items(filtered, key = { it.id }) { track ->
-                TrackRow(
-                    track = track,
-                    onLongPress = { onLongPress(track) },
-                    onClick = {
-                        val index = filtered.indexOf(track)
-                        onPlay(filtered, if (index >= 0) index else 0)
-                    },
-                )
+            sections.forEach { (letter, list) ->
+                item(key = "section-$letter") {
+                    Text(
+                        text = letter,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.onBackgroundVariant.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(
+                            start = Insets.page,
+                            top = 10.dp,
+                            bottom = 2.dp,
+                        ),
+                    )
+                }
+                items(list, key = { it.id }) { track ->
+                    TrackRow(
+                        track = track,
+                        onLongPress = { onLongPress(track) },
+                        onClick = {
+                            val index = ordered.indexOf(track)
+                            onPlay(ordered, if (index >= 0) index else 0)
+                        },
+                    )
+                }
             }
             if (filtered.isEmpty()) {
                 item(key = "empty") {
@@ -143,6 +197,20 @@ fun AllSongsPage(
                     )
                 }
             }
+        }
+        // 右侧字母索引：按住拖动直接跳到该分组（Melox AlphabetSideBar 的几何）
+        AlphabetSideBar(
+            sections = sections.map { it.key },
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 2.dp)
+                .fillMaxHeight(0.86f),
+            onSectionSelected = { index ->
+                val target = sectionStarts.getOrNull(index) ?: return@AlphabetSideBar
+                // 拖动过程中直接 jump，跟手比动画更直接
+                sectionScope.launch { listState.scrollToItem(target) }
+            },
+        )
         }
     }
 }
