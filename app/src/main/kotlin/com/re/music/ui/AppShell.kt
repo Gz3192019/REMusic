@@ -1847,6 +1847,7 @@ private fun AppShell() {
 
                     is PushRoute.AllSongs -> AllSongsPage(
                         tracks = tracks,
+                        nowPlayingId = player.current?.id,
                         onBack = { closePush() },
                         onPlay = { list, index ->
                             player.playAll(list, index)

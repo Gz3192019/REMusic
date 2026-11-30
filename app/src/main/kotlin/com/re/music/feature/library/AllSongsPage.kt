@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,6 +58,7 @@ fun AllSongsPage(
     onPlay: (List<Track>, Int) -> Unit,
     onLongPress: (Track) -> Unit,
     modifier: Modifier = Modifier,
+    nowPlayingId: Long? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     var albumId by remember { mutableStateOf<Long?>(null) }
@@ -179,6 +181,7 @@ fun AllSongsPage(
                 items(list, key = { it.id }) { track ->
                     TrackRow(
                         track = track,
+                        playing = track.id == nowPlayingId,
                         onLongPress = { onLongPress(track) },
                         onClick = {
                             val index = ordered.indexOf(track)
@@ -199,18 +202,39 @@ fun AllSongsPage(
             }
         }
         // 右侧字母索引：按住拖动直接跳到该分组（Melox AlphabetSideBar 的几何）
-        AlphabetSideBar(
-            sections = sections.map { it.key },
+        Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 2.dp)
                 .fillMaxHeight(0.86f),
-            onSectionSelected = { index ->
-                val target = sectionStarts.getOrNull(index) ?: return@AlphabetSideBar
-                // 拖动过程中直接 jump，跟手比动画更直接
-                sectionScope.launch { listState.scrollToItem(target) }
-            },
-        )
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            // Melox 的 ScrollTop 段：不在顶部时给一个「回到顶部」的入口
+            if (listState.firstVisibleItemIndex > 0) {
+                Text(
+                    text = "↑",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                    modifier = Modifier
+                        .padding(bottom = 4.dp)
+                        .size(18.dp)
+                        .clickable {
+                            sectionScope.launch { listState.scrollToItem(0) }
+                        },
+                    textAlign = TextAlign.Center,
+                )
+            }
+            AlphabetSideBar(
+                sections = sections.map { it.key },
+                modifier = Modifier.weight(1f),
+                onSectionSelected = { index ->
+                    val target = sectionStarts.getOrNull(index) ?: return@AlphabetSideBar
+                    // 拖动过程中直接 jump，跟手比动画更直接
+                    sectionScope.launch { listState.scrollToItem(target) }
+                },
+            )
+        }
         }
     }
 }

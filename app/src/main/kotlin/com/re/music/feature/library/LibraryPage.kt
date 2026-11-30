@@ -40,12 +40,16 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
+import androidx.compose.ui.platform.LocalConfiguration
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.responsiveCellWidth
+import com.re.music.ui.design.responsiveGridColumns
 import com.re.music.ui.shell.rememberAlbumArt
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
@@ -102,6 +106,12 @@ fun LibraryPage(
     val empty = tracks.isEmpty()
 
     val colors = MiuixTheme.colorScheme
+
+    // lab28：卡片宽度按 Melox 的响应式栅格算（最小 160dp、最少 2 列、竖屏最多 3 列）。
+    // 411dp 宽的机器上排 2 列大字卡 —— 与之前写死 112dp（能排 3 张半）是两种观感。
+    val screenWidthDp = LocalConfiguration.current.screenWidthDp
+    val gridColumns = responsiveGridColumns(screenWidthDp, Insets.page * 2)
+    val homeCardWidth = responsiveCellWidth(screenWidthDp, Insets.page * 2, gridColumns)
 
     // 猜你喜欢：本次会话内固定的随机挑选，换个曲库就重挑。
     // key 用 tracks.size 而不是 tracks：元数据回填会不停换掉列表引用，
@@ -166,6 +176,7 @@ fun LibraryPage(
                 ) {
                     items(picks, key = { "pick-${it.id}" }) { track ->
                         PickCard(
+                            width = homeCardWidth,
                             track = track,
                             onClick = {
                                 val index = picks.indexOf(track)
@@ -189,6 +200,7 @@ fun LibraryPage(
                 ) {
                     items(netLists, key = { "net-${it.source.name}-${it.id}" }) { ref ->
                         PlaylistMiniCard(
+                            width = homeCardWidth,
                             ref = ref,
                             onClick = { onOpenPlaylist(ref.source, ref.id) },
                         )
@@ -406,6 +418,7 @@ private fun CollapsingSearchBar(collapse: Float, onClick: () -> Unit) {
 
 @Composable
 private fun PickCard(
+    width: Dp,
     track: Track,
     onClick: () -> Unit,
     onLongPress: () -> Unit,
@@ -415,7 +428,7 @@ private fun PickCard(
     val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
     Column(
         modifier = Modifier
-            .width(112.dp)
+            .width(width)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = {
@@ -520,12 +533,12 @@ private fun EntryCard(
 }
 
 @Composable
-private fun PlaylistMiniCard(ref: PlaylistHub.ListRef, onClick: () -> Unit) {
+private fun PlaylistMiniCard(width: Dp, ref: PlaylistHub.ListRef, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val art = rememberRemoteArt(ref.cover)
     Column(
         modifier = Modifier
-            .width(112.dp)
+            .width(width)
             .clickable(onClick = onClick),
     ) {
         Box(
@@ -693,6 +706,7 @@ internal fun TrackRow(
     track: Track,
     onLongPress: () -> Unit,
     onClick: () -> Unit,
+    playing: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -749,7 +763,8 @@ internal fun TrackRow(
                 text = track.title,
                 fontSize = 15.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = colors.onBackground,
+                // lab28：正在播放的那一行标题染成主题色（Melox MusicTrackRow 的同款做法）
+                color = if (playing) colors.primary else colors.onBackground,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -765,6 +780,25 @@ internal fun TrackRow(
 
         Spacer(Modifier.width(12.dp))
 
+        if (playing) {
+            // 正在播放：三根小竖条（Melox 行内 playing 指示的简化版，纯绘制、不占宽度）
+            Row(
+                modifier = Modifier.padding(end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                listOf(6.dp, 10.dp, 8.dp).forEach { barHeight ->
+                    Box(
+                        Modifier
+                            .width(2.dp)
+                            .height(barHeight)
+                            .clip(RoundedCornerShape(1.dp))
+                            .background(colors.primary),
+                    )
+                }
+            }
+        }
+
         Text(
             text = formatDuration(track.durationMs),
             fontSize = 12.sp,
@@ -779,3 +813,5 @@ private fun formatDuration(ms: Long): String {
     val seconds = totalSeconds % 60
     return "%d:%02d".format(minutes, seconds)
 }
+
+
