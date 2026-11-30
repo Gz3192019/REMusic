@@ -1,18 +1,11 @@
 package com.re.music.feature.library
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +16,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -37,23 +29,18 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -61,15 +48,11 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.re.music.data.Track
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberAlbumArt
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -80,12 +63,14 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 /**
- * 播放队列页 —— 行规格照 Melox `screen/playback/QueueSheet.kt` 源码：
- * 封面 48dp / 圆角 6dp / 封面到文字间距 4dp；行内边距 start 16 top 8 end 12 bottom 8（行高 64dp）；
- * 标题 `headline2` Medium，歌手 `footnote1` 弱色；当前这首用「按下态」底色常亮表示，
- * 不加序号、不加徽标、不加格式后缀。行尾是两颗 24dp 图标：移到当前之后 / 从队列移除。
+ * 播放队列 —— 整体照 Melox `screen/playback/QueueSheet.kt` 的源码做：
  *
- * 拖拽排序沿用 lab35 的列表层长按拖动（浮卡 + 让位 + 边缘自动滚动 + 松手滑进槽位）。
+ * - 行：48dp 封面（6dp 圆角）+ 4dp + 标题/歌手两行；内边距 16/8/12/8，行高 64dp；
+ * - 当前这首与正在被拖的那首都是「按下态」底色（Melox 的 `holdDownState`）；
+ * - 行尾两颗 24dp 图标：移到当前之后（按 `queueShowsPlayNextAction` 条件出现）、从队列移除；
+ * - 拖动是**本地草稿列表实时换位**（Melox 用 reorderable），没有浮卡、没有阴影、没有落点色带：
+ *   换位动画交给 `Modifier.animateItem()` 的 spring，位置由列表自己消化；
+ * - 松手才把 (起始下标, 结束下标) 交给播放器提交，和 Melox 的 `finishDraggedItem` 一致。
  */
 private val QueueArtworkSize = 48.dp
 private val QueueArtworkCornerRadius = 6.dp
@@ -113,27 +98,21 @@ fun QueuePage(
     val upcomingCount = (queue.size - currentIndex - 1).coerceAtLeast(0)
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val rowPitchPx = with(density) { QueueRowHeight.toPx() }
     val edgeZonePx = with(density) { QueueAutoScrollEdge.toPx() }
     val autoScrollStepPx = with(density) { QueueAutoScrollStep.toPx() }
 
-    // 拖动状态：拖动中的下标 / 目标下标 / 手指在视口里的 y（px）
-    var draggingIndex by remember { mutableIntStateOf(-1) }
-    var dragTargetIndex by remember { mutableIntStateOf(-1) }
-    var dragPointerY by remember { mutableFloatStateOf(0f) }
-    var dragEdgeDir by remember { mutableFloatStateOf(0f) }
-    // 拖动刚结束那一小会儿屏蔽行点击，免得松手被当成「点这首播放」
-    var clickLockUntil by remember { mutableLongStateOf(0L) }
-    // 落位反馈：搬完的那首整行染一层主色，再从 1 淡回 0
-    var settling by remember { mutableStateOf(false) }
-    var settleFromY by remember { mutableFloatStateOf(0f) }
-    var settleToY by remember { mutableFloatStateOf(0f) }
-    val settle = remember { Animatable(0f) }
-    var flashTrackId by remember { mutableStateOf<Long?>(null) }
-    val flashAlpha = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+    // 本地草稿：拖动时就地换位，松手才提交通知播放器
+    var draft by remember { mutableStateOf(queue) }
+    var dragId by remember { mutableStateOf<Long?>(null) }
+    var dragStartIndex by remember { mutableIntStateOf(-1) }
+    var dragY by remember { mutableFloatStateOf(0f) }
+    var scrollDir by remember { mutableFloatStateOf(0f) }
 
-    // 手指高度落在哪一行：直接和 listState 的可见项区间比
+    // 播放器侧队列变化（播放/移除/清空）时同步草稿；拖动中不打断
+    LaunchedEffect(queue, dragId) {
+        if (dragId == null) draft = queue
+    }
+
     fun indexAt(y: Float): Int {
         val info = listState.layoutInfo.visibleItemsInfo
         if (info.isEmpty()) return -1
@@ -142,93 +121,32 @@ fun QueuePage(
         return if (y < info.first().offset) info.first().index else info.last().index
     }
 
-    fun updateTarget() {
-        val next = indexAt(dragPointerY)
-        if (next >= 0 && next != dragTargetIndex) {
-            if (dragTargetIndex >= 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            dragTargetIndex = next
-        }
+    // 手指位置换算成目标格，和草稿里的当前位置不同就立刻换位（Melox 的 onMove 分支）
+    fun reorderToPointer() {
+        val id = dragId ?: return
+        val from = draft.indexOfFirst { it.id == id }
+        val to = indexAt(dragY)
+        if (from < 0 || to < 0 || to >= draft.size || to == from) return
+        draft = draft.toMutableList().apply { add(to, removeAt(from)) }
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    // Melox 的「移到当前之后」：行尾那颗图标；当前行自己、以及已经在当前之后第一位的行不显示
-    fun moveAfterCurrent(index: Int) {
-        val target = when {
-            index !in queue.indices -> return
-            currentIndex !in queue.indices -> return
-            index == currentIndex -> return
-            index < currentIndex -> currentIndex
-            else -> currentIndex + 1
-        }
-        if (target in queue.indices && target != index) onMove(index, target)
-    }
-
-    // 落位后那一行点亮一次，再淡回正常
-    fun flashMoved(id: Long) {
-        flashTrackId = id
-        scope.launch {
-            flashAlpha.snapTo(1f)
-            flashAlpha.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(820, easing = LinearOutSlowInEasing),
-            )
-            flashTrackId = null
-        }
-    }
-
-    // 松手：先让卡片自己滑进目标槽位，落定才真换位 —— 直接换位会让整列表跳一下
-    fun commitDrag(from: Int, to: Int) {
-        if (from < 0 || to < 0 || from == to || from >= queue.size || to >= queue.size) {
-            draggingIndex = -1
-            dragTargetIndex = -1
-            return
-        }
-        clickLockUntil = android.os.SystemClock.elapsedRealtime() + 350L
-        val movedId = queue[from].id
-        val slotTop = listState.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.index == to }?.offset
-        if (slotTop == null) {
-            onMove(from, to)
-            draggingIndex = -1
-            dragTargetIndex = -1
-            flashMoved(movedId)
-            return
-        }
-        settleFromY = dragPointerY
-        settleToY = slotTop + rowPitchPx / 2f
-        settling = true
-        scope.launch {
-            try {
-                settle.snapTo(0f)
-                settle.animateTo(
-                    targetValue = 1f,
-                    animationSpec = tween(190, easing = FastOutSlowInEasing),
-                )
-            } finally {
-                onMove(from, to)
-                draggingIndex = -1
-                dragTargetIndex = -1
-                settling = false
-                settle.snapTo(0f)
-            }
-            flashMoved(movedId)
-        }
-    }
-
-    // 边缘自动滚动：每帧推一点，目标位跟着重算
-    LaunchedEffect(draggingIndex) {
-        while (draggingIndex >= 0) {
-            val dir = dragEdgeDir
+    // 边缘自动滚动：拖动中每帧推一点，推完重算目标格
+    LaunchedEffect(dragId) {
+        while (dragId != null) {
+            val dir = scrollDir
             if (dir != 0f) {
-                if (listState.dispatchRawDelta(dir * autoScrollStepPx) != 0f) updateTarget()
+                if (listState.dispatchRawDelta(dir * autoScrollStepPx) != 0f) reorderToPointer()
             }
             withFrameNanos { }
         }
     }
 
-    // 进队列页先滚到当前这首附近，免得一进来看到的是队列头部（只在进页面时对齐一次）
+    // Melox：打开队列就滚到当前这首（顶部留 16dp）
     LaunchedEffect(Unit) {
-        if (currentIndex >= 0) {
-            listState.scrollToItem(currentIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)))
+        val size = draft.size
+        if (currentIndex in 0 until size) {
+            listState.scrollToItem(currentIndex, -with(density) { 16.dp.roundToPx() })
         }
     }
 
@@ -251,7 +169,7 @@ fun QueuePage(
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text(
                     text = "播放队列",
-                    style = MiuixTheme.textStyles.headline2,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.onBackground,
                 )
@@ -271,9 +189,9 @@ fun QueuePage(
             }
         }
 
-        // Melox 队列头下的「第几首 / 共几首」，居中、弱色
+        // Melox 队列头下的「第几首 / 共几首」
         Text(
-            text = "${(currentIndex + 1).coerceAtLeast(0)} / ${queue.size}",
+            text = "${(currentIndex + 1).coerceAtLeast(0)} / ${draft.size}",
             style = MiuixTheme.textStyles.footnote1,
             color = colors.onBackgroundVariant,
             textAlign = TextAlign.Center,
@@ -282,182 +200,109 @@ fun QueuePage(
                 .padding(bottom = 6.dp),
         )
 
-        Box(Modifier.fillMaxSize()) {
-            // 目标槽位：拖动时垫一条浅色带 + 上下两条主色细线
-            if (draggingIndex >= 0 && dragTargetIndex != draggingIndex) {
-                val slotTop = listState.layoutInfo.visibleItemsInfo
-                    .firstOrNull { it.index == dragTargetIndex }?.offset
-                if (slotTop != null) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(QueueRowHeight)
-                            .offset { IntOffset(0, slotTop) }
-                            .drawBehind {
-                                drawRect(colors.primary.copy(alpha = 0.05f))
-                                val w = 2.dp.toPx()
-                                drawRect(
-                                    color = colors.primary.copy(alpha = 0.45f),
-                                    size = Size(size.width, w),
-                                )
-                                drawRect(
-                                    color = colors.primary.copy(alpha = 0.45f),
-                                    topLeft = Offset(0f, size.height - w),
-                                    size = Size(size.width, w),
-                                )
-                            },
-                    )
-                }
+        if (draft.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "队列是空的",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colors.onBackgroundVariant,
+                )
             }
-
+        } else {
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-                modifier = Modifier
-                    .fillMaxSize()
-                    .pointerInput(Unit) {
-                        // 长按拖动：手势挂在列表本身，被拖那行滚出屏幕也不会把拖动打断
-                        detectDragGesturesAfterLongPress(
-                            onDragStart = { offset ->
-                                val startIndex = indexAt(offset.y)
-                                if (startIndex >= 0) {
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    draggingIndex = startIndex
-                                    dragTargetIndex = startIndex
-                                    dragPointerY = offset.y
-                                    dragEdgeDir = 0f
-                                }
-                            },
-                            onDrag = { change, _ ->
-                                if (draggingIndex < 0) return@detectDragGesturesAfterLongPress
-                                change.consume()
-                                dragPointerY = change.position.y
-                                updateTarget()
-                                val viewportH = listState.layoutInfo.viewportSize.height.toFloat()
-                                dragEdgeDir = when {
-                                    dragPointerY < edgeZonePx -> -1f
-                                    dragPointerY > viewportH - edgeZonePx -> 1f
-                                    else -> 0f
-                                }
-                            },
-                            onDragCancel = {
-                                draggingIndex = -1
-                                dragTargetIndex = -1
-                                dragEdgeDir = 0f
-                            },
-                            onDragEnd = {
-                                val from = draggingIndex
-                                val to = dragTargetIndex
-                                dragEdgeDir = 0f
-                                commitDrag(from, to)
-                            },
-                        )
-                    },
+                modifier = Modifier.fillMaxSize(),
+                userScrollEnabled = dragId == null,
             ) {
-                itemsIndexed(queue, key = { _, t -> "queue-${t.id}" }) { index, track ->
+                itemsIndexed(draft, key = { _, t -> "queue-${t.id}" }) { index, track ->
+                    val isDragging = track.id == dragId
                     val active = index == currentIndex
-                    val from = draggingIndex
-                    val target = dragTargetIndex
-                    val isDragged = index == from
-
-                    // 被跨过的行让出一格：往下拖 -> 中间的行往上让；往上拖 -> 往下让
-                    val shiftTargetPx = when {
-                        from < 0 || isDragged -> 0f
-                        target > from && index > from && index <= target -> -rowPitchPx
-                        target < from && index >= target && index < from -> rowPitchPx
-                        else -> 0f
-                    }
-                    val shiftPx by animateFloatAsState(
-                        targetValue = shiftTargetPx,
-                        animationSpec = if (from < 0) {
-                            tween(0)
-                        } else {
-                            spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow)
-                        },
-                        label = "queueRowShift",
-                    )
-
-                    if (isDragged) {
-                        // 原槽位留空，卡片由下面的浮层画在手指处
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(QueueRowHeight),
-                        )
-                    } else {
-                        QueueRowContent(
-                            track = track,
-                            active = active,
-                            highlight = if (flashTrackId == track.id) flashAlpha.value else 0f,
-                            showPlayNext = currentIndex >= 0 &&
-                                index != currentIndex &&
-                                index != currentIndex + 1,
-                            moveDown = index < currentIndex,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .offset { IntOffset(0, shiftPx.roundToInt()) }
-                                .clickable {
-                                    if (android.os.SystemClock.elapsedRealtime() > clickLockUntil) onJump(index)
-                                },
-                            onRemove = {
-                                if (android.os.SystemClock.elapsedRealtime() > clickLockUntil) onRemove(index)
+                    // Melox：这行能不能「移到当前之后」
+                    val showPlayNext = currentIndex >= 0 &&
+                        index != currentIndex &&
+                        index != currentIndex + 1
+                    QueueRow(
+                        track = track,
+                        active = active,
+                        dragging = isDragging,
+                        showPlayNext = showPlayNext,
+                        moveDown = index < currentIndex,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem()
+                            .clickable { onJump(index) }
+                            .pointerInput(track.id) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { offset ->
+                                        val info = listState.layoutInfo.visibleItemsInfo
+                                            .firstOrNull { it.index == index }
+                                        dragY = (info?.offset ?: 0) + offset.y
+                                        dragId = track.id
+                                        dragStartIndex = index
+                                        scrollDir = 0f
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        change.consume()
+                                        // dragY 是「手指在列表视口里的纵坐标」：起拖时按行首偏移 + 落点算，
+                                        // 之后只叠加手指位移，列表自己滚动时目标格会跟着变
+                                        dragY += dragAmount.y
+                                        val viewportH = listState.layoutInfo.viewportSize.height.toFloat()
+                                        scrollDir = when {
+                                            dragY < edgeZonePx -> -1f
+                                            dragY > viewportH - edgeZonePx -> 1f
+                                            else -> 0f
+                                        }
+                                        reorderToPointer()
+                                    },
+                                    onDragCancel = {
+                                        draft = queue
+                                        dragId = null
+                                        dragStartIndex = -1
+                                        scrollDir = 0f
+                                    },
+                                    onDragEnd = {
+                                        val end = draft.indexOfFirst { it.id == track.id }
+                                        if (dragStartIndex >= 0 && end >= 0 && end != dragStartIndex) {
+                                            onMove(dragStartIndex, end)
+                                            haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                        }
+                                        dragId = null
+                                        dragStartIndex = -1
+                                        scrollDir = 0f
+                                    },
+                                )
                             },
-                            onMoveAfterCurrent = {
-                                if (android.os.SystemClock.elapsedRealtime() > clickLockUntil) {
-                                    moveAfterCurrent(index)
-                                }
-                            },
-                        )
-                    }
-                }
-            }
-
-            // 被拖的那张卡：浮在手指下面，拿起时从 0.94 放大到 1
-            if (draggingIndex >= 0 && draggingIndex < queue.size) {
-                val appear = remember { Animatable(0f) }
-                LaunchedEffect(Unit) {
-                    appear.animateTo(
-                        targetValue = 1f,
-                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                        onRemove = { onRemove(index) },
+                        onMoveAfterCurrent = { moveAfterCurrent(draft, index, currentIndex, onMove) },
                     )
                 }
-                QueueRowContent(
-                    track = queue[draggingIndex],
-                    active = draggingIndex == currentIndex,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .offset {
-                            // 松手后卡片自己滑进目标槽位，落定才换位
-                            val y = if (settling) {
-                                settleFromY + (settleToY - settleFromY) * settle.value
-                            } else {
-                                dragPointerY
-                            }
-                            IntOffset(0, (y - rowPitchPx / 2f).roundToInt())
-                        }
-                        .graphicsLayer {
-                            val t = appear.value
-                            val shrink = 1f - 0.05f * settle.value
-                            scaleX = (0.92f + 0.08f * t) * shrink
-                            scaleY = scaleX
-                            alpha = t
-                        }
-                        .padding(horizontal = 6.dp)
-                        .shadow(12.dp, RoundedCornerShape(14.dp))
-                        .background(colors.surface, RoundedCornerShape(14.dp)),
-                )
             }
         }
     }
 }
 
+/** Melox `queueMoveTargetAfterCurrent`：把这一首挪到当前这首的后面一格。 */
+private fun moveAfterCurrent(
+    list: List<Track>,
+    itemIndex: Int,
+    currentIndex: Int,
+    onMove: (Int, Int) -> Unit,
+) {
+    if (itemIndex !in list.indices || currentIndex !in list.indices) return
+    if (itemIndex == currentIndex) return
+    val target = if (itemIndex < currentIndex) currentIndex else currentIndex + 1
+    if (target in list.indices && target != itemIndex) onMove(itemIndex, target)
+}
+
 @Composable
-private fun QueueRowContent(
+private fun QueueRow(
     track: Track,
     active: Boolean,
-    highlight: Float = 0f,
-    showPlayNext: Boolean = false,
-    moveDown: Boolean = false,
+    dragging: Boolean,
+    showPlayNext: Boolean,
+    moveDown: Boolean,
     modifier: Modifier = Modifier,
     onRemove: (() -> Unit)? = null,
     onMoveAfterCurrent: (() -> Unit)? = null,
@@ -465,17 +310,16 @@ private fun QueueRowContent(
     val colors = MiuixTheme.colorScheme
     Row(
         modifier
-            // 当前这首：Melox 是「按下态」底色常亮；落位反馈再叠一层会淡回的主色
+            // Melox holdDownState：当前这首 / 正在拖的这首，整行按下态底色常亮
             .drawBehind {
-                val base = if (active) 0.10f else 0f
-                val alpha = (base + 0.16f * highlight).coerceAtMost(0.26f)
-                if (alpha > 0f) {
+                if (active || dragging) {
                     drawRoundRect(
-                        color = colors.primary.copy(alpha = alpha),
+                        color = colors.primary.copy(alpha = 0.10f),
                         cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
                     )
                 }
             }
+            .height(QueueRowHeight)
             .padding(
                 start = 16.dp,
                 top = QueueRowVerticalPadding,
@@ -484,7 +328,6 @@ private fun QueueRowContent(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        // Melox QueueSheet：48dp 封面 + 6dp 圆角，封面到文字 4dp
         val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
         Box(
             Modifier
@@ -518,7 +361,7 @@ private fun QueueRowContent(
         ) {
             Text(
                 text = track.title,
-                style = MiuixTheme.textStyles.headline2,
+                fontSize = 16.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.onBackground,
                 maxLines = 1,
@@ -543,29 +386,29 @@ private fun QueueRowContent(
                     val lineY = if (moveDown) h - lineW * 2 else lineW * 2
                     drawLine(
                         color = colors.onBackground,
-                        start = androidx.compose.ui.geometry.Offset(w * 0.28f, lineY),
-                        end = androidx.compose.ui.geometry.Offset(w * 0.72f, lineY),
+                        start = Offset(w * 0.28f, lineY),
+                        end = Offset(w * 0.72f, lineY),
                         strokeWidth = lineW,
                     )
                     val headY = if (moveDown) h - lineW * 3.5f else lineW * 3.5f
                     val tailY = if (moveDown) h * 0.30f else h * 0.70f
                     drawLine(
                         color = colors.onBackground,
-                        start = androidx.compose.ui.geometry.Offset(w / 2f, tailY),
-                        end = androidx.compose.ui.geometry.Offset(w / 2f, headY),
+                        start = Offset(w / 2f, tailY),
+                        end = Offset(w / 2f, headY),
                         strokeWidth = lineW,
                     )
                     val dir = if (moveDown) 1f else -1f
                     drawLine(
                         color = colors.onBackground,
-                        start = androidx.compose.ui.geometry.Offset(w / 2f, headY),
-                        end = androidx.compose.ui.geometry.Offset(w * 0.35f, headY - 3.dp.toPx() * dir),
+                        start = Offset(w / 2f, headY),
+                        end = Offset(w * 0.35f, headY - 3.dp.toPx() * dir),
                         strokeWidth = lineW,
                     )
                     drawLine(
                         color = colors.onBackground,
-                        start = androidx.compose.ui.geometry.Offset(w / 2f, headY),
-                        end = androidx.compose.ui.geometry.Offset(w * 0.65f, headY - 3.dp.toPx() * dir),
+                        start = Offset(w / 2f, headY),
+                        end = Offset(w * 0.65f, headY - 3.dp.toPx() * dir),
                         strokeWidth = lineW,
                     )
                 }
@@ -585,8 +428,3 @@ private fun QueueRowContent(
         }
     }
 }
-
-
-
-
-

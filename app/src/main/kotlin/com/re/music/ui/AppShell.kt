@@ -1319,6 +1319,8 @@ private fun AppShell() {
                                     }
                                 }
                             },
+                            // 胶囊右侧队列入口（lab40）：上/下一首按钮已去掉，队列从这里进
+                            onOpenQueue = { openPush(PushRoute.Queue) },
                             // lab19：上滑跟手——一开始竖向拖动就把播放页组合进来，进度由手指驱动
                             onExpandStart = {
                                 val playing = player.current
@@ -1546,8 +1548,8 @@ private fun AppShell() {
                         favorite = route.track.id > 0L && settings.isFavorite(route.track.id),
                         shuffle = player.shuffle,
                         repeatMode = player.repeatMode,
-                        onToggleShuffle = { player.toggleShuffle() },
-                        onCycleRepeat = { player.cycleRepeat() },
+                        onCyclePlayMode = { player.cyclePlayMode() },
+                        
                         sourceLabel = if (route.track.id > 0L) "来自 曲库" else "来自 在线",
                         speedLabel = formatSpeed(speedIndex),
                         sleepLabel = if (sleepMinutes == 0) "定时" else "$sleepMinutes 分钟",
@@ -1791,6 +1793,7 @@ private fun AppShell() {
                             onOpen = {
                                 player.current?.let { openPush(PushRoute.TrackPage(it)) }
                             },
+                            onQueue = { openPush(PushRoute.Queue) },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1817,6 +1820,7 @@ private fun AppShell() {
                             onOpen = {
                                 player.current?.let { openPush(PushRoute.TrackPage(it)) }
                             },
+                            onQueue = { openPush(PushRoute.Queue) },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1846,6 +1850,7 @@ private fun AppShell() {
                             onOpen = {
                                 player.current?.let { openPush(PushRoute.TrackPage(it)) }
                             },
+                            onQueue = { openPush(PushRoute.Queue) },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1900,6 +1905,7 @@ private fun AppShell() {
                             onOpen = {
                                 player.current?.let { openPush(PushRoute.TrackPage(it)) }
                             },
+                            onQueue = { openPush(PushRoute.Queue) },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2105,6 +2111,7 @@ private fun PlaybackCapsule(
     favoriteTick: Int,
     onFavoriteChanged: () -> Unit,
     onOpen: () -> Unit,
+    onQueue: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val current = player.current ?: return
@@ -2130,6 +2137,7 @@ private fun PlaybackCapsule(
             }
         },
         onOpen = onOpen,
+        onOpenQueue = onQueue,
         backdrop = backdrop,
         modifier = modifier,
     )

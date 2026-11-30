@@ -369,6 +369,33 @@ class PlaybackController(private val context: Context) {
         controller?.repeatMode = next
     }
 
+    /** 单键三态：顺序(关) → 单曲循环 → 随机 → 顺序。播放页只留这一颗，随机/循环不再分开放。 */
+    fun cyclePlayMode() {
+        when {
+            // 随机 → 顺序
+            shuffle -> {
+                shuffle = false
+                controller?.shuffleModeEnabled = false
+                repeatMode = Player.REPEAT_MODE_OFF
+                controller?.repeatMode = Player.REPEAT_MODE_OFF
+            }
+            // 单曲循环 → 随机
+            repeatMode == Player.REPEAT_MODE_ONE -> {
+                repeatMode = Player.REPEAT_MODE_OFF
+                controller?.repeatMode = Player.REPEAT_MODE_OFF
+                shuffle = true
+                controller?.shuffleModeEnabled = true
+            }
+            // 顺序 / 列表循环 → 单曲循环
+            else -> {
+                shuffle = false
+                controller?.shuffleModeEnabled = false
+                repeatMode = Player.REPEAT_MODE_ONE
+                controller?.repeatMode = Player.REPEAT_MODE_ONE
+            }
+        }
+    }
+
     /** 冷启动恢复上次进度：只准备不自动播，避免一进 App 就外放。 */
     fun restore(tracks: List<Track>, index: Int, positionMs: Long) {
         if (tracks.isEmpty()) return

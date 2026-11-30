@@ -82,6 +82,7 @@ import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
 import top.yukonga.miuix.kmp.icon.extended.Pause
 import top.yukonga.miuix.kmp.icon.extended.Play
+import top.yukonga.miuix.kmp.icon.extended.Playlist
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.sign
@@ -112,6 +113,8 @@ fun MiniPlayer(
     onNext: () -> Unit,
     onToggleFavorite: () -> Unit,
     onOpen: () -> Unit,
+    /** 胶囊右侧那颗「播放队列」入口。 */
+    onOpenQueue: () -> Unit = {},
     backdrop: Backdrop?,
     modifier: Modifier = Modifier,
     /** 队列里的下一首 / 上一首，只用于滑动时预览目标歌名。 */
@@ -390,14 +393,6 @@ fun MiniPlayer(
                     tint = if (favorite) colors.primary else colors.onBackgroundVariant,
                 )
             }
-            RoundChip(onClick = onPrevious) {
-                Icon(
-                    imageVector = PlayerGlyphs.SkipPrevious,
-                    contentDescription = "上一首",
-                    modifier = Modifier.size(20.dp),
-                    tint = colors.onBackgroundVariant,
-                )
-            }
             val playInteraction = remember { MutableInteractionSource() }
             val playPressed by playInteraction.collectIsPressedAsState()
             val playScale by animateFloatAsState(
@@ -436,10 +431,11 @@ fun MiniPlayer(
                     )
                 }
             }
-            RoundChip(onClick = onNext) {
+            // 胶囊右侧不再放上一首/下一首按钮（切歌交给左右滑手势），最后一颗改成播放入口
+            RoundChip(onClick = onOpenQueue) {
                 Icon(
-                    imageVector = PlayerGlyphs.SkipNext,
-                    contentDescription = "下一首",
+                    imageVector = MiuixIcons.Playlist,
+                    contentDescription = "播放队列",
                     modifier = Modifier.size(20.dp),
                     tint = colors.onBackgroundVariant,
                 )
