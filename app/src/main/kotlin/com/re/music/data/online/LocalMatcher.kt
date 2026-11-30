@@ -3,7 +3,6 @@ package com.re.music.data.online
 import android.content.Context
 import com.re.music.data.AtomicWrite
 import com.re.music.data.LyricLine
-import com.re.music.data.LyricsLoader
 import com.re.music.data.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -33,7 +32,6 @@ import kotlin.math.abs
 object LocalMatcher {
 
     private const val CACHE_FILE = "local_meta_match.json"
-    private const val LYRIC_DIR = "local_lyrics"
 
     /** 批量匹配后的合并落盘延迟：期间又有新结果就继续顺延。 */
     private const val SAVE_DEBOUNCE_MS = 1200L

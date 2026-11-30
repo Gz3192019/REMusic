@@ -1,33 +1,7 @@
 package com.re.music.ui.design
 
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-
-/**
- * 节奏常量，照 Flutter 版 tokens.dart 原样搬过来。
- *
- * 时长只有四档、曲线只有三条 —— 动画一多，最先崩掉的就是「每个地方都稍微不一样」。
- */
-object Motion {
-    const val instant = 120
-    const val quick = 200
-    const val normal = 320
-    const val slow = 480
-
-    /** 标准缓动：起步快、收尾稳。 */
-    val standard: Easing = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
-
-    /** 强调缓动：长距离位移用，尾巴拖得久一点。 */
-    val emphasized: Easing = CubicBezierEasing(0.16f, 1.0f, 0.3f, 1.0f)
-
-    /** 弹性缓动：只给播放键、收藏这种「需要一点撒娇」的地方用。 */
-    val spring: Easing = CubicBezierEasing(0.34f, 1.4f, 0.64f, 1.0f)
-
-    /** 减速缓动：元素进入屏幕时用。 */
-    val decelerate: Easing = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
-}
 
 /** 间距，8pt 网格，只有这几档。 */
 object Insets {

@@ -18,14 +18,12 @@ import androidx.compose.animation.core.tween
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.round
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.yield
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -65,9 +63,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.re.music.data.LyricLine
 import com.re.music.data.LyricsLoader
@@ -1191,10 +1187,6 @@ private fun AppShell() {
                                 onPickImage = pickImageColor,
                                 onPickWallpaper = pickWallpaperColor,
                                 speedLabel = formatSpeed(speedIndex),
-                                onCycleSpeed = {
-                                    speedIndex = (speedIndex + 1) % speedLevels.size
-                                    player.setSpeed(speedLevels[speedIndex])
-                                },
                                 speedValue = speedLevels[speedIndex],
                                 onSelectSpeed = { v ->
                                     val idx = speedLevels.indexOfFirst { kotlin.math.abs(it - v) < 0.001f }
@@ -1204,10 +1196,6 @@ private fun AppShell() {
                                     }
                                 },
                                 sleepLabel = if (sleepMinutes == 0) "关闭" else "$sleepMinutes 分钟",
-                                onCycleSleep = {
-                                    sleepIndex = (sleepIndex + 1) % sleepLevels.size
-                                    sleepMinutes = sleepLevels[sleepIndex]
-                                },
                                 sleepValue = sleepMinutes,
                                 onSelectSleep = { m -> sleepMinutes = m },
                                 coverShapeLabel = when (coverShape) {
@@ -1554,22 +1542,17 @@ private fun AppShell() {
                         hasNext = player.hasNext,
                         hasPrevious = player.hasPrevious,
                         lyrics = lyrics,
-                        queue = player.queue.ifEmpty { tracks },
                         currentIndex = if (player.queue.isEmpty()) {
                             tracks.indexOfFirst { it.id == route.track.id }.let { if (it < 0) 0 else it }
                         } else {
                             player.currentIndex
                         },
-                        // 播放页那颗音效入口的高亮只看 EQ 是否真的在跑，不看整流电源
-                        eqEnabled = eq.eqActive,
                         favorite = route.track.id > 0L && settings.isFavorite(route.track.id),
                         shuffle = player.shuffle,
                         repeatMode = player.repeatMode,
                         onCyclePlayMode = { player.cyclePlayMode() },
                         
                         sourceLabel = if (route.track.id > 0L) "来自 曲库" else "来自 在线",
-                        speedLabel = formatSpeed(speedIndex),
-                        sleepLabel = if (sleepMinutes == 0) "定时" else "$sleepMinutes 分钟",
                         speedLevels = speedLevels,
                         speedValue = speedLevels[speedIndex],
                         onSelectSpeed = { v ->
@@ -1587,14 +1570,6 @@ private fun AppShell() {
                             val idx = sleepLevels.indexOfFirst { it == m }
                             if (idx >= 0) sleepIndex = idx
                         },
-                        onCycleSpeed = {
-                            speedIndex = (speedIndex + 1) % speedLevels.size
-                            player.setSpeed(speedLevels[speedIndex])
-                        },
-                        onCycleSleep = {
-                            sleepIndex = (sleepIndex + 1) % sleepLevels.size
-                            sleepMinutes = sleepLevels[sleepIndex]
-                        },
                         onToggleFavorite = {
                             settings.toggleFavorite(route.track.id)
                             favoriteTick++
@@ -1607,12 +1582,6 @@ private fun AppShell() {
                         onNext = { player.next() },
                         onPrevious = { player.previous() },
                         onSeek = { ms -> player.seekTo(ms) },
-                        onQueueTrackClick = { item ->
-                            val queue = player.queue.ifEmpty { tracks }
-                            val index = queue.indexOfFirst { it.id == item.id }
-                            if (index >= 0) player.jumpTo(index)
-                            openPush(PushRoute.TrackPage(item))
-                        },
                         onOpenQueue = {
                             queueOpen = true
                         },

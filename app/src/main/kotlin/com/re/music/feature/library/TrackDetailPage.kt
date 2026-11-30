@@ -1,6 +1,5 @@
 package com.re.music.feature.library
 
-import android.os.Build
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -12,21 +11,13 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.gestures.scrollBy
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -38,7 +29,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -75,7 +65,6 @@ import com.re.music.ui.playback.DynamicFlowBackground
 import com.re.music.ui.playback.rememberDynamicFlowBackgroundState
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -83,7 +72,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlin.math.PI
 import kotlin.math.sin
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -119,19 +107,15 @@ import com.re.music.ui.design.boostSaturation
 import com.re.music.ui.design.rememberArtworkColor
 import com.re.music.ui.isInDarkTheme
 import com.re.music.ui.shell.rememberAlbumArt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.ExpandMore
 import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
-import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.NotesFill
 import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Pause
@@ -160,28 +144,21 @@ fun TrackDetailPage(
     hasNext: Boolean,
     hasPrevious: Boolean,
     lyrics: List<LyricLine> = emptyList(),
-    queue: List<Track> = emptyList(),
     currentIndex: Int = 0,
-    eqEnabled: Boolean = false,
     favorite: Boolean = false,
     shuffle: Boolean = false,
     /** 0 = 关，1 = 列表循环，2 = 单曲循环。 */
     repeatMode: Int = 0,
     sourceLabel: String = "本地音乐",
-    speedLabel: String = "1.0x",
-    sleepLabel: String = "定时",
     onToggleFavorite: () -> Unit = {},
     onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
-    onQueueTrackClick: (Track) -> Unit = {},
     onOpenQueue: () -> Unit = {},
     onOpenEq: () -> Unit = {},
     /** 单键三态：顺序 / 单曲循环 / 随机。 */
     onCyclePlayMode: () -> Unit = {},
-    onCycleSpeed: () -> Unit = {},
-    onCycleSleep: () -> Unit = {},
     /** 倍速可选档位与当前值（底栏胶囊点开弹层选择）。 */
     speedLevels: List<Float> = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f),
     speedValue: Float = 1.0f,

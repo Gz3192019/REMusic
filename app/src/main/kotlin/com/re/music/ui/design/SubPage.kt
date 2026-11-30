@@ -162,42 +162,6 @@ fun SubPageCard(
     MeloxCard(modifier = modifier.padding(horizontal = Insets.page), content = content)
 }
 
-/** 区块标题：14.5sp 半粗 + 可选右侧动作文字。 */
-@Composable
-fun SubPageSectionTitle(
-    text: String,
-    modifier: Modifier = Modifier,
-    trailing: String? = null,
-    onTrailingClick: (() -> Unit)? = null,
-) {
-    val colors = MiuixTheme.colorScheme
-    Row(
-        modifier
-            .fillMaxWidth()
-            .padding(horizontal = Insets.page, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = text,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onBackground,
-            modifier = Modifier.weight(1f),
-        )
-        if (trailing != null) {
-            Text(
-                text = trailing,
-                fontSize = 12.sp,
-                color = colors.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .clickable(enabled = onTrailingClick != null) { onTrailingClick?.invoke() }
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
-            )
-        }
-    }
-}
-
 /** 空状态：一句话 + 可选引导按钮，统一居中留白，不写死任何颜色。 */
 @Composable
 fun SubPageEmpty(

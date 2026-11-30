@@ -30,7 +30,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +51,6 @@ import com.re.music.ui.design.responsiveCellWidth
 import com.re.music.ui.design.responsiveGridColumns
 import com.re.music.ui.shell.rememberAlbumArt
 import com.re.music.ui.shell.rememberRemoteArt
-import kotlinx.coroutines.launch
 import kotlin.random.Random
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon

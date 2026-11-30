@@ -1,6 +1,5 @@
 package com.re.music.ui.design
 
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
@@ -67,4 +66,3 @@ fun Modifier.meloxFloatShadow(
 }
 
 /** 圆角形状入口（语义上更贴「材质」）。 */
-fun meloxShape(radius: Dp) = RoundedCornerShape(radius)

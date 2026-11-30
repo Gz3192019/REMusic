@@ -7,20 +7,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -34,29 +29,16 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.re.music.play.CUSTOM_SOUND_PRESET
 import com.re.music.play.EqBand
-import com.re.music.play.EqPreset
-import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
-import com.re.music.play.SoundPreset
-import com.re.music.play.SpatialPreset
-import com.re.music.play.SpatialPresets
-import com.re.music.play.kEqPresets
-import com.re.music.play.kSoundGroups
 import com.re.music.ui.design.Insets
-import com.re.music.ui.design.PlayerGlyphs
 import com.re.music.ui.design.Radii
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
@@ -148,67 +130,6 @@ internal fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
             color = if (selected) colors.onPrimary else colors.onBackgroundVariant,
             maxLines = 1,
         )
-    }
-}
-
-/** 老版 _PresetCard：固定高 74、padding 11/10、左侧 20dp 图标、13sp w600 标题、10.5sp 两行副标题。 */
-@Composable
-private fun PresetCard(
-    preset: SoundPreset,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    Box(
-        modifier
-            .height(74.dp)
-            .clip(RoundedCornerShape(Radii.md))
-            .background(if (selected) colors.primary.copy(alpha = 0.12f) else colors.surfaceVariant)
-            .clickable { onClick() }
-            .padding(horizontal = 11.dp, vertical = 10.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = PlayerGlyphs.Tune,
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-                tint = if (selected) colors.primary else colors.onBackgroundVariant,
-            )
-            Spacer(Modifier.width(9.dp))
-            Column(
-                Modifier.weight(1f),
-                verticalArrangement = Arrangement.Center,
-            ) {
-                Text(
-                    text = preset.name,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.W600,
-                    color = if (selected) colors.primary else colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Spacer(Modifier.height(3.dp))
-                Text(
-                    text = preset.subtitle,
-                    fontSize = 10.5.sp,
-                    color = tertiary,
-                    lineHeight = 13.sp,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (selected) {
-                Spacer(Modifier.width(4.dp))
-                Box(
-                    Modifier
-                        .size(8.dp)
-                        .clip(CircleShape)
-                        .background(colors.primary),
-                )
-            }
-        }
     }
 }
 

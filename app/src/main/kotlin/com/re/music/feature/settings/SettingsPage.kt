@@ -48,13 +48,10 @@ import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.meloxGlass
 import com.re.music.ui.isInDarkTheme
-import androidx.compose.foundation.border
 import top.yukonga.miuix.kmp.blur.Backdrop
-import com.re.music.ui.design.Radii
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
 import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.Download
 import top.yukonga.miuix.kmp.icon.extended.ExpandMore
@@ -62,12 +59,9 @@ import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
 import top.yukonga.miuix.kmp.icon.extended.Filter
 import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Info
 import top.yukonga.miuix.kmp.icon.extended.Music
 import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Playlist
 import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Search
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.extended.Timer
 import top.yukonga.miuix.kmp.basic.NumberPicker
@@ -122,9 +116,7 @@ fun SettingsPage(
     onOpenDownloads: () -> Unit = {},
     onOpenSources: () -> Unit = {},
     speedLabel: String = "1.0×",
-    onCycleSpeed: () -> Unit = {},
     sleepLabel: String = "关闭",
-    onCycleSleep: () -> Unit = {},
     /** 当前倍速值（弹窗里用来标「使用中」）；不传则按 [speedLabel] 猜。 */
     speedValue: Float = 1.0f,
     onSelectSpeed: (Float) -> Unit = {},

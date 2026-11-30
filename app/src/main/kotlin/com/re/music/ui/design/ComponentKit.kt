@@ -14,13 +14,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -43,7 +41,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -52,7 +49,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
@@ -256,41 +252,6 @@ fun PopupSurface(
                 ) { content() }
             }
         }
-    }
-}
-
-/** 磁贴：正方形、圆角 22、无阴影，按下整块缩进（和迷你播放器同一套按压）。 */
-@Composable
-fun MeloxTile(
-    label: String,
-    icon: ImageVector,
-    onTap: () -> Unit,
-    modifier: Modifier = Modifier,
-    size: Dp = 96.dp,
-) {
-    val colors = MiuixTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    Column(
-        modifier
-            .size(size)
-            .clip(RoundedCornerShape(Radii.lg))
-            .background(colors.surface)
-            .border(BorderStroke(1.dp, colors.onBackground.copy(alpha = 0.06f)), RoundedCornerShape(Radii.lg))
-            .clickable(interactionSource = interaction, indication = null, onClick = onTap)
-            .glassPress(interaction)
-            .padding(12.dp),
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(22.dp), tint = colors.primary)
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = colors.onBackground,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
     }
 }
 

@@ -70,22 +70,3 @@ fun MeloxDialog(
         )
     }
 }
-
-/**
- * 纯内容版的玻璃面板：不套 Dialog，用于自绘在页面内的浮层（例如操作面板的二级视图）。
- */
-@Composable
-fun MeloxPopupPanel(
-    modifier: Modifier = Modifier,
-    cornerRadius: Dp = 24.dp,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(
-        modifier
-            .fillMaxWidth()
-            .meloxGlass(cornerRadius = cornerRadius, fallbackColor = MiuixTheme.colorScheme.surface)
-            .padding(horizontal = 20.dp, vertical = 18.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        content = content,
-    )
-}
