@@ -9,6 +9,7 @@ package com.re.music.ui.design
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.PathBuilder
 import androidx.compose.ui.graphics.vector.path
@@ -62,91 +63,95 @@ private val ShuffleIcon: ImageVector by lazy {
     }
 }
 
-private val RepeatIcon: ImageVector by lazy {
-    materialIcon("Rounded.Repeat") {
-        moveTo(7.0f, 7.0f)
-        horizontalLineToRelative(10.0f)
-        verticalLineToRelative(1.79f)
-        curveToRelative(0.0f, 0.45f, 0.54f, 0.67f, 0.85f, 0.35f)
-        lineToRelative(2.79f, -2.79f)
-        curveToRelative(0.2f, -0.2f, 0.2f, -0.51f, 0.0f, -0.71f)
-        lineToRelative(-2.79f, -2.79f)
-        curveToRelative(-0.31f, -0.31f, -0.85f, -0.09f, -0.85f, 0.36f)
-        lineTo(17.0f, 5.0f)
-        lineTo(6.0f, 5.0f)
-        curveToRelative(-0.55f, 0.0f, -1.0f, 0.45f, -1.0f, 1.0f)
-        verticalLineToRelative(4.0f)
-        curveToRelative(0.0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
-        reflectiveCurveToRelative(1.0f, -0.45f, 1.0f, -1.0f)
-        lineTo(7.0f, 7.0f)
-        close()
-        moveTo(17.0f, 17.0f)
-        lineTo(7.0f, 17.0f)
-        verticalLineToRelative(-1.79f)
-        curveToRelative(0.0f, -0.45f, -0.54f, -0.67f, -0.85f, -0.35f)
-        lineToRelative(-2.79f, 2.79f)
-        curveToRelative(-0.2f, 0.2f, -0.2f, 0.51f, 0.0f, 0.71f)
-        lineToRelative(2.79f, 2.79f)
-        curveToRelative(0.31f, 0.31f, 0.85f, 0.09f, 0.85f, -0.36f)
-        lineTo(7.0f, 19.0f)
-        horizontalLineToRelative(11.0f)
-        curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
-        verticalLineToRelative(-4.0f)
-        curveToRelative(0.0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
-        reflectiveCurveToRelative(-1.0f, 0.45f, -1.0f, 1.0f)
-        verticalLineToRelative(3.0f)
-        close()
-    }
-}
+/**
+ * 列表循环 / 单曲循环：形状照 Melox 的 `ic_player_repeat_all.xml` / `ic_player_repeat_one.xml` ——
+ * 两条圆头圆弧箭头 + 实心箭头块；单曲循环在正中多一个**粗体数字 1**，
+ * 和列表循环一眼能分开（之前那版 Material RepeatOne 的 1 太细，真机上几乎看不出来）。
+ */
+private fun repeatIcon(name: String, withOne: Boolean): ImageVector =
+    ImageVector.Builder(
+        name = name,
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        // 上弧
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+        ) {
+            moveTo(2.5f, 9f)
+            curveTo(2.5f, 6.791f, 4.291f, 5f, 6.5f, 5f)
+            horizontalLineTo(18.5f)
+        }
+        // 右上箭头
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(16.5f, 2.749f)
+            verticalLineTo(7.251f)
+            curveTo(16.5f, 7.665f, 16.854f, 8f, 17.291f, 8f)
+            curveTo(17.453f, 8f, 17.611f, 7.953f, 17.744f, 7.866f)
+            lineTo(21.161f, 5.614f)
+            curveTo(21.52f, 5.378f, 21.608f, 4.911f, 21.358f, 4.572f)
+            curveTo(21.304f, 4.499f, 21.238f, 4.436f, 21.161f, 4.386f)
+            lineTo(17.744f, 2.134f)
+            curveTo(17.385f, 1.898f, 16.892f, 1.982f, 16.642f, 2.321f)
+            curveTo(16.549f, 2.446f, 16.5f, 2.596f, 16.5f, 2.749f)
+            close()
+        }
+        // 左下箭头
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(7.5f, 16.749f)
+            verticalLineTo(21.251f)
+            curveTo(7.5f, 21.665f, 7.146f, 22f, 6.709f, 22f)
+            curveTo(6.547f, 22f, 6.389f, 21.953f, 6.256f, 21.866f)
+            lineTo(2.839f, 19.614f)
+            curveTo(2.48f, 19.378f, 2.392f, 18.912f, 2.642f, 18.572f)
+            curveTo(2.696f, 18.499f, 2.762f, 18.436f, 2.839f, 18.386f)
+            lineTo(6.256f, 16.134f)
+            curveTo(6.615f, 15.898f, 7.108f, 15.982f, 7.358f, 16.321f)
+            curveTo(7.45f, 16.447f, 7.5f, 16.596f, 7.5f, 16.749f)
+            close()
+        }
+        // 下弧
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+        ) {
+            moveTo(21.5f, 15f)
+            curveTo(21.5f, 17.209f, 19.709f, 19f, 17.5f, 19f)
+            horizontalLineTo(5.5f)
+        }
+        if (withOne) {
+            // 正中粗体 1
+            path(fill = SolidColor(Color.Black)) {
+                moveTo(11.875f, 14.533f)
+                curveTo(11.875f, 14.978f, 12.236f, 15.338f, 12.681f, 15.338f)
+                curveTo(13.126f, 15.338f, 13.486f, 14.978f, 13.486f, 14.533f)
+                verticalLineTo(10f)
+                curveTo(13.486f, 9.448f, 13.038f, 9f, 12.486f, 9f)
+                horizontalLineTo(12.236f)
+                curveTo(12.081f, 9f, 11.928f, 9.036f, 11.789f, 9.106f)
+                lineTo(11f, 9.5f)
+                lineTo(10.616f, 9.692f)
+                curveTo(10.254f, 9.873f, 10.106f, 10.382f, 10.237f, 10.765f)
+                curveTo(10.397f, 11.23f, 10.875f, 11.356f, 11.333f, 11.18f)
+                lineTo(11.788f, 11.005f)
+                curveTo(11.796f, 11.002f, 11.803f, 11.001f, 11.811f, 11.001f)
+                curveTo(11.847f, 11.001f, 11.875f, 11.03f, 11.875f, 11.065f)
+                verticalLineTo(14.533f)
+                close()
+            }
+        }
+    }.build()
 
-private val RepeatOneIcon: ImageVector by lazy {
-    materialIcon("Rounded.RepeatOne") {
-        moveTo(7.0f, 7.0f)
-        horizontalLineToRelative(10.0f)
-        verticalLineToRelative(1.79f)
-        curveToRelative(0.0f, 0.45f, 0.54f, 0.67f, 0.85f, 0.35f)
-        lineToRelative(2.79f, -2.79f)
-        curveToRelative(0.2f, -0.2f, 0.2f, -0.51f, 0.0f, -0.71f)
-        lineToRelative(-2.79f, -2.79f)
-        curveToRelative(-0.31f, -0.31f, -0.85f, -0.09f, -0.85f, 0.36f)
-        lineTo(17.0f, 5.0f)
-        lineTo(6.0f, 5.0f)
-        curveToRelative(-0.55f, 0.0f, -1.0f, 0.45f, -1.0f, 1.0f)
-        verticalLineToRelative(4.0f)
-        curveToRelative(0.0f, 0.55f, 0.45f, 1.0f, 1.0f, 1.0f)
-        reflectiveCurveToRelative(1.0f, -0.45f, 1.0f, -1.0f)
-        lineTo(7.0f, 7.0f)
-        close()
-        moveTo(17.0f, 17.0f)
-        lineTo(7.0f, 17.0f)
-        verticalLineToRelative(-1.79f)
-        curveToRelative(0.0f, -0.45f, -0.54f, -0.67f, -0.85f, -0.35f)
-        lineToRelative(-2.79f, 2.79f)
-        curveToRelative(-0.2f, 0.2f, -0.2f, 0.51f, 0.0f, 0.71f)
-        lineToRelative(2.79f, 2.79f)
-        curveToRelative(0.31f, 0.31f, 0.85f, 0.09f, 0.85f, -0.36f)
-        lineTo(7.0f, 19.0f)
-        horizontalLineToRelative(11.0f)
-        curveToRelative(0.55f, 0.0f, 1.0f, -0.45f, 1.0f, -1.0f)
-        verticalLineToRelative(-4.0f)
-        curveToRelative(0.0f, -0.55f, -0.45f, -1.0f, -1.0f, -1.0f)
-        reflectiveCurveToRelative(-1.0f, 0.45f, -1.0f, 1.0f)
-        verticalLineToRelative(3.0f)
-        close()
-        moveTo(13.0f, 14.25f)
-        lineTo(13.0f, 9.81f)
-        curveToRelative(0.0f, -0.45f, -0.36f, -0.81f, -0.81f, -0.81f)
-        curveToRelative(-0.13f, 0.0f, -0.25f, 0.03f, -0.36f, 0.09f)
-        lineToRelative(-1.49f, 0.74f)
-        curveToRelative(-0.21f, 0.1f, -0.34f, 0.32f, -0.34f, 0.55f)
-        curveToRelative(0.0f, 0.34f, 0.28f, 0.62f, 0.62f, 0.62f)
-        horizontalLineToRelative(0.88f)
-        verticalLineToRelative(3.25f)
-        curveToRelative(0.0f, 0.41f, 0.34f, 0.75f, 0.75f, 0.75f)
-        reflectiveCurveToRelative(0.75f, -0.34f, 0.75f, -0.75f)
-        close()
-    }
-}
+private val RepeatIcon: ImageVector by lazy { repeatIcon("REmusic.RepeatAll", withOne = false) }
+
+private val RepeatOneIcon: ImageVector by lazy { repeatIcon("REmusic.RepeatOne", withOne = true) }
 
 private val SkipNextIcon: ImageVector by lazy {
     materialIcon("Rounded.SkipNext") {
