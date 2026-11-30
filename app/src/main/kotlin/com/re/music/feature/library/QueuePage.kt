@@ -1,5 +1,7 @@
 package com.re.music.feature.library
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -33,7 +35,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -42,7 +46,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -58,6 +64,7 @@ import androidx.compose.ui.zIndex
 import com.re.music.data.Track
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberAlbumArt
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -115,6 +122,10 @@ fun QueuePage(
     var dragEdgeDir by remember { mutableFloatStateOf(0f) }
     // 拖动刚结束那一小会儿屏蔽行点击，免得松手被当成「点这首播放」
     var clickLockUntil by remember { mutableLongStateOf(0L) }
+    // 落位反馈：搬完的那首整行染一层主色，再从 1 淡回 0
+    var flashTrackId by remember { mutableStateOf<Long?>(null) }
+    val flashAlpha = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
 
     // 手指高度落在哪一行：直接和 listState 的可见项区间比
     fun indexAt(y: Float): Int {
@@ -144,8 +155,8 @@ fun QueuePage(
         }
     }
 
-    // 进队列页先滚到当前这首附近，免得一进来看到的是队列头部
-    LaunchedEffect(currentIndex, queue.size) {
+    // 进队列页先滚到当前这首附近，免得一进来看到的是队列头部（只在进页面时对齐一次）
+    LaunchedEffect(Unit) {
         if (currentIndex >= 0) {
             listState.scrollToItem(currentIndex.coerceIn(0, (queue.size - 1).coerceAtLeast(0)))
         }
@@ -263,7 +274,22 @@ fun QueuePage(
                                     dragTargetIndex = -1
                                     dragEdgeDir = 0f
                                     clickLockUntil = android.os.SystemClock.elapsedRealtime() + 350L
-                                    if (from >= 0 && to >= 0 && from != to) onMove(from, to)
+                                    if (from >= 0 && to >= 0 && from != to) {
+                                        val movedId = queue.getOrNull(from)?.id
+                                        onMove(from, to)
+                                        if (movedId != null) {
+                                            // 落位的那一首整行染一层主色，再淡回正常
+                                            flashTrackId = movedId
+                                            scope.launch {
+                                                flashAlpha.snapTo(1f)
+                                                flashAlpha.animateTo(
+                                                    targetValue = 0f,
+                                                    animationSpec = tween(820, easing = LinearOutSlowInEasing),
+                                                )
+                                                flashTrackId = null
+                                            }
+                                        }
+                                    }
                                     break
                                 }
                                 dragPointerY = ch.position.y
@@ -313,6 +339,7 @@ fun QueuePage(
                             index = index,
                             track = track,
                             active = active,
+                            highlight = if (flashTrackId == track.id) flashAlpha.value else 0f,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .offset { IntOffset(0, shiftPx.roundToInt()) }
@@ -327,8 +354,15 @@ fun QueuePage(
                 }
             }
 
-            // 被拖的那张卡：浮在手指下面
+            // 被拖的那张卡：浮在手指下面，拿起时从 0.94 放大到 1
             if (draggingIndex >= 0 && draggingIndex < queue.size) {
+                val appear = remember { Animatable(0f) }
+                LaunchedEffect(Unit) {
+                    appear.animateTo(
+                        targetValue = 1f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow),
+                    )
+                }
                 QueueRowContent(
                     index = draggingIndex,
                     track = queue[draggingIndex],
@@ -336,6 +370,12 @@ fun QueuePage(
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset { IntOffset(0, (dragPointerY - rowPitchPx / 2f).roundToInt()) }
+                        .graphicsLayer {
+                            val t = appear.value
+                            scaleX = 0.94f + 0.06f * t
+                            scaleY = scaleX
+                            alpha = t
+                        }
                         .padding(horizontal = 6.dp)
                         .shadow(12.dp, RoundedCornerShape(14.dp))
                         .background(colors.surface, RoundedCornerShape(14.dp)),
@@ -350,12 +390,22 @@ private fun QueueRowContent(
     index: Int,
     track: Track,
     active: Boolean,
+    highlight: Float = 0f,
     modifier: Modifier = Modifier,
     onRemove: (() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     Row(
         modifier
+            // 落位反馈：整行先染一层主色，再随 highlight 淡回透明
+            .drawBehind {
+                if (highlight > 0f) {
+                    drawRoundRect(
+                        color = colors.primary.copy(alpha = 0.16f * highlight),
+                        cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+                    )
+                }
+            }
             .padding(horizontal = Insets.page)
             .padding(vertical = QueueRowPadding),
         verticalAlignment = Alignment.CenterVertically,
@@ -444,3 +494,6 @@ private fun QueueRowContent(
         )
     }
 }
+
+
+
