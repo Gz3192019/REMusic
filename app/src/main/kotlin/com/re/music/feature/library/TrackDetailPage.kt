@@ -190,6 +190,8 @@ fun TrackDetailPage(
     sleepLevels: List<Int> = listOf(15, 30, 45, 60, 90, 120),
     sleepValue: Int = 0,
     onSelectSleep: (Int) -> Unit = {},
+    /** 播放页大封面形状：0 默认（原比例）/ 1 圆角矩形 / 2 圆形。 */
+    coverShape: Int = 0,
     onMore: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -582,6 +584,7 @@ fun TrackDetailPage(
                                 onCyclePlayMode = onCyclePlayMode,
                                 favorite = favorite,
                                 onToggleFavorite = onToggleFavorite,
+                                coverShape = coverShape,
                             )                        }
                     }
 
@@ -698,6 +701,8 @@ private fun CoverFace(
     onCyclePlayMode: () -> Unit,
     favorite: Boolean = false,
     onToggleFavorite: () -> Unit = {},
+    /** 0 默认（原比例）/ 1 圆角矩形 / 2 圆形 —— 照 Melox 的 CoverShape。 */
+    coverShape: Int = 0,
 ) {
     val colors = MiuixTheme.colorScheme
 
@@ -715,17 +720,25 @@ private fun CoverFace(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.weight(1f))
+            // 形状三选一（Melox CoverShape）：默认保留原比例，圆角矩形/圆形都先方形裁切再套形状
+            val coverClip = when (coverShape) {
+                2 -> CircleShape
+                1 -> RoundedCornerShape(12.dp)
+                else -> RoundedCornerShape(26.dp)
+            }
+            val coverScale = if (coverShape == 0) ContentScale.Fit else ContentScale.Crop
             Box(
                 Modifier
                     .size(side)
                     .aspectRatio(1f)
-                    .clip(RoundedCornerShape(26.dp))
+                    .clip(coverClip)
                     .background(colors.surface),
                 contentAlignment = Alignment.Center,
             ) {
             FlippingArtwork(
                 art = art,
                 fallbackText = track.title.take(1),
+                contentScale = coverScale,
                 modifier = Modifier.fillMaxSize(),
             )
             }
@@ -1596,6 +1609,7 @@ private fun FlippingArtwork(
     art: ImageBitmap?,
     fallbackText: String,
     modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
 ) {
     val colors = MiuixTheme.colorScheme
     var frontArt by remember { mutableStateOf(art) }
@@ -1652,7 +1666,7 @@ private fun FlippingArtwork(
             Image(
                 bitmap = current,
                 contentDescription = null,
-                contentScale = ContentScale.Crop,
+                contentScale = contentScale,
                 modifier = Modifier.fillMaxSize(),
             )
         } else {

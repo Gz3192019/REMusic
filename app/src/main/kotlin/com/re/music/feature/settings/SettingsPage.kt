@@ -131,6 +131,10 @@ fun SettingsPage(
     /** 当前睡眠定时分钟数，0 = 关闭。 */
     sleepValue: Int = 0,
     onSelectSleep: (Int) -> Unit = {},
+    /** 播放页封面形状：0 默认 / 1 圆角矩形 / 2 圆形（照 Melox 的 CoverShape）。 */
+    coverShapeLabel: String = "默认",
+    coverShape: Int = 0,
+    onSelectCoverShape: (Int) -> Unit = {},
     personalizeSummary: String = "跟随系统 · 默认",
     onOpenPersonalize: () -> Unit = {},
     /** 玻璃实验室（实验分支用，验证 miuix-glass）。 */
@@ -154,6 +158,7 @@ fun SettingsPage(
 
     var showSpeed by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
+    var showCoverShape by remember { mutableStateOf(false) }
 
     val sections = listOf(
         Section("音乐库", listOf(
@@ -202,6 +207,14 @@ fun SettingsPage(
                 trailingText = sleepLabel,
                 expandable = true,
                 onClick = { showSleep = true },
+            ),
+            Entry(
+                icon = MiuixIcons.Music,
+                title = "封面形状",
+                subtitle = "播放页大封面 · 默认 / 圆角矩形 / 圆形",
+                trailingText = coverShapeLabel,
+                expandable = true,
+                onClick = { showCoverShape = true },
             ),
             Entry(
                 icon = MiuixIcons.Refresh,
@@ -272,6 +285,13 @@ fun SettingsPage(
             onDismiss = { showSleep = false },
         )
     }
+    if (showCoverShape) {
+        CoverShapeDialog(
+            current = coverShape,
+            onPick = { onSelectCoverShape(it); showCoverShape = false },
+            onDismiss = { showCoverShape = false },
+        )
+    }
 
     LazyColumn(
         state = listState,
@@ -292,10 +312,66 @@ private val SpeedPresets = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 private fun formatSpeed(v: Float): String =
     if (v % 1f == 0f) "${v.toInt()}.0×" else "${v}×"
 
+/** 封面形状三选一，照 Melox 的 CoverShape（默认 / 圆角矩形 / 圆形）。 */
+@Composable
+private fun CoverShapeDialog(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val options = listOf(
+        0 to ("默认" to "保留专辑图原比例，不裁切"),
+        1 to ("圆角矩形" to "方形裁切，小圆角"),
+        2 to ("圆形" to "圆形裁切，封面转成唱片样"),
+    )
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.surface)
+                .padding(18.dp),
+        ) {
+            Text("封面形状", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
+            Spacer(Modifier.height(4.dp))
+            Text("只影响播放页大封面。", fontSize = 11.sp, color = tertiary)
+            Spacer(Modifier.height(12.dp))
+            options.forEach { (value, pair) ->
+                val (label, hint) = pair
+                val selected = value == current
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(if (selected) colors.surfaceVariant else androidx.compose.ui.graphics.Color.Transparent)
+                        .clickable { onPick(value) }
+                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(label, fontSize = 15.sp, color = colors.onBackground)
+                        Text(hint, fontSize = 11.sp, color = tertiary)
+                    }
+                    if (selected) Text("使用中", fontSize = 11.5.sp, color = colors.primary)
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceVariant)
+                    .clickable { onDismiss() }
+                    .padding(vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("取消", fontSize = 14.sp, color = colors.onBackground)
+            }
+        }
+    }
+}
+
 /** 倍速选择弹窗：一次列全五档，点谁是谁，不再循环切。 */
 @Composable
-private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
+private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {    val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
     Dialog(onDismissRequest = onDismiss) {
         Column(

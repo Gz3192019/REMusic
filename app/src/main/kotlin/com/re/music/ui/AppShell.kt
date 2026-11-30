@@ -639,6 +639,8 @@ private fun AppShell() {
 
     // 设置与音效：断点续播、均衡器开关都落在这里
     val settings = remember { SettingsStore(context) }
+    // 播放页封面形状：0 默认 / 1 圆角矩形 / 2 圆形（落盘，重启保留）
+    var coverShape by remember { mutableIntStateOf(settings.coverShape) }
     // 当前音效风格：DSP 的参数总线是单例，这里留一份 UI 态用来高亮卡片
     var soundStyleId by remember { mutableStateOf(settings.soundStyleId) }
 
@@ -1208,6 +1210,16 @@ private fun AppShell() {
                                 },
                                 sleepValue = sleepMinutes,
                                 onSelectSleep = { m -> sleepMinutes = m },
+                                coverShapeLabel = when (coverShape) {
+                                    1 -> "圆角矩形"
+                                    2 -> "圆形"
+                                    else -> "默认"
+                                },
+                                coverShape = coverShape,
+                                onSelectCoverShape = { v ->
+                                    coverShape = v
+                                    settings.coverShape = v
+                                },
                                 unlockSummary = remember(unlockTick, allFilesGranted, skippedEncrypted) {
                                     // 扫描时剔掉的未解密文件优先提示：它们就是「点了播不了」的那批，
                                     // 让用户一眼知道要去解锁页，而不是以为曲库少歌了。
@@ -1569,6 +1581,7 @@ private fun AppShell() {
                         },
                         sleepLevels = sleepLevels,
                         sleepValue = sleepMinutes,
+                        coverShape = coverShape,
                         onSelectSleep = { m ->
                             sleepMinutes = m
                             val idx = sleepLevels.indexOfFirst { it == m }

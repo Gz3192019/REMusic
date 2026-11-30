@@ -111,6 +111,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_FONT_SCALE, 100) / 100f
         set(value) = prefs.edit().putInt(KEY_FONT_SCALE, (value.coerceIn(0.85f, 1.30f) * 100).toInt()).apply()
 
+    // ---------- 播放页封面 ----------
+
+    /**
+     * 播放页大封面形状，照 Melox `CoverShape`：
+     * 0 = 默认（保留专辑图原比例，不裁方），1 = 圆角矩形（方形裁切 + 小圆角），2 = 圆形。
+     */
+    var coverShape: Int
+        get() = prefs.getInt(KEY_COVER_SHAPE, 0).coerceIn(0, 2)
+        set(value) = prefs.edit().putInt(KEY_COVER_SHAPE, value.coerceIn(0, 2)).apply()
+
     // ---------- 主页壁纸 ----------
 
     /** 用户选的主页壁纸本地路径（已复制进应用私有目录）；空 = 没设。 */
@@ -313,6 +323,7 @@ class SettingsStore(context: Context) {
         const val KEY_FONT_SHADOW = "font_shadow"
         const val KEY_FONT_SHADOW_STRENGTH = "font_shadow_strength"
         const val KEY_FONT_SCALE = "font_scale"
+        const val KEY_COVER_SHAPE = "player_cover_shape"
         const val KEY_WALLPAPER_PATH = "home_wallpaper_path"
         const val KEY_WALLPAPER_BLUR = "home_wallpaper_blur"
         const val KEY_WALLPAPER_SCRIM = "home_wallpaper_scrim"
