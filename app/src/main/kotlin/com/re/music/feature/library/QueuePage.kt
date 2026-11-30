@@ -1,7 +1,5 @@
 package com.re.music.feature.library
 
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -13,12 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -31,6 +29,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
@@ -39,47 +38,45 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.FastOutSlowInEasing
-import top.yukonga.miuix.kmp.icon.extended.Clear
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
-import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.extended.Clear
 import top.yukonga.miuix.kmp.icon.extended.Delete
+import top.yukonga.miuix.kmp.icon.extended.Remove
+import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 /**
- * 播放队列 —— 整体照 Melox `screen/playback/QueueSheet.kt` 的源码做：
+ * 播放队列 —— 照 Melox `screen/playback/QueueSheet.kt`：
  *
+ * - 形态是**贴底抽屉**（Miuix 的 `OverlayBottomSheet`，Melox 用的是同一套布局的玻璃版），
+ *   不是二级页：背后当前界面压暗、面板从底部升起、保留拖拽指示条，点背景/下拉/返回都能关；
+ * - 头部：左关闭 X、中「播放队列」、右「定位当前曲」+「清空」；
+ *   第二行居中显示「第几首 / 共几首」（Melox 的 headerBottomContent）；
  * - 行：48dp 封面（6dp 圆角）+ 4dp + 标题/歌手两行；内边距 16/8/12/8，行高 64dp；
- * - 当前这首与正在被拖的那首都是「按下态」底色（Melox 的 `holdDownState`）；
- * - 行尾两颗 24dp 图标：移到当前之后（按 `queueShowsPlayNextAction` 条件出现）、从队列移除；
- * - 拖动是**本地草稿列表实时换位**（Melox 用 reorderable），没有浮卡、没有阴影、没有落点色带：
- *   换位动画交给 `Modifier.animateItem()` 的 spring，位置由列表自己消化；
- * - 松手才把 (起始下标, 结束下标) 交给播放器提交，和 Melox 的 `finishDraggedItem` 一致。
+ * - 当前这首与正在被拖的那首都铺「按下态」底色；
+ * - 行尾两颗 24dp 图标：移到当前之后（按 Melox 的 queueShowsPlayNextAction 条件出现）、减号移除；
+ * - 点行切歌并关闭队列（Melox 的 onClick = onJumpTo + onDismiss）；
+ * - 拖动是本地草稿列表实时换位，松手才把 (起始, 结束) 交给播放器。
  */
 private val QueueArtworkSize = 48.dp
 private val QueueArtworkCornerRadius = 6.dp
@@ -93,9 +90,10 @@ private val QueueAutoScrollStep = 3.dp
 
 @Composable
 fun QueuePage(
+    show: Boolean,
     queue: List<Track>,
     currentIndex: Int,
-    onBack: () -> Unit,
+    onDismiss: () -> Unit,
     onJump: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     modifier: Modifier = Modifier,
@@ -104,10 +102,9 @@ fun QueuePage(
 ) {
     val colors = MiuixTheme.colorScheme
     val listState = rememberLazyListState()
-    val upcomingCount = (queue.size - currentIndex - 1).coerceAtLeast(0)
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    val scope = rememberCoroutineScope()
     val edgeZonePx = with(density) { QueueAutoScrollEdge.toPx() }
     val autoScrollStepPx = with(density) { QueueAutoScrollStep.toPx() }
 
@@ -121,6 +118,17 @@ fun QueuePage(
     // 播放器侧队列变化（播放/移除/清空）时同步草稿；拖动中不打断
     LaunchedEffect(queue, dragId) {
         if (dragId == null) draft = queue
+    }
+
+    // Melox：弹出队列就滚到当前这首（顶部留 16dp）
+    LaunchedEffect(show) {
+        if (show) {
+            draft = queue
+            withFrameNanos { }
+            if (currentIndex in draft.indices) {
+                listState.scrollToItem(currentIndex, -with(density) { 16.dp.roundToPx() })
+            }
+        }
     }
 
     fun indexAt(y: Float): Int {
@@ -152,209 +160,177 @@ fun QueuePage(
         }
     }
 
-    // Melox：打开队列就滚到当前这首（顶部留 16dp）
-    LaunchedEffect(Unit) {
-        val size = draft.size
-        if (currentIndex in 0 until size) {
-            listState.scrollToItem(currentIndex, -with(density) { 16.dp.roundToPx() })
-        }
-    }
-
-    // 进来时从底部升起（Melox 的队列是弹层，不是整页）
-    var entered by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { entered = true }
-    val rise by animateFloatAsState(
-        targetValue = if (entered) 1f else 0f,
-        animationSpec = tween(280, easing = FastOutSlowInEasing),
-        label = "queueRise",
-    )
-
-    // 压暗背景 + 从底部升起的圆角面板
-    Box(
-        modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.34f * rise))
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) { onBack() },
-    ) {
-    Column(
-        Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .fillMaxSize(0.9f)
-            .graphicsLayer { translationY = (1f - rise) * 420.dp.toPx() }
-            .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-            .background(colors.background)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-            ) {},
-    ) {
-        // —— 头部（照截图）：左关闭 X / 中 标题 + 第几首·共几首 / 右 定位当前、清空
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
+    OverlayBottomSheet(
+        show = show,
+        title = "播放队列",
+        modifier = modifier,
+        insideMargin = DpSize(0.dp, 0.dp),
+        enableWindowDim = true,
+        onDismissRequest = onDismiss,
+        startAction = {
+            IconButton(onClick = onDismiss, modifier = Modifier.padding(start = 12.dp)) {
                 Icon(
                     imageVector = MiuixIcons.Clear,
                     contentDescription = "关闭",
                     tint = colors.onBackground,
-                    modifier = Modifier.size(22.dp),
+                    modifier = Modifier.size(24.dp),
                 )
             }
-            Column(
-                Modifier.weight(1f),
-                horizontalAlignment = Alignment.CenterHorizontally,
+        },
+        endAction = {
+            Row(
+                modifier = Modifier.padding(end = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Text(
-                    text = "播放队列",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onBackground,
-                )
-                Text(
-                    text = "${(currentIndex + 1).coerceAtLeast(0)} / ${draft.size}",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onBackgroundVariant,
-                )
-            }
-            IconButton(onClick = {
-                if (currentIndex in draft.indices) {
-                    scope.launch {
-                        listState.animateScrollToItem(
-                            currentIndex,
-                            -with(density) { 16.dp.roundToPx() },
+                IconButton(onClick = {
+                    if (currentIndex in draft.indices) {
+                        scope.launch {
+                            listState.animateScrollToItem(
+                                currentIndex,
+                                -with(density) { 16.dp.roundToPx() },
+                            )
+                        }
+                    }
+                }) {
+                    // 定位到正在播放：十字准星（Melox 用 drawable，这里等价的 Canvas 画）
+                    Canvas(Modifier.size(24.dp)) {
+                        val r = size.minDimension / 2
+                        val stroke = 1.6.dp.toPx()
+                        val c = Offset(size.width / 2, size.height / 2)
+                        drawCircle(
+                            color = colors.onBackground,
+                            radius = r * 0.62f,
+                            center = c,
+                            style = Stroke(stroke),
+                        )
+                        drawCircle(color = colors.onBackground, radius = r * 0.16f, center = c)
+                        drawLine(colors.onBackground, c.copy(y = 0f), c.copy(y = r * 0.30f), stroke)
+                        drawLine(
+                            colors.onBackground,
+                            c.copy(y = size.height - r * 0.30f),
+                            c.copy(y = size.height),
+                            stroke,
+                        )
+                        drawLine(colors.onBackground, c.copy(x = 0f), c.copy(x = r * 0.30f), stroke)
+                        drawLine(
+                            colors.onBackground,
+                            c.copy(x = size.width - r * 0.30f),
+                            c.copy(x = size.width),
+                            stroke,
                         )
                     }
                 }
-            }) {
-                // 定位到正在播放：十字准星（Melox 用 drawable，这里等价的 Canvas 画）
-                Canvas(Modifier.size(22.dp)) {
-                    val r = size.minDimension / 2
-                    val stroke = 1.6.dp.toPx()
-                    val c = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2)
-                    drawCircle(
-                        color = colors.onBackground,
-                        radius = r * 0.62f,
-                        center = c,
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
-                    )
-                    drawCircle(color = colors.onBackground, radius = r * 0.16f, center = c)
-                    drawLine(colors.onBackground, c.copy(y = 0f), c.copy(y = r * 0.30f), stroke)
-                    drawLine(
-                        colors.onBackground,
-                        c.copy(y = size.height - r * 0.30f),
-                        c.copy(y = size.height),
-                        stroke,
-                    )
-                    drawLine(colors.onBackground, c.copy(x = 0f), c.copy(x = r * 0.30f), stroke)
-                    drawLine(
-                        colors.onBackground,
-                        c.copy(x = size.width - r * 0.30f),
-                        c.copy(x = size.width),
-                        stroke,
+                IconButton(onClick = onClearUpcoming) {
+                    Icon(
+                        imageVector = MiuixIcons.Delete,
+                        contentDescription = "清空接下来",
+                        tint = colors.onBackground,
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
-            IconButton(onClick = onClearUpcoming) {
-                Icon(
-                    imageVector = MiuixIcons.Delete,
-                    contentDescription = "清空接下来",
-                    tint = colors.onBackground,
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-        }
-
-        if (draft.isEmpty()) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "队列是空的",
-                    style = MiuixTheme.textStyles.footnote1,
-                    color = colors.onBackgroundVariant,
-                )
-            }
-        } else {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
-                modifier = Modifier.fillMaxSize(),
-                userScrollEnabled = dragId == null,
-            ) {
-                itemsIndexed(draft, key = { _, t -> "queue-${t.id}" }) { index, track ->
-                    val isDragging = track.id == dragId
-                    val active = index == currentIndex
-                    // Melox：这行能不能「移到当前之后」
-                    val showPlayNext = currentIndex >= 0 &&
-                        index != currentIndex &&
-                        index != currentIndex + 1
-                    QueueRow(
-                        track = track,
-                        active = active,
-                        dragging = isDragging,
-                        showPlayNext = showPlayNext,
-                        moveDown = index < currentIndex,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .animateItem()
-                            .clickable { onJump(index) }
-                            .pointerInput(track.id) {
-                                detectDragGesturesAfterLongPress(
-                                    onDragStart = { offset ->
-                                        val info = listState.layoutInfo.visibleItemsInfo
-                                            .firstOrNull { it.index == index }
-                                        dragY = (info?.offset ?: 0) + offset.y
-                                        dragId = track.id
-                                        dragStartIndex = index
-                                        scrollDir = 0f
-                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    },
-                                    onDrag = { change, dragAmount ->
-                                        change.consume()
-                                        // dragY 是「手指在列表视口里的纵坐标」：起拖时按行首偏移 + 落点算，
-                                        // 之后只叠加手指位移，列表自己滚动时目标格会跟着变
-                                        dragY += dragAmount.y
-                                        val viewportH = listState.layoutInfo.viewportSize.height.toFloat()
-                                        scrollDir = when {
-                                            dragY < edgeZonePx -> -1f
-                                            dragY > viewportH - edgeZonePx -> 1f
-                                            else -> 0f
-                                        }
-                                        reorderToPointer()
-                                    },
-                                    onDragCancel = {
-                                        draft = queue
-                                        dragId = null
-                                        dragStartIndex = -1
-                                        scrollDir = 0f
-                                    },
-                                    onDragEnd = {
-                                        val end = draft.indexOfFirst { it.id == track.id }
-                                        if (dragStartIndex >= 0 && end >= 0 && end != dragStartIndex) {
-                                            onMove(dragStartIndex, end)
-                                            haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
-                                        }
-                                        dragId = null
-                                        dragStartIndex = -1
-                                        scrollDir = 0f
-                                    },
-                                )
-                            },
-                        onRemove = { onRemove(index) },
-                        onMoveAfterCurrent = { moveAfterCurrent(draft, index, currentIndex, onMove) },
+        },
+    ) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight()) {
+            // 第二行：第几首 / 共几首（Melox 的 headerBottomContent）
+            Text(
+                text = "${(currentIndex + 1).coerceAtLeast(0)} / ${draft.size}",
+                style = MiuixTheme.textStyles.footnote1,
+                color = colors.onBackgroundVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp, bottom = 8.dp),
+            )
+            if (draft.isEmpty()) {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = "队列是空的",
+                        style = MiuixTheme.textStyles.footnote1,
+                        color = colors.onBackgroundVariant,
                     )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = 24.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    userScrollEnabled = dragId == null,
+                ) {
+                    itemsIndexed(draft, key = { _, t -> "queue-${t.id}" }) { index, track ->
+                        val isDragging = track.id == dragId
+                        val active = index == currentIndex
+                        // Melox：这行能不能「移到当前之后」
+                        val showPlayNext = currentIndex >= 0 &&
+                            index != currentIndex &&
+                            index != currentIndex + 1
+                        QueueRow(
+                            track = track,
+                            active = active,
+                            dragging = isDragging,
+                            showPlayNext = showPlayNext,
+                            moveDown = index < currentIndex,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .animateItem()
+                                .clickable {
+                                    onJump(index)
+                                    onDismiss()
+                                }
+                                .pointerInput(track.id) {
+                                    detectDragGesturesAfterLongPress(
+                                        onDragStart = { offset ->
+                                            val info = listState.layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.index == index }
+                                            dragY = (info?.offset ?: 0) + offset.y
+                                            dragId = track.id
+                                            dragStartIndex = index
+                                            scrollDir = 0f
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onDrag = { change, dragAmount ->
+                                            change.consume()
+                                            // dragY 是「手指在列表视口里的纵坐标」：起拖时按行首偏移 + 落点算，
+                                            // 之后只叠加手指位移，列表自己滚动时目标格会跟着变
+                                            dragY += dragAmount.y
+                                            val viewportH = listState.layoutInfo.viewportSize.height.toFloat()
+                                            scrollDir = when {
+                                                dragY < edgeZonePx -> -1f
+                                                dragY > viewportH - edgeZonePx -> 1f
+                                                else -> 0f
+                                            }
+                                            reorderToPointer()
+                                        },
+                                        onDragCancel = {
+                                            draft = queue
+                                            dragId = null
+                                            dragStartIndex = -1
+                                            scrollDir = 0f
+                                        },
+                                        onDragEnd = {
+                                            val end = draft.indexOfFirst { it.id == track.id }
+                                            if (dragStartIndex >= 0 && end >= 0 && end != dragStartIndex) {
+                                                onMove(dragStartIndex, end)
+                                                haptic.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                            }
+                                            dragId = null
+                                            dragStartIndex = -1
+                                            scrollDir = 0f
+                                        },
+                                    )
+                                },
+                            onRemove = { onRemove(index) },
+                            onMoveAfterCurrent = {
+                                moveAfterCurrent(draft, index, currentIndex, onMove)
+                            },
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-    }
 /** Melox `queueMoveTargetAfterCurrent`：把这一首挪到当前这首的后面一格。 */
 private fun moveAfterCurrent(
     list: List<Track>,
@@ -385,10 +361,7 @@ private fun QueueRow(
             // Melox holdDownState：当前这首 / 正在拖的这首，整行按下态底色常亮
             .drawBehind {
                 if (active || dragging) {
-                    drawRoundRect(
-                        color = colors.primary.copy(alpha = 0.10f),
-                        cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
-                    )
+                    drawRect(color = colors.onBackground.copy(alpha = 0.08f))
                 }
             }
             .height(QueueRowHeight)
@@ -433,7 +406,7 @@ private fun QueueRow(
         ) {
             Text(
                 text = track.title,
-                fontSize = 16.sp,
+                style = MiuixTheme.textStyles.headline2,
                 fontWeight = FontWeight.Medium,
                 color = colors.onBackground,
                 maxLines = 1,
@@ -490,8 +463,9 @@ private fun QueueRow(
 
         if (onRemove != null) {
             IconButton(onClick = onRemove) {
+                // 截图里是「减号圆圈」（Melox 用 GlassIcons.Remove），不是垃圾桶
                 Icon(
-                    MiuixIcons.Delete,
+                    MiuixIcons.Remove,
                     contentDescription = "从队列移除",
                     tint = colors.onBackground,
                     modifier = Modifier.size(24.dp),
@@ -500,3 +474,4 @@ private fun QueueRow(
         }
     }
 }
+

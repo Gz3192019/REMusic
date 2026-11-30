@@ -259,8 +259,6 @@ private sealed interface PushRoute {
     data object Accounts : PushRoute
     /** 我喜欢的（收藏）。 */
     data object Favorites : PushRoute
-    /** 完整播放队列。 */
-    data object Queue : PushRoute
     /** 脚本插件。 */
     data object Plugins : PushRoute
     /** 网络歌单（网易云账号）。 */
@@ -343,6 +341,9 @@ private fun AppShell() {
     // 长按曲目弹出的操作表：visible 控制显隐，cachedTrack 保留内容供退场动画用
     var sheetVisible by remember { mutableStateOf(false) }
     var sheetTrack by remember { mutableStateOf<Track?>(null) }
+
+    // 播放队列弹层（lab42）：和 Melox 一样是挂在 Scaffold 上的贴底抽屉，不是二级页
+    var queueOpen by remember { mutableStateOf(false) }
 
     // A7 push 页：进入时下层缩放变暗、上层从右侧滑入并带圆角裁切
     var pushRoute by remember { mutableStateOf<PushRoute?>(null) }
@@ -470,7 +471,7 @@ private fun AppShell() {
     // 松手后 FastOutExtraSlowIn 滑行到站、尾部才淡出；中途取消弹性回弹。
     // 低版本没有手势进度，退回普通 BackHandler 一次性返回。
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        PredictiveBackHandler(enabled = pushVisible) { backEvents ->
+        PredictiveBackHandler(enabled = pushVisible && !queueOpen) { backEvents ->
             var primed = false
             try {
                 backEvents.collect { ev ->
@@ -528,15 +529,19 @@ private fun AppShell() {
             }
         }
     } else {
-        BackHandler(enabled = pushVisible) {
+        BackHandler(enabled = pushVisible && !queueOpen) {
             closePush()
         }
     }
-    BackHandler(enabled = !pushVisible && selected != 0) {
+    BackHandler(enabled = !pushVisible && selected != 0 && !queueOpen) {
         selected = 0
         scope.launch {
             pagerState.animateScrollToPage(0, animationSpec = pageSpring)
         }
+    }
+    // 队列弹层压在一切之上：开着就先收它（后注册的 handler 优先级更高）
+    BackHandler(enabled = queueOpen) {
+        queueOpen = false
     }
 
     // 折叠进度：走完 titleTravel(28dp) 就满 —— 轻轻一滑标题就收到中间。
@@ -1320,7 +1325,7 @@ private fun AppShell() {
                                 }
                             },
                             // 胶囊右侧队列入口（lab40）：上/下一首按钮已去掉，队列从这里进
-                            onOpenQueue = { openPush(PushRoute.Queue) },
+                            onOpenQueue = { queueOpen = true },
                             // lab19：上滑跟手——一开始竖向拖动就把播放页组合进来，进度由手指驱动
                             onExpandStart = {
                                 val playing = player.current
@@ -1596,7 +1601,7 @@ private fun AppShell() {
                             openPush(PushRoute.TrackPage(item))
                         },
                         onOpenQueue = {
-                            openPush(PushRoute.Queue)
+                            queueOpen = true
                         },
                         onOpenEq = {
                             // 只把频段读数刷出来（refreshBands 内部会 ensureCreated），
@@ -1625,22 +1630,6 @@ private fun AppShell() {
                             val index = tracks.indexOfFirst { it.id == track.id }
                             player.playAll(tracks, if (index >= 0) index else 0)
                             openPush(PushRoute.TrackPage(track))
-                        },
-                        modifier = pageModifier,
-                    )
-
-                    is PushRoute.Queue -> QueuePage(
-                        queue = player.queue,
-                        currentIndex = player.currentIndex,
-                        onBack = { closePush() },
-                        onJump = { player.jumpTo(it) },
-                        onRemove = { player.removeAt(it) },
-                        onMove = { from, to -> player.moveInQueue(from, to) },
-                        onClearUpcoming = {
-                            // 只清当前之后的部分：从队尾往前删，避免下标位移
-                            for (i in player.queue.lastIndex downTo player.currentIndex + 1) {
-                                player.removeAt(i)
-                            }
                         },
                         modifier = pageModifier,
                     )
@@ -1809,7 +1798,7 @@ private fun AppShell() {
                             onOpen = {
                                 player.current?.let { openPush(PushRoute.TrackPage(it)) }
                             },
-                            onQueue = { openPush(PushRoute.Queue) },
+                            onQueue = { queueOpen = true },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1836,7 +1825,7 @@ private fun AppShell() {
                             onOpen = {
                                 player.current?.let { openPush(PushRoute.TrackPage(it)) }
                             },
-                            onQueue = { openPush(PushRoute.Queue) },
+                            onQueue = { queueOpen = true },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1866,7 +1855,7 @@ private fun AppShell() {
                             onOpen = {
                                 player.current?.let { openPush(PushRoute.TrackPage(it)) }
                             },
-                            onQueue = { openPush(PushRoute.Queue) },
+                            onQueue = { queueOpen = true },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1921,7 +1910,7 @@ private fun AppShell() {
                             onOpen = {
                                 player.current?.let { openPush(PushRoute.TrackPage(it)) }
                             },
-                            onQueue = { openPush(PushRoute.Queue) },
+                            onQueue = { queueOpen = true },
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -2060,6 +2049,23 @@ private fun AppShell() {
             )
         }
 
+        // 播放队列：Melox 的贴底抽屉形态 —— 压在当前界面上，不是二级页
+        QueuePage(
+            show = queueOpen,
+            queue = player.queue,
+            currentIndex = player.currentIndex,
+            onDismiss = { queueOpen = false },
+            onJump = { player.jumpTo(it) },
+            onRemove = { player.removeAt(it) },
+            onMove = { from, to -> player.moveInQueue(from, to) },
+            onClearUpcoming = {
+                // 只清当前之后的部分：从队尾往前删，避免下标位移
+                for (i in player.queue.lastIndex downTo player.currentIndex + 1) {
+                    player.removeAt(i)
+                }
+            },
+        )
+
         // 曲目操作表：Miuix 的 Overlay 组件，挂在 Scaffold 的弹层容器里。
         // 内容常驻、只切 show —— 收起时组合不被销毁，退场动画才能播完。
         OverlayBottomSheet(
@@ -2158,6 +2164,8 @@ private fun PlaybackCapsule(
         modifier = modifier,
     )
 }
+
+
 
 
 
