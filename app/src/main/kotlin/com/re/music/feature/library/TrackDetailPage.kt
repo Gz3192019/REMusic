@@ -810,16 +810,17 @@ private fun CoverFace(
                     Icon(
                         imageVector = when {
                             shuffle -> PlayerGlyphs.Shuffle
-                            repeatMode == 2 -> PlayerGlyphs.RepeatOne
+                            repeatMode == 1 -> PlayerGlyphs.RepeatOne   // ExoPlayer: REPEAT_MODE_ONE = 1
                             else -> PlayerGlyphs.Repeat
                         },
                         contentDescription = when {
                             shuffle -> "随机播放"
-                            repeatMode == 2 -> "单曲循环"
+                            repeatMode == 1 -> "单曲循环"
                             else -> "顺序播放"
                         },
-                        modifier = Modifier.size(22.dp),
-                        tint = if (shuffle || repeatMode != 0) colors.primary else colors.onBackgroundVariant,
+                        // Melox 的做法：25dp、次级控件色（前景 60%），三态全靠图标本身的形状区分，不上主色
+                        modifier = Modifier.size(25.dp),
+                        tint = colors.onBackground.copy(alpha = 0.6f),
                     )
                 }
                 Box(

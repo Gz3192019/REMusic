@@ -26,41 +26,60 @@ private fun materialIcon(name: String, block: PathBuilder.() -> Unit): ImageVect
         path(fill = SolidColor(Color.Black)) { block() }
     }.build()
 
+/** 随机播放：形状照 Melox 的 `ic_player_shuffle.xml`（两枚实心箭头 + 中间那条交错的 S 形带）。 */
 private val ShuffleIcon: ImageVector by lazy {
-    materialIcon("Rounded.Shuffle") {
-        moveTo(10.59f, 9.17f)
-        lineTo(6.12f, 4.7f)
-        curveToRelative(-0.39f, -0.39f, -1.02f, -0.39f, -1.41f, 0.0f)
-        curveToRelative(-0.39f, 0.39f, -0.39f, 1.02f, 0.0f, 1.41f)
-        lineToRelative(4.46f, 4.46f)
-        lineToRelative(1.42f, -1.4f)
-        close()
-        moveTo(15.35f, 4.85f)
-        lineToRelative(1.19f, 1.19f)
-        lineTo(4.7f, 17.88f)
-        curveToRelative(-0.39f, 0.39f, -0.39f, 1.02f, 0.0f, 1.41f)
-        curveToRelative(0.39f, 0.39f, 1.02f, 0.39f, 1.41f, 0.0f)
-        lineTo(17.96f, 7.46f)
-        lineToRelative(1.19f, 1.19f)
-        curveToRelative(0.31f, 0.31f, 0.85f, 0.09f, 0.85f, -0.36f)
-        lineTo(20.0f, 4.5f)
-        curveToRelative(0.0f, -0.28f, -0.22f, -0.5f, -0.5f, -0.5f)
-        horizontalLineToRelative(-3.79f)
-        curveToRelative(-0.45f, 0.0f, -0.67f, 0.54f, -0.36f, 0.85f)
-        close()
-        moveTo(14.83f, 13.41f)
-        lineToRelative(-1.41f, 1.41f)
-        lineToRelative(3.13f, 3.13f)
-        lineToRelative(-1.2f, 1.2f)
-        curveToRelative(-0.31f, 0.31f, -0.09f, 0.85f, 0.36f, 0.85f)
-        horizontalLineToRelative(3.79f)
-        curveToRelative(0.28f, 0.0f, 0.5f, -0.22f, 0.5f, -0.5f)
-        verticalLineToRelative(-3.79f)
-        curveToRelative(0.0f, -0.45f, -0.54f, -0.67f, -0.85f, -0.35f)
-        lineToRelative(-1.19f, 1.19f)
-        lineToRelative(-3.13f, -3.14f)
-        close()
-    }
+    ImageVector.Builder(
+        name = "REmusic.Shuffle",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(17.5f, 2.749f)
+            verticalLineTo(4.225f)
+            curveTo(14.37f, 4.942f, 11.8f, 7.308f, 10.89f, 10.494f)
+            lineTo(10.187f, 12.956f)
+            curveTo(9.334f, 15.942f, 6.605f, 18f, 3.5f, 18f)
+            curveTo(2.948f, 18f, 2.5f, 18.448f, 2.5f, 19f)
+            curveTo(2.5f, 19.552f, 2.948f, 20f, 3.5f, 20f)
+            curveTo(7.498f, 20f, 11.012f, 17.35f, 12.11f, 13.506f)
+            lineTo(12.813f, 11.044f)
+            curveTo(13.476f, 8.723f, 15.274f, 6.962f, 17.5f, 6.293f)
+            verticalLineTo(7.251f)
+            curveTo(17.5f, 7.665f, 17.854f, 8f, 18.291f, 8f)
+            curveTo(18.453f, 8f, 18.611f, 7.953f, 18.744f, 7.866f)
+            lineTo(22.161f, 5.614f)
+            curveTo(22.52f, 5.378f, 22.608f, 4.911f, 22.358f, 4.572f)
+            curveTo(22.304f, 4.499f, 22.238f, 4.436f, 22.161f, 4.386f)
+            lineTo(18.744f, 2.134f)
+            curveTo(18.385f, 1.898f, 17.892f, 1.982f, 17.642f, 2.321f)
+            curveTo(17.549f, 2.446f, 17.5f, 2.596f, 17.5f, 2.749f)
+            close()
+            moveTo(3.5f, 4f)
+            curveTo(6.153f, 4f, 8.593f, 5.167f, 10.255f, 7.076f)
+            curveTo(9.862f, 7.694f, 9.528f, 8.357f, 9.262f, 9.059f)
+            curveTo(7.994f, 7.184f, 5.855f, 6f, 3.5f, 6f)
+            curveTo(2.948f, 6f, 2.5f, 5.552f, 2.5f, 5f)
+            curveTo(2.5f, 4.448f, 2.948f, 4f, 3.5f, 4f)
+            close()
+            moveTo(17.5f, 19.774f)
+            curveTo(15.64f, 19.349f, 13.978f, 18.341f, 12.745f, 16.924f)
+            curveTo(13.138f, 16.306f, 13.472f, 15.642f, 13.738f, 14.941f)
+            curveTo(14.634f, 16.266f, 15.965f, 17.246f, 17.5f, 17.707f)
+            verticalLineTo(16.749f)
+            curveTo(17.5f, 16.596f, 17.549f, 16.447f, 17.642f, 16.321f)
+            curveTo(17.892f, 15.982f, 18.385f, 15.898f, 18.744f, 16.134f)
+            lineTo(22.161f, 18.386f)
+            curveTo(22.238f, 18.436f, 22.304f, 18.499f, 22.358f, 18.572f)
+            curveTo(22.608f, 18.912f, 22.52f, 19.378f, 22.161f, 19.614f)
+            lineTo(18.744f, 21.866f)
+            curveTo(18.611f, 21.953f, 18.453f, 22f, 18.291f, 22f)
+            curveTo(17.854f, 22f, 17.5f, 21.665f, 17.5f, 21.251f)
+            verticalLineTo(19.774f)
+            close()
+        }
+    }.build()
 }
 
 /**
@@ -175,7 +194,8 @@ private val SpeedIcon: ImageVector by lazy {
                 verticalEllipseRadius = 8f,
                 theta = 0f,
                 isMoreThanHalf = false,
-                isPositiveArc = false,
+                // 屏幕坐标 y 向下，正值方向是从左点经上半圈走到右点；负值会走成"碗底"
+                isPositiveArc = true,
                 x1 = 20f,
                 y1 = 17f,
             )
@@ -188,7 +208,7 @@ private val SpeedIcon: ImageVector by lazy {
             strokeLineCap = StrokeCap.Round,
         ) {
             moveTo(12f, 17f)
-            lineTo(15.6f, 10.4f)
+            lineTo(14.6f, 12.5f)
         }
         // 中心点
         path(fill = SolidColor(Color.Black)) {

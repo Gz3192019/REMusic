@@ -632,7 +632,7 @@ private fun AppShell() {
     var metaMatchTick by remember { mutableIntStateOf(0) }
     // 倍速与睡眠定时的档位表：设置页点一下切一档，不弹二级面板
     val speedLevels = remember { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
-    var speedIndex by remember { mutableIntStateOf(1) }
+    var speedIndex by remember { mutableIntStateOf(2) }   // 2 = 1.0×，索引 1 是 0.75×（旧默认值写错了）
     val sleepLevels = remember { listOf(0, 15, 30, 45, 60, 90, 120) }
     var sleepIndex by remember { mutableIntStateOf(0) }
     var sleepMinutes by remember { mutableIntStateOf(0) }
