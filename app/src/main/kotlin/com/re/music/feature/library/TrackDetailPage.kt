@@ -79,6 +79,7 @@ import com.re.music.ui.playback.DynamicFlowBackground
 import com.re.music.ui.playback.rememberDynamicFlowBackgroundState
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Brush
@@ -193,7 +194,8 @@ fun TrackDetailPage(
     val colors = MiuixTheme.colorScheme
     val duration = if (durationMs > 0) durationMs else track.durationMs
     val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
-    val pagerState = rememberPagerState { 3 }
+    // Melox 播放页只有两页：封面 | 歌词（歌曲信息挪进「更多」操作表里的「查看文件信息」）
+    val pagerState = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
 
     // 顶栏下拉收起（老版行为）：跟手位移 + 松手回弹，超过 14% 屏高就 pop
@@ -378,12 +380,12 @@ fun TrackDetailPage(
             ) {
                 Column(
                     Modifier
-                        .align(Alignment.TopCenter)
+                        .align(Alignment.TopStart)
                         .fillMaxWidth()
                         .widthIn(max = 560.dp)
                         .padding(horizontal = 28.dp)
                         .playerChrome(chromeAlpha.value, chromeVisible, wakeChrome),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                    horizontalAlignment = Alignment.Start,
                     verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     Text(
@@ -393,7 +395,7 @@ fun TrackDetailPage(
                         color = colors.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
+                        textAlign = TextAlign.Start,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Text(
@@ -402,25 +404,8 @@ fun TrackDetailPage(
                         color = colors.onBackground.copy(alpha = 0.6f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
+                        textAlign = TextAlign.Start,
                         modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                // 收起：Melox 靠下拉手势收起，这里保留一个左上角的小箭头当兜底入口
-                Box(
-                    Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 4.dp)
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .clickable(onClick = onBack),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.ExpandMore,
-                        contentDescription = "收起",
-                        modifier = Modifier.size(22.dp),
-                        tint = colors.onBackground.copy(alpha = 0.6f),
                     )
                 }
             }
@@ -441,6 +426,8 @@ fun TrackDetailPage(
                         isPlaying = isPlaying,
                         hasNext = hasNext,
                         hasPrevious = hasPrevious,
+                        lyrics = lyrics,
+                        positionMs = positionMs,
                         onNext = onNext,
                         onPrevious = onPrevious,
                     )
@@ -454,14 +441,6 @@ fun TrackDetailPage(
                             .fillMaxSize()
                             .padding(horizontal = Insets.page)
                             .padding(top = 8.dp),
-                    )
-
-                    else -> TrackInfoPage(
-                        track = track,
-                        sourceLabel = sourceLabel,
-                        durationMs = duration,
-                        art = art,
-                        modifier = Modifier.fillMaxSize(),
                     )
                 }
             }
@@ -500,7 +479,6 @@ fun TrackDetailPage(
                     shuffle = shuffle,
                     repeatMode = repeatMode,
                     eqEnabled = eqEnabled,
-                    speedLabel = speedLabel,
                     sleepLabel = sleepLabel,
                     onCyclePlaybackMode = {
                         // 顺序(列表循环) → 单曲 → 随机 → 顺序，与 Melox 的三态一致
@@ -513,7 +491,6 @@ fun TrackDetailPage(
                             else -> onCycleRepeat()
                         }
                     },
-                    onCycleSpeed = onCycleSpeed,
                     onCycleSleep = onCycleSleep,
                     onOpenEq = onOpenEq,
                     onOpenQueue = onOpenQueue,
@@ -528,7 +505,7 @@ fun TrackDetailPage(
     }
 }
 
-/** 封面页：只放封面（标题/歌手已经挪到顶栏，进度与控制由底部详情区负责）。 */
+/** 封面页：封面 + 封面下的三行歌词预览（有歌词时）。标题/歌手在顶栏，进度与控制由底部负责。 */
 @Composable
 private fun ArtworkPage(
     track: Track,
@@ -536,6 +513,8 @@ private fun ArtworkPage(
     isPlaying: Boolean,
     hasNext: Boolean,
     hasPrevious: Boolean,
+    lyrics: List<LyricLine>,
+    positionMs: Long,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
 ) {
@@ -608,20 +587,64 @@ private fun ArtworkPage(
                 .graphicsLayer { translationY = shownSwipe },
             contentAlignment = Alignment.Center,
         ) {
-            Box(
+            Column(
                 Modifier
-                    .size(side)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface),
-                contentAlignment = Alignment.Center,
+                    .widthIn(max = 560.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 28.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                FlippingArtwork(
-                    art = art,
-                    fallbackText = track.title.take(1),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                )
+                Box(
+                    Modifier
+                        .size(side)
+                        // Melox 的封面带一圈 16dp 模糊投影（`PLAYBACK_ARTWORK_SHADOW_BLUR_RADIUS`），
+                        // 这里用系统阴影近似，别让封面硬贴在流场背景上
+                        .shadow(
+                            elevation = 16.dp,
+                            shape = RoundedCornerShape(12.dp),
+                            clip = false,
+                            ambientColor = Color.Black.copy(alpha = 0.45f),
+                            spotColor = Color.Black.copy(alpha = 0.45f),
+                        )
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    FlippingArtwork(
+                        art = art,
+                        fallbackText = track.title.take(1),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(innerPadding),
+                    )
+                }
+
+                // Melox 封面页下面挂三行歌词（上一句 / 当前句 / 下一句），只在有歌词时出现
+                if (lyrics.isNotEmpty()) {
+                    val current = lyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+                    Spacer(Modifier.height(18.dp))
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(current - 1, current, current + 1).forEach { index ->
+                            val line = lyrics.getOrNull(index) ?: return@forEach
+                            Text(
+                                text = line.text,
+                                fontSize = if (index == current) 16.sp else 14.sp,
+                                color = colors.onBackground.copy(
+                                    alpha = when {
+                                        index < current -> 0.40f
+                                        index > current -> 0.45f
+                                        else -> 0.95f
+                                    },
+                                ),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -851,17 +874,15 @@ private fun PrimaryControlsRow(
 
 /**
  * 功能行：照 Melox `PlayerDetails` 的第二排——五颗 28dp 图标、等距排开、前景色 60%。
- * 顺序与 Melox 一致：播放模式 / 定时 / 音效 / 播放队列 / 更多；倍速夹在定时与音效之间。
+ * 顺序与 Melox 截图一致：播放模式 / 定时 / 音效 / 播放队列 / 更多（竖三点）。
  */
 @Composable
 private fun FunctionRow(
     shuffle: Boolean,
     repeatMode: Int,
     eqEnabled: Boolean,
-    speedLabel: String,
     sleepLabel: String,
     onCyclePlaybackMode: () -> Unit,
-    onCycleSpeed: () -> Unit,
     onCycleSleep: () -> Unit,
     onOpenEq: () -> Unit,
     onOpenQueue: () -> Unit,
@@ -896,14 +917,6 @@ private fun FunctionRow(
                 tint = tint,
             )
         }
-        FunctionIconButton(onClick = onCycleSpeed) {
-            Text(
-                text = speedLabel,
-                fontSize = 13.sp,
-                color = tint,
-                maxLines = 1,
-            )
-        }
         FunctionIconButton(onClick = onOpenEq) {
             Icon(
                 imageVector = PlayerGlyphs.Tune,
@@ -922,7 +935,7 @@ private fun FunctionRow(
         }
         FunctionIconButton(onClick = onMore) {
             Icon(
-                imageVector = PlayerGlyphs.MoreHoriz,
+                imageVector = MiuixIcons.More,
                 contentDescription = "歌曲操作",
                 modifier = Modifier.size(28.dp),
                 tint = tint,
