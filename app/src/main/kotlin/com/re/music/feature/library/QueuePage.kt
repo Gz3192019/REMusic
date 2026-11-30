@@ -1,7 +1,10 @@
 package com.re.music.feature.library
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,12 +25,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.ui.design.Insets
+import com.re.music.ui.shell.rememberAlbumArt
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -36,11 +41,14 @@ import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 播放队列页。
- *
- * 播放页那张「接下来播放」卡只露 12 首，这里是完整队列：
- * 当前这首染 primary，点任意一行直接跳过去，右侧「移除」把这行拿出队列。
+ * 播放队列页（lab31 对齐 Melox `screen/playback/QueueSheet.kt` 的行规格）：
+ * 封面 48dp、圆角 6dp、行高 = 48 + 16dp；当前这首除了染 primary 还带一个「正在播放」小徽标。
+ * 顶部多给一个「清空接下来」，只清当前之后的部分，当前这首和已播过的不动。
  */
+private val QueueArtworkSize = 48.dp
+private val QueueArtworkCornerRadius = 6.dp
+private val QueueRowPadding = 8.dp
+
 @Composable
 fun QueuePage(
     queue: List<Track>,
@@ -49,9 +57,11 @@ fun QueuePage(
     onJump: (Int) -> Unit,
     onRemove: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    onClearUpcoming: () -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
     val listState = rememberLazyListState()
+    val upcomingCount = (queue.size - currentIndex - 1).coerceAtLeast(0)
 
     // 进队列页先滚到当前这首附近，免得一进来看到的是队列头部
     LaunchedEffect(currentIndex, queue.size) {
@@ -76,7 +86,24 @@ fun QueuePage(
             }
             Column(Modifier.weight(1f)) {
                 Text("播放队列", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.onBackground)
-                Text("${queue.size} 首", fontSize = 11.5.sp, color = colors.onBackgroundVariant)
+                Text(
+                    text = "${queue.size} 首 · 接下来 ${upcomingCount} 首",
+                    fontSize = 11.5.sp,
+                    color = colors.onBackgroundVariant,
+                )
+            }
+            if (upcomingCount > 0) {
+                Text(
+                    text = "清空接下来",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(colors.primary.copy(alpha = 0.10f))
+                        .clickable { onClearUpcoming() }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
             }
         }
 
@@ -92,28 +119,77 @@ fun QueuePage(
                         .fillMaxWidth()
                         .clickable { onJump(index) }
                         .padding(horizontal = Insets.page)
-                        .padding(vertical = 11.dp),
+                        .padding(vertical = QueueRowPadding),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = "%02d".format(index + 1),
                         fontSize = 11.5.sp,
                         color = if (active) colors.primary else colors.onBackgroundVariant,
-                        modifier = Modifier.width(28.dp),
+                        modifier = Modifier.width(26.dp),
                     )
+                    // Melox QueueSheet 的封面：48dp / 6dp 圆角
+                    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+                    Box(
+                        Modifier
+                            .size(QueueArtworkSize)
+                            .clip(RoundedCornerShape(QueueArtworkCornerRadius))
+                            .background(colors.primary.copy(alpha = 0.12f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (art != null) {
+                            Image(
+                                bitmap = art,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Text(
+                                text = track.title.take(1),
+                                fontSize = 18.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.primary,
+                            )
+                        }
+                    }
+
+                    Spacer(Modifier.width(12.dp))
+
                     Column(Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (active) {
+                                // 正在播放：三根小竖条 + 徽标
+                                Row(
+                                    modifier = Modifier.padding(end = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    verticalAlignment = Alignment.Bottom,
+                                ) {
+                                    listOf(6.dp, 10.dp, 8.dp).forEach { barHeight ->
+                                        Box(
+                                            Modifier
+                                                .width(2.dp)
+                                                .height(barHeight)
+                                                .clip(RoundedCornerShape(1.dp))
+                                                .background(colors.primary),
+                                        )
+                                    }
+                                }
+                            }
+                            Text(
+                                text = track.title,
+                                fontSize = 14.5.sp,
+                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (active) colors.primary else colors.onBackground,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false),
+                            )
+                        }
                         Text(
-                            text = track.title,
-                            fontSize = 14.5.sp,
-                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                            color = if (active) colors.primary else colors.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                        Text(
-                            text = "${track.artist} · ${track.format}",
+                            text = if (active) "正在播放 · ${track.artist}" else "${track.artist} · ${track.format}",
                             fontSize = 11.5.sp,
-                            color = colors.onBackgroundVariant,
+                            color = if (active) colors.primary.copy(alpha = 0.8f) else colors.onBackgroundVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
