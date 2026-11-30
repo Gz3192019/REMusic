@@ -1263,16 +1263,8 @@ private fun AppShell() {
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
-                            // lab18：播放页（sheet）升起时，迷你播放器跟着往下沉一点、淡一半，
-                            // 让「从胶囊长成全屏」这层关系看得出来，而不是两张皮各走各的
-                            .graphicsLayer {
-                                if (pushRoute is PushRoute.TrackPage) {
-                                    val p = (if (sheetDragging) sheetFollow else sheetProgress.value)
-                                        .coerceIn(0f, 1f)
-                                    translationY = 24.dp.toPx() * p
-                                    alpha = 1f - 0.5f * p
-                                }
-                            }
+                            // lab20：播放页升起时胶囊不再下沉/变透明——它就待在原位被 sheet 盖住，
+                            // 之前那层"淡出 + 下移"正是"一大块慢慢透明挪走"的观感来源。
                             .padding(horizontal = 12.dp),
                     ) {
                         // 滑动切歌时的目标预览：从队列里取当前曲目前后各一首
@@ -1465,20 +1457,25 @@ private fun AppShell() {
                                         else -> {
                                             val p = pushProgress.value * entryProgress.value
                                             if (route is PushRoute.TrackPage) {
-                                                // lab18/lab19：播放页是从底部升起的 sheet，几何由
-                                                // sheetProgress × entryProgress 驱动（拖多少升多少，松手弹簧收口；
-                                                // 从列表点开时 sheetProgress 已是 1，由 entryProgress 负责升起）。
-                                                val e = sheetEase.transform(
-                                                    (
-                                                        if (sheetDragging) sheetFollow else sheetProgress.value
-                                                        ).coerceIn(0f, 1f) * entryProgress.value.coerceIn(0f, 1f),
-                                                )
+                                                // lab20：播放页不再整体等比缩放（那会像"一大块板子挪上来"），
+                                                // 只做竖向位移 + 顶部圆角随进度收平：读起来是一张从胶囊位置
+                                                // 往上顶开的 sheet，圆角从 28dp 收紧到 0 就是"边缘被屏幕吃掉了"。
+                                                val p = (if (sheetDragging) sheetFollow else sheetProgress.value)
+                                                    .coerceIn(0f, 1f) * entryProgress.value.coerceIn(0f, 1f)
+                                                val e = sheetEase.transform(p)
                                                 translationX = 0f
                                                 translationY = h * (1f - e) * 1.02f
-                                                val s = 0.94f + 0.06f * e
-                                                scaleX = s
-                                                scaleY = s
+                                                scaleX = 1f
+                                                scaleY = 1f
                                                 alpha = 1f
+                                                val r = (28.dp * (1f - e)).coerceAtLeast(0.dp)
+                                                shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                                                    topStart = r,
+                                                    topEnd = r,
+                                                    bottomStart = 0.dp,
+                                                    bottomEnd = 0.dp,
+                                                )
+                                                clip = true
                                             } else {
                                                 translationX = w * (1f - p)
                                                 scaleX = 1f
@@ -1497,6 +1494,9 @@ private fun AppShell() {
                     is PushRoute.TrackPage -> Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            // 不透明底板：sheet 从胶囊位置顶上来时先是一整块实心面板，
+                            // 内容再按进度显影（Melox 的 content appear 0.1→0.6）。
+                            .background(MiuixTheme.colorScheme.background)
                             // lab19：只在顶部 200dp 带内响应「下滑收起」，跟手进度直接驱动 sheetProgress；
                             // 更靠下的竖滑留给歌词滚动，不抢手势。
                             .pointerInput(Unit) {
@@ -1545,6 +1545,17 @@ private fun AppShell() {
                                         }
                                     },
                                 )
+                            },
+                    ) {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            // 内容按进度显影：p=0.1 之前全透明（只剩实心面板），0.6 之后完全显形。
+                            // 读状态放在 graphicsLayer 里（绘制期），不会每帧重组整页。
+                            .graphicsLayer {
+                                val p = (if (sheetDragging) sheetFollow else sheetProgress.value) *
+                                    entryProgress.value.coerceIn(0f, 1f)
+                                alpha = ((p - 0.1f) / 0.5f).coerceIn(0f, 1f)
                             },
                     ) {
                     TrackDetailPage(
@@ -1610,6 +1621,7 @@ private fun AppShell() {
                         onBack = { closePush() },
                         modifier = pageModifier,
                     )
+                    }
                     }
 
                     is PushRoute.Accounts -> AccountsPage(
