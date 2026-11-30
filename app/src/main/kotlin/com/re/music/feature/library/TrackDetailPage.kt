@@ -1600,7 +1600,10 @@ private fun FlippingArtwork(
         },
         contentAlignment = Alignment.Center,
     ) {
-        val current = if (showBack) backArt else frontArt
+        // lab32：p 走到 1 时 showBack 恒 true，而首张封面 / 翻页收尾这两个分支都会把
+        // backArt 置空，于是一直去取「背面」= null，播放页就只剩那个首字占位（用户看到的「A」）。
+        // 背面为空时回落到正面即可：此时 rotation 刚好是 0，画面就是正对着的封面。
+        val current = if (showBack) (backArt ?: frontArt) else frontArt
         if (current != null) {
             Image(
                 bitmap = current,

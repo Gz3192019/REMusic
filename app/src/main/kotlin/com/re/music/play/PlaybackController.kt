@@ -299,6 +299,27 @@ class PlaybackController(private val context: Context) {
         queue = queue.filterIndexed { i, _ -> i != index }
     }
 
+    /**
+     * 队列内换位（lab32，队列页拖拽排序用）。
+     * 先改本地 `queue` 让列表立刻跟手，再交给 media3 的 `moveMediaItem`；
+     * 当前播放下标跟着换位走，避免拖完「正在播放」错行。
+     */
+    fun moveInQueue(from: Int, to: Int) {
+        if (from == to) return
+        if (from !in queue.indices || to !in queue.indices) return
+        val list = queue.toMutableList()
+        val item = list.removeAt(from)
+        list.add(to, item)
+        queue = list
+        currentIndex = when {
+            currentIndex == from -> to
+            from < currentIndex && to >= currentIndex -> currentIndex - 1
+            from > currentIndex && to <= currentIndex -> currentIndex + 1
+            else -> currentIndex
+        }
+        runCatching { controller?.moveMediaItem(from, to) }
+    }
+
     fun togglePlay() {
         val active = controller ?: return
         if (active.isPlaying) {

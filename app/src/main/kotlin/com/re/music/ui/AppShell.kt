@@ -1617,6 +1617,7 @@ private fun AppShell() {
                         onBack = { closePush() },
                         onJump = { player.jumpTo(it) },
                         onRemove = { player.removeAt(it) },
+                        onMove = { from, to -> player.moveInQueue(from, to) },
                         onClearUpcoming = {
                             // 只清当前之后的部分：从队尾往前删，避免下标位移
                             for (i in player.queue.lastIndex downTo player.currentIndex + 1) {

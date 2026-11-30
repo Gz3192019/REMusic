@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -31,6 +32,21 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.zIndex
+import androidx.compose.ui.unit.round
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberAlbumArt
 import top.yukonga.miuix.kmp.basic.Icon
@@ -39,6 +55,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.math.roundToInt
 
 /**
  * 播放队列页（lab31 对齐 Melox `screen/playback/QueueSheet.kt` 的行规格）：
@@ -58,10 +75,19 @@ fun QueuePage(
     onRemove: (Int) -> Unit,
     modifier: Modifier = Modifier,
     onClearUpcoming: () -> Unit = {},
+    onMove: (Int, Int) -> Unit = { _, _ -> },
 ) {
     val colors = MiuixTheme.colorScheme
     val listState = rememberLazyListState()
     val upcomingCount = (queue.size - currentIndex - 1).coerceAtLeast(0)
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val rowPitchPx = with(density) { (QueueArtworkSize + QueueRowPadding * 2).toPx() }
+
+    // lab32：拖拽排序状态。拖动中的行整体跟手偏移，越过半行就与相邻行换位
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var draggingStartIndex by remember { mutableIntStateOf(-1) }
 
     // 进队列页先滚到当前这首附近，免得一进来看到的是队列头部
     LaunchedEffect(currentIndex, queue.size) {
@@ -114,10 +140,43 @@ fun QueuePage(
         ) {
             itemsIndexed(queue, key = { _, t -> "queue-${t.id}" }) { index, track ->
                 val active = index == currentIndex
+                val isDragging = draggingId == track.id
+                val liveIndex by rememberUpdatedState(index)
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .clickable { onJump(index) }
+                        .zIndex(if (isDragging) 1f else 0f)
+                        .offset { IntOffset(0, if (isDragging) dragOffset.roundToInt() else 0) }
+                        // 长按后拖动换位：越过半行就与相邻行交换（Melox 用 reorderable 库，这里自己算）
+                        .pointerInput(track.id) {
+                            detectDragGesturesAfterLongPress(
+                                onDragStart = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    draggingId = track.id
+                                    draggingStartIndex = liveIndex
+                                    dragOffset = 0f
+                                },
+                                onDrag = { change, amount ->
+                                    change.consume()
+                                    dragOffset += amount.y
+                                    // 以「起始下标 + 拖过了几行」算目标位，一次性搬到目标，
+                                    // 不再像上一版那样每越过半行就换一次位——那样 liveIndex 滞后
+                                    // 会连着调用 onMove 把队列搅乱（实测把「正在播放」从 01 挪到了 04）。
+                                    val target = (draggingStartIndex + (dragOffset / rowPitchPx).roundToInt())
+                                        .coerceIn(0, queue.lastIndex)
+                                    if (target != liveIndex) onMove(liveIndex, target)
+                                },
+                                onDragCancel = {
+                                    draggingId = null
+                                    dragOffset = 0f
+                                },
+                                onDragEnd = {
+                                    draggingId = null
+                                    dragOffset = 0f
+                                },
+                            )
+                        }
+                        .clickable { if (!isDragging) onJump(index) }
                         .padding(horizontal = Insets.page)
                         .padding(vertical = QueueRowPadding),
                     verticalAlignment = Alignment.CenterVertically,
@@ -210,3 +269,5 @@ fun QueuePage(
         }
     }
 }
+
+
