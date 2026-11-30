@@ -133,6 +133,7 @@ import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.NotesFill
+import top.yukonga.miuix.kmp.icon.extended.Ok
 import top.yukonga.miuix.kmp.icon.extended.Pause
 import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.icon.extended.Playlist
@@ -177,10 +178,18 @@ fun TrackDetailPage(
     onQueueTrackClick: (Track) -> Unit = {},
     onOpenQueue: () -> Unit = {},
     onOpenEq: () -> Unit = {},
+    /** 单键三态：顺序 / 单曲循环 / 随机。 */
     onCyclePlayMode: () -> Unit = {},
-
     onCycleSpeed: () -> Unit = {},
     onCycleSleep: () -> Unit = {},
+    /** 倍速可选档位与当前值（底栏胶囊点开弹层选择）。 */
+    speedLevels: List<Float> = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f),
+    speedValue: Float = 1.0f,
+    onSelectSpeed: (Float) -> Unit = {},
+    /** 定时可选分钟数（0 = 关闭）与当前值。 */
+    sleepLevels: List<Int> = listOf(15, 30, 45, 60, 90, 120),
+    sleepValue: Int = 0,
+    onSelectSleep: (Int) -> Unit = {},
     onMore: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -190,6 +199,8 @@ fun TrackDetailPage(
     val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
     val pagerState = rememberPagerState { 3 }
     val scope = rememberCoroutineScope()
+    var showSpeedPicker by remember { mutableStateOf(false) }
+    var showSleepPicker by remember { mutableStateOf(false) }
 
     // 顶栏下拉收起（老版行为）：跟手位移 + 松手回弹，超过 14% 屏高就 pop
     val dismissAnim = remember { Animatable(0f) }
@@ -569,9 +580,9 @@ fun TrackDetailPage(
                                 onSeek = onSeek,
                                 onMore = onMore,
                                 onCyclePlayMode = onCyclePlayMode,
-                                
-                            )
-                        }
+                                favorite = favorite,
+                                onToggleFavorite = onToggleFavorite,
+                            )                        }
                     }
 
                     1 -> LyricsPanel(
@@ -595,7 +606,7 @@ fun TrackDetailPage(
                 }
             }
 
-            // 底栏：心形 / 播放队列 / 倍速 / 定时 / 看歌词
+            // 底栏：播放队列 / 倍速 / 定时 / 看歌词（收藏已挪到控制行「下一首」右边）
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -605,32 +616,18 @@ fun TrackDetailPage(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        // 非收藏态不给底色：之前那层 surface 80% 在深色底上就是一圈灰影
-                        .background(
-                            if (favorite) colors.primary.copy(alpha = 0.14f) else Color.Transparent,
-                        )
-                        .clickable { onToggleFavorite() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (favorite) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
-                        contentDescription = if (favorite) "取消收藏" else "收藏",
-                        modifier = Modifier.size(20.dp),
-                        tint = if (favorite) colors.primary else colors.onBackgroundVariant,
-                    )
-                }
-
                 PillTool(
                     text = "播放队列",
                     icon = MiuixIcons.Playlist,
                     onClick = onOpenQueue,
                 )
-                PillTool(text = speedLabel, icon = null, onClick = onCycleSpeed)
-                PillTool(text = sleepLabel, icon = MiuixIcons.Timer, onClick = onCycleSleep)
+                // 倍速、定时都改成弹层选择（列表样式跟设置页一致），不再点一下轮换一档
+                PillTool(text = speedLabel, icon = null, onClick = { showSpeedPicker = true })
+                PillTool(
+                    text = sleepLabel,
+                    icon = MiuixIcons.Timer,
+                    onClick = { showSleepPicker = true },
+                )
 
                 RoundIconButton(
                     onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
@@ -643,6 +640,40 @@ fun TrackDetailPage(
                     )
                 }
             }
+        }
+
+        // 倍速 / 定时的选择弹层（从底部升起）
+        if (showSpeedPicker || showSleepPicker) {
+            OptionPickerSheet(
+                title = if (showSpeedPicker) "播放倍速" else "定时关闭",
+                options = if (showSpeedPicker) {
+                    speedLevels.distinct().sorted().map { v ->
+                        OptionEntry(
+                            label = speedOptionLabel(v),
+                            selected = kotlin.math.abs(v - speedValue) < 0.001f,
+                            onSelect = {
+                                onSelectSpeed(v)
+                                showSpeedPicker = false
+                            },
+                        )
+                    }
+                } else {
+                    (listOf(0) + sleepLevels).distinct().sorted().map { m ->
+                        OptionEntry(
+                            label = if (m == 0) "关闭" else "$m 分钟",
+                            selected = m == sleepValue,
+                            onSelect = {
+                                onSelectSleep(m)
+                                showSleepPicker = false
+                            },
+                        )
+                    }
+                },
+                onDismiss = {
+                    showSpeedPicker = false
+                    showSleepPicker = false
+                },
+            )
         }
     }
 }
@@ -665,6 +696,8 @@ private fun CoverFace(
     onSeek: (Long) -> Unit,
     onMore: () -> Unit,
     onCyclePlayMode: () -> Unit,
+    favorite: Boolean = false,
+    onToggleFavorite: () -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
 
@@ -734,14 +767,14 @@ private fun CoverFace(
 
             Spacer(Modifier.height(8.dp))
 
-            // 四键控制：播放模式（顺序/单曲循环/随机 三态合一） / 上一首 / 主键 / 下一首
+            // 四键控制：播放模式（顺序 / 单曲循环 / 随机 三态合一） / 上一首 / 72dp 主键 / 下一首，
+            // 「下一首」右边再挂一颗喜欢
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // 随机、循环、单首循环不再分两颗：一颗按钮按 顺序 → 单曲 → 随机 → 顺序 轮转，
-                // 图标随状态换（照 Melox 的 PlaybackModeButton 口径）
+                // 随机、循环、单首循环不再分两颗：一颗按 顺序 → 单曲 → 随机 → 顺序 轮转
                 Box(
                     Modifier
                         .size(40.dp)
@@ -837,6 +870,22 @@ private fun CoverFace(
                         contentDescription = "下一首",
                         modifier = Modifier.size(32.dp),
                         tint = if (hasNext) colors.onBackground else colors.onBackgroundVariant,
+                    )
+                }
+
+                // 喜欢：放在「下一首」右边（用户要求的位置）
+                Box(
+                    Modifier
+                        .size(40.dp)
+                        .clip(CircleShape)
+                        .clickable { onToggleFavorite() },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = if (favorite) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
+                        contentDescription = if (favorite) "取消收藏" else "收藏",
+                        modifier = Modifier.size(22.dp),
+                        tint = if (favorite) colors.primary else colors.onBackgroundVariant,
                     )
                 }
             }
@@ -1626,3 +1675,93 @@ private fun FlippingArtwork(
 
 
 
+
+/** 选项弹层的一行。 */
+private data class OptionEntry(
+    val label: String,
+    val selected: Boolean,
+    val onSelect: () -> Unit,
+)
+
+private fun speedOptionLabel(v: Float): String {
+    val text = if (v % 1f == 0f) v.toInt().toString() else v.toString().trimEnd('0')
+    return "${text}x"
+}
+
+/**
+ * 倍速 / 定时的底部选择弹层（"跟设置那样"）：压暗背景 + 圆角顶边 + 列表 + 选中打勾。
+ * 进来时从底部升 48dp 并淡入；点背景关闭，点某一项即选中并关闭。
+ */
+@Composable
+private fun OptionPickerSheet(
+    title: String,
+    options: List<OptionEntry>,
+    onDismiss: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val t by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(240, easing = FastOutSlowInEasing),
+        label = "pickerIn",
+    )
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.32f * t))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onDismiss() },
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    translationY = (1f - t) * 48.dp.toPx()
+                    alpha = t
+                }
+                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .background(colors.surface)
+                .clickable(enabled = false) {}
+                .padding(horizontal = 20.dp)
+                .padding(top = 18.dp, bottom = 26.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onBackground,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            options.forEach { entry ->
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { entry.onSelect() },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = entry.label,
+                        fontSize = 15.sp,
+                        color = colors.onBackground,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (entry.selected) {
+                        Icon(
+                            imageVector = MiuixIcons.Ok,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = colors.primary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

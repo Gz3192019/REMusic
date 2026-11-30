@@ -18,7 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -43,7 +43,15 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.FastOutSlowInEasing
+import top.yukonga.miuix.kmp.icon.extended.Clear
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -53,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberAlbumArt
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -98,6 +107,7 @@ fun QueuePage(
     val upcomingCount = (queue.size - currentIndex - 1).coerceAtLeast(0)
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
     val edgeZonePx = with(density) { QueueAutoScrollEdge.toPx() }
     val autoScrollStepPx = with(density) { QueueAutoScrollStep.toPx() }
 
@@ -150,55 +160,116 @@ fun QueuePage(
         }
     }
 
-    Column(
+    // 进来时从底部升起（Melox 的队列是弹层，不是整页）
+    var entered by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { entered = true }
+    val rise by animateFloatAsState(
+        targetValue = if (entered) 1f else 0f,
+        animationSpec = tween(280, easing = FastOutSlowInEasing),
+        label = "queueRise",
+    )
+
+    // 压暗背景 + 从底部升起的圆角面板
+    Box(
         modifier
             .fillMaxSize()
-            .background(colors.background),
+            .background(Color.Black.copy(alpha = 0.34f * rise))
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) { onBack() },
     ) {
+    Column(
+        Modifier
+            .align(Alignment.BottomCenter)
+            .fillMaxWidth()
+            .fillMaxSize(0.9f)
+            .graphicsLayer { translationY = (1f - rise) * 420.dp.toPx() }
+            .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+            .background(colors.background)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+            ) {},
+    ) {
+        // —— 头部（照截图）：左关闭 X / 中 标题 + 第几首·共几首 / 右 定位当前、清空
         Row(
             Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
+                .padding(start = 8.dp, end = 8.dp, top = 10.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
+                Icon(
+                    imageVector = MiuixIcons.Clear,
+                    contentDescription = "关闭",
+                    tint = colors.onBackground,
+                    modifier = Modifier.size(22.dp),
+                )
             }
-            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+            Column(
+                Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 Text(
                     text = "播放队列",
-                    fontSize = 18.sp,
+                    fontSize = 17.sp,
                     fontWeight = FontWeight.Medium,
                     color = colors.onBackground,
                 )
-            }
-            if (upcomingCount > 0) {
                 Text(
-                    text = "清空接下来",
-                    fontSize = 12.5.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.primary.copy(alpha = 0.10f))
-                        .clickable { onClearUpcoming() }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                    text = "${(currentIndex + 1).coerceAtLeast(0)} / ${draft.size}",
+                    style = MiuixTheme.textStyles.footnote1,
+                    color = colors.onBackgroundVariant,
+                )
+            }
+            IconButton(onClick = {
+                if (currentIndex in draft.indices) {
+                    scope.launch {
+                        listState.animateScrollToItem(
+                            currentIndex,
+                            -with(density) { 16.dp.roundToPx() },
+                        )
+                    }
+                }
+            }) {
+                // 定位到正在播放：十字准星（Melox 用 drawable，这里等价的 Canvas 画）
+                Canvas(Modifier.size(22.dp)) {
+                    val r = size.minDimension / 2
+                    val stroke = 1.6.dp.toPx()
+                    val c = androidx.compose.ui.geometry.Offset(size.width / 2, size.height / 2)
+                    drawCircle(
+                        color = colors.onBackground,
+                        radius = r * 0.62f,
+                        center = c,
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(stroke),
+                    )
+                    drawCircle(color = colors.onBackground, radius = r * 0.16f, center = c)
+                    drawLine(colors.onBackground, c.copy(y = 0f), c.copy(y = r * 0.30f), stroke)
+                    drawLine(
+                        colors.onBackground,
+                        c.copy(y = size.height - r * 0.30f),
+                        c.copy(y = size.height),
+                        stroke,
+                    )
+                    drawLine(colors.onBackground, c.copy(x = 0f), c.copy(x = r * 0.30f), stroke)
+                    drawLine(
+                        colors.onBackground,
+                        c.copy(x = size.width - r * 0.30f),
+                        c.copy(x = size.width),
+                        stroke,
+                    )
+                }
+            }
+            IconButton(onClick = onClearUpcoming) {
+                Icon(
+                    imageVector = MiuixIcons.Delete,
+                    contentDescription = "清空接下来",
+                    tint = colors.onBackground,
+                    modifier = Modifier.size(22.dp),
                 )
             }
         }
-
-        // Melox 队列头下的「第几首 / 共几首」
-        Text(
-            text = "${(currentIndex + 1).coerceAtLeast(0)} / ${draft.size}",
-            style = MiuixTheme.textStyles.footnote1,
-            color = colors.onBackgroundVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 6.dp),
-        )
 
         if (draft.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -283,6 +354,7 @@ fun QueuePage(
     }
 }
 
+    }
 /** Melox `queueMoveTargetAfterCurrent`：把这一首挪到当前这首的后面一格。 */
 private fun moveAfterCurrent(
     list: List<Track>,

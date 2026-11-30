@@ -626,9 +626,9 @@ private fun AppShell() {
     // 曲库就绪后触发一轮封面/歌词联网匹配（冷启动回填 + 扫描完成后各一次）
     var metaMatchTick by remember { mutableIntStateOf(0) }
     // 倍速与睡眠定时的档位表：设置页点一下切一档，不弹二级面板
-    val speedLevels = remember { listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f) }
+    val speedLevels = remember { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
     var speedIndex by remember { mutableIntStateOf(1) }
-    val sleepLevels = remember { listOf(0, 15, 30, 60) }
+    val sleepLevels = remember { listOf(0, 15, 30, 45, 60, 90, 120) }
     var sleepIndex by remember { mutableIntStateOf(0) }
     var sleepMinutes by remember { mutableIntStateOf(0) }
 
@@ -1553,6 +1553,22 @@ private fun AppShell() {
                         sourceLabel = if (route.track.id > 0L) "来自 曲库" else "来自 在线",
                         speedLabel = formatSpeed(speedIndex),
                         sleepLabel = if (sleepMinutes == 0) "定时" else "$sleepMinutes 分钟",
+                        speedLevels = speedLevels,
+                        speedValue = speedLevels[speedIndex],
+                        onSelectSpeed = { v ->
+                            val idx = speedLevels.indexOfFirst { kotlin.math.abs(it - v) < 0.001f }
+                            if (idx >= 0) {
+                                speedIndex = idx
+                                player.setSpeed(v)
+                            }
+                        },
+                        sleepLevels = sleepLevels,
+                        sleepValue = sleepMinutes,
+                        onSelectSleep = { m ->
+                            sleepMinutes = m
+                            val idx = sleepLevels.indexOfFirst { it == m }
+                            if (idx >= 0) sleepIndex = idx
+                        },
                         onCycleSpeed = {
                             speedIndex = (speedIndex + 1) % speedLevels.size
                             player.setSpeed(speedLevels[speedIndex])
