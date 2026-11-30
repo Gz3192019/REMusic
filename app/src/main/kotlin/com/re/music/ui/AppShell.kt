@@ -18,6 +18,7 @@ import androidx.compose.animation.core.tween
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.round
+import kotlin.math.roundToInt
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -32,6 +33,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -65,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.size
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.re.music.data.LyricLine
 import com.re.music.data.LyricsLoader
@@ -1393,8 +1396,27 @@ private fun AppShell() {
             val pushLayers = listOfNotNull(underRoute, pushRoute)
             pushLayers.forEachIndexed { index, route ->
                 val isTop = index == pushLayers.lastIndex
+                // 整屏高度（sheet 的位移基准）。offset 的 lambda 只有 Density 接收者、
+                // 拿不到 size，所以这里先按窗口高度算好。
+                val sheetTravelPx = with(LocalDensity.current) {
+                    LocalConfiguration.current.screenHeightDp.dp.toPx()
+                }
                 val pageModifier = Modifier
                     .fillMaxSize()
+                    // lab21：播放页的竖向上移改走**布局位移**（offset），不再用 graphicsLayer 的
+                    // translationY。原因是 translationY 只挪绘制内容，同层的实心底板会留在原地
+                    // 把下层盖死（实测：往下拖时上面一片白、收尾闪一下）。
+                    // offset 挪的是整块 Box 的摆放位置，底板、圆角、页面一起走。
+                    .offset {
+                        if (route is PushRoute.TrackPage && gestureProgress < 0f) {
+                            val p = (if (sheetDragging) sheetFollow else sheetProgress.value)
+                                .coerceIn(0f, 1f) * entryProgress.value.coerceIn(0f, 1f)
+                            val e = sheetEase.transform(p)
+                            IntOffset(0, (sheetTravelPx * (1f - e) * 1.02f).roundToInt())
+                        } else {
+                            IntOffset.Zero
+                        }
+                    }
                     .then(
                         if (isTop) {
                             Modifier
@@ -1464,7 +1486,8 @@ private fun AppShell() {
                                                     .coerceIn(0f, 1f) * entryProgress.value.coerceIn(0f, 1f)
                                                 val e = sheetEase.transform(p)
                                                 translationX = 0f
-                                                translationY = h * (1f - e) * 1.02f
+                                                // 位移已经由 pageModifier 的 offset 负责，这里不再重复平移
+                                                translationY = 0f
                                                 scaleX = 1f
                                                 scaleY = 1f
                                                 alpha = 1f
@@ -1492,11 +1515,12 @@ private fun AppShell() {
 
                 when (route) {
                     is PushRoute.TrackPage -> Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            // 不透明底板：sheet 从胶囊位置顶上来时先是一整块实心面板，
-                            // 内容再按进度显影（Melox 的 content appear 0.1→0.6）。
-                            .background(MiuixTheme.colorScheme.background)
+                        // lab21：几何必须挂在**外层**这块 Box 上（它就是 sheet 的面板本体）。
+                        // lab20 把不透明底板画在外层、位移却挂在 TrackDetailPage 上，
+                        // 结果下层永远被一块不动的底板盖住（"往下拖看不到下层"），
+                        // 收起来那一帧底板还在原地 → 闪一下。
+                        modifier = pageModifier
+
                             // lab19：只在顶部 200dp 带内响应「下滑收起」，跟手进度直接驱动 sheetProgress；
                             // 更靠下的竖滑留给歌词滚动，不抢手势。
                             .pointerInput(Unit) {
@@ -1547,6 +1571,10 @@ private fun AppShell() {
                                 )
                             },
                     ) {
+                    // 播放页自己就画着不透明的流场底（TrackDetailPage 的根背景），
+                    // 这里不再另铺一层实心面板：实测挂 modifier 的 background 不吃位移，
+                    // 会留下一条不动的大白块把下层盖死（"往下拖看不到下层 + 收尾闪一下"）。
+                    // 面板的"实心感"改由内容自身的显影曲线保证（见下面的 alpha）。
                     Box(
                         Modifier
                             .fillMaxSize()
@@ -1555,7 +1583,7 @@ private fun AppShell() {
                             .graphicsLayer {
                                 val p = (if (sheetDragging) sheetFollow else sheetProgress.value) *
                                     entryProgress.value.coerceIn(0f, 1f)
-                                alpha = ((p - 0.1f) / 0.5f).coerceIn(0f, 1f)
+                                alpha = ((p - 0.05f) / 0.40f).coerceIn(0f, 1f)
                             },
                     ) {
                     TrackDetailPage(
@@ -1619,7 +1647,8 @@ private fun AppShell() {
                             openPush(PushRoute.Eq)
                         },
                         onBack = { closePush() },
-                        modifier = pageModifier,
+                        // 几何已经在外层 Box 上，页面本身只管铺满、不再挂 pageModifier
+                        modifier = Modifier.fillMaxSize(),
                     )
                     }
                     }
@@ -2155,6 +2184,14 @@ private fun PlaybackCapsule(
         modifier = modifier,
     )
 }
+
+
+
+
+
+
+
+
 
 
 
