@@ -7,6 +7,7 @@ import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -58,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -73,25 +75,23 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.extended.Delete
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
 /**
- * 播放队列页（lab31 对齐 Melox `screen/playback/QueueSheet.kt` 的行规格）：
- * 封面 48dp、圆角 6dp、行高 = 48 + 16dp；当前这首除了染 primary 还带一个「正在播放」小徽标。
- * 顶部多给一个「清空接下来」，只清当前之后的部分，当前这首和已播过的不动。
+ * 播放队列页 —— 行规格照 Melox `screen/playback/QueueSheet.kt` 源码：
+ * 封面 48dp / 圆角 6dp / 封面到文字间距 4dp；行内边距 start 16 top 8 end 12 bottom 8（行高 64dp）；
+ * 标题 `headline2` Medium，歌手 `footnote1` 弱色；当前这首用「按下态」底色常亮表示，
+ * 不加序号、不加徽标、不加格式后缀。行尾是两颗 24dp 图标：移到当前之后 / 从队列移除。
  *
- * lab33 拖拽排序：
- * - 长按后在**列表层**接管手势（不再挂在每一行上）——被拖那一行即使滚出屏幕也不会把拖动打断；
- * - 拖动期间队列本身不动，只有被拖的那张卡浮在手指下面，其余行动画让出一格，
- *   目标槽位再垫一层浅色带 + 上下主色细线，一眼能看出会插到哪两首之间；
- * - 只有把卡片拖到上下边缘带（76dp）时列表才自动滚动，中间拖动时列表不动；
- * - 松手才真正 `onMove(from, to)`。
+ * 拖拽排序沿用 lab35 的列表层长按拖动（浮卡 + 让位 + 边缘自动滚动 + 松手滑进槽位）。
  */
 private val QueueArtworkSize = 48.dp
 private val QueueArtworkCornerRadius = 6.dp
-private val QueueRowPadding = 8.dp
-private val QueueRowHeight = QueueArtworkSize + QueueRowPadding * 2
+private val QueueRowVerticalPadding = 8.dp
+private val QueueArtworkTextGap = 4.dp
+private val QueueRowHeight = QueueArtworkSize + QueueRowVerticalPadding * 2
 
 // 靠近上下边缘多近开始自动滚动，以及每帧滚多少
 private val QueueAutoScrollEdge = 76.dp
@@ -148,6 +148,18 @@ fun QueuePage(
             if (dragTargetIndex >= 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             dragTargetIndex = next
         }
+    }
+
+    // Melox 的「移到当前之后」：行尾那颗图标；当前行自己、以及已经在当前之后第一位的行不显示
+    fun moveAfterCurrent(index: Int) {
+        val target = when {
+            index !in queue.indices -> return
+            currentIndex !in queue.indices -> return
+            index == currentIndex -> return
+            index < currentIndex -> currentIndex
+            else -> currentIndex + 1
+        }
+        if (target in queue.indices && target != index) onMove(index, target)
     }
 
     // 落位后那一行点亮一次，再淡回正常
@@ -236,12 +248,12 @@ fun QueuePage(
             IconButton(onClick = onBack) {
                 Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
             }
-            Column(Modifier.weight(1f)) {
-                Text("播放队列", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.onBackground)
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "${queue.size} 首 · 接下来 ${upcomingCount} 首",
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
+                    text = "播放队列",
+                    style = MiuixTheme.textStyles.headline2,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onBackground,
                 )
             }
             if (upcomingCount > 0) {
@@ -258,6 +270,17 @@ fun QueuePage(
                 )
             }
         }
+
+        // Melox 队列头下的「第几首 / 共几首」，居中、弱色
+        Text(
+            text = "${(currentIndex + 1).coerceAtLeast(0)} / ${queue.size}",
+            style = MiuixTheme.textStyles.footnote1,
+            color = colors.onBackgroundVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 6.dp),
+        )
 
         Box(Modifier.fillMaxSize()) {
             // 目标槽位：拖动时垫一条浅色带 + 上下两条主色细线
@@ -363,10 +386,13 @@ fun QueuePage(
                         )
                     } else {
                         QueueRowContent(
-                            index = index,
                             track = track,
                             active = active,
                             highlight = if (flashTrackId == track.id) flashAlpha.value else 0f,
+                            showPlayNext = currentIndex >= 0 &&
+                                index != currentIndex &&
+                                index != currentIndex + 1,
+                            moveDown = index < currentIndex,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .offset { IntOffset(0, shiftPx.roundToInt()) }
@@ -375,6 +401,11 @@ fun QueuePage(
                                 },
                             onRemove = {
                                 if (android.os.SystemClock.elapsedRealtime() > clickLockUntil) onRemove(index)
+                            },
+                            onMoveAfterCurrent = {
+                                if (android.os.SystemClock.elapsedRealtime() > clickLockUntil) {
+                                    moveAfterCurrent(index)
+                                }
                             },
                         )
                     }
@@ -391,11 +422,8 @@ fun QueuePage(
                     )
                 }
                 QueueRowContent(
-                    index = draggingIndex,
                     track = queue[draggingIndex],
                     active = draggingIndex == currentIndex,
-                    // 卡片上的序号跟着「将要落进的那一格」走，不会还挂着拖动前的编号
-                    displayIndex = if (dragTargetIndex >= 0) dragTargetIndex else draggingIndex,
                     modifier = Modifier
                         .fillMaxWidth()
                         .offset {
@@ -425,37 +453,38 @@ fun QueuePage(
 
 @Composable
 private fun QueueRowContent(
-    index: Int,
     track: Track,
     active: Boolean,
     highlight: Float = 0f,
-    displayIndex: Int = index,
+    showPlayNext: Boolean = false,
+    moveDown: Boolean = false,
     modifier: Modifier = Modifier,
     onRemove: (() -> Unit)? = null,
+    onMoveAfterCurrent: (() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     Row(
         modifier
-            // 落位反馈：整行先染一层主色，再随 highlight 淡回透明
+            // 当前这首：Melox 是「按下态」底色常亮；落位反馈再叠一层会淡回的主色
             .drawBehind {
-                if (highlight > 0f) {
+                val base = if (active) 0.10f else 0f
+                val alpha = (base + 0.16f * highlight).coerceAtMost(0.26f)
+                if (alpha > 0f) {
                     drawRoundRect(
-                        color = colors.primary.copy(alpha = 0.16f * highlight),
+                        color = colors.primary.copy(alpha = alpha),
                         cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
                     )
                 }
             }
-            .padding(horizontal = Insets.page)
-            .padding(vertical = QueueRowPadding),
+            .padding(
+                start = 16.dp,
+                top = QueueRowVerticalPadding,
+                end = 12.dp,
+                bottom = QueueRowVerticalPadding,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = "%02d".format(displayIndex + 1),
-            fontSize = 11.5.sp,
-            color = if (active) colors.primary else colors.onBackgroundVariant,
-            modifier = Modifier.width(26.dp),
-        )
-        // Melox QueueSheet 的封面：48dp / 6dp 圆角
+        // Melox QueueSheet：48dp 封面 + 6dp 圆角，封面到文字 4dp
         val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
         Box(
             Modifier
@@ -481,56 +510,79 @@ private fun QueueRowContent(
             }
         }
 
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(QueueArtworkTextGap))
 
-        Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                if (active) {
-                    Row(
-                        modifier = Modifier.padding(end = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(2.dp),
-                        verticalAlignment = Alignment.Bottom,
-                    ) {
-                        listOf(6.dp, 10.dp, 8.dp).forEach { barHeight ->
-                            Box(
-                                Modifier
-                                    .width(2.dp)
-                                    .height(barHeight)
-                                    .clip(RoundedCornerShape(1.dp))
-                                    .background(colors.primary),
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = track.title,
-                    fontSize = 14.5.sp,
-                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
-                    color = if (active) colors.primary else colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-            }
+        Column(
+            Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
-                text = if (active) "正在播放 · ${track.artist}" else "${track.artist} · ${track.format}",
-                fontSize = 11.5.sp,
-                color = if (active) colors.primary.copy(alpha = 0.8f) else colors.onBackgroundVariant,
+                text = track.title,
+                style = MiuixTheme.textStyles.headline2,
+                fontWeight = FontWeight.Medium,
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = track.artist.ifBlank { "未知艺术家" },
+                style = MiuixTheme.textStyles.footnote1,
+                color = colors.onBackgroundVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = "移除",
-            fontSize = 12.sp,
-            color = colors.onBackgroundVariant,
-            modifier = Modifier
-                .clip(RoundedCornerShape(50))
-                .background(colors.surface)
-                .then(if (onRemove != null) Modifier.clickable { onRemove() } else Modifier)
-                .padding(horizontal = 10.dp, vertical = 4.dp),
-        )
+
+        if (showPlayNext && onMoveAfterCurrent != null) {
+            IconButton(onClick = onMoveAfterCurrent) {
+                Canvas(modifier = Modifier.size(24.dp)) {
+                    val w = size.width
+                    val h = size.height
+                    val lineW = 2.dp.toPx()
+                    // 目标：移到当前之后 —— 行在下方就向下贴线，在上方就向上贴线
+                    val lineY = if (moveDown) h - lineW * 2 else lineW * 2
+                    drawLine(
+                        color = colors.onBackground,
+                        start = androidx.compose.ui.geometry.Offset(w * 0.28f, lineY),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.72f, lineY),
+                        strokeWidth = lineW,
+                    )
+                    val headY = if (moveDown) h - lineW * 3.5f else lineW * 3.5f
+                    val tailY = if (moveDown) h * 0.30f else h * 0.70f
+                    drawLine(
+                        color = colors.onBackground,
+                        start = androidx.compose.ui.geometry.Offset(w / 2f, tailY),
+                        end = androidx.compose.ui.geometry.Offset(w / 2f, headY),
+                        strokeWidth = lineW,
+                    )
+                    val dir = if (moveDown) 1f else -1f
+                    drawLine(
+                        color = colors.onBackground,
+                        start = androidx.compose.ui.geometry.Offset(w / 2f, headY),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.35f, headY - 3.dp.toPx() * dir),
+                        strokeWidth = lineW,
+                    )
+                    drawLine(
+                        color = colors.onBackground,
+                        start = androidx.compose.ui.geometry.Offset(w / 2f, headY),
+                        end = androidx.compose.ui.geometry.Offset(w * 0.65f, headY - 3.dp.toPx() * dir),
+                        strokeWidth = lineW,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+        }
+
+        if (onRemove != null) {
+            IconButton(onClick = onRemove) {
+                Icon(
+                    MiuixIcons.Delete,
+                    contentDescription = "从队列移除",
+                    tint = colors.onBackground,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
     }
 }
 
