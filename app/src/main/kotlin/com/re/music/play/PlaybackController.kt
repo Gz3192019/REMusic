@@ -26,6 +26,10 @@ import java.util.concurrent.Executor
 class PlaybackController(private val context: Context) {
 
     private var controller: MediaController? = null
+    // 连接中途标志：buildAsync 还没回来时又调 connect() 会建出第二个 MediaController，
+    // 那个没人持有、service 也没注册，release 时 unbindService 直接抛
+    // "Service not registered: ...SessionServiceConnection" 把主进程带走。
+    private var connecting = false
     private val tracksById = HashMap<String, Track>()
 
     /**
@@ -150,11 +154,13 @@ class PlaybackController(private val context: Context) {
     }
 
     fun connect() {
-        if (controller != null) return
+        if (controller != null || connecting) return
+        connecting = true
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
         future.addListener(
             {
+                connecting = false
                 val connectedController = runCatching { future.get() }.getOrNull() ?: return@addListener
                 controller = connectedController
                 connectedController.addListener(listener)
@@ -465,8 +471,12 @@ class PlaybackController(private val context: Context) {
         cancelFade()
         finishStat(completed = false)
         stopReportTick()
+        connecting = false
         controller?.removeListener(listener)
-        controller?.release()
+        // MediaController.release() 是异步的：service 连接已经被系统回收时，
+        // 它内部的 unbindService 会抛 IllegalArgumentException，且抛在主线程 Handler 上，
+        // 应用层 try/catch 直接失效。这里包一层，不让它把进程带走。
+        runCatching { controller?.release() }
         controller = null
         connected = false
     }

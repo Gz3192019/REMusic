@@ -1403,20 +1403,6 @@ private fun AppShell() {
                 }
                 val pageModifier = Modifier
                     .fillMaxSize()
-                    // lab21：播放页的竖向上移改走**布局位移**（offset），不再用 graphicsLayer 的
-                    // translationY。原因是 translationY 只挪绘制内容，同层的实心底板会留在原地
-                    // 把下层盖死（实测：往下拖时上面一片白、收尾闪一下）。
-                    // offset 挪的是整块 Box 的摆放位置，底板、圆角、页面一起走。
-                    .offset {
-                        if (route is PushRoute.TrackPage && gestureProgress < 0f) {
-                            val p = (if (sheetDragging) sheetFollow else sheetProgress.value)
-                                .coerceIn(0f, 1f) * entryProgress.value.coerceIn(0f, 1f)
-                            val e = sheetEase.transform(p)
-                            IntOffset(0, (sheetTravelPx * (1f - e) * 1.02f).roundToInt())
-                        } else {
-                            IntOffset.Zero
-                        }
-                    }
                     .then(
                         if (isTop) {
                             Modifier
@@ -1486,8 +1472,8 @@ private fun AppShell() {
                                                     .coerceIn(0f, 1f) * entryProgress.value.coerceIn(0f, 1f)
                                                 val e = sheetEase.transform(p)
                                                 translationX = 0f
-                                                // 位移已经由 pageModifier 的 offset 负责，这里不再重复平移
-                                                translationY = 0f
+                                                // 升起/落回用这一条位移；播放页自己的顶栏下拉另有一套（页内处理）
+                                                translationY = h * 1.02f * (1f - e)
                                                 scaleX = 1f
                                                 scaleY = 1f
                                                 alpha = 1f
@@ -1515,75 +1501,30 @@ private fun AppShell() {
 
                 when (route) {
                     is PushRoute.TrackPage -> Box(
-                        // lab21：几何必须挂在**外层**这块 Box 上（它就是 sheet 的面板本体）。
-                        // lab20 把不透明底板画在外层、位移却挂在 TrackDetailPage 上，
-                        // 结果下层永远被一块不动的底板盖住（"往下拖看不到下层"），
-                        // 收起来那一帧底板还在原地 → 闪一下。
-                        modifier = pageModifier
-
-                            // lab19：只在顶部 200dp 带内响应「下滑收起」，跟手进度直接驱动 sheetProgress；
-                            // 更靠下的竖滑留给歌词滚动，不抢手势。
-                            .pointerInput(Unit) {
-                                val bandPx = 200.dp.toPx()
-                                var grabbed = false
-                                var startP = 1f
-                                detectVerticalDragGestures(
-                                    onDragStart = { pos ->
-                                        grabbed = pos.y <= bandPx
-                                        if (grabbed) {
-                                            startP = if (sheetDragging) sheetFollow else sheetProgress.value
-                                            sheetFollow = startP
-                                            sheetDragging = true
-                                        }
-                                    },
-                                    onVerticalDrag = { change, dy ->
-                                        if (grabbed) {
-                                            change.consume()
-                                            val span = (size.height * 0.5f).coerceAtLeast(1f)
-                                            sheetFollow = (startP - dy / span).coerceIn(0f, 1f)
-                                        }
-                                    },
-                                    onDragEnd = {
-                                        if (grabbed) {
-                                            grabbed = false
-                                            val target = sheetFollow
-                                            scope.launch {
-                                                sheetProgress.snapTo(target)
-                                                sheetDragging = false
-                                                if (target < 0.65f) {
-                                                    closePush()
-                                                } else {
-                                                    sheetProgress.animateTo(1f, sheetSpring)
-                                                }
-                                            }
-                                        }
-                                    },
-                                    onDragCancel = {
-                                        if (grabbed) {
-                                            grabbed = false
-                                            scope.launch {
-                                                sheetProgress.snapTo(sheetFollow)
-                                                sheetDragging = false
-                                                sheetProgress.animateTo(1f, sheetSpring)
-                                            }
-                                        }
-                                    },
-                                )
-                            },
+                        // lab24：下拉收起**只保留播放页自己那一套**（TrackDetailPage 的顶栏下拉，
+                        // 它在自己的图层里做 translationY，页面自带的颜色底跟着一起走，不会
+                        // 出现"面板不动把下层盖死"或收尾闪白）。这里原来还有一条"顶部 200dp 带
+                        // 下滑"的重复手势，两套同时抢拖动：页内那套 14% 屏高就 pop，导致拖一下就
+                        // 直接关、跟手感全无。已删除，外层只负责升起/落回的位移。
+                        modifier = pageModifier,
                     ) {
-                    // 播放页自己就画着不透明的流场底（TrackDetailPage 的根背景），
-                    // 这里不再另铺一层实心面板：实测挂 modifier 的 background 不吃位移，
-                    // 会留下一条不动的大白块把下层盖死（"往下拖看不到下层 + 收尾闪一下"）。
-                    // 面板的"实心感"改由内容自身的显影曲线保证（见下面的 alpha）。
+                    // lab24：真因——播放页（TrackDetailPage）**自己就带「顶栏下拉收起」**：
+                    // 它在自己的图层里做 translationY + 缩放 + 不透明底（colors.background），
+                    // 所以往下拖时它整块走、底色也跟着走。我们在外面再铺一层实心底板，那层不吃
+                    // 它内部的位移，就留在原地把曲库盖死（"看不到下层"），收尾又闪一下。
+                    // 结论：外面不再铺任何底板，页面自带的底就是那张不透明面；这里只保留
+                    // 「从胶囊升起时内容显影」，下拉期间恒为 1（不能再淡，否则又见半透明）。
                     Box(
                         Modifier
                             .fillMaxSize()
-                            // 内容按进度显影：p=0.1 之前全透明（只剩实心面板），0.6 之后完全显形。
-                            // 读状态放在 graphicsLayer 里（绘制期），不会每帧重组整页。
                             .graphicsLayer {
-                                val p = (if (sheetDragging) sheetFollow else sheetProgress.value) *
-                                    entryProgress.value.coerceIn(0f, 1f)
-                                alpha = ((p - 0.05f) / 0.40f).coerceIn(0f, 1f)
+                                alpha = if (sheetDragging) {
+                                    1f
+                                } else {
+                                    val p = sheetProgress.value *
+                                        entryProgress.value.coerceIn(0f, 1f)
+                                    ((p - 0.05f) / 0.20f).coerceIn(0f, 1f)
+                                }
                             },
                     ) {
                     TrackDetailPage(
@@ -1647,7 +1588,7 @@ private fun AppShell() {
                             openPush(PushRoute.Eq)
                         },
                         onBack = { closePush() },
-                        // 几何已经在外层 Box 上，页面本身只管铺满、不再挂 pageModifier
+                        // 几何由页面自己的下拉手势 + 外层的升起进度负责，这里只铺满
                         modifier = Modifier.fillMaxSize(),
                     )
                     }
@@ -2184,6 +2125,8 @@ private fun PlaybackCapsule(
         modifier = modifier,
     )
 }
+
+
 
 
 
