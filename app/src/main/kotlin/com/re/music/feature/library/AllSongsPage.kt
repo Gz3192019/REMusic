@@ -59,6 +59,7 @@ fun AllSongsPage(
     onLongPress: (Track) -> Unit,
     modifier: Modifier = Modifier,
     nowPlayingId: Long? = null,
+    onEnqueue: (List<Track>) -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
     var albumId by remember { mutableStateOf<Long?>(null) }
@@ -102,6 +103,12 @@ fun AllSongsPage(
     val listState = rememberLazyListState()
     val sectionScope = rememberCoroutineScope()
 
+    // lab29：多选。长按不再直接弹操作表以外的路径，这里给出「选择」入口：
+    // 进选择模式后点行是勾选、顶部显示已选数量与全选、底部给「播放所选 / 加入队列」。
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
+    val allSelected = selectionMode && selectedIds.size == ordered.size && ordered.isNotEmpty()
+
     Column(
         modifier
             .fillMaxSize()
@@ -115,15 +122,59 @@ fun AllSongsPage(
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = { if (selectionMode) { selectionMode = false; selectedIds = emptySet() } else onBack() }) {
                 Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
             }
             Column(Modifier.weight(1f)) {
-                Text("全部歌曲", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.onBackground)
                 Text(
-                    text = (currentName?.let { "$it · " } ?: "") + "${filtered.size} 首",
+                    text = if (selectionMode) "已选 ${selectedIds.size} 项" else "全部歌曲",
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onBackground,
+                )
+                Text(
+                    text = if (selectionMode) {
+                        "点歌名勾选，长按不弹操作表"
+                    } else {
+                        (currentName?.let { "$it · " } ?: "") + "${filtered.size} 首"
+                    },
                     fontSize = 11.5.sp,
                     color = colors.onBackgroundVariant,
+                )
+            }
+            if (selectionMode) {
+                Text(
+                    text = if (allSelected) "取消全选" else "全选",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable {
+                            selectedIds = if (allSelected) emptySet() else ordered.map { it.id }.toSet()
+                        }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+                Text(
+                    text = "完成",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable { selectionMode = false; selectedIds = emptySet() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            } else {
+                Text(
+                    text = "选择",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .clickable { selectionMode = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
         }
@@ -151,7 +202,7 @@ fun AllSongsPage(
         Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = 28.dp),
+            contentPadding = PaddingValues(bottom = if (selectionMode) 92.dp else 28.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             if (albumId != null) {
@@ -182,10 +233,20 @@ fun AllSongsPage(
                     TrackRow(
                         track = track,
                         playing = track.id == nowPlayingId,
-                        onLongPress = { onLongPress(track) },
+                        selectable = selectionMode,
+                        selected = selectedIds.contains(track.id),
+                        onLongPress = { if (!selectionMode) onLongPress(track) },
                         onClick = {
-                            val index = ordered.indexOf(track)
-                            onPlay(ordered, if (index >= 0) index else 0)
+                            if (selectionMode) {
+                                selectedIds = if (selectedIds.contains(track.id)) {
+                                    selectedIds - track.id
+                                } else {
+                                    selectedIds + track.id
+                                }
+                            } else {
+                                val index = ordered.indexOf(track)
+                                onPlay(ordered, if (index >= 0) index else 0)
+                            }
                         },
                     )
                 }
@@ -235,6 +296,47 @@ fun AllSongsPage(
                 },
             )
         }
+
+        // 选择模式底部操作条：播放所选 / 加入队列
+        if (selectionMode) {
+            val picked = ordered.filter { it.id in selectedIds }
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page, vertical = 12.dp)
+                    .background(colors.background, RoundedCornerShape(16.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SelectionAction(
+                    text = "播放所选",
+                    enabled = picked.isNotEmpty(),
+                    onClick = {
+                        onPlay(picked, 0)
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    },
+                )
+                SelectionAction(
+                    text = "加入队列",
+                    enabled = picked.isNotEmpty(),
+                    onClick = {
+                        onEnqueue(picked)
+                        selectionMode = false
+                        selectedIds = emptySet()
+                    },
+                )
+                Text(
+                    text = "${picked.size} 首",
+                    fontSize = 12.sp,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier.weight(1f),
+                    textAlign = TextAlign.End,
+                )
+            }
+        }
         }
     }
 }
@@ -244,6 +346,30 @@ private data class AlbumFilter(
     val name: String,
     val tracks: List<Track>,
 )
+
+/** 选择模式底部按钮：主色实心，未选歌时半透明且不可点 */
+@Composable
+private fun SelectionAction(
+    text: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        fontWeight = FontWeight.SemiBold,
+        color = if (enabled) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.45f),
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(
+                if (enabled) colors.primary.copy(alpha = 0.14f)
+                else colors.surface.copy(alpha = 0.6f),
+            )
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+    )
+}
 
 @Composable
 private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
@@ -262,3 +388,4 @@ private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 12.dp, vertical = 7.dp),
     )
 }
+

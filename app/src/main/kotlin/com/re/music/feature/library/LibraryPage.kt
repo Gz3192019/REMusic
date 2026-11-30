@@ -707,6 +707,8 @@ internal fun TrackRow(
     onLongPress: () -> Unit,
     onClick: () -> Unit,
     playing: Boolean = false,
+    selectable: Boolean = false,
+    selected: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
     val haptic = LocalHapticFeedback.current
@@ -728,6 +730,28 @@ internal fun TrackRow(
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // lab29：选择模式下的勾选圈（选中为主色实心 + 白勾，未选为 1dp 描边）
+        if (selectable) {
+            Box(
+                modifier = Modifier
+                    .padding(end = 10.dp)
+                    .size(20.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(
+                        if (selected) colors.primary else colors.primary.copy(alpha = 0.10f),
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (selected) {
+                    Text(
+                        text = "✓",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.surface,
+                    )
+                }
+            }
+        }
         val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
         Box(
             modifier = Modifier

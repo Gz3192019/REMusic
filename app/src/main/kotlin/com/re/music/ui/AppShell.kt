@@ -1857,6 +1857,7 @@ private fun AppShell() {
                             sheetTrack = it
                             sheetVisible = true
                         },
+                        onEnqueue = { player.appendToQueue(it) },
                         modifier = pageModifier,
                     )
 
