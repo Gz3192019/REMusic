@@ -609,37 +609,49 @@ fun TrackDetailPage(
                 }
             }
 
-            // 底栏：播放队列 / 倍速 / 定时 / 看歌词（收藏已挪到控制行「下一首」右边）
+            // 底栏：播放队列 / 倍速 / 定时 / 看歌词 —— 跟 Melox 一样只留图标，不写字
             Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Insets.page)
-                    .padding(top = 4.dp, bottom = 10.dp)
+                    .padding(top = 2.dp, bottom = 8.dp)
                     .playerChrome(chromeAlpha.value, chromeVisible, wakeChrome),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.SpaceEvenly,
             ) {
-                PillTool(
-                    text = "播放队列",
-                    icon = MiuixIcons.Playlist,
-                    onClick = onOpenQueue,
-                )
+                RoundIconButton(onClick = onOpenQueue) {
+                    Icon(
+                        imageVector = MiuixIcons.Playlist,
+                        contentDescription = "播放队列",
+                        modifier = Modifier.size(26.dp),
+                        tint = colors.onBackgroundVariant,
+                    )
+                }
                 // 倍速、定时都改成弹层选择（列表样式跟设置页一致），不再点一下轮换一档
-                PillTool(text = speedLabel, icon = null, onClick = { showSpeedPicker = true })
-                PillTool(
-                    text = sleepLabel,
-                    icon = MiuixIcons.Timer,
-                    onClick = { showSleepPicker = true },
-                )
-
+                RoundIconButton(onClick = { showSpeedPicker = true }) {
+                    Icon(
+                        imageVector = PlayerGlyphs.Speed,
+                        contentDescription = "播放倍速",
+                        modifier = Modifier.size(26.dp),
+                        tint = if (kotlin.math.abs(speedValue - 1f) > 0.001f) colors.primary else colors.onBackgroundVariant,
+                    )
+                }
+                RoundIconButton(onClick = { showSleepPicker = true }) {
+                    Icon(
+                        imageVector = MiuixIcons.Timer,
+                        contentDescription = "定时关闭",
+                        modifier = Modifier.size(26.dp),
+                        tint = if (sleepValue > 0) colors.primary else colors.onBackgroundVariant,
+                    )
+                }
                 RoundIconButton(
                     onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
                 ) {
                     Icon(
                         imageVector = MiuixIcons.NotesFill,
                         contentDescription = "看歌词",
-                        modifier = Modifier.size(20.dp),
-                        tint = colors.onBackgroundVariant,
+                        modifier = Modifier.size(26.dp),
+                        tint = if (pagerState.currentPage == 1) colors.primary else colors.onBackgroundVariant,
                     )
                 }
             }
@@ -930,41 +942,6 @@ private fun RoundIconButton(onClick: () -> Unit, enabled: Boolean = true, conten
             .then(highlight.gestureModifier),
         contentAlignment = Alignment.Center,
     ) { content() }
-}
-
-@Composable
-private fun PillTool(
-    text: String,
-    icon: ImageVector?,
-    onClick: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    val interaction = remember { MutableInteractionSource() }
-    val highlight = rememberMeloxHighlight(spotRadius = 48.dp)
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            // 不用 surface：浅色主题下它是纯白，压在洗色背景上就是三块白板。
-            // 改用「前景色 7%」的淡淡蒙版，深浅色主题下都只是轻轻托一层，不抢封面。
-            .background(colors.onBackground.copy(alpha = 0.07f))
-            .clickable(interactionSource = interaction, indication = null) { onClick() }
-            .glassPress(interaction)
-            .then(highlight.modifier)
-            .then(highlight.gestureModifier)
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(15.dp),
-                tint = colors.onBackgroundVariant,
-            )
-            Spacer(Modifier.width(5.dp))
-        }
-        Text(text = text, fontSize = 11.5.sp, color = colors.onBackgroundVariant)
-    }
 }
 
 /**

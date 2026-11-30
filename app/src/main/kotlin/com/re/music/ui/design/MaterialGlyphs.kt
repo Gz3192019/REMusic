@@ -153,6 +153,55 @@ private val RepeatIcon: ImageVector by lazy { repeatIcon("REmusic.RepeatAll", wi
 
 private val RepeatOneIcon: ImageVector by lazy { repeatIcon("REmusic.RepeatOne", withOne = true) }
 
+/** 倍速：半圆表盘 + 指针 + 中心点（Miuix 图标集里没有速度表这一枚，自己按同一线宽画）。 */
+private val SpeedIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "REmusic.Speed",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        // 表盘：从左下(4,17) 走上半圈到右下(20,17)
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+        ) {
+            moveTo(4f, 17f)
+            arcTo(
+                horizontalEllipseRadius = 8f,
+                verticalEllipseRadius = 8f,
+                theta = 0f,
+                isMoreThanHalf = false,
+                isPositiveArc = false,
+                x1 = 20f,
+                y1 = 17f,
+            )
+        }
+        // 指针
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 2f,
+            strokeLineCap = StrokeCap.Round,
+        ) {
+            moveTo(12f, 17f)
+            lineTo(15.6f, 10.4f)
+        }
+        // 中心点
+        path(fill = SolidColor(Color.Black)) {
+            moveTo(10.7f, 17f)
+            curveTo(10.7f, 16.28f, 11.28f, 15.7f, 12f, 15.7f)
+            curveTo(12.72f, 15.7f, 13.3f, 16.28f, 13.3f, 17f)
+            curveTo(13.3f, 17.72f, 12.72f, 18.3f, 12f, 18.3f)
+            curveTo(11.28f, 18.3f, 10.7f, 17.72f, 10.7f, 17f)
+            close()
+        }
+    }.build()
+}
+
 private val SkipNextIcon: ImageVector by lazy {
     materialIcon("Rounded.SkipNext") {
         moveTo(7.58f, 16.89f)
@@ -322,6 +371,7 @@ object PlayerGlyphs {
     val Shuffle: ImageVector get() = ShuffleIcon
     val Repeat: ImageVector get() = RepeatIcon
     val RepeatOne: ImageVector get() = RepeatOneIcon
+    val Speed: ImageVector get() = SpeedIcon
     val SkipNext: ImageVector get() = SkipNextIcon
     val SkipPrevious: ImageVector get() = SkipPreviousIcon
     val Play: ImageVector get() = PlayIcon
@@ -329,3 +379,4 @@ object PlayerGlyphs {
     val MoreHoriz: ImageVector get() = MoreHorizIcon
     val Tune: ImageVector get() = TuneIcon
 }
+
