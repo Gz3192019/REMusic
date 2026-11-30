@@ -1,6 +1,7 @@
 package com.re.music.feature.library
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,6 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -123,6 +125,10 @@ fun QueuePage(
     // 拖动刚结束那一小会儿屏蔽行点击，免得松手被当成「点这首播放」
     var clickLockUntil by remember { mutableLongStateOf(0L) }
     // 落位反馈：搬完的那首整行染一层主色，再从 1 淡回 0
+    var settling by remember { mutableStateOf(false) }
+    var settleFromY by remember { mutableFloatStateOf(0f) }
+    var settleToY by remember { mutableFloatStateOf(0f) }
+    val settle = remember { Animatable(0f) }
     var flashTrackId by remember { mutableStateOf<Long?>(null) }
     val flashAlpha = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
@@ -141,6 +147,58 @@ fun QueuePage(
         if (next >= 0 && next != dragTargetIndex) {
             if (dragTargetIndex >= 0) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
             dragTargetIndex = next
+        }
+    }
+
+    // 落位后那一行点亮一次，再淡回正常
+    fun flashMoved(id: Long) {
+        flashTrackId = id
+        scope.launch {
+            flashAlpha.snapTo(1f)
+            flashAlpha.animateTo(
+                targetValue = 0f,
+                animationSpec = tween(820, easing = LinearOutSlowInEasing),
+            )
+            flashTrackId = null
+        }
+    }
+
+    // 松手：先让卡片自己滑进目标槽位，落定才真换位 —— 直接换位会让整列表跳一下
+    fun commitDrag(from: Int, to: Int) {
+        if (from < 0 || to < 0 || from == to || from >= queue.size || to >= queue.size) {
+            draggingIndex = -1
+            dragTargetIndex = -1
+            return
+        }
+        clickLockUntil = android.os.SystemClock.elapsedRealtime() + 350L
+        val movedId = queue[from].id
+        val slotTop = listState.layoutInfo.visibleItemsInfo
+            .firstOrNull { it.index == to }?.offset
+        if (slotTop == null) {
+            onMove(from, to)
+            draggingIndex = -1
+            dragTargetIndex = -1
+            flashMoved(movedId)
+            return
+        }
+        settleFromY = dragPointerY
+        settleToY = slotTop + rowPitchPx / 2f
+        settling = true
+        scope.launch {
+            try {
+                settle.snapTo(0f)
+                settle.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(190, easing = FastOutSlowInEasing),
+                )
+            } finally {
+                onMove(from, to)
+                draggingIndex = -1
+                dragTargetIndex = -1
+                settling = false
+                settle.snapTo(0f)
+            }
+            flashMoved(movedId)
         }
     }
 
@@ -235,64 +293,22 @@ fun QueuePage(
                 modifier = Modifier
                     .fillMaxSize()
                     .pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                            // 先原地按住等长按；这期间动了或抬手就交还给列表：正常滚动 / 点击
-                            val movedBeforeLongPress = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
-                                while (true) {
-                                    val ev = awaitPointerEvent(PointerEventPass.Initial)
-                                    val ch = ev.changes.firstOrNull { it.id == down.id }
-                                        ?: return@withTimeoutOrNull true
-                                    if (!ch.pressed) return@withTimeoutOrNull true
-                                    if ((ch.position - down.position).getDistance() > viewConfiguration.touchSlop) {
-                                        return@withTimeoutOrNull true
-                                    }
-                                }
-                                @Suppress("UNREACHABLE_CODE")
-                                true
-                            } != null
-                            if (movedBeforeLongPress) return@awaitEachGesture
-
-                            val startIndex = indexAt(down.position.y)
-                            if (startIndex < 0) return@awaitEachGesture
-
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            draggingIndex = startIndex
-                            dragTargetIndex = startIndex
-                            dragPointerY = down.position.y
-                            dragEdgeDir = 0f
-
-                            while (true) {
-                                val ev = awaitPointerEvent(PointerEventPass.Initial)
-                                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                                // 吃掉后续事件：列表不再跟着滚，行也不再当点击处理
-                                ch.consume()
-                                if (!ch.pressed) {
-                                    val from = draggingIndex
-                                    val to = dragTargetIndex
-                                    draggingIndex = -1
-                                    dragTargetIndex = -1
+                        // 长按拖动：手势挂在列表本身，被拖那行滚出屏幕也不会把拖动打断
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { offset ->
+                                val startIndex = indexAt(offset.y)
+                                if (startIndex >= 0) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    draggingIndex = startIndex
+                                    dragTargetIndex = startIndex
+                                    dragPointerY = offset.y
                                     dragEdgeDir = 0f
-                                    clickLockUntil = android.os.SystemClock.elapsedRealtime() + 350L
-                                    if (from >= 0 && to >= 0 && from != to) {
-                                        val movedId = queue.getOrNull(from)?.id
-                                        onMove(from, to)
-                                        if (movedId != null) {
-                                            // 落位的那一首整行染一层主色，再淡回正常
-                                            flashTrackId = movedId
-                                            scope.launch {
-                                                flashAlpha.snapTo(1f)
-                                                flashAlpha.animateTo(
-                                                    targetValue = 0f,
-                                                    animationSpec = tween(820, easing = LinearOutSlowInEasing),
-                                                )
-                                                flashTrackId = null
-                                            }
-                                        }
-                                    }
-                                    break
                                 }
-                                dragPointerY = ch.position.y
+                            },
+                            onDrag = { change, _ ->
+                                if (draggingIndex < 0) return@detectDragGesturesAfterLongPress
+                                change.consume()
+                                dragPointerY = change.position.y
                                 updateTarget()
                                 val viewportH = listState.layoutInfo.viewportSize.height.toFloat()
                                 dragEdgeDir = when {
@@ -300,8 +316,19 @@ fun QueuePage(
                                     dragPointerY > viewportH - edgeZonePx -> 1f
                                     else -> 0f
                                 }
-                            }
-                        }
+                            },
+                            onDragCancel = {
+                                draggingIndex = -1
+                                dragTargetIndex = -1
+                                dragEdgeDir = 0f
+                            },
+                            onDragEnd = {
+                                val from = draggingIndex
+                                val to = dragTargetIndex
+                                dragEdgeDir = 0f
+                                commitDrag(from, to)
+                            },
+                        )
                     },
             ) {
                 itemsIndexed(queue, key = { _, t -> "queue-${t.id}" }) { index, track ->
@@ -367,12 +394,23 @@ fun QueuePage(
                     index = draggingIndex,
                     track = queue[draggingIndex],
                     active = draggingIndex == currentIndex,
+                    // 卡片上的序号跟着「将要落进的那一格」走，不会还挂着拖动前的编号
+                    displayIndex = if (dragTargetIndex >= 0) dragTargetIndex else draggingIndex,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .offset { IntOffset(0, (dragPointerY - rowPitchPx / 2f).roundToInt()) }
+                        .offset {
+                            // 松手后卡片自己滑进目标槽位，落定才换位
+                            val y = if (settling) {
+                                settleFromY + (settleToY - settleFromY) * settle.value
+                            } else {
+                                dragPointerY
+                            }
+                            IntOffset(0, (y - rowPitchPx / 2f).roundToInt())
+                        }
                         .graphicsLayer {
                             val t = appear.value
-                            scaleX = 0.94f + 0.06f * t
+                            val shrink = 1f - 0.05f * settle.value
+                            scaleX = (0.92f + 0.08f * t) * shrink
                             scaleY = scaleX
                             alpha = t
                         }
@@ -391,6 +429,7 @@ private fun QueueRowContent(
     track: Track,
     active: Boolean,
     highlight: Float = 0f,
+    displayIndex: Int = index,
     modifier: Modifier = Modifier,
     onRemove: (() -> Unit)? = null,
 ) {
@@ -411,7 +450,7 @@ private fun QueueRowContent(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "%02d".format(index + 1),
+            text = "%02d".format(displayIndex + 1),
             fontSize = 11.5.sp,
             color = if (active) colors.primary else colors.onBackgroundVariant,
             modifier = Modifier.width(26.dp),
@@ -494,6 +533,8 @@ private fun QueueRowContent(
         )
     }
 }
+
+
 
 
 

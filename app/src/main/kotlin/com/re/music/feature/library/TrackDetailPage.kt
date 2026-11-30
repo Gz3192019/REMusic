@@ -37,17 +37,21 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -98,6 +102,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.TextUnit
@@ -283,18 +288,18 @@ fun TrackDetailPage(
                 ),
         )
 
+        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        // Melox：有安全区时底行离安全区 12dp，没有安全区时离底边 32dp
+        val panelBottom = if (navBottom > 0.dp) navBottom + 12.dp else 32.dp
+
         Column(Modifier.fillMaxSize()) {
-            // 顶栏：收起 / 正在播放·专辑 / 更多 + 音效
-            //
-            // 标题必须落在屏幕中线上。左边 1 个按钮、右边 2 个，放进 Row 里靠 weight 撑开时
-            // 拿到的是「剩余空间」的中点，会比屏幕中线偏左半个按钮（40dp/2=20dp）——
-            // 这就是之前「正在播放」看着不居中的原因。改成 Box 层叠：标题自己铺满整宽
-            // 再左右留出按钮宽度，两个按钮组各自贴边，谁也不参与中间区域的尺寸分配。
+            // ── 顶部：照 Melox `PlayerHeader`。title3 粗体、行高 32sp；歌手 footnote1、行高 20sp、
+            //    前景色 60%；内容宽 = 屏宽 − 56dp、上限 560dp，整体居中；行距 1dp。
             Box(
                 Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
-                    .height(52.dp)
+                    .padding(top = 16.dp)
                     .pointerInput(Unit) {
                         detectVerticalDragGestures(
                             onDragEnd = {
@@ -306,11 +311,7 @@ fun TrackDetailPage(
                                             targetValue = stageHeight,
                                             animationSpec = tween(220, easing = FastOutSlowInEasing),
                                         )
-                                        // lab25：**不要**在通知 pop 之后把 dismissDrag 清 0。
-                                        // 清了就会在页面真正被移除之前先弹回原位一帧，
-                                        // 也就是用户看到的"收回去后又蹦出来一下"。
-                                        // 这里保持 dismissing = true / dismissAnim = 屏高，
-                                        // 让页面一直停在屏幕外，由外层把它摘掉。
+                                        // 不要在这里把 dismissDrag 清 0：清了会在页面真正移除前先弹回原位一帧
                                         onBack()
                                     }
                                 } else {
@@ -341,14 +342,14 @@ fun TrackDetailPage(
                                 }
                             },
                         ) { change, dragAmount ->
-                            // 只接「往下拉」，往上不抢列表手势
+                            // 只接「往下拉」，往上不抢手势
                             if (dismissDrag > 0f || dragAmount > 0f) {
                                 change.consume()
                                 dismissDrag = (dismissDrag + dragAmount).coerceAtLeast(0f)
                             }
                         }
                     }
-                    // lab26：标题栏左右滑切歌（照 Melox PlayerHeaderGestures：阈值 48dp、结束给触感）
+                    // 标题栏左右滑切歌（照 Melox PlayerHeaderGestures：阈值 48dp、结束给触感）
                     .pointerInput(hasNext, hasPrevious) {
                         val thresholdPx = 48.dp.toPx()
                         var distance = 0f
@@ -375,116 +376,58 @@ fun TrackDetailPage(
                         )
                     },
             ) {
-                Box(
-                    Modifier
-                        .fillMaxSize()
-                        .playerChrome(chromeAlpha.value, chromeVisible, wakeChrome),
-                ) {
-                // 标题：铺满整宽后左右各留 96dp（> 两侧按钮总宽 84dp），文字因此始终以屏幕中线为中心
                 Column(
                     Modifier
-                        .align(Alignment.Center)
+                        .align(Alignment.TopCenter)
                         .fillMaxWidth()
-                        .padding(horizontal = 96.dp),
+                        .widthIn(max = 560.dp)
+                        .padding(horizontal = 28.dp)
+                        .playerChrome(chromeAlpha.value, chromeVisible, wakeChrome),
                     horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(1.dp),
                 ) {
                     Text(
-                        text = "正在播放",
-                        fontSize = 10.5.sp,
-                        color = colors.onBackgroundVariant.copy(alpha = 0.8f),
-                        letterSpacing = 1.4.sp,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    // 副标题给「歌手 · 专辑」而不是只有一个专辑：文件里的 album 常是打包工具名
-                    // （实测「J Ⅲ MP3 Player」），TrackText 会把这类值挡掉；歌手始终是准的。
-                    Text(
-                        text = TrackText.artistAlbum(track, fallback = sourceLabel),
-                        fontSize = 12.5.sp,
-                        color = colors.onBackgroundVariant,
+                        text = track.title,
+                        style = MiuixTheme.textStyles.title3.copy(lineHeight = 32.sp),
+                        fontWeight = FontWeight.Bold,
+                        color = colors.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = track.artist.ifBlank { "未知艺术家" },
+                        style = MiuixTheme.textStyles.footnote1.copy(lineHeight = 20.sp),
+                        color = colors.onBackground.copy(alpha = 0.6f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
                 }
-                Row(
+                // 收起：Melox 靠下拉手势收起，这里保留一个左上角的小箭头当兜底入口
+                Box(
                     Modifier
                         .align(Alignment.CenterStart)
-                        .padding(start = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                        .padding(start = 4.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .clickable(onClick = onBack),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    RoundIconButton(onClick = onBack) {
-                        Icon(
-                            imageVector = MiuixIcons.ExpandMore,
-                            contentDescription = "收起",
-                            modifier = Modifier.size(26.dp),
-                        )
-                    }
-                }
-                Row(
-                    Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RoundIconButton(onClick = onMore) {
-                        Icon(
-                            imageVector = PlayerGlyphs.MoreHoriz,
-                            contentDescription = "更多",
-                            modifier = Modifier.size(22.dp),
-                            tint = colors.onBackground,
-                        )
-                    }
-                    RoundIconButton(onClick = onOpenEq) {
-                        Icon(
-                            imageVector = PlayerGlyphs.Tune,
-                            contentDescription = "音效",
-                            modifier = Modifier.size(22.dp),
-                            tint = colors.onBackground,
-                        )
-                    }
-                }
-                }
-            }
-
-            // 三页指示：封面 | 歌词 | 歌曲信息，宽度和颜色都带弹性动画（照老版 AnimatedContainer + spring）
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .height(22.dp)
-                    .playerChrome(chromeAlpha.value, chromeVisible, wakeChrome),
-                horizontalArrangement = Arrangement.Center,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                repeat(pagerState.pageCount) { index ->
-                    val active = pagerState.currentPage == index
-                    val width by animateDpAsState(
-                        targetValue = if (active) 20.dp else 7.dp,
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow,
-                        ),
-                        label = "dotWidth",
-                    )
-                    val tint by animateColorAsState(
-                        targetValue = if (active) {
-                            colors.primary
-                        } else {
-                            colors.onBackgroundVariant.copy(alpha = 0.38f)
-                        },
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "dotColor",
-                    )
-                    Box(
-                        Modifier
-                            .padding(horizontal = 4.dp)
-                            .size(width = width, height = 4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(tint)
-                            .clickable { scope.launch { pagerState.animateScrollToPage(index) } },
+                    Icon(
+                        imageVector = MiuixIcons.ExpandMore,
+                        contentDescription = "收起",
+                        modifier = Modifier.size(22.dp),
+                        tint = colors.onBackground.copy(alpha = 0.6f),
                     )
                 }
             }
 
+            Spacer(Modifier.height(12.dp))
+
+            // 封面 | 歌词 | 歌曲信息（Melox 没有页码点，横向滑动切换）
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -492,87 +435,15 @@ fun TrackDetailPage(
                     .weight(1f),
             ) { page ->
                 when (page) {
-                    0 -> {
-                        // 封面这页上下滑动换歌（照老版：跟手位移 → 推出去 / 拉回来两段动画）
-                        val swipeAnim = remember { Animatable(0f) }
-                        var swipeDrag by remember { mutableFloatStateOf(0f) }
-                        var swiping by remember { mutableStateOf(false) }
-                        val shownSwipe = if (swiping) swipeAnim.value else swipeDrag
-
-                        Box(
-                            Modifier
-                                .fillMaxSize()
-                                .pointerInput(hasNext, hasPrevious) {
-                                    val h = size.height.toFloat()
-                                    detectVerticalDragGestures(
-                                        onDragEnd = {
-                                            swiping = true
-                                            scope.launch {
-                                                if (swipeDrag < -h * 0.14f && hasNext) {
-                                                    swipeAnim.snapTo(swipeDrag)
-                                                    swipeAnim.animateTo(-h, tween(150, easing = FastOutLinearInEasing))
-                                                    onNext()
-                                                    swipeAnim.snapTo(h)
-                                                    swipeAnim.animateTo(0f, tween(200, easing = LinearOutSlowInEasing))
-                                                } else if (swipeDrag > h * 0.14f && hasPrevious) {
-                                                    swipeAnim.snapTo(swipeDrag)
-                                                    swipeAnim.animateTo(h, tween(150, easing = FastOutLinearInEasing))
-                                                    onPrevious()
-                                                    swipeAnim.snapTo(-h)
-                                                    swipeAnim.animateTo(0f, tween(200, easing = LinearOutSlowInEasing))
-                                                } else {
-                                                    swipeAnim.snapTo(swipeDrag)
-                                                    swipeAnim.animateTo(
-                                                        targetValue = 0f,
-                                                        animationSpec = spring(
-                                                            dampingRatio = 0.8f,
-                                                            stiffness = Spring.StiffnessMediumLow,
-                                                        ),
-                                                    )
-                                                }
-                                                swipeDrag = 0f
-                                                swiping = false
-                                            }
-                                        },
-                                        onDragCancel = {
-                                            swiping = true
-                                            scope.launch {
-                                                swipeAnim.snapTo(swipeDrag)
-                                                swipeAnim.animateTo(
-                                                    targetValue = 0f,
-                                                    animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
-                                                )
-                                                swipeDrag = 0f
-                                                swiping = false
-                                            }
-                                        },
-                                    ) { change, dragAmount ->
-                                        change.consume()
-                                        swipeDrag = (swipeDrag + dragAmount).coerceIn(-h, h)
-                                    }
-                                }
-                                .graphicsLayer { translationY = shownSwipe },
-                        ) {
-                            CoverFace(
-                                track = track,
-                                art = art,
-                                positionMs = positionMs,
-                                durationMs = duration,
-                                isPlaying = isPlaying,
-                                hasNext = hasNext,
-                                hasPrevious = hasPrevious,
-                                shuffle = shuffle,
-                                repeatMode = repeatMode,
-                                onTogglePlay = onTogglePlay,
-                                onNext = onNext,
-                                onPrevious = onPrevious,
-                                onSeek = onSeek,
-                                onMore = onMore,
-                                onToggleShuffle = onToggleShuffle,
-                                onCycleRepeat = onCycleRepeat,
-                            )
-                        }
-                    }
+                    0 -> ArtworkPage(
+                        track = track,
+                        art = art,
+                        isPlaying = isPlaying,
+                        hasNext = hasNext,
+                        hasPrevious = hasPrevious,
+                        onNext = onNext,
+                        onPrevious = onPrevious,
+                    )
 
                     1 -> LyricsPanel(
                         lyrics = lyrics,
@@ -595,260 +466,480 @@ fun TrackDetailPage(
                 }
             }
 
-            // 底栏：心形 / 播放队列 / 倍速 / 定时 / 看歌词
-            Row(
+            // ── 底部详情区：进度 47dp 区块 → 主控制 72dp → 20dp → 功能行 → 安全区
+            Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Insets.page)
-                    .padding(top = 4.dp, bottom = 10.dp)
                     .playerChrome(chromeAlpha.value, chromeVisible, wakeChrome),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        // 非收藏态不给底色：之前那层 surface 80% 在深色底上就是一圈灰影
-                        .background(
-                            if (favorite) colors.primary.copy(alpha = 0.14f) else Color.Transparent,
-                        )
-                        .clickable { onToggleFavorite() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (favorite) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
-                        contentDescription = if (favorite) "取消收藏" else "收藏",
-                        modifier = Modifier.size(20.dp),
-                        tint = if (favorite) colors.primary else colors.onBackgroundVariant,
-                    )
-                }
-
-                PillTool(
-                    text = "播放队列",
-                    icon = MiuixIcons.Playlist,
-                    onClick = onOpenQueue,
+                PlayerProgress(
+                    positionMs = positionMs,
+                    durationMs = duration,
+                    hasTrack = true,
+                    onSeek = onSeek,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .padding(horizontal = 28.dp),
                 )
-                PillTool(text = speedLabel, icon = null, onClick = onCycleSpeed)
-                PillTool(text = sleepLabel, icon = MiuixIcons.Timer, onClick = onCycleSleep)
-
-                RoundIconButton(
-                    onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
-                ) {
-                    Icon(
-                        imageVector = MiuixIcons.NotesFill,
-                        contentDescription = "看歌词",
-                        modifier = Modifier.size(20.dp),
-                        tint = colors.onBackgroundVariant,
-                    )
-                }
+                PrimaryControlsRow(
+                    isPlaying = isPlaying,
+                    hasNext = hasNext,
+                    hasPrevious = hasPrevious,
+                    onTogglePlay = onTogglePlay,
+                    onNext = onNext,
+                    onPrevious = onPrevious,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = 560.dp)
+                        .padding(horizontal = 28.dp),
+                )
+                Spacer(Modifier.height(20.dp))
+                FunctionRow(
+                    shuffle = shuffle,
+                    repeatMode = repeatMode,
+                    eqEnabled = eqEnabled,
+                    speedLabel = speedLabel,
+                    sleepLabel = sleepLabel,
+                    onCyclePlaybackMode = {
+                        // 顺序(列表循环) → 单曲 → 随机 → 顺序，与 Melox 的三态一致
+                        when {
+                            shuffle -> {
+                                onToggleShuffle()
+                                if (repeatMode != 1) onCycleRepeat()
+                            }
+                            repeatMode == 2 -> onToggleShuffle()
+                            else -> onCycleRepeat()
+                        }
+                    },
+                    onCycleSpeed = onCycleSpeed,
+                    onCycleSleep = onCycleSleep,
+                    onOpenEq = onOpenEq,
+                    onOpenQueue = onOpenQueue,
+                    onMore = onMore,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                )
+                Spacer(Modifier.height(panelBottom))
             }
         }
     }
 }
 
-/** 封面那一页：大封面 + 标题/歌手 + 更多 + 进度 + 五键控制。 */
+/** 封面页：只放封面（标题/歌手已经挪到顶栏，进度与控制由底部详情区负责）。 */
 @Composable
-private fun CoverFace(
+private fun ArtworkPage(
     track: Track,
     art: androidx.compose.ui.graphics.ImageBitmap?,
-    positionMs: Long,
-    durationMs: Long,
     isPlaying: Boolean,
     hasNext: Boolean,
     hasPrevious: Boolean,
-    shuffle: Boolean,
-    repeatMode: Int,
-    onTogglePlay: () -> Unit,
     onNext: () -> Unit,
     onPrevious: () -> Unit,
-    onSeek: (Long) -> Unit,
-    onMore: () -> Unit,
-    onToggleShuffle: () -> Unit,
-    onCycleRepeat: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    // 上下滑换歌（老版行为，保留）：跟手位移 → 推出去 / 拉回来两段动画
+    val swipeAnim = remember { Animatable(0f) }
+    var swipeDrag by remember { mutableFloatStateOf(0f) }
+    var swiping by remember { mutableStateOf(false) }
+    val shownSwipe = if (swiping) swipeAnim.value else swipeDrag
 
-    BoxWithConstraints(
-        Modifier
-            .fillMaxSize()
-            .padding(horizontal = Insets.page),
-    ) {
-        // 封面取宽高里更小的那一档，小屏也不会把控件挤出屏幕
-        val side = minOf(maxWidth * 0.9f, maxHeight * 0.56f, 340.dp)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Melox：内容宽 = 屏宽 − 56dp（上限 560dp），封面再按可用高收一刀；播放态四周 6dp，暂停态 24dp
+        val contentWidth = minOf(maxWidth - 56.dp, 560.dp).coerceAtLeast(0.dp)
+        val side = minOf(contentWidth, maxHeight).coerceAtLeast(0.dp)
+        val innerPadding = if (isPlaying) 6.dp else 24.dp
 
-        Column(
+        Box(
             Modifier
-                .fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .fillMaxSize()
+                .pointerInput(hasNext, hasPrevious) {
+                    val h = size.height.toFloat()
+                    detectVerticalDragGestures(
+                        onDragEnd = {
+                            swiping = true
+                            scope.launch {
+                                if (swipeDrag < -h * 0.14f && hasNext) {
+                                    swipeAnim.snapTo(swipeDrag)
+                                    swipeAnim.animateTo(-h, tween(150, easing = FastOutLinearInEasing))
+                                    onNext()
+                                    swipeAnim.snapTo(h)
+                                    swipeAnim.animateTo(0f, tween(200, easing = LinearOutSlowInEasing))
+                                } else if (swipeDrag > h * 0.14f && hasPrevious) {
+                                    swipeAnim.snapTo(swipeDrag)
+                                    swipeAnim.animateTo(h, tween(150, easing = FastOutLinearInEasing))
+                                    onPrevious()
+                                    swipeAnim.snapTo(-h)
+                                    swipeAnim.animateTo(0f, tween(200, easing = LinearOutSlowInEasing))
+                                } else {
+                                    swipeAnim.snapTo(swipeDrag)
+                                    swipeAnim.animateTo(
+                                        targetValue = 0f,
+                                        animationSpec = spring(
+                                            dampingRatio = 0.8f,
+                                            stiffness = Spring.StiffnessMediumLow,
+                                        ),
+                                    )
+                                }
+                                swipeDrag = 0f
+                                swiping = false
+                            }
+                        },
+                        onDragCancel = {
+                            swiping = true
+                            scope.launch {
+                                swipeAnim.snapTo(swipeDrag)
+                                swipeAnim.animateTo(
+                                    targetValue = 0f,
+                                    animationSpec = spring(dampingRatio = 0.8f, stiffness = Spring.StiffnessMediumLow),
+                                )
+                                swipeDrag = 0f
+                                swiping = false
+                            }
+                        },
+                    ) { change, dragAmount ->
+                        change.consume()
+                        swipeDrag = (swipeDrag + dragAmount).coerceIn(-h, h)
+                    }
+                }
+                .graphicsLayer { translationY = shownSwipe },
+            contentAlignment = Alignment.Center,
         ) {
-            Spacer(Modifier.weight(1f))
             Box(
                 Modifier
                     .size(side)
-                    .aspectRatio(1f)
-                    .clip(RoundedCornerShape(26.dp))
+                    .clip(RoundedCornerShape(12.dp))
                     .background(colors.surface),
                 contentAlignment = Alignment.Center,
             ) {
-            FlippingArtwork(
-                art = art,
-                fallbackText = track.title.take(1),
-                modifier = Modifier.fillMaxSize(),
-            )
-            }
-
-            Spacer(Modifier.height(26.dp))
-
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = track.title,
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = track.artist.ifBlank { "未知艺术家" },
-                        fontSize = 13.sp,
-                        color = colors.onBackgroundVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                RoundIconButton(onClick = onMore) {
-                    Icon(PlayerGlyphs.MoreHoriz, contentDescription = "歌曲操作", modifier = Modifier.size(24.dp))
-                }
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            ScrubBar(
-                positionMs = positionMs,
-                durationMs = durationMs,
-                onSeek = onSeek,
-                modifier = Modifier.fillMaxWidth(),
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            // 五键控制：随机 / 上一首 / 72dp 主键 / 下一首 / 循环
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable { onToggleShuffle() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = PlayerGlyphs.Shuffle,
-                        contentDescription = "随机播放",
-                        modifier = Modifier.size(22.dp),
-                        tint = if (shuffle) colors.primary else colors.onBackgroundVariant,
-                    )
-                }
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = hasPrevious) { onPrevious() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = PlayerGlyphs.SkipPrevious,
-                        contentDescription = "上一首",
-                        modifier = Modifier.size(32.dp),
-                        tint = if (hasPrevious) colors.onBackground else colors.onBackgroundVariant,
-                    )
-                }
-                // 主键照老版 _PlayButton：72dp 主色圆 + 光晕 + 40dp 图标。
-                // lab17：按压与图标切换的数值改成 Melox 的 `PlayerControlPressFeedback` /
-                // `playerControlIconTransition`——0.94 缓入缓出（按下 100 / 松开 140），
-                // 图标 180ms 延迟 130 缩放淡入 + 旧图标 120ms 缩到 0.5，不再用弹性 spring。
-                val interaction = remember { MutableInteractionSource() }
-                val pressed by interaction.collectIsPressedAsState()
-                val pressScale by animateFloatAsState(
-                    targetValue = GlassMotion.playerControlPressScale(pressed),
-                    animationSpec = tween(
-                        durationMillis = GlassMotion.playerControlPressDuration(pressed),
-                        easing = LinearOutSlowInEasing,
-                    ),
-                    label = "playPress",
+                FlippingArtwork(
+                    art = art,
+                    fallbackText = track.title.take(1),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
                 )
-                val playHighlight = rememberMeloxHighlight(spotRadius = 72.dp)
-                Box(contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier
-                            .size(72.dp)
-                            .graphicsLayer {
-                                scaleX = pressScale
-                                scaleY = pressScale
-                            }
-                            .clip(CircleShape)
-                            .background(colors.primary)
-                            .then(playHighlight.modifier)
-                            .clickable(
-                                interactionSource = interaction,
-                                indication = null,
-                            ) { onTogglePlay() }
-                            .then(playHighlight.gestureModifier),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        AnimatedContent(
-                            targetState = isPlaying,
-                            transitionSpec = { GlassMotion.playerControlIcon() },
-                            label = "playIcon",
-                        ) { playing ->
-                            Icon(
-                                imageVector = if (playing) PlayerGlyphs.Pause else PlayerGlyphs.Play,
-                                contentDescription = if (playing) "暂停" else "播放",
-                                modifier = Modifier.size(36.dp),
-                                tint = colors.background,
-                            )
-                        }
-                    }
-                }
-                Box(
-                    Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .clickable(enabled = hasNext) { onNext() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = PlayerGlyphs.SkipNext,
-                        contentDescription = "下一首",
-                        modifier = Modifier.size(32.dp),
-                        tint = if (hasNext) colors.onBackground else colors.onBackgroundVariant,
-                    )
-                }
-                Box(
-                    Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .clickable { onCycleRepeat() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = if (repeatMode == 2) PlayerGlyphs.RepeatOne else PlayerGlyphs.Repeat,
-                        contentDescription = "循环播放",
-                        modifier = Modifier.size(22.dp),
-                        tint = if (repeatMode != 0) colors.primary else colors.onBackgroundVariant,
-                    )
-                }
             }
-
-            Spacer(Modifier.weight(1f))
         }
     }
+}
+
+/**
+ * 进度条：照 Melox `PlayerProgress`。
+ *
+ * - 整块高 47dp（`PLAYER_PROGRESS_IDLE_BOTTOM` 15dp + 到主控制行 32dp）；
+ * - 触摸目标 24dp，静止 6dp、按下 12dp 并左右各撑 8dp（`spring(0.85/550)`），松手弹回；
+ * - 没有圆头滑块，整条就是指示器本体；前景取前景色 60%，轨道取前景色 30% × 60%；
+ * - 时间文字 footnote1，压在 23dp 处（条下 8dp），左右各贴边。
+ */
+@Composable
+private fun PlayerProgress(
+    positionMs: Long,
+    durationMs: Long,
+    hasTrack: Boolean,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val emphasis = colors.onBackground
+    val indicator = emphasis.copy(alpha = 0.6f)
+    val safeDuration = durationMs.coerceAtLeast(1L)
+    var seekingMs by remember { mutableFloatStateOf(positionMs.toFloat()) }
+    var seeking by remember { mutableStateOf(false) }
+    val displayed = if (seeking) {
+        seekingMs.coerceIn(0f, safeDuration.toFloat())
+    } else {
+        positionMs.coerceIn(0L, safeDuration).toFloat()
+    }
+    val fraction = (displayed / safeDuration.toFloat()).coerceIn(0f, 1f)
+
+    val barHeight by animateDpAsState(
+        targetValue = if (seeking) 12.dp else 6.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 550f),
+        label = "playerProgressHeight",
+    )
+    val barExpansion by animateDpAsState(
+        targetValue = if (seeking) 8.dp else 0.dp,
+        animationSpec = spring(dampingRatio = 0.85f, stiffness = 550f),
+        label = "playerProgressWidth",
+    )
+
+    Box(modifier.height(47.dp)) {
+        BoxWithConstraints(
+            Modifier
+                .fillMaxWidth()
+                .height(24.dp)
+                .pointerInput(safeDuration) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        fun positionAt(x: Float): Long {
+                            val f = if (size.width == 0) 0f else (x / size.width).coerceIn(0f, 1f)
+                            seekingMs = f * safeDuration.toFloat()
+                            return seekingMs.roundToLong()
+                        }
+                        positionAt(down.position.x)
+                        seeking = true
+                        down.consume()
+                        var completed = false
+                        try {
+                            completed = drag(down.id) { change ->
+                                positionAt(change.position.x)
+                                change.consume()
+                            }
+                            if (completed) onSeek(seekingMs.roundToLong())
+                        } finally {
+                            seeking = false
+                        }
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            val trackWidth = maxWidth
+            LinearProgressIndicator(
+                progress = { fraction },
+                colors = ProgressIndicatorDefaults.progressIndicatorColors(
+                    foregroundColor = if (hasTrack) indicator else indicator.copy(alpha = 0.36f),
+                    backgroundColor = indicator.copy(alpha = 0.18f),
+                ),
+                height = barHeight,
+                modifier = Modifier.width(trackWidth + barExpansion),
+            )
+        }
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .offset(y = 23.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(
+                text = playerProgressTime(displayed.toLong()),
+                style = MiuixTheme.textStyles.footnote1,
+                color = emphasis.copy(alpha = 0.6f),
+            )
+            Text(
+                text = playerProgressTime(durationMs),
+                style = MiuixTheme.textStyles.footnote1,
+                color = emphasis.copy(alpha = 0.6f),
+            )
+        }
+    }
+}
+
+private fun playerProgressTime(ms: Long): String {
+    val text = trackDuration(ms.coerceAtLeast(0L))
+    return if (ms.coerceAtLeast(0L) < 600_000L) "0$text" else text
+}
+
+/**
+ * 主控制行：照 Melox `playerPrimaryControlLayout`。
+ *
+ * 左右键可见图标 26dp / 触摸 56dp，中间播放键图标 42dp / 触摸 72dp，
+ * 相邻触摸区至少 12dp；可用宽度够时四段等距平分，否则退化成居中的触摸组。
+ * 播放键是**裸图标**（Melox 没有实心圆底），按下整体缩到 0.94。
+ */
+@Composable
+private fun PrimaryControlsRow(
+    isPlaying: Boolean,
+    hasNext: Boolean,
+    hasPrevious: Boolean,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val tint = colors.onBackground
+
+    BoxWithConstraints(modifier.height(72.dp)) {
+        val sideIcon = 26.dp
+        val playIcon = 42.dp
+        val sideTouch = 56.dp
+        val playTouch = 72.dp
+        val minGap = 12.dp + (sideTouch - sideIcon) / 2f + (playTouch - playIcon) / 2f
+        val equalGap = ((maxWidth - sideIcon * 2f - playIcon) / 4f).coerceAtLeast(0.dp)
+
+        val previousTouchOffset: Dp
+        val playPauseTouchOffset: Dp
+        val nextTouchOffset: Dp
+        if (equalGap >= minGap) {
+            previousTouchOffset = equalGap - (sideTouch - sideIcon) / 2f
+            playPauseTouchOffset = equalGap * 2f + sideIcon - (playTouch - playIcon) / 2f
+            nextTouchOffset = equalGap * 3f + sideIcon + playIcon - (sideTouch - sideIcon) / 2f
+        } else {
+            val groupWidth = sideTouch * 2f + playTouch + minGap * 2f
+            previousTouchOffset = ((maxWidth - groupWidth) / 2f).coerceAtLeast(0.dp)
+            playPauseTouchOffset = previousTouchOffset + sideTouch + minGap
+            nextTouchOffset = playPauseTouchOffset + playTouch + minGap
+        }
+
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = previousTouchOffset)
+                .size(sideTouch)
+                .clickable(enabled = hasPrevious, onClick = onPrevious),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = PlayerGlyphs.SkipPrevious,
+                contentDescription = "上一首",
+                modifier = Modifier.size(sideIcon),
+                tint = if (hasPrevious) tint else tint.copy(alpha = 0.3f),
+            )
+        }
+
+        // 播放键：裸图标 + 按压 0.94 缓动（Melox PlayerControlPressFeedback / IconTransition）
+        val interaction = remember { MutableInteractionSource() }
+        val pressed by interaction.collectIsPressedAsState()
+        val pressScale by animateFloatAsState(
+            targetValue = GlassMotion.playerControlPressScale(pressed),
+            animationSpec = tween(
+                durationMillis = GlassMotion.playerControlPressDuration(pressed),
+                easing = LinearOutSlowInEasing,
+            ),
+            label = "playPress",
+        )
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = playPauseTouchOffset)
+                .size(playTouch)
+                .graphicsLayer {
+                    scaleX = pressScale
+                    scaleY = pressScale
+                }
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                ) { onTogglePlay() },
+            contentAlignment = Alignment.Center,
+        ) {
+            AnimatedContent(
+                targetState = isPlaying,
+                transitionSpec = { GlassMotion.playerControlIcon() },
+                label = "playIcon",
+            ) { playing ->
+                Icon(
+                    imageVector = if (playing) PlayerGlyphs.Pause else PlayerGlyphs.Play,
+                    contentDescription = if (playing) "暂停" else "播放",
+                    modifier = Modifier.size(playIcon),
+                    tint = tint,
+                )
+            }
+        }
+
+        Box(
+            Modifier
+                .align(Alignment.CenterStart)
+                .offset(x = nextTouchOffset)
+                .size(sideTouch)
+                .clickable(enabled = hasNext, onClick = onNext),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = PlayerGlyphs.SkipNext,
+                contentDescription = "下一首",
+                modifier = Modifier.size(sideIcon),
+                tint = if (hasNext) tint else tint.copy(alpha = 0.3f),
+            )
+        }
+    }
+}
+
+/**
+ * 功能行：照 Melox `PlayerDetails` 的第二排——五颗 28dp 图标、等距排开、前景色 60%。
+ * 顺序与 Melox 一致：播放模式 / 定时 / 音效 / 播放队列 / 更多；倍速夹在定时与音效之间。
+ */
+@Composable
+private fun FunctionRow(
+    shuffle: Boolean,
+    repeatMode: Int,
+    eqEnabled: Boolean,
+    speedLabel: String,
+    sleepLabel: String,
+    onCyclePlaybackMode: () -> Unit,
+    onCycleSpeed: () -> Unit,
+    onCycleSleep: () -> Unit,
+    onOpenEq: () -> Unit,
+    onOpenQueue: () -> Unit,
+    onMore: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val tint = colors.onBackground.copy(alpha = 0.6f)
+
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FunctionIconButton(onClick = onCyclePlaybackMode) {
+            Icon(
+                imageVector = when {
+                    shuffle -> PlayerGlyphs.Shuffle
+                    repeatMode == 2 -> PlayerGlyphs.RepeatOne
+                    else -> PlayerGlyphs.Repeat
+                },
+                contentDescription = "播放模式",
+                modifier = Modifier.size(28.dp),
+                tint = tint,
+            )
+        }
+        FunctionIconButton(onClick = onCycleSleep) {
+            Icon(
+                imageVector = MiuixIcons.Timer,
+                contentDescription = sleepLabel,
+                modifier = Modifier.size(28.dp),
+                tint = tint,
+            )
+        }
+        FunctionIconButton(onClick = onCycleSpeed) {
+            Text(
+                text = speedLabel,
+                fontSize = 13.sp,
+                color = tint,
+                maxLines = 1,
+            )
+        }
+        FunctionIconButton(onClick = onOpenEq) {
+            Icon(
+                imageVector = PlayerGlyphs.Tune,
+                contentDescription = "音效",
+                modifier = Modifier.size(28.dp),
+                tint = if (eqEnabled) colors.primary.copy(alpha = 0.9f) else tint,
+            )
+        }
+        FunctionIconButton(onClick = onOpenQueue) {
+            Icon(
+                imageVector = MiuixIcons.Playlist,
+                contentDescription = "播放队列",
+                modifier = Modifier.size(28.dp),
+                tint = tint,
+            )
+        }
+        FunctionIconButton(onClick = onMore) {
+            Icon(
+                imageVector = PlayerGlyphs.MoreHoriz,
+                contentDescription = "歌曲操作",
+                modifier = Modifier.size(28.dp),
+                tint = tint,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FunctionIconButton(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(48.dp)
+            .clip(CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 /** 随机图标：两条交叉线 + 右端箭头，主色高亮代表开启。 */
@@ -910,107 +1001,6 @@ private fun PillTool(
     }
 }
 
-/**
- * 进度条：照 Melox 的 `PlayerProgress` 观感（Miuix 线性指示器 + 按下加粗）。
- *
- * 之前是 8dp 轨道 + 18dp 圆头，视觉上像老式滑块。Melox 的做法是：
- * - 静止 **6dp**，按下拉到 **12dp** 并左右各撑出 4dp（`spring(0.85/550)`），松手弹回；
- * - 没有圆头滑块，整条就是指示器本体；
- * - 前景取主色 @60%，轨道取前景 @30%（同一色系的淡色，不是灰）；
- * - 触摸目标 24dp，按下即跳转，拖动跟手，松手才真的 seek。
- */
-@Composable
-private fun ScrubBar(
-    positionMs: Long,
-    durationMs: Long,
-    onSeek: (Long) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    val safeDuration = durationMs.coerceAtLeast(1L)
-    var seekingMs by remember { mutableFloatStateOf(positionMs.toFloat()) }
-    var seeking by remember { mutableStateOf(false) }
-    val displayed = if (seeking) {
-        seekingMs.coerceIn(0f, safeDuration.toFloat())
-    } else {
-        positionMs.coerceIn(0L, safeDuration).toFloat()
-    }
-    val fraction = (displayed / safeDuration.toFloat()).coerceIn(0f, 1f)
-
-    val barHeight by animateDpAsState(
-        targetValue = if (seeking) 12.dp else 6.dp,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 550f),
-        label = "scrubHeight",
-    )
-    val barExpansion by animateDpAsState(
-        targetValue = if (seeking) 8.dp else 0.dp,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 550f),
-        label = "scrubExpansion",
-    )
-    val indicator = colors.primary.copy(alpha = 0.6f)
-
-    Column(modifier) {
-        BoxWithConstraints(
-            Modifier
-                .fillMaxWidth()
-                .height(24.dp),
-        ) {
-            val trackWidth = maxWidth
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(24.dp)
-                    .pointerInput(safeDuration) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            fun positionAt(x: Float): Long {
-                                val f = if (size.width == 0) 0f else (x / size.width).coerceIn(0f, 1f)
-                                seekingMs = f * safeDuration.toFloat()
-                                return seekingMs.roundToLong()
-                            }
-                            positionAt(down.position.x)
-                            seeking = true
-                            down.consume()
-                            var completed = false
-                            try {
-                                completed = drag(down.id) { change ->
-                                    positionAt(change.position.x)
-                                    change.consume()
-                                }
-                                if (completed) onSeek(seekingMs.roundToLong())
-                            } finally {
-                                seeking = false
-                            }
-                        }
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                LinearProgressIndicator(
-                    progress = { fraction },
-                    colors = ProgressIndicatorDefaults.progressIndicatorColors(
-                        foregroundColor = indicator,
-                        backgroundColor = indicator.copy(alpha = 0.3f),
-                    ),
-                    height = barHeight,
-                    modifier = Modifier.width(trackWidth + barExpansion),
-                )
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(
-                text = trackDuration(displayed.toLong()),
-                fontSize = 11.5.sp,
-                color = colors.onBackgroundVariant,
-            )
-            Text(
-                text = trackDuration(durationMs),
-                fontSize = 11.5.sp,
-                color = colors.onBackgroundVariant,
-            )
-        }
-    }
-}
 
 /**
  * 歌词页。
