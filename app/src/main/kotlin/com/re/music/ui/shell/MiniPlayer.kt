@@ -9,6 +9,7 @@ import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -105,7 +107,7 @@ val MiniPlayerHeight: Dp = 68.dp
 fun MiniPlayer(
     track: Track,
     isPlaying: Boolean,
-    progress: Float,
+    progress: () -> Float,
     favorite: Boolean,
     onTogglePlay: () -> Unit,
     onPrevious: () -> Unit,
@@ -474,12 +476,18 @@ fun MiniPlayer(
                     .fillMaxHeight()
                     .background(colors.onBackgroundVariant.copy(alpha = 0.25f)),
             )
-            Box(
+            // 进度条走 draw 阶段：进度每 500ms 变一次，如果在组合阶段读，
+            // 整个迷你播放器（连同渐变/模糊）都会被重组。draw 阶段只重绘这一条 2dp 线。
+            Canvas(
                 Modifier
-                    .fillMaxWidth(progress.coerceIn(0f, 1f))
-                    .fillMaxHeight()
-                    .background(colors.primary),
-            )
+                    .fillMaxWidth()
+                    .fillMaxHeight(),
+            ) {
+                drawRect(
+                    color = colors.primary,
+                    size = Size(size.width * progress().coerceIn(0f, 1f), size.height),
+                )
+            }
         }
 
         // 滑动中的目标预览：不写「下一首 / 上一首」四个字，直接把目标歌名亮出来

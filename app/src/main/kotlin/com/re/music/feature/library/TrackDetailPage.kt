@@ -139,7 +139,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 fun TrackDetailPage(
     track: Track,
     isPlaying: Boolean,
-    positionMs: Long,
+    /** 进度用 lambda 传入：外壳不读 positionMs，避免播放中每 500ms 重组整个 AppShell。 */
+    positionMs: () -> Long,
     durationMs: Long,
     hasNext: Boolean,
     hasPrevious: Boolean,
@@ -546,7 +547,7 @@ fun TrackDetailPage(
                             CoverFace(
                                 track = track,
                                 art = art,
-                                positionMs = positionMs,
+                                positionProvider = positionMs,
                                 durationMs = duration,
                                 isPlaying = isPlaying,
                                 hasNext = hasNext,
@@ -567,7 +568,7 @@ fun TrackDetailPage(
 
                     1 -> LyricsPanel(
                         lyrics = lyrics,
-                        positionMs = positionMs,
+                        positionProvider = positionMs,
                         isPlaying = isPlaying,
                         onSeek = onSeek,
                         modifier = Modifier
@@ -675,7 +676,7 @@ fun TrackDetailPage(
 private fun CoverFace(
     track: Track,
     art: androidx.compose.ui.graphics.ImageBitmap?,
-    positionMs: Long,
+    positionProvider: () -> Long,
     durationMs: Long,
     isPlaying: Boolean,
     hasNext: Boolean,
@@ -761,7 +762,7 @@ private fun CoverFace(
             Spacer(Modifier.height(14.dp))
 
             ScrubBar(
-                positionMs = positionMs,
+                positionProvider = positionProvider,
                 durationMs = durationMs,
                 onSeek = onSeek,
                 modifier = Modifier.fillMaxWidth(),
@@ -933,12 +934,13 @@ private fun RoundIconButton(onClick: () -> Unit, enabled: Boolean = true, conten
  */
 @Composable
 private fun ScrubBar(
-    positionMs: Long,
+    positionProvider: () -> Long,
     durationMs: Long,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val positionMs = positionProvider()
     val safeDuration = durationMs.coerceAtLeast(1L)
     var seekingMs by remember { mutableFloatStateOf(positionMs.toFloat()) }
     var seeking by remember { mutableStateOf(false) }
@@ -1038,12 +1040,13 @@ private fun ScrubBar(
 @Composable
 private fun LyricsPanel(
     lyrics: List<LyricLine>,
-    positionMs: Long,
+    positionProvider: () -> Long,
     isPlaying: Boolean,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val positionMs = positionProvider()
     // 进度回填只有 ~500ms 一次（PlaybackController.syncProgress），逐字点亮要帧级时钟：
     // 以最近的 positionMs 为锚、播放中用帧时间补齐，暂停就停在锚点，不虚推。
     var smoothPosition by remember { mutableLongStateOf(positionMs) }

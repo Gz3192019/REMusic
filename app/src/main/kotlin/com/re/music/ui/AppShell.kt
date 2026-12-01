@@ -1302,11 +1302,13 @@ private fun AppShell() {
                         MiniPlayer(
                             track = player.current ?: tracks.firstOrNull() ?: SampleLibrary.nowPlaying,
                             isPlaying = player.isPlaying,
-                            progress = if (player.durationMs > 0) {
-                                (player.positionMs.toFloat() / player.durationMs.toFloat())
-                                    .coerceIn(0f, 1f)
-                            } else {
-                                0f
+                            progress = {
+                                if (player.durationMs > 0) {
+                                    (player.positionMs.toFloat() / player.durationMs.toFloat())
+                                        .coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
                             },
                             onTogglePlay = { player.togglePlay() },
                             onPrevious = { player.previous() },
@@ -1544,7 +1546,7 @@ private fun AppShell() {
                     TrackDetailPage(
                         track = route.track,
                         isPlaying = player.isPlaying,
-                        positionMs = player.positionMs,
+                        positionMs = { player.positionMs },
                         durationMs = player.durationMs,
                         hasNext = player.hasNext,
                         hasPrevious = player.hasPrevious,
@@ -2149,10 +2151,12 @@ private fun PlaybackCapsule(
     MiniPlayer(
         track = current,
         isPlaying = player.isPlaying,
-        progress = if (player.durationMs > 0) {
-            (player.positionMs.toFloat() / player.durationMs.toFloat()).coerceIn(0f, 1f)
-        } else {
-            0f
+        progress = {
+            if (player.durationMs > 0) {
+                (player.positionMs.toFloat() / player.durationMs.toFloat()).coerceIn(0f, 1f)
+            } else {
+                0f
+            }
         },
         favorite = favorite,
         onTogglePlay = { player.togglePlay() },
