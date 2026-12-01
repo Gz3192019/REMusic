@@ -3,8 +3,14 @@ package com.re.music.data.plugin
 import android.content.Context
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Source
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -409,23 +415,41 @@ class LxSourceStore(context: Context) {
     }
 
     /**
-     * 已装源解析：按「上次成功过 → 其余启用源」的顺序逐个试，返回第一个 http(s) 直链。
+     * 已装源解析：**最多并发试 3 个源，谁先给出可播直链就用谁**。
      *
-     * 明确不支持该平台的脚本会被跳过——社区源大多只做某一个平台（比如只做网易云），
-     * 拿 QQ 的 musicInfo 去问它必然失败，白跑一次 QuickJS。
+     * 以前是顺序遍历所有启用源：每个源都要跑一遍 `init` + `musicUrl`，脚本里的 HTTP
+     * 连接/读取各 10s，4 个源就是几十秒——实测用户启用 4 个源后“点歌完全没反应”，
+     * 停用两个立刻恢复。现在改成短跑竞争 + 8s 总上限，多装几个源也不会再把点击拖死；
+     * 上次成功的源排在最前，常见的单源场景仍然一次命中。
      */
     suspend fun resolve(song: OnlineSong): String? = withContext(Dispatchers.IO) {
         val (lxSource, json) = musicInfoFor(song) ?: return@withContext null
         val candidates = enabled()
             .filter { it.code.isNotBlank() }
             .sortedByDescending { it.id == lastGood }
-        for (source in candidates) {
-            if (!supports(source, lxSource)) continue
-            val url = LxRuntime.resolve(source.code, lxSource, json)
-            if (!url.isNullOrBlank()) {
-                lastGood = source.id
-                return@withContext url
+            .take(MAX_TRY_SOURCES)
+        if (candidates.isEmpty()) return@withContext null
+
+        // 独立 scope：竞争结束后直接 cancel，不等待败者里阻塞中的 HTTP 收尾
+        val raceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val channel = Channel<Pair<String, String>>(Channel.UNLIMITED)
+        candidates.forEach { source ->
+            raceScope.launch {
+                try {
+                    if (!supports(source, lxSource)) return@launch
+                    val url = LxRuntime.resolve(source.code, lxSource, json)
+                    if (!url.isNullOrBlank()) channel.send(source.id to url)
+                } catch (_: Throwable) {
+                    // 单个源失败不影响其它源，下面统一按「没结果」处理
+                }
             }
+        }
+        val winner = withTimeoutOrNull(LX_RACE_TIMEOUT_MS) { channel.receive() }
+        raceScope.cancel()
+        channel.close()
+        winner?.let {
+            lastGood = it.first
+            return@withContext it.second
         }
         null
     }
@@ -442,6 +466,12 @@ class LxSourceStore(context: Context) {
     companion object {
         private const val KEY_DISABLED = "lx_disabled"
         private const val KEY_URL = "lx_url_"
+
+        /** 一次点击最多并发问几个源；装再多源也不会退化成几十秒的串行等待。 */
+        private const val MAX_TRY_SOURCES = 4
+
+        /** 源竞争的兜底总时限；到点没结果就交给本平台/跨平台链路。 */
+        private const val LX_RACE_TIMEOUT_MS = 8_000L
 
         /**
          * `OnlineSong` → LX 的 `{source, musicInfo}`。
