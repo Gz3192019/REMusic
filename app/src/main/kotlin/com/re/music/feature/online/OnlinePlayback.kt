@@ -94,6 +94,13 @@ private suspend fun playFrom(
         val outcome = runCatching { Resolve.attempt(song) }.getOrNull()
         onBusy(null)
         val url = outcome?.url
+        if (url == null) {
+            // 真机报「歌单播不了」时，logcat 里至少能看见是哪一步断的
+            android.util.Log.w(
+                "REmusicResolve",
+                "[${song.source}] ${song.title} - ${song.artist}: ${outcome?.reason ?: "解析抛异常"}",
+            )
+        }
         if (url != null) {
             onPlayable(song.id)
             onPlayTracks(listOf(OnlineTracks.of(song, url)), 0)

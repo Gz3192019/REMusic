@@ -745,6 +745,13 @@ private fun AppShell() {
     }
 
     val player = remember(context) { PlaybackController(context) }
+    // 播放器级错误不再静默：直链 403 / 超时这类问题，解析阶段是「地址拿到且探测通过」，
+    // 真正打开时才失败，不弹出来用户只能看到「点了没反应」。
+    LaunchedEffect(player.lastError) {
+        val detail = player.lastError ?: return@LaunchedEffect
+        android.widget.Toast.makeText(context, "播放失败：$detail", android.widget.Toast.LENGTH_LONG).show()
+        player.clearError()
+    }
     // 幂等赋值：每轮重组写一次和写多次等价，不用再包 SideEffect
     player.reporter = reporter
 

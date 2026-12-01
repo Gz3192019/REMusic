@@ -238,7 +238,23 @@ object OnlineSearch {
      * 不带 Cookie 时免费曲（fee=8）也有 128k 直链。
      */
     private fun neteaseAttempt(song: OnlineSong): Attempt {
-        val headers = authHeaders(Source.NETEASE, mapOf("Referer" to "https://music.163.com/"))
+        val cookie = cookieOf(Source.NETEASE)
+        val signed = neteaseTry(song, cookie)
+        if (signed.url != null) return signed
+        // 账号 Cookie 过期/换设备后，网易云会把请求当「登录态异常」统一拒掉——
+        // 连 fee=8 的免费曲都不给地址，表现就是整张歌单一首也播不了。
+        // 再匿名打一次：免费曲能出 128k，VIP 曲仍然空，原因沿用带 Cookie 那次。
+        if (!cookie.isNullOrBlank()) {
+            val anonymous = neteaseTry(song, null)
+            if (anonymous.url != null) return anonymous
+        }
+        return signed
+    }
+
+    /** 带/不带账号 Cookie 各试一遍 exhigh → standard。 */
+    private fun neteaseTry(song: OnlineSong, cookie: String?): Attempt {
+        val headers = mutableMapOf("Referer" to "https://music.163.com/")
+        if (!cookie.isNullOrBlank()) headers["Cookie"] = cookie
         var lastCode = 0
         var lastFee = -1
         // exhigh 拿 320k，退回 standard 拿 128k：有些老歌只有低码率版本

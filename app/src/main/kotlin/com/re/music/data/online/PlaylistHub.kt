@@ -200,23 +200,17 @@ object PlaylistHub {
         }
     }
 
-    private fun openNetease(id: String): PlaylistPage {
-        val raw = get(
-            "https://music.163.com/api/v6/playlist/detail?id=$id&n=1000&s=0",
-            Source.NETEASE,
-            mapOf("Referer" to "https://music.163.com/"),
-        )
-        val json = JSONObject(raw)
-        if (json.optInt("code") != 200) throw IllegalStateException("网易云歌单不存在或已下架")
-        val playlist = json.optJSONObject("playlist") ?: throw IllegalStateException("网易云没返回歌单")
-        val tracksArr = playlist.optJSONArray("tracks") ?: JSONArray()
+    private suspend fun openNetease(id: String): PlaylistPage {
+        // 复用 NeteaseApi.playlistInfo：它会按 trackIds 把被接口截断的曲目补齐
+        // （匿名请求 playlist.tracks 只回 10 首，见那边的注释）。
+        val info = NeteaseApi.playlistInfo(id)
         return PlaylistPage(
             source = Source.NETEASE,
             id = id,
-            name = playlist.optString("name").ifBlank { "网易云歌单" },
-            cover = playlist.optString("coverImgUrl").replace("http://", "https://"),
-            total = playlist.optInt("trackCount", tracksArr.length()),
-            tracks = neteaseSongs(tracksArr),
+            name = info.name,
+            cover = info.coverUrl,
+            total = info.trackCount,
+            tracks = info.tracks,
         )
     }
 

@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
+import java.net.URLEncoder
 import java.net.URL
 
 /**
@@ -94,42 +95,113 @@ object NeteaseApi {
         }.getOrDefault(emptyList())
     }
 
-    suspend fun playlistTracks(id: String): List<OnlineSong> = withContext(Dispatchers.IO) {
-        runCatching {
-            val raw = get("https://music.163.com/api/v6/playlist/detail?id=$id&n=1000&s=0")
-            val tracks = JSONObject(raw).optJSONObject("playlist")?.optJSONArray("tracks")
-                ?: return@runCatching emptyList()
-            buildList {
-                for (i in 0 until tracks.length()) {
-                    val t = tracks.optJSONObject(i) ?: continue
-                    val songId = t.optLong("id")
-                    if (songId <= 0L) continue
-                    val artists = t.optJSONArray("ar")
-                    val artist = buildString {
-                        if (artists != null) {
-                            for (j in 0 until artists.length()) {
-                                if (isNotEmpty()) append(" / ")
-                                append(artists.optJSONObject(j)?.optString("name").orEmpty())
-                            }
-                        }
-                    }.ifBlank { "未知歌手" }
-                    add(
-                        OnlineSong(
-                            source = Source.NETEASE,
-                            id = songId.toString(),
-                            title = t.optString("name").ifBlank { "未命名" },
-                            artist = artist,
-                            album = t.optJSONObject("al")?.optString("name").orEmpty()
-                                .ifBlank { "未知专辑" },
-                            durationMs = t.optLong("dt"),
-                            coverUrl = t.optJSONObject("al")?.optString("picUrl").orEmpty()
-                                .replace("http://", "https://"),
-                        ),
-                    )
+    /** 歌单详情：元信息 + 全量曲目（v0.15.50 补）。 */
+    data class PlaylistInfo(
+        val id: String,
+        val name: String,
+        val coverUrl: String,
+        val trackCount: Int,
+        val tracks: List<OnlineSong>,
+    )
+
+    /**
+     * 歌单曲目（**一次拿全**）。
+     *
+     * `api/v6/playlist/detail` 匿名请求的 `playlist.tracks` 只回 **10 首**：
+     * 实测 646 首的歌单也只给 10 条，其余只在 `trackIds` 里。以前直接吃 `tracks`，
+     * 首页网络歌单/我的歌单打开后永远只有 10 首，还常因为前 10 首是 VIP 曲
+     * 表现成「整张歌单一首也播不了」。这里按 `trackIds` 分批走 `api/song/detail`
+     * （实测一批 50 条稳定回 50 条，匿名也可用）补齐。
+     */
+    suspend fun playlistInfo(id: String): PlaylistInfo = withContext(Dispatchers.IO) {
+        val raw = get("https://music.163.com/api/v6/playlist/detail?id=$id&n=1000&s=0")
+        val json = JSONObject(raw)
+        if (json.optInt("code") != 200) throw IllegalStateException("网易云歌单不存在或已下架")
+        val playlist = json.optJSONObject("playlist") ?: throw IllegalStateException("网易云没返回歌单")
+        val total = playlist.optInt("trackCount", 0)
+        val inline = playlist.optJSONArray("tracks")?.let(::songsOf).orEmpty()
+        val tracks = if (inline.size >= total && total > 0) {
+            inline
+        } else {
+            val ids = playlist.optJSONArray("trackIds")?.let { arr ->
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val songId = arr.optJSONObject(i)?.optLong("id") ?: 0L
+                        if (songId > 0L) add(songId)
+                    }
+                }
+            }.orEmpty()
+            if (ids.size > inline.size) tracksByIds(ids) else inline
+        }
+        PlaylistInfo(
+            id = id,
+            name = playlist.optString("name").ifBlank { "网易云歌单" },
+            coverUrl = playlist.optString("coverImgUrl").replace("http://", "https://"),
+            trackCount = if (total > 0) total else tracks.size,
+            tracks = tracks,
+        )
+    }
+
+    /** 只要曲目；失败回空列表（页面按「没拉到」处理，不抛到 Compose 协程里炸掉）。 */
+    suspend fun playlistTracks(id: String): List<OnlineSong> =
+        runCatching { playlistInfo(id).tracks }.getOrDefault(emptyList())
+
+    /** 按 id 批量取详情；`api/song/detail` 与 `playlist.tracks` 的字段名不一样，交给 [songOf] 兼容。 */
+    private fun tracksByIds(ids: List<Long>): List<OnlineSong> = ids.chunked(BATCH).flatMap { chunk ->
+        val got = runCatching {
+            val expr = chunk.joinToString(",", "[", "]")
+            val raw = get(
+                "https://music.163.com/api/song/detail?ids=" +
+                    URLEncoder.encode(expr, "UTF-8"),
+            )
+            songsOf(JSONObject(raw).optJSONArray("songs"))
+        }.getOrDefault(emptyList()).associateBy { it.id }
+        // 详情接口不保证按请求顺序回，按 trackIds 原序取，免得歌单顺序被打乱
+        chunk.mapNotNull { got[it.toString()] }
+    }
+
+    private fun songsOf(arr: org.json.JSONArray?): List<OnlineSong> {
+        if (arr == null) return emptyList()
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val t = arr.optJSONObject(i) ?: continue
+                songOf(t)?.let(::add)
+            }
+        }
+    }
+
+    /**
+     * 两种字段风格都吃：
+     * - `v6/playlist/detail.tracks`：`ar[] / al{}.dt`；
+     * - `api/song/detail.songs`：`artists[] / album{}.duration`。
+     */
+    private fun songOf(t: JSONObject): OnlineSong? {
+        val songId = t.optLong("id")
+        if (songId <= 0L) return null
+        val artists = t.optJSONArray("ar") ?: t.optJSONArray("artists")
+        val artist = buildString {
+            if (artists != null) {
+                for (j in 0 until artists.length()) {
+                    if (isNotEmpty()) append(" / ")
+                    append(artists.optJSONObject(j)?.optString("name").orEmpty())
                 }
             }
-        }.getOrDefault(emptyList())
+        }.ifBlank { "未知歌手" }
+        val album = t.optJSONObject("al") ?: t.optJSONObject("album")
+        val duration = t.optLong("dt").takeIf { it > 0L } ?: t.optLong("duration")
+        return OnlineSong(
+            source = Source.NETEASE,
+            id = songId.toString(),
+            title = t.optString("name").ifBlank { "未命名" },
+            artist = artist,
+            album = album?.optString("name").orEmpty().ifBlank { "未知专辑" },
+            durationMs = duration,
+            coverUrl = album?.optString("picUrl").orEmpty().replace("http://", "https://"),
+        )
     }
+
+    /** 一批 50：再大 URL 会长到被 WAF 掐，实测 50 稳定回 50。 */
+    private const val BATCH = 50
 
     private fun get(url: String): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {

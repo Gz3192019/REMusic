@@ -118,6 +118,20 @@ class PlaybackController(private val context: Context) {
     var repeatMode by mutableStateOf(0)
         private set
 
+    /**
+     * 最近一次播放器级错误（v1.0.11-lab51）。
+     *
+     * 以前只监听状态，ExoPlayer 打不开直链（403 / 证书 / 超时）时一声不吭：
+     * 界面看着像「点了没反应」。现在把错误摊给 UI 弹一次，至少能知道是播放失败、
+     * 还是解析阶段就没拿到地址。
+     */
+    var lastError by mutableStateOf<String?>(null)
+        private set
+
+    fun clearError() {
+        lastError = null
+    }
+
     private val mainExecutor = Executor { runnable -> Handler(Looper.getMainLooper()).post(runnable) }
 
     private val listener = object : Player.Listener {
@@ -142,6 +156,14 @@ class PlaybackController(private val context: Context) {
             durationMs = controller?.duration?.coerceAtLeast(0L) ?: 0L
             beginStat()
             refreshBorders()
+        }
+
+        override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+            val detail = error.cause?.localizedMessage?.ifBlank { null }
+                ?: error.localizedMessage?.ifBlank { null }
+                ?: error.errorCodeName
+            lastError = detail
+            android.util.Log.e("REmusicPlayer", "onPlayerError: $detail", error)
         }
 
         override fun onPositionDiscontinuity(
