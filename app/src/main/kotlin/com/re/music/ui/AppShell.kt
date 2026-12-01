@@ -1953,10 +1953,22 @@ private fun AppShell() {
                             openPush(PushRoute.TrackPage(track))
                         },
                         onDownload = { song ->
+                            android.widget.Toast.makeText(
+                                context,
+                                "正在解析下载地址：${song.title}",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
                             scope.launch {
-                                val url = runCatching { Resolve.url(song) }.getOrNull()
+                                val outcome = runCatching { Resolve.attempt(song) }.getOrNull()
+                                val url = outcome?.url
                                 if (url.isNullOrBlank()) {
-                                    // 解不出直链就不建任务，避免出现"永远排队"的假任务
+                                    // 解不出直链就不建任务，避免出现"永远排队"的假任务；
+                                    // 但一定要把原因弹出来，否则用户只看到「点了没反应」
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "下载失败：${outcome?.reason?.ifBlank { null } ?: "没有拿到直链"}",
+                                        android.widget.Toast.LENGTH_LONG,
+                                    ).show()
                                 } else {
                                     DownloadManager.enqueue(
                                         context = context,
@@ -1965,6 +1977,11 @@ private fun AppShell() {
                                         artist = song.artist,
                                         source = song.source.label,
                                     )
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "已加入下载：${song.title}",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                             }
                         },

@@ -160,8 +160,9 @@ fun SearchPage(
         // 用户看到的是「列表里点的是 B，播出来是 A」
         s.playToken += 1
         val token = s.playToken
+        // 解析可能要几秒（洛雪脚本 + 跨平台兜底），先给个可见反馈，别像「点了没反应」
+        s.message = "正在解析：${song.title}…"
         scope.launch {
-            s.message = ""
             val url = try {
                 Resolve.url(song)
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -176,6 +177,7 @@ fun SearchPage(
                     "${song.source.label}：没有可用的直链（付费或版权限制）"
                 }
             } else {
+                s.message = ""
                 onPlayOnline(song, url)
             }
         }

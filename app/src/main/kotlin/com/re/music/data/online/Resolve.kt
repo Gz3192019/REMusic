@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
 import java.net.URL
 
@@ -55,55 +56,78 @@ object Resolve {
      */
     suspend fun attempt(song: OnlineSong): Outcome = withContext(Dispatchers.IO) {
         val reasons = ArrayList<String>(4)
-
-        // 1) 洛雪源优先
         val lxOn = runCatching { lxAvailable() }.getOrDefault(false)
-        val lx = lxProvider
+        val provider = lxProvider
         var lxAnswered = false
-        if (lx != null && lxOn) {
-            val lxUrl = runCatching { lx(song) }.getOrNull()
-                ?.takeIf { it.startsWith("http", ignoreCase = true) }
-            lxAnswered = lxUrl != null
-            if (lxUrl != null) {
-                pickPlayable(lxUrl)?.let { return@withContext Outcome(it, "") }
+
+        // 洛雪脚本常把 HTTP 阻塞在 10s 超时里，不能让它把本平台解析一起拖住：
+        // 两条路并行，先给洛雪一个短窗口抢优先，拿不到就立刻吃本平台的结果。
+        val lxJob = if (provider != null && lxOn) {
+            async { runCatching { provider(song) }.getOrNull() }
+        } else null
+        val directJob = async { runCatching { OnlineSearch.resolve(song) }.getOrNull() }
+
+        try {
+            // 1) 洛雪源优先窗口
+            val lxFast = lxJob?.let { withTimeoutOrNull(LX_PRIORITY_MS) { it.await() } }
+            if (!lxFast.isNullOrBlank() && lxFast.startsWith("http", ignoreCase = true)) {
+                lxAnswered = true
+                pickPlayable(lxFast)?.let { directJob.cancel(); return@withContext Outcome(it, "") }
                 reasons += "洛雪源：返回的地址打不开"
+            } else if (lxFast != null) {
+                lxAnswered = true
+            } else if (provider != null && lxOn) {
+                // 窗口内没回来，先不判死；本平台失败后再给它剩余时间
+            } else if (lxOn) {
+                reasons += "洛雪源：已启用但没有接到解析器"
             }
-        } else if (lxOn) {
-            // 有源但 provider 没接上属于代码问题，别静默
-            reasons += "洛雪源：已启用但没有接到解析器"
-        }
 
-        // 2) 本平台自己解析（带账号 Cookie）
-        val direct = runCatching { OnlineSearch.resolve(song) }.getOrNull()
-        pickPlayable(direct?.url)?.let { return@withContext Outcome(it, "") }
-        direct?.reason?.takeIf { it.isNotBlank() }?.let(reasons::add)
+            // 2) 本平台自己解析（带账号 Cookie）
+            val direct = directJob.await()
+            pickPlayable(direct?.url)?.let { return@withContext Outcome(it, "") }
+            direct?.reason?.takeIf { it.isNotBlank() }?.let(reasons::add)
 
-        // 2b) 同平台换个版本再试。点中的那条常常是「无版权」版本，同一平台往往还有
-        // 一条能播的同名曲（实测咪咕《Dawn of us》两条：69990400006 回 440000 无版权，
-        // 13251401371 出整曲直链）。以前只认点中的那一条，等于自己把活路堵了。
-        for (sibling in sameSourceCandidates(song)) {
-            val attempt = runCatching { OnlineSearch.resolve(sibling) }.getOrNull()
-            pickPlayable(attempt?.url)?.let { return@withContext Outcome(it, "") }
-        }
-
-        // 3) 跨平台找同名曲，候选同样先过洛雪
-        val cross = crossSourceUrl(song)
-        cross.url?.let { return@withContext Outcome(it, "") }
-        // 把各平台「为什么拿不到」也摊出来：酷狗对《Dawn of us》直接回「需要付费」，
-        // 这种信息对用户是有解释力的，比笼统一句「没找到」有用得多。
-        cross.reasons.forEach { if (it !in reasons) reasons += it }
-
-        if (lxOn && !lxAnswered) {
-            reasons += "洛雪源：已启用，但没有返回可播地址（可能不支持这个平台，或脚本已失效）"
-        }
-        if (reasons.isEmpty()) {
-            if (runCatching { lxAvailable() }.getOrDefault(false).not()) {
-                reasons += "洛雪源：没有启用（可去 设置 → 源管理 安装）"
+            // 2b) 同平台换个版本再试。点中的那条常常是「无版权」版本，同一平台往往还有
+            // 一条能播的同名曲（实测咪咕《Dawn of us》两条：69990400006 回 440000 无版权，
+            // 13251401371 出整曲直链）。以前只认点中的那一条，等于自己把活路堵了。
+            for (sibling in sameSourceCandidates(song)) {
+                val attempt = runCatching { OnlineSearch.resolve(sibling) }.getOrNull()
+                pickPlayable(attempt?.url)?.let { return@withContext Outcome(it, "") }
             }
-            reasons += "其他平台没找到同一歌手的可播版本（同名翻唱会被跳过）"
-        }
 
-        Outcome(null, reasons.distinct().joinToString("；"))
+            // 2c) 本平台也没结果：把洛雪剩下的时间等完（总上限 2s + 3s）
+            if (lxJob != null && !lxAnswered) {
+                val late = withTimeoutOrNull(LX_REMAINING_MS) { lxJob.await() }
+                if (late != null) {
+                    lxAnswered = true
+                    if (!late.isNullOrBlank() && late.startsWith("http", ignoreCase = true)) {
+                        pickPlayable(late)?.let { return@withContext Outcome(it, "") }
+                        reasons += "洛雪源：返回的地址打不开"
+                    }
+                }
+            }
+
+            // 3) 跨平台找同名曲，候选同样先过洛雪
+            val cross = crossSourceUrl(song)
+            cross.url?.let { return@withContext Outcome(it, "") }
+            // 把各平台「为什么拿不到」也摊出来：酷狗对《Dawn of us》直接回「需要付费」，
+            // 这种信息对用户是有解释力的，比笼统一句「没找到」有用得多。
+            cross.reasons.forEach { if (it !in reasons) reasons += it }
+
+            if (lxOn && !lxAnswered) {
+                reasons += "洛雪源：已启用，但没有返回可播地址（可能不支持这个平台，或脚本已失效）"
+            }
+            if (reasons.isEmpty()) {
+                if (runCatching { lxAvailable() }.getOrDefault(false).not()) {
+                    reasons += "洛雪源：没有启用（可去 设置 → 源管理 安装）"
+                }
+                reasons += "其他平台没找到同一歌手的可播版本（同名翻唱会被跳过）"
+            }
+
+            Outcome(null, reasons.distinct().joinToString("；"))
+        } finally {
+            lxJob?.cancel()
+        }
     }
 
     /** 只要某个源自己的解析结果（手动换源用），同样过探测。 */
@@ -160,6 +184,16 @@ object Resolve {
 
     /** 每个平台最多试几条同名候选。3 条足够覆盖「原版 / 重制 / 现场」这类多发行。 */
     private const val MAX_CANDIDATES = 3
+
+    /**
+     * 洛雪源的优先窗口与剩余窗口。
+     *
+     * 脚本里的 HTTP 是阻塞的（`LxRuntime.request` 默认 10s 超时），而一次点击最多会顺序试
+     * 几十个启用源；真机上表现就是「点歌没反应」。本平台解析并行起步，最多等洛雪 2s；
+     * 本平台失败后再补 3s，总计 5s 上限，剩下的交给跨平台兜底。
+     */
+    private const val LX_PRIORITY_MS = 2_000L
+    private const val LX_REMAINING_MS = 3_000L
 
     /**
      * 并行把其他四个源都试一遍，按优先级取第一个能播的。
