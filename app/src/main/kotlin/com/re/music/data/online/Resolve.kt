@@ -57,14 +57,20 @@ object Resolve {
         val reasons = ArrayList<String>(4)
 
         // 1) 洛雪源优先
+        val lxOn = runCatching { lxAvailable() }.getOrDefault(false)
         val lx = lxProvider
-        if (lx != null) {
+        var lxAnswered = false
+        if (lx != null && lxOn) {
             val lxUrl = runCatching { lx(song) }.getOrNull()
                 ?.takeIf { it.startsWith("http", ignoreCase = true) }
+            lxAnswered = lxUrl != null
             if (lxUrl != null) {
                 pickPlayable(lxUrl)?.let { return@withContext Outcome(it, "") }
                 reasons += "洛雪源：返回的地址打不开"
             }
+        } else if (lxOn) {
+            // 有源但 provider 没接上属于代码问题，别静默
+            reasons += "洛雪源：已启用但没有接到解析器"
         }
 
         // 2) 本平台自己解析（带账号 Cookie）
@@ -87,6 +93,9 @@ object Resolve {
         // 这种信息对用户是有解释力的，比笼统一句「没找到」有用得多。
         cross.reasons.forEach { if (it !in reasons) reasons += it }
 
+        if (lxOn && !lxAnswered) {
+            reasons += "洛雪源：已启用，但没有返回可播地址（可能不支持这个平台，或脚本已失效）"
+        }
         if (reasons.isEmpty()) {
             if (runCatching { lxAvailable() }.getOrDefault(false).not()) {
                 reasons += "洛雪源：没有启用（可去 设置 → 源管理 安装）"
