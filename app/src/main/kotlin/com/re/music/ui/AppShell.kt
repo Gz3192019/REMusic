@@ -1538,8 +1538,12 @@ private fun AppShell() {
                                 alpha = if (sheetDragging) {
                                     1f
                                 } else {
+                                    // entryProgress 只驱动「顶层新页」的滑入（播放页 → 音效广场）。
+                                    // 底层播放页是这次进场的底板，绝不能跟着它一起淡出：
+                                    // 否则进场第一帧顶层还在屏幕外（translationX = width）、
+                                    // 底层 alpha 已是 0，中间露出曲库 —— 就是「闪一下」。
                                     val p = sheetProgress.value *
-                                        entryProgress.value.coerceIn(0f, 1f)
+                                        (if (isTop) entryProgress.value.coerceIn(0f, 1f) else 1f)
                                     ((p - 0.05f) / 0.20f).coerceIn(0f, 1f)
                                 }
                             },
