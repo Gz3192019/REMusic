@@ -28,10 +28,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.MusicFolder
 import com.re.music.ui.design.Insets
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 文件夹页：按曲目所在目录聚合，标题在顶栏。 */
@@ -124,7 +125,7 @@ private fun FolderRow(folder: MusicFolder, onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = MiuixIcons.Folder,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
                 contentDescription = null,
                 modifier = Modifier.size(24.dp),
                 tint = colors.primary,

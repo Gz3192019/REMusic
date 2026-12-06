@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.window.Dialog
@@ -48,22 +49,23 @@ import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.meloxGlass
 import com.re.music.ui.isInDarkTheme
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
-import top.yukonga.miuix.kmp.icon.extended.Filter
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Settings
-import top.yukonga.miuix.kmp.icon.extended.Timer
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -84,7 +86,7 @@ private data class Section(val title: String, val rows: List<Entry>)
 
 /** 一行设置：左侧图标、标题、副标题（一行短文案）、右侧尾缀、点击动作。 */
 private data class Entry(
-    val icon: ImageVector,
+    val icon: Painter,
     val title: String,
     val subtitle: String? = null,
     /** 右侧纯文字尾缀（如当前倍速、版本号）。 */
@@ -155,7 +157,7 @@ fun SettingsPage(
     val sections = listOf(
         Section("音乐库", listOf(
             Entry(
-                icon = MiuixIcons.Music,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                 title = "重新扫描曲库",
                 subtitle = "$trackCount 首 · $albumCount 张专辑 · $folderCount 个目录",
                 onClick = onRescan,
@@ -163,14 +165,14 @@ fun SettingsPage(
                 busy = rescanning,
             ),
             Entry(
-                icon = MiuixIcons.Folder,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
                 title = "解锁加密音乐",
                 subtitle = unlockSummary,
                 trailingText = allFilesLabel,
                 onClick = onOpenUnlock,
             ),
             Entry(
-                icon = MiuixIcons.Filter,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Filter),
                 title = "扫描规则",
                 subtitle = scanRuleSummary,
                 onClick = onOpenScanRules,
@@ -178,14 +180,14 @@ fun SettingsPage(
         )),
         Section("播放", listOf(
             Entry(
-                icon = MiuixIcons.FavoritesFill,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.FavoritesFill),
                 title = "音效广场",
                 subtitle = "预设 · 均衡器 · 空间低音",
                 trailingText = soundStyleName,
                 onClick = onOpenSoundEffects,
             ),
             Entry(
-                icon = MiuixIcons.Play,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
                 title = "播放倍速",
                 subtitle = null,
                 trailingText = speedLabel,
@@ -193,7 +195,7 @@ fun SettingsPage(
                 onClick = { showSpeed = true },
             ),
             Entry(
-                icon = MiuixIcons.Timer,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Timer),
                 title = "睡眠定时",
                 subtitle = null,
                 trailingText = sleepLabel,
@@ -201,7 +203,7 @@ fun SettingsPage(
                 onClick = { showSleep = true },
             ),
             Entry(
-                icon = MiuixIcons.Music,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                 title = "封面形状",
                 subtitle = "播放页大封面 · 默认 / 圆角矩形 / 圆形",
                 trailingText = coverShapeLabel,
@@ -209,7 +211,7 @@ fun SettingsPage(
                 onClick = { showCoverShape = true },
             ),
             Entry(
-                icon = MiuixIcons.Refresh,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                 title = "播放记录回传",
                 subtitle = "同步到各平台账号 · 可诊断",
                 trailingText = if (reportSummary.startsWith("默认关闭")) "关" else "开",
@@ -218,14 +220,14 @@ fun SettingsPage(
         )),
         Section("外观", listOf(
             Entry(
-                icon = MiuixIcons.Settings,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Settings),
                 title = "主题调色台",
                 subtitle = "颜色 · 明暗 · 取色来源 · 实时预览",
                 trailingText = personalizeSummary,
                 onClick = onOpenPersonalize,
             ),
             Entry(
-                icon = MiuixIcons.Play,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
                 title = "玻璃实验室",
                 subtitle = "实验 · miuix-glass 液态玻璃对照",
                 trailingText = "实验",
@@ -234,19 +236,19 @@ fun SettingsPage(
         )),
         Section("在线音乐", listOf(
             Entry(
-                icon = MiuixIcons.Favorites,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
                 title = "账号登录",
                 subtitle = "网易云 / QQ 音乐 / 酷我",
                 onClick = onOpenAccounts,
             ),
             Entry(
-                icon = MiuixIcons.Download,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
                 title = "下载",
                 subtitle = "Music/Remusic",
                 onClick = onOpenDownloads,
             ),
             Entry(
-                icon = MiuixIcons.Settings,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Settings),
                 title = "源中心",
                 subtitle = "洛雪源 · 检测与一键安装",
                 onClick = onOpenSources,
@@ -254,7 +256,7 @@ fun SettingsPage(
         )),
         Section("扩展", listOf(
             Entry(
-                icon = MiuixIcons.Settings,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Settings),
                 title = "脚本插件",
                 subtitle = "LX 式 JS · QuickJS 沙箱",
                 onClick = onOpenPlugins,
@@ -551,7 +553,7 @@ private fun SettingRow(entry: Entry) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = entry.icon,
+            painter = entry.icon,
             contentDescription = null,
             modifier = Modifier.size(20.dp),
             tint = colors.onBackgroundVariant,
@@ -596,7 +598,7 @@ private fun SettingRow(entry: Entry) {
         } else if (entry.onClick != null && entry.showChevron) {
             Spacer(Modifier.width(8.dp))
             Icon(
-                imageVector = if (entry.expandable) MiuixIcons.ExpandMore else MiuixIcons.ChevronForward,
+                painter = rememberSymbolPainter(if (entry.expandable) MiuixIcons.Symbol.ExpandMore1 else MiuixIcons.Symbol.ChevronForward),
                 contentDescription = if (entry.expandable) "展开" else "进入",
                 modifier = Modifier.size(18.dp),
                 tint = tertiary,

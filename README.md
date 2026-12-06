@@ -4,9 +4,9 @@
 > 曲库扫描、后台播放、滚动歌词、五平台在线搜索、加密音乐解锁、洛雪音源脚本，都在一个 APK 里。
 
 <p align="center">
-  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.4.21-7F52FF?style=flat-square">
-  <img alt="Compose" src="https://img.shields.io/badge/Compose%20Multiplatform-1.13.0--rc01-4285F4?style=flat-square">
-  <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc02-FF6900?style=flat-square">
+  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?style=flat-square">
+  <img alt="Compose" src="https://img.shields.io/badge/Compose%20Multiplatform-1.13.0-4285F4?style=flat-square">
+  <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc05-FF6900?style=flat-square">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.7.1-34A853?style=flat-square">
   <img alt="minSdk" src="https://img.shields.io/badge/minSdk-24-brightgreen?style=flat-square">
   <img alt="version" src="https://img.shields.io/badge/version-v1.0.12.MIUI-blue?style=flat-square">
@@ -68,12 +68,13 @@ gradlew.bat assembleDebug      # Windows
 |---|---|
 | `applicationId` / `namespace` | `com.re.music` |
 | minSdk / targetSdk / compileSdk | 24 / 37 / 37.2 |
-| Kotlin / Compose Multiplatform | 2.4.21 / 1.13.0-rc01 |
-| Miuix | 0.9.5-rc02（玻璃组件为本地修补版 AAR，见 `app/libs/README.md`） |
+| Kotlin / Compose Multiplatform | 2.5.0 / 1.13.0 |
+| Miuix | 0.9.5-rc05（含官方 miuix-glass 与 miuix-icons-symbol，无本地修补 AAR） |
 | 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
 | versionCode / versionName | 162 / `v-1.0.12.MIUI` |
-| 已合并实验分支（`feat/miuix-rc02-glass`） | lab20~lab55 已合入 main 并随本版发布：Miuix 0.9.5-rc02 + 官方液态玻璃 + 动态流背景 + 全站材质、播放页照 Melox 重做（队列弹层 / 封面形状 / 模式图标）、进度改 draw 阶段避免整壳重组、洛雪源并发竞争与解析反馈、网易云歌单全量曲目补齐、R8 规则精简。实验分支原占用 161 / `-labN`，合回后主干从 162 起 |
+| 已合并实验分支（`feat/miuix-rc02-glass`） | lab20~lab55 已合入 main 并随 v1.0.12 发布：官方液态玻璃 + 动态流背景 + 全站材质、播放页照 Melox 重做（队列弹层 / 封面形状 / 模式图标）、进度改 draw 阶段避免整壳重组、洛雪源并发竞争与解析反馈、网易云歌单全量曲目补齐、R8 规则精简。实验分支原占用 161 / `-labN`，合回后主干从 162 起 |
+| 依赖升级（未发版） | Miuix rc02 → rc05、Compose 1.13.0-rc01 → 1.13.0、Kotlin 2.4.21 → 2.5.0；内置图标迁到 `miuix-icons-symbol`，`MiuixIcons.X` 改 `MiuixIcons.Symbol.X` 并用 `rememberSymbolPainter` 包装，本地修补 glass AAR 已移除 |
 
 ## 目录
 

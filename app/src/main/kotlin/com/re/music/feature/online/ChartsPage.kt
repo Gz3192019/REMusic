@@ -41,11 +41,12 @@ import com.re.music.data.online.OnlineSong
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -111,7 +112,7 @@ fun ChartsPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text("排行榜", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.onBackground)

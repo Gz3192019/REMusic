@@ -36,11 +36,12 @@ import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberRemoteArt
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.Back
 
 /**
  * 网络歌单详情页（v0.15.12 / v0.15.50 重做播放）。
@@ -105,7 +106,7 @@ fun OnlinePlaylistPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(

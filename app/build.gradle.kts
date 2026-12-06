@@ -63,22 +63,21 @@ dependencies {
     implementation("androidx.media3:media3-session:1.7.1")
 
     // Compose Multiplatform（Android 目标）
-    // 1.13.0-rc01：Miuix 0.9.5-rc02 的 AAR 就是按这个版本编译的，跨版本会撞 API
-    implementation("org.jetbrains.compose.foundation:foundation:1.13.0-rc01")
-    implementation("org.jetbrains.compose.ui:ui:1.13.0-rc01")
-    implementation("org.jetbrains.compose.animation:animation:1.13.0-rc01")
+    // 1.13.0 正式版：Miuix 0.9.5-rc05 的 pom 要求 foundation 1.13.0 + kotlin-stdlib 2.5.0
+    implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
+    implementation("org.jetbrains.compose.ui:ui:1.13.0")
+    implementation("org.jetbrains.compose.animation:animation:1.13.0")
 
-    // Miuix 0.9.5-rc02（Maven Central 当前最新正式序列；含 miuix-glass 玻璃组件模块）
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc02")
-    implementation("top.yukonga.miuix.kmp:miuix-icons:0.9.5-rc02")
-    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc02")
-    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc02")
-    // 液态玻璃：官方 miuix-glass，但用**本地修补版**（见 libs/README.md）
-    // Maven 上的 0.9.5-rc02 着色器写了 `const float2 kVogel[25] = float2[25](...)`，
-    // 小米 MTK / 澎湃OS 的 SkSL 编译器不接受数组构造 → RuntimeShader 构造即抛 IllegalArgumentException，
-    // 而且发生在 draw 阶段，应用层 try/catch 抓不到。上游 ec9c4773 已改成逐点展开，只是还没发版；
-    // 这里只把官方 AAR 里的 GlassShaderKt 换成上游修复版，其余二进制原封不动。
-    implementation(files("libs/miuix-glass-0.9.5-rc02-fix.aar"))
+    // Miuix 0.9.5-rc05（Maven Central 当前最新）：四件套 + 官方 glass，不再需要本地修补 AAR。
+    // 上游 ec9c4773（MTK 着色器重建）与 ff58eff4（Vogel 预计算）已进入发布版。
+    // 注意 miuix-icons 停在 rc02：从 rc03 起内置图标迁到 miuix-icons-symbol，
+    // 由 miuix-ui/glass 传递依赖，代码里 MiuixIcons.X 改 MiuixIcons.Symbol.X。
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc05")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc05")
+    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc05")
+    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc05")
+    // icons-symbol：内置图标与 rememberSymbolPainter 的宿主模块，必须显式依赖
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc05")
 
     // 随机 / 循环 / 上下一首：Miuix extended 图标集（0.9.4、0.9.5-beta01 都核过，共 156 枚，
     // 没有 Shuffle/Repeat/Skip 这一类），改用 Google Material Rounded 图标的原始路径数据，

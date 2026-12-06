@@ -47,14 +47,15 @@ import com.re.music.ui.shell.rememberRemoteArt
 import com.re.music.data.online.Source
 import com.re.music.ui.design.Insets
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Download
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -197,7 +198,7 @@ fun SearchPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
             }
             Text(
                 text = "搜索",
@@ -383,7 +384,7 @@ private fun ResultRow(
         if (onDownload != null) {
             IconButton(onClick = onDownload, modifier = Modifier.size(34.dp)) {
                 Icon(
-                    imageVector = MiuixIcons.Download,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Download),
                     contentDescription = "下载到本地",
                     modifier = Modifier.size(18.dp),
                     tint = colors.onBackgroundVariant,

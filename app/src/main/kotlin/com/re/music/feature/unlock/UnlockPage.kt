@@ -56,13 +56,14 @@ import com.re.music.data.unlock.UnlockRepository
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Info
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 单条候选状态，直接映射到行尾的说明文字。 */
@@ -329,7 +330,7 @@ fun UnlockPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
+                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -637,7 +638,7 @@ fun UnlockPage(
                 }
                 IconButton(onClick = { detailCandidate = candidate }) {
                     Icon(
-                        imageVector = MiuixIcons.Info,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Info),
                         contentDescription = "详情",
                         modifier = Modifier.size(18.dp),
                         tint = colors.onBackgroundVariant,
@@ -720,7 +721,7 @@ fun UnlockPage(
                 }
                 IconButton(onClick = { detailRecord = record }) {
                     Icon(
-                        imageVector = MiuixIcons.Info,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Info),
                         contentDescription = "详情",
                         modifier = Modifier.size(18.dp),
                         tint = colors.onBackgroundVariant,

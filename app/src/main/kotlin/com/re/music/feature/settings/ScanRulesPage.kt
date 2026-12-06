@@ -37,6 +37,7 @@ import com.re.music.data.MusicFolder
 import com.re.music.data.minDurationLabel
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
@@ -44,14 +45,14 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.RotateLeft
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Refresh
-import top.yukonga.miuix.kmp.icon.extended.Timer
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.RotateLeft
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -107,7 +108,7 @@ fun ScanRulesPage(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
-                    Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
+                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
                 }
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -147,8 +148,7 @@ fun ScanRulesPage(
                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                MiuixIcons.Timer,
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Timer),
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
                                 tint = colors.onBackgroundVariant,
@@ -173,8 +173,7 @@ fun ScanRulesPage(
                                 color = if (minDurationSec == 0) tertiary else colors.primary,
                             )
                             Spacer(Modifier.width(4.dp))
-                            Icon(
-                                MiuixIcons.ExpandMore,
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = tertiary,
@@ -240,8 +239,7 @@ fun ScanRulesPage(
                                     .padding(horizontal = 14.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    MiuixIcons.RotateLeft,
+                                Icon(rememberSymbolPainter(MiuixIcons.Symbol.RotateLeft),
                                     contentDescription = null,
                                     modifier = Modifier.size(20.dp),
                                     tint = colors.primary,
@@ -296,8 +294,7 @@ fun ScanRulesPage(
                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(
-                                MiuixIcons.Refresh,
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                                 contentDescription = null,
                                 modifier = Modifier.size(20.dp),
                                 tint = colors.primary,
@@ -528,15 +525,13 @@ private fun PresetRow(
             Spacer(Modifier.width(6.dp))
         }
         if (selected) {
-            Icon(
-                MiuixIcons.Ok,
+            Icon(rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                 contentDescription = "已选",
                 modifier = Modifier.size(16.dp),
                 tint = colors.primary,
             )
         } else if (showChevron) {
-            Icon(
-                MiuixIcons.ChevronForward,
+            Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
                 tint = colors.onBackgroundVariant.copy(alpha = 0.5f),
@@ -594,8 +589,7 @@ private fun FolderRow(folder: MusicFolder, checked: Boolean, onClick: () -> Unit
             .padding(start = 14.dp, top = 11.dp, end = 12.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(
-            MiuixIcons.Folder,
+        Icon(rememberSymbolPainter(MiuixIcons.Symbol.Folder),
             contentDescription = null,
             modifier = Modifier.size(20.dp),
             tint = if (checked) colors.primary else colors.onBackgroundVariant,
@@ -637,8 +631,7 @@ private fun FolderRow(folder: MusicFolder, checked: Boolean, onClick: () -> Unit
             contentAlignment = Alignment.Center,
         ) {
             if (checked) {
-                Icon(
-                    MiuixIcons.Ok,
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                     contentDescription = null,
                     modifier = Modifier.size(14.dp),
                     tint = colors.onPrimary,

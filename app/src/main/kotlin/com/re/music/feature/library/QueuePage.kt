@@ -52,13 +52,14 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Clear
-import top.yukonga.miuix.kmp.icon.extended.Delete
-import top.yukonga.miuix.kmp.icon.extended.Remove
+import top.yukonga.miuix.kmp.icon.symbol.Clear
+import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Remove1
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -167,7 +168,7 @@ fun QueuePage(
         startAction = {
             IconButton(onClick = onDismiss, modifier = Modifier.padding(start = 12.dp)) {
                 Icon(
-                    imageVector = MiuixIcons.Clear,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Clear),
                     contentDescription = "关闭",
                     tint = colors.onBackground,
                     modifier = Modifier.size(24.dp),
@@ -219,7 +220,7 @@ fun QueuePage(
                 }
                 IconButton(onClick = onClearUpcoming) {
                     Icon(
-                        imageVector = MiuixIcons.Delete,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
                         contentDescription = "清空接下来",
                         tint = colors.onBackground,
                         modifier = Modifier.size(24.dp),
@@ -461,8 +462,7 @@ private fun QueueRow(
         if (onRemove != null) {
             IconButton(onClick = onRemove) {
                 // 截图里是「减号圆圈」（Melox 用 GlassIcons.Remove），不是垃圾桶
-                Icon(
-                    MiuixIcons.Remove,
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Remove1),
                     contentDescription = "从队列移除",
                     tint = colors.onBackground,
                     modifier = Modifier.size(24.dp),

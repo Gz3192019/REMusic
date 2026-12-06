@@ -1,6 +1,7 @@
 package com.re.music.feature.library
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -52,16 +53,17 @@ import com.re.music.ui.design.responsiveGridColumns
 import com.re.music.ui.shell.rememberAlbumArt
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlin.random.Random
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.NotesFill
-import top.yukonga.miuix.kmp.icon.extended.Playlist
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.TopDownloads
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.NotesFill
+import top.yukonga.miuix.kmp.icon.symbol.Playlist
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.TopDownloads
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 
@@ -221,14 +223,14 @@ fun LibraryPage(
                         EntryCard(
                             title = "在线搜索",
                             subtitle = "全网找歌，不用本地曲库",
-                            icon = MiuixIcons.Search,
+                            icon = rememberSymbolPainter(MiuixIcons.Symbol.Search),
                             modifier = Modifier.weight(1f),
                             onClick = onOpenSearch,
                         )
                         EntryCard(
                             title = "我喜欢的",
                             subtitle = "收藏的曲目",
-                            icon = MiuixIcons.Favorites,
+                            icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
                             modifier = Modifier.weight(1f),
                             onClick = onOpenFavorites,
                         )
@@ -236,14 +238,14 @@ fun LibraryPage(
                         EntryCard(
                             title = "每日 30 首",
                             subtitle = "今天为你挑了 ${daily.size} 首",
-                            icon = MiuixIcons.Playlist,
+                            icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                             modifier = Modifier.weight(1f),
                             onClick = { onPlayTracks(daily, 0) },
                         )
                         EntryCard(
                             title = "全部歌曲",
                             subtitle = "${tracks.size} 首 · 可按专辑筛选",
-                            icon = MiuixIcons.Music,
+                            icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                             modifier = Modifier.weight(1f),
                             onClick = onOpenAllSongs,
                         )
@@ -254,7 +256,7 @@ fun LibraryPage(
                         EntryCard(
                             title = "我喜欢的",
                             subtitle = "收藏的曲目",
-                            icon = MiuixIcons.Favorites,
+                            icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
                             modifier = Modifier.weight(1f),
                             onClick = onOpenFavorites,
                         )
@@ -266,7 +268,7 @@ fun LibraryPage(
                         } else {
                             "登录 / 导入后显示"
                         },
-                        icon = MiuixIcons.NotesFill,
+                        icon = rememberSymbolPainter(MiuixIcons.Symbol.NotesFill),
                         modifier = Modifier.weight(1f),
                         onClick = onOpenMyPlaylists,
                     )
@@ -275,14 +277,14 @@ fun LibraryPage(
                     EntryCard(
                         title = "排行榜",
                         subtitle = "网易云公开榜单",
-                        icon = MiuixIcons.TopDownloads,
+                        icon = rememberSymbolPainter(MiuixIcons.Symbol.TopDownloads),
                         modifier = Modifier.weight(1f),
                         onClick = onOpenCharts,
                     )
                     EntryCard(
                         title = "网络歌单",
                         subtitle = "各平台歌单与推荐",
-                        icon = MiuixIcons.Playlist,
+                        icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                         modifier = Modifier.weight(1f),
                         onClick = onOpenPlaylists,
                     )
@@ -399,7 +401,7 @@ private fun CollapsingSearchBar(collapse: Float, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(
-                imageVector = MiuixIcons.Search,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Search),
                 contentDescription = null,
                 modifier = Modifier.size(19.dp),
                 tint = colors.onBackgroundVariant.copy(alpha = alpha),
@@ -482,7 +484,7 @@ private fun PickCard(
 private fun EntryCard(
     title: String,
     subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: Painter,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
@@ -503,7 +505,7 @@ private fun EntryCard(
             contentAlignment = Alignment.Center,
         ) {
             Icon(
-                imageVector = icon,
+                painter = icon,
                 contentDescription = null,
                 modifier = Modifier.size(18.dp),
                 tint = colors.primary,
@@ -642,7 +644,7 @@ private fun EmptyLibraryCard(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Music,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                     tint = colors.primary,

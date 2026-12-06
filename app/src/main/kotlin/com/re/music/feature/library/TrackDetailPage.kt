@@ -108,21 +108,22 @@ import com.re.music.ui.design.rememberArtworkColor
 import com.re.music.ui.isInDarkTheme
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ExpandMore
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
-import top.yukonga.miuix.kmp.icon.extended.NotesFill
-import top.yukonga.miuix.kmp.icon.extended.Ok
-import top.yukonga.miuix.kmp.icon.extended.Pause
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Playlist
-import top.yukonga.miuix.kmp.icon.extended.Timer
-import top.yukonga.miuix.kmp.icon.extended.Tune
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.NotesFill
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Pause
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Playlist
+import top.yukonga.miuix.kmp.icon.symbol.Timer
+import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -405,7 +406,7 @@ fun TrackDetailPage(
                 ) {
                     RoundIconButton(onClick = onBack) {
                         Icon(
-                            imageVector = MiuixIcons.ExpandMore,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
                             contentDescription = "收起",
                             modifier = Modifier.size(26.dp),
                         )
@@ -599,7 +600,7 @@ fun TrackDetailPage(
             ) {
                 RoundIconButton(onClick = onOpenQueue) {
                     Icon(
-                        imageVector = MiuixIcons.Playlist,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                         contentDescription = "播放队列",
                         modifier = Modifier.size(26.dp),
                         tint = colors.onBackgroundVariant,
@@ -616,7 +617,7 @@ fun TrackDetailPage(
                 }
                 RoundIconButton(onClick = { showSleepPicker = true }) {
                     Icon(
-                        imageVector = MiuixIcons.Timer,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Timer),
                         contentDescription = "定时关闭",
                         modifier = Modifier.size(26.dp),
                         tint = if (sleepValue > 0) colors.primary else colors.onBackgroundVariant,
@@ -626,7 +627,7 @@ fun TrackDetailPage(
                     onClick = { scope.launch { pagerState.animateScrollToPage(1) } },
                 ) {
                     Icon(
-                        imageVector = MiuixIcons.NotesFill,
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.NotesFill),
                         contentDescription = "看歌词",
                         modifier = Modifier.size(26.dp),
                         tint = if (pagerState.currentPage == 1) colors.primary else colors.onBackgroundVariant,
@@ -886,7 +887,7 @@ private fun CoverFace(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (favorite) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
+                        painter = rememberSymbolPainter(if (favorite) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites),
                         contentDescription = if (favorite) "取消收藏" else "收藏",
                         modifier = Modifier.size(22.dp),
                         tint = if (favorite) colors.primary else colors.onBackgroundVariant,
@@ -1726,7 +1727,7 @@ private fun OptionPickerSheet(
                     )
                     if (entry.selected) {
                         Icon(
-                            imageVector = MiuixIcons.Ok,
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Ok),
                             contentDescription = null,
                             modifier = Modifier.size(20.dp),
                             tint = colors.primary,

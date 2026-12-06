@@ -34,10 +34,11 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import com.re.music.ui.design.MeloxDialog
 import kotlinx.coroutines.flow.collect
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Music
+import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -86,7 +87,7 @@ fun IntroDialog(onConfirm: () -> Unit) {
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.Music,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                     contentDescription = null,
                     modifier = Modifier.size(24.dp),
                     tint = colors.primary,

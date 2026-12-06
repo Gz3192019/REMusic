@@ -1,6 +1,7 @@
 package com.re.music.feature.library
 
 import android.content.ClipData
+import androidx.compose.ui.graphics.painter.Painter
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.clickable
@@ -28,15 +29,16 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Playlist
+import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
@@ -128,7 +130,7 @@ private fun ActionList(
 
         SheetAction(
             label = "立即播放",
-            icon = MiuixIcons.Play,
+            icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
             onClick = {
                 onPlay()
                 onDismiss()
@@ -136,7 +138,7 @@ private fun ActionList(
         )
         SheetAction(
             label = "下一首播放",
-            icon = MiuixIcons.Playlist,
+            icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
             onClick = {
                 onPlayNext()
                 onDismiss()
@@ -144,7 +146,7 @@ private fun ActionList(
         )
         SheetAction(
             label = if (favorite) "取消收藏" else "加入收藏",
-            icon = MiuixIcons.Favorites,
+            icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
             onClick = {
                 onToggleFavorite()
                 onDismiss()
@@ -154,14 +156,14 @@ private fun ActionList(
         if (track.id < 0L && onDownload != null) {
             SheetAction(
                 label = "下载到本地",
-                icon = MiuixIcons.Download,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
                 onClick = {
                     onDownload()
                     onDismiss()
                 },
             )
         }
-        SheetAction(label = "查看文件信息", icon = MiuixIcons.Info, onClick = onShowInfo)
+        SheetAction(label = "查看文件信息", icon = rememberSymbolPainter(MiuixIcons.Symbol.Info), onClick = onShowInfo)
 
         Spacer(Modifier.height(8.dp))
         HorizontalDivider()
@@ -398,7 +400,7 @@ private fun mmss(ms: Long): String {
 @Composable
 private fun SheetAction(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: Painter,
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -410,7 +412,7 @@ private fun SheetAction(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
-            imageVector = icon,
+            painter = icon,
             contentDescription = null,
             modifier = Modifier.size(20.dp),
             tint = colors.primary,

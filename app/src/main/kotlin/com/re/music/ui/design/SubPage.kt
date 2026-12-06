@@ -24,11 +24,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
+import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -63,7 +64,7 @@ fun SubPageHeader(
     ) {
         IconButton(onClick = onBack) {
             Icon(
-                imageVector = MiuixIcons.Back,
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
                 contentDescription = "返回",
                 modifier = Modifier.size(24.dp),
                 tint = colors.onBackground,

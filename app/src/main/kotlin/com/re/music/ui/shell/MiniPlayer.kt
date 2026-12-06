@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import com.re.music.ui.ThemePrefs
 import com.re.music.ui.design.Accent
@@ -79,11 +80,11 @@ import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
-import top.yukonga.miuix.kmp.icon.extended.Pause
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Playlist
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.Pause
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.sign
@@ -388,7 +389,7 @@ fun MiniPlayer(
 
             RoundChip(onClick = onToggleFavorite) {
                 Icon(
-                    imageVector = if (favorite) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
+                    painter = rememberSymbolPainter(if (favorite) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites),
                     contentDescription = if (favorite) "取消收藏" else "收藏",
                     modifier = Modifier.size(16.dp),
                     tint = if (favorite) colors.primary else colors.onBackgroundVariant,
@@ -435,7 +436,7 @@ fun MiniPlayer(
             // 胶囊右侧不再放上一首/下一首按钮（切歌交给左右滑手势），最后一颗改成播放入口
             RoundChip(onClick = onOpenQueue) {
                 Icon(
-                    imageVector = MiuixIcons.Playlist,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                     contentDescription = "播放队列",
                     modifier = Modifier.size(20.dp),
                     tint = colors.onBackgroundVariant,

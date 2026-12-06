@@ -137,18 +137,20 @@ import com.re.music.ui.shell.rememberGlassBackdrop
 import com.re.music.ui.shell.rememberHomeWallpaperPicker
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.basic.NavigationRail
 import top.yukonga.miuix.kmp.basic.NavigationRailItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Folder
-import top.yukonga.miuix.kmp.icon.extended.Info
-import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.Search
-import top.yukonga.miuix.kmp.icon.extended.Settings
+import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.Search
+import top.yukonga.miuix.kmp.icon.symbol.Settings
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
@@ -323,13 +325,12 @@ private fun AppShell() {
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
-    val items = remember {
-        listOf(
-            NavItem("曲库", MiuixIcons.Music),
-            NavItem("文件夹", MiuixIcons.Folder),
-            NavItem("设置", MiuixIcons.Settings),
-        )
-    }
+    // NavItem 存 symbol（非 composable），Painter / ImageVector 在渲染处按需转换。
+    val items = listOf(
+        NavItem("曲库", MiuixIcons.Symbol.Music1),
+        NavItem("文件夹", MiuixIcons.Symbol.Folder),
+        NavItem("设置", MiuixIcons.Symbol.Settings),
+    )
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
     var selected by remember { mutableIntStateOf(0) }
@@ -1049,7 +1050,7 @@ private fun AppShell() {
                                         }
                                     }
                                 },
-                                icon = item.icon,
+                                icon = item.icon.toImageVector(),
                                 label = item.label,
                             )
                         }
@@ -1256,7 +1257,7 @@ private fun AppShell() {
                                     },
                                 ) {
                                     Icon(
-                                        imageVector = MiuixIcons.Search,
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Search),
                                         contentDescription = "搜索",
                                         modifier = Modifier.size(24.dp),
                                         tint = MiuixTheme.colorScheme.onBackground,
@@ -1264,7 +1265,7 @@ private fun AppShell() {
                                 }
                                 2 -> IconButton(onClick = { openPush(PushRoute.About) }) {
                                     Icon(
-                                        imageVector = MiuixIcons.Info,
+                                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Info),
                                         contentDescription = "关于",
                                         modifier = Modifier.size(22.dp),
                                         tint = MiuixTheme.colorScheme.onBackground,

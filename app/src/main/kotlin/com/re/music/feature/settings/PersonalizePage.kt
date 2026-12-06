@@ -55,11 +55,12 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import com.re.music.ui.shell.clearHomeWallpaper
 import java.io.File
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -118,7 +119,7 @@ fun PersonalizePage(
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = MiuixIcons.ChevronBackward,
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
                     contentDescription = "返回设置",
                     modifier = Modifier.size(24.dp),
                     tint = colors.onBackground,

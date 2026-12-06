@@ -42,13 +42,14 @@ import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberRemoteArt
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Back
-import top.yukonga.miuix.kmp.icon.extended.Playlist
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -149,7 +150,7 @@ fun MyPlaylistsPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
-                Icon(MiuixIcons.Back, contentDescription = "返回", modifier = Modifier.size(24.dp))
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
             }
             Column(Modifier.weight(1f)) {
                 Text(
@@ -283,8 +284,7 @@ private fun PlaylistRow(
                 )
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(
-                        MiuixIcons.Playlist,
+                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                         tint = colors.onBackgroundVariant.copy(alpha = 0.5f),
@@ -352,8 +352,7 @@ private fun EmptyState(
                     .background(colors.surface),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    MiuixIcons.Playlist,
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                     contentDescription = null,
                     modifier = Modifier.size(28.dp),
                     tint = colors.onBackgroundVariant.copy(alpha = 0.6f),

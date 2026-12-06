@@ -34,7 +34,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
@@ -53,13 +52,15 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.blur.BlendColorEntry
 import top.yukonga.miuix.kmp.blur.BlurColors
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** 底栏一项。 */
-data class NavItem(val label: String, val icon: ImageVector)
+data class NavItem(val label: String, val icon: VariableSymbol)
 
 /**
  * 指示块前缘弹簧：damping 0.7、response 0.4s。
@@ -326,7 +327,7 @@ fun GlassNavBar(
                     verticalArrangement = Arrangement.Center,
                 ) {
                     Icon(
-                        imageVector = item.icon,
+                        painter = rememberSymbolPainter(item.icon),
                         contentDescription = item.label,
                         modifier = Modifier.size(GlassBarMetrics.iconSize),
                         tint = if (selected) colors.primary else colors.onBackground,
