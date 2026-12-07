@@ -28,6 +28,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberAlbumArt
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -52,37 +53,12 @@ fun FavoritesPage(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(colors.background),
+    ImmersiveSubPage(
+        title = "我喜欢的音乐",
+        subtitle = "${tracks.size} 首",
+        onBack = onBack,
+        modifier = modifier,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "我喜欢的音乐",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onBackground,
-                )
-                Text(
-                    text = "${tracks.size} 首",
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
-                )
-            }
-        }
-
         if (tracks.isEmpty()) {
             Box(
                 Modifier
@@ -96,7 +72,7 @@ fun FavoritesPage(
                     color = colors.onBackgroundVariant,
                 )
             }
-            return@Column
+            return@ImmersiveSubPage
         }
 
         LazyColumn(

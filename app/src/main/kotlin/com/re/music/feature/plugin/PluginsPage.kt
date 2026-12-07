@@ -1,6 +1,5 @@
 package com.re.music.feature.plugin
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -28,11 +27,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.plugin.PluginMarket
 import com.re.music.data.plugin.ScriptStore
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.SubPageCard
 import com.re.music.ui.design.SubPageEmpty
-import com.re.music.ui.design.SubPageHeader
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
@@ -45,7 +44,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 市场的每一条都要过「https → sha256 → 静态扫描」三层校验，摘要摆在按钮边上，
  * 用户看完再点确认 —— 脚本是能联网的可执行代码，不能一按就装。
  *
- * v1.0.9 重排：顶栏换成 [SubPageHeader]，三种安装方式从「一排同权重实心按钮」改成
+ * v1.0.9 重排：顶栏换成 [ImmersiveSubPage]，三种安装方式从「一排同权重实心按钮」改成
  * 带选中态的胶囊（当前打开的那个才是实心），面板内容收进 [SubPageCard]，
  * 一屏里的视觉层级从「全是块」变成「卡片 + 一个主操作」。
  */
@@ -71,28 +70,23 @@ fun PluginsPage(
         plugins = store.list()
     }
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(colors.background),
+    ImmersiveSubPage(
+        title = "脚本插件",
+        subtitle = "${plugins.size} 个脚本 · QuickJS 沙箱 · 只有 http 桥能上网",
+        onBack = onBack,
+        modifier = modifier,
+        actions = {
+            SoftButton(
+                text = "恢复内置",
+                onClick = {
+                    store.restoreBuiltins()
+                    message = "已恢复 ${ScriptStore.BUILTINS.size} 个内置源"
+                    refresh()
+                },
+                small = true,
+            )
+        },
     ) {
-        SubPageHeader(
-            title = "脚本插件",
-            subtitle = "${plugins.size} 个脚本 · QuickJS 沙箱 · 只有 http 桥能上网",
-            onBack = onBack,
-            actions = {
-                SoftButton(
-                    text = "恢复内置",
-                    onClick = {
-                        store.restoreBuiltins()
-                        message = "已恢复 ${ScriptStore.BUILTINS.size} 个内置源"
-                        refresh()
-                    },
-                    small = true,
-                )
-            },
-        )
-
         // 三种安装方式：只有当前展开的那个是实心，其余退成淡主色
         LazyRow(
             contentPadding = PaddingValues(horizontal = Insets.page),
@@ -374,7 +368,7 @@ fun PluginsPage(
 
         if (plugins.isEmpty()) {
             SubPageEmpty(text = "还没有脚本。\n内置源会在首次启动时自动落下，也可以从市场或 URL 装。")
-            return@Column
+            return@ImmersiveSubPage
         }
 
         LazyColumn(

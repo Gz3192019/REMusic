@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,15 +39,14 @@ import com.re.music.data.online.MyPlaylistStore
 import com.re.music.data.online.NeteaseApi
 import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberRemoteArt
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -136,52 +134,25 @@ fun MyPlaylistsPage(
     val accountLists = entries.filter { it.origin == MyPlaylistStore.Origin.ACCOUNT }
     val importedLists = entries.filter { it.origin == MyPlaylistStore.Origin.IMPORTED }
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(colors.background),
+    ImmersiveSubPage(
+        title = "我的歌单",
+        subtitle = when {
+            syncing -> "正在同步账号歌单…"
+            entries.isEmpty() -> "暂无歌单"
+            else -> "${entries.size} 个歌单 · 账号同步与手动导入"
+        },
+        onBack = onBack,
+        modifier = modifier,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "我的歌单",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onBackground,
-                )
-                Text(
-                    text = when {
-                        syncing -> "正在同步账号歌单…"
-                        entries.isEmpty() -> "暂无歌单"
-                        else -> "${entries.size} 个歌单 · 账号同步与手动导入"
-                    },
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
         if (entries.isEmpty()) {
             EmptyState(
                 syncing = syncing,
                 note = note,
                 onOpenAccounts = onOpenAccounts,
                 onOpenDiscover = onOpenDiscover,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxSize(),
             )
-            return@Column
+            return@ImmersiveSubPage
         }
 
         LazyColumn(

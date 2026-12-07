@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,15 +40,11 @@ import com.re.music.data.plugin.LxDiscovery
 import com.re.music.data.plugin.LxGroup
 import com.re.music.data.plugin.LxProbe
 import com.re.music.data.plugin.LxSourceStore
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -116,29 +111,12 @@ fun SourcesPage(
         }
     }
 
-    Column(modifier.fillMaxSize().background(colors.background)) {
-        // ---------- 顶栏 ----------
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(56.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text("源中心", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = colors.onBackground)
-                Text(
-                    text = "洛雪源只解析直链 · 只收近半年活跃的仓库",
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
-                )
-            }
-        }
-
+    ImmersiveSubPage(
+        title = "源中心",
+        subtitle = "洛雪源只解析直链 · 只收近半年活跃的仓库",
+        onBack = onBack,
+        modifier = modifier,
+    ) {
         // ---------- 概览卡 ----------
         Column(
             Modifier

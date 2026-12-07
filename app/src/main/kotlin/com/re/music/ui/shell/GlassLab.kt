@@ -22,7 +22,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -40,12 +42,13 @@ import com.re.music.ui.ThemePrefs
 import com.re.music.ui.design.Insets
 import androidx.compose.runtime.mutableStateOf
 import com.re.music.ui.design.ExpandableSection
+import com.re.music.ui.design.ImmersiveTopBar
 import com.re.music.ui.design.MeloxCard
+import com.re.music.ui.design.TopBarMetrics
 import com.re.music.ui.design.PopupSurface
 import com.re.music.ui.design.SegmentedTabs
 import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.SubPageCard
-import com.re.music.ui.design.SubPageHeader
 import com.re.music.ui.isInDarkTheme
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
@@ -82,6 +85,23 @@ fun GlassLabPage(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    // 折叠进度跟主页同款：滚动 28dp 大标题走完，玻璃带 32dp 到满强度。
+    val listState = rememberLazyListState()
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val travelPx = with(density) { TopBarMetrics.titleTravel.toPx() }
+    val rampPx = with(density) { TopBarMetrics.rampDistance.toPx() }
+    val collapse by remember(listState, travelPx) {
+        derivedStateOf {
+            val off = if (listState.firstVisibleItemIndex > 0) travelPx else listState.firstVisibleItemScrollOffset.toFloat()
+            (off / travelPx).coerceIn(0f, 1f)
+        }
+    }
+    val bandAlpha by remember(listState, rampPx) {
+        derivedStateOf {
+            val off = if (listState.firstVisibleItemIndex > 0) rampPx else listState.firstVisibleItemScrollOffset.toFloat()
+            (off / rampPx).coerceIn(0f, 1f)
+        }
+    }
     // 官方玻璃的着色器已经在 libs 里换成上游修复版（rc02 的数组构造在这台机器上编译不过）。
     val glassOk = isGlassSupported()
 
@@ -140,14 +160,19 @@ fun GlassLabPage(
 
             Column(Modifier.fillMaxSize()) {
 
-                SubPageHeader(
+                ImmersiveTopBar(
                     title = "玻璃实验室",
                     subtitle = "miuix-glass 0.9.5-rc02 · 双层采样",
                     onBack = onBack,
+                    collapse = { collapse },
+                    bandAlpha = { bandAlpha },
+                    // 壁纸模式关掉顶栏模糊，与主页同策略（防澎湃OS 上 RuntimeShader 崩溃）。
+                    backdrop = if (hasWallpaper) null else pageBackdrop,
                 )
 
                 LazyColumn(
                     Modifier.fillMaxSize(),
+                    state = listState,
                     // 底部留白让内容能滚到底栏底下，才看得出「折射跟着内容走」
                     contentPadding = PaddingValues(top = 4.dp, bottom = 132.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),

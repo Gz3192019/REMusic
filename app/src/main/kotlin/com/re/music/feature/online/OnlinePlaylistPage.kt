@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -34,14 +33,10 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberRemoteArt
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 
 /**
  * 网络歌单详情页（v0.15.12 / v0.15.50 重做播放）。
@@ -92,39 +87,12 @@ fun OnlinePlaylistPage(
             .onFailure { message = "拉取失败：${it.message}" }
     }
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(colors.background),
+    ImmersiveSubPage(
+        title = page?.name?.ifBlank { "网络歌单" } ?: "网络歌单",
+        subtitle = page?.let { "${source.label} · ${it.tracks.size} 首" } ?: "加载中",
+        onBack = onBack,
+        modifier = modifier,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = page?.name?.ifBlank { "网络歌单" } ?: "网络歌单",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = page?.let { "${source.label} · ${it.tracks.size} 首" } ?: "加载中",
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
-                )
-            }
-        }
-
         val current = page
         if (current == null) {
             Text(
@@ -133,7 +101,7 @@ fun OnlinePlaylistPage(
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page, vertical = 12.dp),
             )
-            return@Column
+            return@ImmersiveSubPage
         }
 
         LazyColumn(

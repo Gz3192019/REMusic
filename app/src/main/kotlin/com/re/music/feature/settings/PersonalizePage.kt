@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -51,16 +50,13 @@ import androidx.compose.ui.unit.sp
 import com.re.music.ui.ThemePrefs
 import com.re.music.ui.design.Accent
 import com.re.music.ui.design.AccentPresets
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import com.re.music.ui.shell.clearHomeWallpaper
 import java.io.File
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ChevronBackward
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -100,44 +96,15 @@ fun PersonalizePage(
     // 「自定义颜色」默认收起：HSV 面板是最占地方的一块，展开才显示
     var colorOpen by remember { mutableStateOf(false) }
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(colors.background),
+    ImmersiveSubPage(
+        title = "个性化",
+        subtitle = "实时生效",
+        onBack = onBack,
+        modifier = modifier,
     ) {
-        // ---- 顶栏：返回 + 个性化(titleLarge) + 实时生效 ----
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(56.dp)
-                .padding(start = 6.dp, end = Insets.page),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .clickable { onBack() },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronBackward),
-                    contentDescription = "返回设置",
-                    modifier = Modifier.size(24.dp),
-                    tint = colors.onBackground,
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            Text("个性化", fontSize = 22.sp, fontWeight = FontWeight.Bold, color = colors.onBackground)
-            Spacer(Modifier.weight(1f))
-            Text("实时生效", fontSize = 12.sp, color = tertiary)
-        }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(colors.dividerLine))
-
         Column(
             Modifier
-                .weight(1f)
+                .fillMaxSize()
                 .verticalScroll(scroll)
                 .padding(bottom = 32.dp),
         ) {

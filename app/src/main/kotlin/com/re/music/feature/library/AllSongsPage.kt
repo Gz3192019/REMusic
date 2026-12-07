@@ -10,10 +10,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -35,14 +33,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.ui.design.AlphabetSideBar
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -109,39 +103,16 @@ fun AllSongsPage(
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     val allSelected = selectionMode && selectedIds.size == ordered.size && ordered.isNotEmpty()
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(colors.background),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = { if (selectionMode) { selectionMode = false; selectedIds = emptySet() } else onBack() }) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = if (selectionMode) "已选 ${selectedIds.size} 项" else "全部歌曲",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onBackground,
-                )
-                Text(
-                    text = if (selectionMode) {
-                        "点歌名勾选，长按不弹操作表"
-                    } else {
-                        (currentName?.let { "$it · " } ?: "") + "${filtered.size} 首"
-                    },
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
-                )
-            }
+    ImmersiveSubPage(
+        title = if (selectionMode) "已选 ${selectedIds.size} 项" else "全部歌曲",
+        subtitle = if (selectionMode) {
+            "点歌名勾选，长按不弹操作表"
+        } else {
+            (currentName?.let { "$it · " } ?: "") + "${filtered.size} 首"
+        },
+        onBack = { if (selectionMode) { selectionMode = false; selectedIds = emptySet() } else onBack() },
+        modifier = modifier,
+        actions = {
             if (selectionMode) {
                 Text(
                     text = if (allSelected) "取消全选" else "全选",
@@ -177,8 +148,8 @@ fun AllSongsPage(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             }
-        }
-
+        },
+    ) {
         LazyRow(
             contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),

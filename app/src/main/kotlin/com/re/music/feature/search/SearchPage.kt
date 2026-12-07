@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -45,6 +44,7 @@ import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Resolve
 import com.re.music.ui.shell.rememberRemoteArt
 import com.re.music.data.online.Source
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -54,7 +54,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -184,31 +183,11 @@ fun SearchPage(
         }
     }
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(colors.background),
+    ImmersiveSubPage(
+        title = "搜索",
+        onBack = onBack,
+        modifier = modifier,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-            }
-            Text(
-                text = "搜索",
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.onBackground,
-                modifier = Modifier.weight(1f),
-            )
-        }
-
         Row(
             Modifier
                 .fillMaxWidth()

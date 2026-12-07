@@ -11,8 +11,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -36,16 +34,12 @@ import com.re.music.data.report.ReportChannels
 import com.re.music.data.report.Scrobble
 import com.re.music.data.report.ScrobbleReporter
 import com.re.music.feature.eq.MiniSwitch
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -120,33 +114,11 @@ fun ReportPage(
             }
     }
 
-    Column(Modifier.fillMaxSize().background(colors.background)) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "播放记录回传",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onBackground,
-                )
-                Text(
-                    text = "把播放行为同步回各平台账号",
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
-                )
-            }
-        }
-
+    ImmersiveSubPage(
+        title = "播放记录回传",
+        subtitle = "把播放行为同步回各平台账号",
+        onBack = onBack,
+    ) {
         LazyColumn(
             contentPadding = PaddingValues(bottom = 28.dp),
             modifier = Modifier.fillMaxSize(),

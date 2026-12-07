@@ -55,6 +55,7 @@ import com.re.music.play.dsp.SoundProfile
 import com.re.music.play.dsp.SoundStyle
 import com.re.music.play.dsp.SoundStyles
 import com.re.music.play.kEqPresets
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.Dispatchers
@@ -144,42 +145,16 @@ fun SoundEffectsPage(
     val dspOn = currentStyleId != SoundStyles.OFF_ID
     val sysOn = eq.eqActive && eq.available
 
+    ImmersiveSubPage(
+        title = "音效广场",
+        subtitle = "信号链 · 风格 · 精调",
+        onBack = onBack,
+        modifier = modifier,
+    ) {
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.background),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 36.dp),
     ) {
-        item {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(52.dp)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "音效广场",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onBackground,
-                    )
-                    Text(
-                        text = "信号链 · 风格 · 精调",
-                        fontSize = 11.5.sp,
-                        color = colors.onBackgroundVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
         // ---- 信号链：先回答「现在谁在处理声音」 ----
         item {
             SignalChainCard(
@@ -542,6 +517,7 @@ fun SoundEffectsPage(
                 editBand = null
             },
         )
+    }
     }
 }
 

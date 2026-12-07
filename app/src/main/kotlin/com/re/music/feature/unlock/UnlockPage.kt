@@ -53,6 +53,7 @@ import com.re.music.data.unlock.UnlockRecord
 import com.re.music.data.unlock.UnlockRecords
 import com.re.music.data.unlock.LocalSweep
 import com.re.music.data.unlock.UnlockRepository
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.launch
@@ -314,42 +315,16 @@ fun UnlockPage(
         )
     }
 
+    ImmersiveSubPage(
+        title = "解锁加密音乐",
+        subtitle = "扫本机 → 解密 → 原地换成可播放文件",
+        onBack = onBack,
+        modifier = modifier,
+    ) {
     LazyColumn(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.background),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(bottom = 32.dp),
     ) {
-        item {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(52.dp)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "解锁加密音乐",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onBackground,
-                    )
-                    Text(
-                        text = "扫本机 → 解密 → 原地换成可播放文件",
-                        fontSize = 11.5.sp,
-                        color = colors.onBackgroundVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-
         // ---------------------------------------------------------------- 两种加密格式说明
         item {
             Card {
@@ -745,6 +720,7 @@ fun UnlockPage(
 
     if (showTrace) {
         TraceDialog(trace = QqEkey.lastTrace(), onDismiss = { showTrace = false })
+    }
     }
 }
 

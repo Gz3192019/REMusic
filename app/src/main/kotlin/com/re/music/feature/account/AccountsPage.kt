@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -37,7 +36,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -46,19 +44,15 @@ import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.QqAuthState
 import com.re.music.data.online.QrLogin
 import com.re.music.data.online.Source
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -243,51 +237,26 @@ fun AccountsPage(
         }
     }
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(colors.background),
+    ImmersiveSubPage(
+        title = editing?.let { "${it.label} 登录" } ?: "账号登录",
+        subtitle = "Cookie 用本机 Keystore 加密保存，不上传",
+        onBack = {
+            if (editing != null) {
+                editing = null
+                webMode = false
+                benefitMode = false
+                pasteMode = false
+                qrMode = false
+                qrBitmap = null
+                message = ""
+            } else {
+                onBack()
+            }
+        },
+        modifier = modifier,
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .height(52.dp)
-                .padding(horizontal = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = {
-                if (editing != null) {
-                    editing = null
-                    webMode = false
-                    benefitMode = false
-                    pasteMode = false
-                    qrMode = false
-                    qrBitmap = null
-                    message = ""
-                } else {
-                    onBack()
-                }
-            }) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-            }
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = editing?.let { "${it.label} 登录" } ?: "账号登录",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "Cookie 用本机 Keystore 加密保存，不上传",
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
-                )
-            }
-        }
-
+        // 仅用于给 WebView 的 weight(1f) 保留 ColumnScope，布局行为与原页面一致
+        Column(Modifier.fillMaxSize()) {
         Spacer(Modifier.height(6.dp))
 
         val current = editing
@@ -439,7 +408,7 @@ fun AccountsPage(
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page),
             )
-            return@Column
+            return@ImmersiveSubPage
         }
 
         // ---------- 单平台详情 ----------
@@ -824,6 +793,7 @@ fun AccountsPage(
         // 网页模式下面已经占满，剩下的空间交给它；非网页模式留白即可
         if (!webMode) {
             Spacer(Modifier.height(1.dp))
+        }
         }
     }
 }

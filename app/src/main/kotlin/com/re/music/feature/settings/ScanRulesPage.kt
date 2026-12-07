@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
@@ -35,17 +34,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.MusicFolder
 import com.re.music.data.minDurationLabel
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Folder
@@ -97,35 +95,13 @@ fun ScanRulesPage(
 
     var sheetOpen by remember { mutableStateOf(false) }
 
-    Box(modifier.fillMaxSize().background(colors.background)) {
-        Column(Modifier.fillMaxSize()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(52.dp)
-                    .padding(horizontal = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Back), contentDescription = "返回", modifier = Modifier.size(24.dp))
-                }
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "扫描规则",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.onBackground,
-                    )
-                    Text(
-                        text = "当前曲库 $totalTracks 首 · ${folders.size} 个目录",
-                        fontSize = 11.5.sp,
-                        color = colors.onBackgroundVariant,
-                    )
-                }
-            }
-
-            LazyColumn(
+    ImmersiveSubPage(
+        title = "扫描规则",
+        subtitle = "当前曲库 $totalTracks 首 · ${folders.size} 个目录",
+        onBack = onBack,
+        modifier = modifier,
+    ) {
+        LazyColumn(
                 contentPadding = PaddingValues(bottom = 28.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
@@ -316,7 +292,6 @@ fun ScanRulesPage(
                         }
                     }
                 }
-            }
         }
 
         // 内容常驻、只切 show：收起时组合不被销毁，退场动画才能播完（同曲目操作表）

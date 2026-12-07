@@ -16,10 +16,10 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 163 / v-1.0.13.MIUI：Miuix rc05 依赖升级 + 音效广场 UI 重做 +
-        // 歌词扫光同步 / 本地 lrc 变体匹配 + 代码审查与设置页信息架构优化。
-        versionCode = 163
-        versionName = "v-1.0.13.MIUI"
+        // 164 / v-1.0.14.MIUI：全站二级页顶栏统一为主页同款沉浸式大标题 +
+        // 上滑折叠居中标题 + 渐进模糊玻璃带（ImmersiveSubPage / ImmersiveTopBar）。
+        versionCode = 164
+        versionName = "v-1.0.14.MIUI"
     }
 
     buildFeatures {

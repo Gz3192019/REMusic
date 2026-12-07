@@ -22,10 +22,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.download.DownloadManager
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.SubPageCard
 import com.re.music.ui.design.SubPageEmpty
-import com.re.music.ui.design.SubPageHeader
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -47,33 +47,28 @@ fun DownloadsPage(
     val jobs = DownloadManager.jobs
     val running = jobs.count { it.state == DownloadManager.State.RUNNING }
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(colors.background),
+    ImmersiveSubPage(
+        title = "下载",
+        subtitle = if (jobs.isEmpty()) {
+            "下完存到 Music/Remusic，曲库会自己扫到"
+        } else {
+            "$running 个进行中 · 共 ${jobs.size} 个任务"
+        },
+        onBack = onBack,
+        modifier = modifier,
+        actions = {
+            if (jobs.any { it.state == DownloadManager.State.DONE || it.state == DownloadManager.State.FAILED }) {
+                SoftButton(
+                    text = "清理已完成",
+                    onClick = { DownloadManager.clearFinished() },
+                    small = true,
+                )
+            }
+        },
     ) {
-        SubPageHeader(
-            title = "下载",
-            subtitle = if (jobs.isEmpty()) {
-                "下完存到 Music/Remusic，曲库会自己扫到"
-            } else {
-                "$running 个进行中 · 共 ${jobs.size} 个任务"
-            },
-            onBack = onBack,
-            actions = {
-                if (jobs.any { it.state == DownloadManager.State.DONE || it.state == DownloadManager.State.FAILED }) {
-                    SoftButton(
-                        text = "清理已完成",
-                        onClick = { DownloadManager.clearFinished() },
-                        small = true,
-                    )
-                }
-            },
-        )
-
         if (jobs.isEmpty()) {
             SubPageEmpty(text = "还没有下载任务。\n在搜索页的在线结果右侧点下载图标即可。")
-            return@Column
+            return@ImmersiveSubPage
         }
 
         LazyColumn(
