@@ -788,6 +788,9 @@ private fun StyleCard(
             .clip(RoundedCornerShape(Radii.md))
             .background(if (selected) colors.primary.copy(alpha = 0.12f) else colors.surface)
             .clickable { onClick() }
+            // 固定高度：subtitle 长度不一会让卡片高矮不齐，横向列表里滑动时
+            // 其它卡要补高度 → 重排 → 顿挫。这里统一卡高，subtitle 最多两行。
+            .height(134.dp)
             .padding(horizontal = 12.dp, vertical = 12.dp),
     ) {
         Column {
@@ -827,7 +830,7 @@ private fun StyleCard(
                 text = style.subtitle,
                 fontSize = 11.sp,
                 color = colors.onBackgroundVariant,
-                maxLines = 3,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
@@ -850,8 +853,20 @@ private fun StyleCurve(
     val lineColor = if (selected) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.45f)
     val baseColor = colors.onBackgroundVariant.copy(alpha = 0.22f)
 
+    // 频率轴的 log10 归一化值与 gains 都是静态数据，跟画布尺寸无关，
+    // 用 remember 缓存，滑动时每帧重绘不再重复算 log10 与 map。
+    val normX = remember(gains) {
+        if (gains.size < 2) return@remember emptyList<Float>()
+        val fMin = log10(DSP_BANDS.first().toDouble())
+        val fMax = log10(DSP_BANDS.last().toDouble())
+        gains.indices.map { i ->
+            val t = (log10(DSP_BANDS[i].toDouble()) - fMin) / (fMax - fMin)
+            0.04f + t.toFloat() * 0.92f
+        }
+    }
+
     Canvas(modifier) {
-        if (gains.size < 2) return@Canvas
+        if (normX.size < 2) return@Canvas
 
         // dB 显示范围：收敛后的增益最大约 +6dB，留一点余量到 ±7dB。
         val maxDb = 7f
@@ -859,13 +874,6 @@ private fun StyleCurve(
         val h = size.height
         val midY = h / 2f
 
-        // 频率轴按 log10 归一化到 0..1；31Hz 与 16kHz 之外各留 4% 边距。
-        val fMin = log10(DSP_BANDS.first().toDouble())
-        val fMax = log10(DSP_BANDS.last().toDouble())
-        fun xAt(i: Int): Float {
-            val t = (log10(DSP_BANDS[i].toDouble()) - fMin) / (fMax - fMin)
-            return (w * (0.04f + t * 0.92f)).toFloat()
-        }
         fun yAt(db: Float): Float = midY - (db.coerceIn(-maxDb, maxDb) / maxDb) * (midY - 3.dp.toPx())
 
         // 0dB 基线
@@ -877,7 +885,7 @@ private fun StyleCurve(
         )
 
         // Catmull-Rom → 贝塞尔 平滑曲线
-        val pts = gains.indices.map { Offset(xAt(it), yAt(gains[it])) }
+        val pts = gains.indices.map { Offset(w * normX[it], yAt(gains[it])) }
         val path = Path()
         path.moveTo(pts[0].x, pts[0].y)
         for (i in 0 until pts.size - 1) {
