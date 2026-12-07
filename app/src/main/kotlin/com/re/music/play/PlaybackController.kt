@@ -376,21 +376,6 @@ class PlaybackController(private val context: Context) {
         }
     }
 
-    /** 关 → 列表循环 → 单曲循环 → 关。 */
-    fun cycleRepeat() {
-        val next = when (repeatMode) {
-            Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
-            Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
-            else -> Player.REPEAT_MODE_OFF
-        }
-        repeatMode = next
-        if (next != Player.REPEAT_MODE_OFF) {
-            shuffle = false
-            controller?.shuffleModeEnabled = false
-        }
-        controller?.repeatMode = next
-    }
-
     /** 单键三态：顺序(关) → 单曲循环 → 随机 → 顺序。播放页只留这一颗，随机/循环不再分开放。 */
     fun cyclePlayMode() {
         when {

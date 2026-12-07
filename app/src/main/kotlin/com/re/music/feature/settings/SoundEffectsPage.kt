@@ -594,7 +594,11 @@ private fun SignalChainCard(
             Text("›", fontSize = 18.sp, color = tertiary, modifier = Modifier.padding(horizontal = 4.dp))
             ChainNode(
                 title = "输出",
-                value = if (sysOn) "系统 EQ" else if (sysAvailable) "干净" else "干净",
+                value = when {
+                    sysOn -> "系统 EQ"
+                    sysAvailable -> "干净"
+                    else -> "不可用"
+                },
                 active = sysOn,
                 modifier = Modifier.weight(1f),
             )

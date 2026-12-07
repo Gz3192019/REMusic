@@ -177,8 +177,8 @@ class SettingsStore(context: Context) {
     // ---------- 加密音乐原地替换 ----------
 
     /**
-     * 替换成功后是否保留原加密文件。
-     * 默认 false = 用户要的「覆盖修改」；关掉后就是只解密不删源。
+     * 替换成功后是否保留原加密文件（.mflac/.ncm 等）。
+     * true  = 保留原件，只额外多出一个明文；false（默认）= 解密后删掉原加密文件。
      */
     var unlockKeepOriginal: Boolean
         get() = prefs.getBoolean(KEY_UNLOCK_KEEP_ORIGINAL, false)

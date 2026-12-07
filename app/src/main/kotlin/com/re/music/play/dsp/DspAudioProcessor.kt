@@ -67,6 +67,9 @@ class DspAudioProcessor : AudioProcessor {
     private var lastRevision = -1
     private val frame = DoubleArray(2)
 
+    /** 批量读写的短整型中转缓冲，避免逐样本跨 JNI 读 [ShortBuffer]。块大小播放中恒定，扩容只发生一两次。 */
+    private var ioBuf = ShortArray(0)
+
     // ---------- 增益与保护状态 ----------
 
     /** 按最大提升量的一半做衰减，给限制器留余量（half-gain compensation）。 */
@@ -181,10 +184,15 @@ class DspAudioProcessor : AudioProcessor {
         val wc = widthComp
         val w = width
 
+        // 一次性批量读进本地数组，循环内不再跨 JNI 取数；结束时一次性写回。
+        if (ioBuf.size < total) ioBuf = ShortArray(total)
+        val samples = ioBuf
+        shorts.get(samples, 0, total)
+
         for (f in 0 until frames) {
             val base = f * ch
             for (c in 0 until ch) {
-                frame[c] = shorts.get(base + c) / 32768.0
+                frame[c] = samples[base + c] / 32768.0
             }
 
             // 1) 立体声宽度：mid/side 缩放后按 1/sqrt(width) 补偿能量
@@ -239,9 +247,10 @@ class DspAudioProcessor : AudioProcessor {
             for (c in 0 until ch) {
                 val v = softKnee(frame[c] * limGain) * ramp
                 val s = (v * 32767.0).toInt().coerceIn(-32768, 32767)
-                shorts.put(base + c, s.toShort())
+                samples[base + c] = s.toShort()
             }
         }
+        shorts.put(samples, 0, total)
     }
 
     /**
