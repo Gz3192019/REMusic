@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.lerp
 import kotlin.math.PI
 import kotlin.math.sin
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -1312,6 +1313,8 @@ private fun LyricsPanel(
                                 fillColor = colors.primary,
                                 // 正在唱的那句：按行内时间（有逐字标签就按词）从左往右点亮
                                 fill = if (isPlayingLine) lyricFill(line, smoothPosition) else 0f,
+                                // 当前句开启扫光：一束高光追着唱到的字走，其余句保持静态纯色
+                                sweep = isPlayingLine,
                             )
                             // 双语：同时间戳的第二条文本挂在下面一行。
                             // 字号固定 16sp / 行高 22sp（照 Melox LYRIC_TRANSLATION_*），不随当前行缩放。
@@ -1498,13 +1501,43 @@ private fun LyricTextWipe(
     baseColor: Color,
     fillColor: Color,
     fill: Float,
+    /** 当前句开启扫光：已点亮部分用渐变（主色 → 高光尖端），而不是纯色。 */
+    sweep: Boolean = false,
 ) {
     val progress = fill.coerceIn(0f, 1f)
     val litCount = (text.length * progress).roundToInt().coerceIn(0, text.length)
-    val styled = remember(text, litCount, baseColor, fillColor) {
+    val styled = remember(text, litCount, baseColor, fillColor, sweep) {
         buildAnnotatedString {
             if (litCount > 0) {
-                withStyle(SpanStyle(color = fillColor)) {
+                val brush = if (sweep && litCount > 1) {
+                    // 扫光：已唱字整体是主色，但「当前字」那一段叠一层提亮高光，
+                    // 像一束光追着唱到的字走。高光带宽度约整句的 20%，位置随 fill 精确移动。
+                    val head = progress.coerceIn(0f, 1f)
+                    val bandHalf = 0.10f
+                    val hiStart = (head - bandHalf).coerceIn(0f, 0.9f)
+                    val hiPeak = head.coerceIn(hiStart + 0.001f, 1f)
+                    val hiEnd = (head + bandHalf).coerceIn(hiStart + 0.002f, 1f)
+                    val glow = fillColor.copy(alpha = 0.95f)
+                    val highlight = lerp(fillColor, Color.White, 0.45f)
+                    Brush.horizontalGradient(
+                        colorStops = arrayOf(
+                            0f to fillColor,
+                            hiStart to fillColor,
+                            hiPeak to highlight,
+                            hiEnd to fillColor,
+                            1f to fillColor,
+                        ),
+                    )
+                } else {
+                    null
+                }
+                withStyle(
+                    if (brush != null) {
+                        SpanStyle(brush = brush)
+                    } else {
+                        SpanStyle(color = fillColor)
+                    },
+                ) {
                     append(text.substring(0, litCount))
                 }
             }
