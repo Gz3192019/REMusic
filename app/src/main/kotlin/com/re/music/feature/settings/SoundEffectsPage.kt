@@ -1,5 +1,6 @@
 package com.re.music.feature.settings
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +28,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -43,6 +48,7 @@ import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
 import com.re.music.play.SpatialPresets
 import com.re.music.play.VendorSound
+import com.re.music.play.dsp.DSP_BANDS
 import com.re.music.play.dsp.DspAudioProcessor
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.play.dsp.SoundStyle
@@ -52,6 +58,7 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.log10
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -773,7 +780,18 @@ private fun StyleCard(
                     )
                 }
             }
-            Spacer(Modifier.height(4.dp))
+            Spacer(Modifier.height(6.dp))
+            // 迷你 EQ 曲线：把 10 段增益画成一条对数频率轴上的平滑曲线，
+            // 选中时主色、未选中时灰——用户一眼看出「超重低音」是左边翘、
+            // 「清澈人声」是中频凸，不用只靠文字想象。
+            StyleCurve(
+                gains = style.gains,
+                selected = selected,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(34.dp),
+            )
+            Spacer(Modifier.height(6.dp))
             Text(
                 text = style.subtitle,
                 fontSize = 11.sp,
@@ -782,6 +800,69 @@ private fun StyleCard(
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+/**
+ * 风格卡的迷你增益曲线。
+ *
+ * x 轴按中心频率取 log10（31Hz…16kHz 在听感上等距），y 轴把 dB 映射到卡内高度，
+ * 0dB 画一条淡基线。曲线用 Catmull-Rom 平滑成三阶贝塞尔，避免 10 个点连成锯齿。
+ */
+@Composable
+private fun StyleCurve(
+    gains: List<Float>,
+    selected: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val lineColor = if (selected) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.45f)
+    val baseColor = colors.onBackgroundVariant.copy(alpha = 0.22f)
+
+    Canvas(modifier) {
+        if (gains.size < 2) return@Canvas
+
+        // dB 显示范围：收敛后的增益最大约 +6dB，留一点余量到 ±7dB。
+        val maxDb = 7f
+        val w = size.width
+        val h = size.height
+        val midY = h / 2f
+
+        // 频率轴按 log10 归一化到 0..1；31Hz 与 16kHz 之外各留 4% 边距。
+        val fMin = log10(DSP_BANDS.first().toDouble())
+        val fMax = log10(DSP_BANDS.last().toDouble())
+        fun xAt(i: Int): Float {
+            val t = (log10(DSP_BANDS[i].toDouble()) - fMin) / (fMax - fMin)
+            return (w * (0.04f + t * 0.92f)).toFloat()
+        }
+        fun yAt(db: Float): Float = midY - (db.coerceIn(-maxDb, maxDb) / maxDb) * (midY - 3.dp.toPx())
+
+        // 0dB 基线
+        drawLine(
+            color = baseColor,
+            start = Offset(0f, midY),
+            end = Offset(w, midY),
+            strokeWidth = 1.dp.toPx(),
+        )
+
+        // Catmull-Rom → 贝塞尔 平滑曲线
+        val pts = gains.indices.map { Offset(xAt(it), yAt(gains[it])) }
+        val path = Path()
+        path.moveTo(pts[0].x, pts[0].y)
+        for (i in 0 until pts.size - 1) {
+            val p0 = pts[(i - 1).coerceAtLeast(0)]
+            val p1 = pts[i]
+            val p2 = pts[i + 1]
+            val p3 = pts[(i + 2).coerceAtMost(pts.size - 1)]
+            val c1 = Offset(p1.x + (p2.x - p0.x) / 6f, p1.y + (p2.y - p0.y) / 6f)
+            val c2 = Offset(p2.x - (p3.x - p1.x) / 6f, p2.y - (p3.y - p1.y) / 6f)
+            path.cubicTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y)
+        }
+        drawPath(
+            path = path,
+            color = lineColor,
+            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
+        )
     }
 }
 
