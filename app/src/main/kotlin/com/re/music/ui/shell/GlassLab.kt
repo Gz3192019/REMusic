@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -160,14 +161,14 @@ fun GlassLabPage(
 
             Column(Modifier.fillMaxSize()) {
 
-                ImmersiveTopBar(
-                    title = "玻璃实验室",
-                    subtitle = "miuix-glass 0.9.5-rc02 · 双层采样",
-                    onBack = onBack,
-                    collapse = { collapse },
-                    bandAlpha = { bandAlpha },
-                    // 壁纸模式关掉顶栏模糊，与主页同策略（防澎湃OS 上 RuntimeShader 崩溃）。
-                    backdrop = if (hasWallpaper) null else pageBackdrop,
+                // 顶栏挪到 A 层采样层外面（见下），这里只留等高的占位，
+                // 保证列表起始位置和别处二级页一致。占位放在采样层内，
+                // 顶栏玻璃带在顶部采到的就是这层底色 —— 与主页 pager 顶部留白同理。
+                Spacer(
+                    Modifier
+                        .fillMaxWidth()
+                        .statusBarsPadding()
+                        .height(TopBarMetrics.collapsedHeight + TopBarMetrics.largeTitleArea + 8.dp),
                 )
 
                 LazyColumn(
@@ -391,6 +392,21 @@ fun GlassLabPage(
                 }
             }
         }
+
+        // ---- 顶栏：画在 A 层**之外**，采样整页层 ----
+        // 之前放在 A 层里（Column 顶部），顶栏自己被录进 pageBackdrop，
+        // 玻璃带采到的是「正在画自己的这一帧」——自采样循环，表现为花屏/黑带。
+        // 官方示例和本页注释第 3 条都要求「所有玻璃表面画在两层之外」。
+        // 壁纸模式关掉顶栏模糊，与主页同策略（防澎湃OS 上 RuntimeShader 崩溃）。
+        ImmersiveTopBar(
+            title = "玻璃实验室",
+            subtitle = "miuix-glass 0.9.5-rc02 · 双层采样",
+            onBack = onBack,
+            collapse = { collapse },
+            bandAlpha = { bandAlpha },
+            modifier = Modifier.align(Alignment.TopCenter),
+            backdrop = if (hasWallpaper) null else pageBackdrop,
+        )
 
         // ---- 覆盖层：底部玻璃条，采「整页」层（A 之外，不会自采样） ----
         LabGlass(

@@ -16,10 +16,11 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 164 / v-1.0.14.MIUI：全站二级页顶栏统一为主页同款沉浸式大标题 +
-        // 上滑折叠居中标题 + 渐进模糊玻璃带（ImmersiveSubPage / ImmersiveTopBar）。
-        versionCode = 164
-        versionName = "v-1.0.14.MIUI"
+        // 165 / v-1.0.15.MIUI：修二级页顶栏玻璃带的采样层——不再借主页 pager 那一层
+        // （会采到主页列表，错位鬼影/花屏），改成本页自建采样层、顶栏画在层外；
+        // 玻璃实验室顶栏移出整页采样层，消除自采样循环。
+        versionCode = 165
+        versionName = "v-1.0.15.MIUI"
     }
 
     buildFeatures {

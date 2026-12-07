@@ -26,7 +26,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.re.music.ui.shell.GlassTopBar
+import com.re.music.ui.shell.rememberGlassBackdrop
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -43,7 +45,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *
  * @param collapse 0=展开（大标题），1=折叠（居中标题）
  * @param bandAlpha 玻璃带强度，0=全透明，1=满强度
- * @param backdrop 采样层；传 null 退回实色羽化带（壁纸模式 / 老设备）
+ * @param backdrop 采样层；传 null 退回实色羽化带（壁纸模式 / 老设备）。
+ *   必须传「本页自己的」采样层：借主页那一层会把主页列表糊到本页顶上，
+ *   传一个包含顶栏自身的层则会自采样。所以这里不再默认兜底取全局 holder。
  */
 @Composable
 fun ImmersiveTopBar(
@@ -53,7 +57,7 @@ fun ImmersiveTopBar(
     collapse: () -> Float,
     bandAlpha: () -> Float,
     modifier: Modifier = Modifier,
-    backdrop: LayerBackdrop? = GlassBackdropHolder.current as? LayerBackdrop,
+    backdrop: LayerBackdrop? = null,
     onBackLabel: String = "返回",
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -96,8 +100,11 @@ fun ImmersiveTopBar(
  *  2. 顶栏折叠只需要「内容向上滚了多少」这一个标量，nestedScroll 在内容外层就能拿到，
  *     对页面内部零侵入。上滑 dy>0 累加、下拉 dy<0 递减，回到顶部自然归 0。
  *
- * 玻璃带 backdrop 取全局 [GlassBackdropHolder]（主页已在 AppShell 算好并写入）：
- * 壁纸模式下那里是 null，顶栏自动退回实色羽化带，和主页行为一致。
+ * 玻璃带 backdrop 用**本页自己的**采样层，不再借主页 pager 的那一层：
+ * pager 的层里录的是主页列表，二级页盖上去以后顶栏采样到的仍是主页内容——
+ * 玻璃带里会透出不属于本页的卡片和文字（错位鬼影），严重时整条带子花屏。
+ * 采样层挂在内容 Column 上、顶栏画在它外面，避免顶栏把自己录进去（自采样循环）。
+ * 壁纸模式 / 低版本下全局 holder 为 null，这里同样不建层，顶栏退实色羽化带。
  */
 @Composable
 fun ImmersiveSubPage(
@@ -112,6 +119,13 @@ fun ImmersiveSubPage(
     val density = LocalDensity.current
     val travelPx = with(density) { TopBarMetrics.titleTravel.toPx() }
     val rampPx = with(density) { TopBarMetrics.rampDistance.toPx() }
+
+    // 玻璃链路是否可用：主页在壁纸模式（以及 API < 33）会把 holder 置 null，
+    // 二级页跟着走同一策略，避免澎湃OS 上 RuntimeShader 把进程带走。
+    val glassOn = GlassBackdropHolder.current != null
+    // 本页采样层：record 里先铺底色再录内容，所以层里自带背景，顶栏采样不会采到透明黑。
+    val rawBackdrop = rememberGlassBackdrop(colors.background)
+    val backdrop: LayerBackdrop? = if (glassOn) rawBackdrop else null
 
     // 折叠进度用累加的滚动位移派生，跟主页「firstVisibleItemScrollOffset / travel」等价；
     // 都 clamp 到 rampPx，保证 bandAlpha 能走到满强度。
@@ -135,7 +149,12 @@ fun ImmersiveSubPage(
 
     // 二级页 push 时整屏不透明，盖住下层；大标题区也用这层底色，和主页一致。
     Box(modifier.fillMaxSize().background(colors.background)) {
-        Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                // 采样层只圈内容；顶栏在它外面画，才不会把自己录进去。
+                .then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier),
+        ) {
             Spacer(
                 Modifier
                     .fillMaxWidth()
@@ -159,6 +178,7 @@ fun ImmersiveSubPage(
             collapse = { collapseValue.value },
             bandAlpha = { bandValue.value },
             modifier = Modifier.align(Alignment.TopCenter),
+            backdrop = backdrop,
             actions = actions,
         )
     }
