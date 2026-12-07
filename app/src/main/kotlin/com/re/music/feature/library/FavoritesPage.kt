@@ -29,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberAlbumArt
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -76,7 +77,7 @@ fun FavoritesPage(
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current + 4.dp, bottom = 28.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             items(tracks, key = { "fav-${it.id}" }) { track ->

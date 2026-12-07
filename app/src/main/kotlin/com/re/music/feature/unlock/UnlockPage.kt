@@ -54,6 +54,7 @@ import com.re.music.data.unlock.UnlockRecords
 import com.re.music.data.unlock.LocalSweep
 import com.re.music.data.unlock.UnlockRepository
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.launch
@@ -323,7 +324,7 @@ fun UnlockPage(
     ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 32.dp),
+        contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 32.dp),
     ) {
         // ---------------------------------------------------------------- 两种加密格式说明
         item {

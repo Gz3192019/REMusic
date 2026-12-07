@@ -15,11 +15,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -105,6 +107,9 @@ fun GlassLabPage(
     }
     // 官方玻璃的着色器已经在 libs 里换成上游修复版（rc02 的数组构造在这台机器上编译不过）。
     val glassOk = isGlassSupported()
+    // 列表顶部留白 = 状态栏 + 折叠顶栏 + 大标题区 + 呼吸，和 ImmersiveSubPage 的壳同一套数值
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val listTopInset = statusTop + TopBarMetrics.collapsedHeight + TopBarMetrics.largeTitleArea + 8.dp
 
     // 两层采样。低于 Android 13 直接不建，所有玻璃表面走实色 fallback。
     val pageBackdrop: LayerBackdrop? =
@@ -161,21 +166,13 @@ fun GlassLabPage(
 
             Column(Modifier.fillMaxSize()) {
 
-                // 顶栏挪到 A 层采样层外面（见下），这里只留等高的占位，
-                // 保证列表起始位置和别处二级页一致。占位放在采样层内，
-                // 顶栏玻璃带在顶部采到的就是这层底色 —— 与主页 pager 顶部留白同理。
-                Spacer(
-                    Modifier
-                        .fillMaxWidth()
-                        .statusBarsPadding()
-                        .height(TopBarMetrics.collapsedHeight + TopBarMetrics.largeTitleArea + 8.dp),
-                )
-
                 LazyColumn(
                     Modifier.fillMaxSize(),
                     state = listState,
+                    // 顶部留白走 contentPadding（不用占位 Spacer）：列表才是全屏的，
+                    // 内容往上滚才能进到顶栏玻璃带后面，模糊里才看得到东西。
                     // 底部留白让内容能滚到底栏底下，才看得出「折射跟着内容走」
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 132.dp),
+                    contentPadding = PaddingValues(top = listTopInset + 4.dp, bottom = 132.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
 

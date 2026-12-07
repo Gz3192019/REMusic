@@ -7,9 +7,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -34,6 +36,7 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.ui.design.AlphabetSideBar
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
@@ -150,32 +153,38 @@ fun AllSongsPage(
             }
         },
     ) {
-        LazyRow(
-            contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            item(key = "filter-all") {
-                FilterChip(
-                    label = "全部 · ${tracks.size}",
-                    selected = albumId == null,
-                    onClick = { albumId = null },
-                )
-            }
-            items(albums, key = { "filter-${it.id}" }) { album ->
-                FilterChip(
-                    label = "${album.name} · ${album.tracks.size}",
-                    selected = albumId == album.id,
-                    onClick = { albumId = album.id },
-                )
-            }
-        }
-
         Box(Modifier.fillMaxSize()) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = if (selectionMode) 92.dp else 28.dp),
+            // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
+            contentPadding = PaddingValues(
+                top = LocalSubPageTopInset.current,
+                bottom = if (selectionMode) 92.dp else 28.dp,
+            ),
             modifier = Modifier.fillMaxSize(),
         ) {
+            // 筛选条也放进列表：跟着一起滚走，顶栏后面才有内容可模糊
+            item(key = "filter-chips") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "filter-all") {
+                        FilterChip(
+                            label = "全部 · ${tracks.size}",
+                            selected = albumId == null,
+                            onClick = { albumId = null },
+                        )
+                    }
+                    items(albums, key = { "filter-${it.id}" }) { album ->
+                        FilterChip(
+                            label = "${album.name} · ${album.tracks.size}",
+                            selected = albumId == album.id,
+                            onClick = { albumId = album.id },
+                        )
+                    }
+                }
+            }
             if (albumId != null) {
                 item(key = "album-hint") {
                     Text(

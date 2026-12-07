@@ -40,6 +40,7 @@ import com.re.music.data.online.NeteaseApi
 import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberRemoteArt
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -150,13 +151,14 @@ fun MyPlaylistsPage(
                 note = note,
                 onOpenAccounts = onOpenAccounts,
                 onOpenDiscover = onOpenDiscover,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().padding(top = LocalSubPageTopInset.current),
             )
             return@ImmersiveSubPage
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(bottom = 28.dp),
+            // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 28.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             if (note.isNotBlank()) {

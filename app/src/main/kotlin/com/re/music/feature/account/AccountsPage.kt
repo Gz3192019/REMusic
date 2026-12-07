@@ -45,6 +45,7 @@ import com.re.music.data.online.QqAuthState
 import com.re.music.data.online.QrLogin
 import com.re.music.data.online.Source
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.delay
@@ -257,7 +258,7 @@ fun AccountsPage(
     ) {
         // 仅用于给 WebView 的 weight(1f) 保留 ColumnScope，布局行为与原页面一致
         Column(Modifier.fillMaxSize()) {
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(LocalSubPageTopInset.current + 6.dp))
 
         val current = editing
 

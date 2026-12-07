@@ -38,6 +38,7 @@ import com.re.music.data.Track
 import com.re.music.data.online.NeteaseApi
 import com.re.music.data.online.OnlineSong
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
@@ -99,17 +100,22 @@ fun ChartsPage(
         onBack = onBack,
         modifier = modifier,
     ) {
+        LazyColumn(
+            // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 104.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
         if (message.isNotBlank()) {
-            Text(
+            item(key = "message") { Text(
                 text = message,
                 fontSize = 12.5.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page, vertical = 4.dp),
-            )
+            ) }
         }
 
         if (charts.isNotEmpty()) {
-            LazyRow(
+            item(key = "chart-row") { LazyRow(
                 contentPadding = PaddingValues(horizontal = Insets.page, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
@@ -153,34 +159,29 @@ fun ChartsPage(
                         )
                     }
                 }
-            }
+            } }
         }
 
         opened?.let { chart ->
-            Text(
+            item(key = "opened") { Text(
                 text = "「${chart.name}」· ${tracks.size} 首",
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),
-            )
+            ) }
         }
 
         if (loading) {
-            Text(
+            item(key = "loading") { Text(
                 text = "加载中…",
                 fontSize = 12.5.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page, vertical = 8.dp),
-            )
+            ) }
         }
 
         if (tracks.isNotEmpty()) {
-            LazyColumn(
-                // 底部留出胶囊高度（push 页底部叠了播放胶囊）
-                contentPadding = PaddingValues(bottom = 104.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
                 items(tracks, key = { "ch-${it.id}" }) { song ->
                     val art = rememberRemoteArt(song.coverUrl)
                     val busy = busyId == song.id
@@ -228,7 +229,7 @@ fun ChartsPage(
                         }
                     }
                 }
-            }
+        }
         }
     }
 }

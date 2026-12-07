@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.plugin.PluginMarket
 import com.re.music.data.plugin.ScriptStore
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.SubPageCard
@@ -87,6 +88,8 @@ fun PluginsPage(
             )
         },
     ) {
+        Spacer(Modifier.fillMaxWidth().height(LocalSubPageTopInset.current))
+
         // 三种安装方式：只有当前展开的那个是实心，其余退成淡主色
         LazyRow(
             contentPadding = PaddingValues(horizontal = Insets.page),

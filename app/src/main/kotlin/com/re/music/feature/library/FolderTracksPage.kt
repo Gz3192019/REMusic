@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.re.music.data.Track
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 
 /**
  * 文件夹内容页（push 页）：只列这个目录下的曲目。
@@ -36,11 +37,9 @@ fun FolderTracksPage(
         onBack = onBack,
         modifier = modifier,
     ) {
-        Spacer(Modifier.height(4.dp))
-
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(bottom = 24.dp),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current + 4.dp, bottom = 24.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             items(tracks, key = { it.id }) { track ->

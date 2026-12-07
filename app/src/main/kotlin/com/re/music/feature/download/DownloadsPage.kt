@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.download.DownloadManager
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.SubPageCard
 import com.re.music.ui.design.SubPageEmpty
@@ -72,7 +73,7 @@ fun DownloadsPage(
         }
 
         LazyColumn(
-            contentPadding = PaddingValues(top = 6.dp, bottom = 108.dp),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current + 6.dp, bottom = 108.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             items(jobs, key = { it.id }) { job ->

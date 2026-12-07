@@ -16,11 +16,11 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 165 / v-1.0.15.MIUI：修二级页顶栏玻璃带的采样层——不再借主页 pager 那一层
-        // （会采到主页列表，错位鬼影/花屏），改成本页自建采样层、顶栏画在层外；
-        // 玻璃实验室顶栏移出整页采样层，消除自采样循环。
-        versionCode = 165
-        versionName = "v-1.0.15.MIUI"
+        // 166 / v-1.0.16.MIUI：顶栏玻璃带真正对齐主页——二级页内容改成全屏，
+        // 顶部留白走 LazyColumn 的 contentPadding（不再用占位把内容挤到顶栏下方），
+        // 列表才滚得进顶栏后面，模糊里才有内容；列表流页面的 header 也并进列表跟着滚走。
+        versionCode = 166
+        versionName = "v-1.0.16.MIUI"
     }
 
     buildFeatures {

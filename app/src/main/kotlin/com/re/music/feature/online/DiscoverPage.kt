@@ -40,6 +40,7 @@ import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import com.re.music.ui.design.SoftButton
@@ -154,18 +155,22 @@ fun DiscoverPage(
     ) {
         val page = opened
         if (page != null) {
-            if (page.note.isNotBlank()) {
-                Text(
-                    text = page.note,
-                    fontSize = 12.sp,
-                    color = colors.onBackgroundVariant,
-                    modifier = Modifier.padding(horizontal = Insets.page, vertical = 4.dp),
-                )
-            }
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 28.dp),
+                // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
+                contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 28.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                // 说明文字也放进列表：跟着一起滚走，顶栏后面才有内容可模糊
+                if (page.note.isNotBlank()) {
+                    item(key = "note") {
+                        Text(
+                            text = page.note,
+                            fontSize = 12.sp,
+                            color = colors.onBackgroundVariant,
+                            modifier = Modifier.padding(horizontal = Insets.page, vertical = 4.dp),
+                        )
+                    }
+                }
                 items(page.tracks, key = { "open-${it.source.name}-${it.id}" }) { song ->
                     SongRow(song, busy = busyId == song.id) {
                         play(page.tracks, page.tracks.indexOf(song))
@@ -176,8 +181,9 @@ fun DiscoverPage(
         }
 
         LazyColumn(
+            // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
             // 底部留出胶囊高度（push 页底部叠了播放胶囊）
-            contentPadding = PaddingValues(bottom = 108.dp),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 108.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item {

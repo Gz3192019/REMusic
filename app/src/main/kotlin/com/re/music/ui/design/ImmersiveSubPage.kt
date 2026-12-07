@@ -15,6 +15,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -103,9 +105,17 @@ fun ImmersiveTopBar(
  * 玻璃带 backdrop 用**本页自己的**采样层，不再借主页 pager 的那一层：
  * pager 的层里录的是主页列表，二级页盖上去以后顶栏采样到的仍是主页内容——
  * 玻璃带里会透出不属于本页的卡片和文字（错位鬼影），严重时整条带子花屏。
- * 采样层挂在内容 Column 上、顶栏画在它外面，避免顶栏把自己录进去（自采样循环）。
+ * 采样层挂在内容上、顶栏画在它外面，避免顶栏把自己录进去（自采样循环）。
  * 壁纸模式 / 低版本下全局 holder 为 null，这里同样不建层，顶栏退实色羽化带。
+ *
+ * **内容必须全屏、顶部留白走 [LocalSubPageTopInset]**（和主页 pager 一样）：
+ * 若把内容框在顶栏下方（用占位 Spacer 挤下去），列表的滚动范围就被裁在顶栏下面，
+ * 采样层里顶栏那块永远是底色——模糊出来只是一条纯色带，和主页「内容从标题后面滚过」
+ * 完全不是一个观感。所以这里不给占位，只把留白值通过 CompositionLocal 发给各页，
+ * 各页把它加到 LazyColumn 的 contentPadding.top（或 verticalScroll 的首个 Spacer）。
  */
+val LocalSubPageTopInset = compositionLocalOf { 0.dp }
+
 @Composable
 fun ImmersiveSubPage(
     title: String,
@@ -119,6 +129,9 @@ fun ImmersiveSubPage(
     val density = LocalDensity.current
     val travelPx = with(density) { TopBarMetrics.titleTravel.toPx() }
     val rampPx = with(density) { TopBarMetrics.rampDistance.toPx() }
+    // 顶栏总高（状态栏 + 折叠高 + 大标题区 + 一点呼吸）：各页用它做顶部留白
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val topInset = statusTop + TopBarMetrics.collapsedHeight + TopBarMetrics.largeTitleArea + 8.dp
 
     // 玻璃链路是否可用：主页在壁纸模式（以及 API < 33）会把 holder 置 null，
     // 二级页跟着走同一策略，避免澎湃OS 上 RuntimeShader 把进程带走。
@@ -149,24 +162,18 @@ fun ImmersiveSubPage(
 
     // 二级页 push 时整屏不透明，盖住下层；大标题区也用这层底色，和主页一致。
     Box(modifier.fillMaxSize().background(colors.background)) {
+        // 内容全屏（不留占位），顶部留白交给各页的 contentPadding：
+        // 这样列表才滚得进顶栏后面，采样层里才有内容可模糊。
+        // 外面这层 Column 是给「顶部有固定 header（提示文字 / 筛选条）+ 列表」的页兜底：
+        // 它们直接铺多个子项也不会在 Box 里叠成一团，列表仍能 fillMaxSize 吃掉剩余高度。
         Column(
             Modifier
                 .fillMaxSize()
                 // 采样层只圈内容；顶栏在它外面画，才不会把自己录进去。
-                .then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier),
+                .then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
+                .nestedScroll(connection),
         ) {
-            Spacer(
-                Modifier
-                    .fillMaxWidth()
-                    .statusBarsPadding()
-                    .height(TopBarMetrics.collapsedHeight + TopBarMetrics.largeTitleArea + 8.dp),
-            )
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .weight(1f)
-                    .nestedScroll(connection),
-            ) {
+            CompositionLocalProvider(LocalSubPageTopInset provides topInset) {
                 content()
             }
         }

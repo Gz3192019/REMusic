@@ -51,6 +51,7 @@ import com.re.music.ui.ThemePrefs
 import com.re.music.ui.design.Accent
 import com.re.music.ui.design.AccentPresets
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import com.re.music.ui.shell.clearHomeWallpaper
@@ -108,6 +109,9 @@ fun PersonalizePage(
                 .verticalScroll(scroll)
                 .padding(bottom = 32.dp),
         ) {
+            // 顶部留白跟着顶栏高度走：内容往上滚时才会进到玻璃带后面
+            Spacer(Modifier.fillMaxWidth().height(LocalSubPageTopInset.current))
+
             // 0) 顶部摘要：一行看完当前主题（种子色 + 派生四色）
             ThemeSummaryCard(seed = seedColor, accent = accent)
 

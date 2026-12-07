@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.R
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import top.yukonga.miuix.kmp.basic.Text
@@ -81,7 +82,7 @@ fun AboutPage(
         modifier = modifier,
     ) {
         LazyColumn(
-                contentPadding = PaddingValues(bottom = 28.dp),
+                contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 28.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // 头图：图标 + 名字 + 标语 + 版本（照 StegoTank：不套卡片，直接居中排）

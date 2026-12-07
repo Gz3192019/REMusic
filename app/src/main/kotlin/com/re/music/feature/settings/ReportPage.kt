@@ -35,6 +35,7 @@ import com.re.music.data.report.Scrobble
 import com.re.music.data.report.ScrobbleReporter
 import com.re.music.feature.eq.MiniSwitch
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.delay
@@ -120,7 +121,7 @@ fun ReportPage(
         onBack = onBack,
     ) {
         LazyColumn(
-            contentPadding = PaddingValues(bottom = 28.dp),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 28.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "hint") {

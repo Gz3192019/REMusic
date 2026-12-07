@@ -56,6 +56,7 @@ import com.re.music.play.dsp.SoundStyle
 import com.re.music.play.dsp.SoundStyles
 import com.re.music.play.kEqPresets
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.Dispatchers
@@ -153,7 +154,7 @@ fun SoundEffectsPage(
     ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 36.dp),
+        contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 36.dp),
     ) {
         // ---- 信号链：先回答「现在谁在处理声音」 ----
         item {

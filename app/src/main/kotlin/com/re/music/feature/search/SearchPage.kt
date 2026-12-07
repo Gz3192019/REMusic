@@ -45,6 +45,7 @@ import com.re.music.data.online.Resolve
 import com.re.music.ui.shell.rememberRemoteArt
 import com.re.music.data.online.Source
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -188,6 +189,8 @@ fun SearchPage(
         onBack = onBack,
         modifier = modifier,
     ) {
+        Spacer(Modifier.fillMaxWidth().height(LocalSubPageTopInset.current))
+
         Row(
             Modifier
                 .fillMaxWidth()

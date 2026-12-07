@@ -41,6 +41,7 @@ import com.re.music.data.plugin.LxGroup
 import com.re.music.data.plugin.LxProbe
 import com.re.music.data.plugin.LxSourceStore
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.launch
@@ -117,6 +118,8 @@ fun SourcesPage(
         onBack = onBack,
         modifier = modifier,
     ) {
+        Spacer(Modifier.fillMaxWidth().height(LocalSubPageTopInset.current))
+
         // ---------- 概览卡 ----------
         Column(
             Modifier

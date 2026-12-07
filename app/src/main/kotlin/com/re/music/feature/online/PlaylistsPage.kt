@@ -38,6 +38,7 @@ import com.re.music.data.Track
 import com.re.music.data.online.NeteaseApi
 import com.re.music.data.online.OnlineSong
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
@@ -118,7 +119,7 @@ fun PlaylistsPage(
         modifier = modifier,
     ) {
         if (checked && account == null) {
-            Column(Modifier.padding(horizontal = Insets.page, vertical = 20.dp)) {
+            Column(Modifier.padding(top = LocalSubPageTopInset.current).padding(horizontal = Insets.page, vertical = 20.dp)) {
                 Text(
                     text = "网络歌单要用网易云账号的 Cookie 认人。先去「设置 → 账号登录 → 网易云」登录，回来再看。",
                     fontSize = 13.sp,
@@ -128,17 +129,22 @@ fun PlaylistsPage(
             return@ImmersiveSubPage
         }
 
+        LazyColumn(
+            // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 104.dp),
+            modifier = Modifier.fillMaxSize(),
+        ) {
         if (message.isNotBlank()) {
-            Text(
+            item(key = "message") { Text(
                 text = message,
                 fontSize = 12.5.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page, vertical = 4.dp),
-            )
+            ) }
         }
 
         if (playlists.isNotEmpty()) {
-            LazyRow(
+            item(key = "playlist-row") { LazyRow(
                 contentPadding = PaddingValues(horizontal = Insets.page, vertical = 6.dp),
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
             ) {
@@ -180,34 +186,29 @@ fun PlaylistsPage(
                         )
                     }
                 }
-            }
+            } }
         }
 
         opened?.let { playlist ->
-            Text(
+            item(key = "opened") { Text(
                 text = "「${playlist.name}」· ${tracks.size} 首",
                 fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),
-            )
+            ) }
         }
 
         if (loading) {
-            Text(
+            item(key = "loading") { Text(
                 text = "加载中…",
                 fontSize = 12.5.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page, vertical = 8.dp),
-            )
+            ) }
         }
 
         if (tracks.isNotEmpty()) {
-            LazyColumn(
-                // 底部留出胶囊高度，别让最后一行被压住
-                contentPadding = PaddingValues(bottom = 104.dp),
-                modifier = Modifier.fillMaxSize(),
-            ) {
                 itemsIndexed(tracks, key = { _, song -> "pl-${song.id}" }) { index, song ->
                     val art = rememberRemoteArt(song.coverUrl)
                     val busy = resolving == song.id
@@ -276,7 +277,7 @@ fun PlaylistsPage(
                         }
                     }
                 }
-            }
+        }
         }
     }
 }

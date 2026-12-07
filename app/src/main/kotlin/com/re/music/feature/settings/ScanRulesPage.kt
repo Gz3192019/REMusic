@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.MusicFolder
 import com.re.music.data.minDurationLabel
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -102,7 +103,7 @@ fun ScanRulesPage(
         modifier = modifier,
     ) {
         LazyColumn(
-                contentPadding = PaddingValues(bottom = 28.dp),
+                contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 28.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item(key = "hint") {
