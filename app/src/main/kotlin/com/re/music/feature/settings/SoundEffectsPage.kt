@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -60,12 +61,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.log10
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Speaker
+import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -133,7 +140,6 @@ fun SoundEffectsPage(
         width = SoundProfile.width
     }
 
-    val rows = remember { SoundStyles.all.chunked(2) }
     val style = SoundStyles.byId(currentStyleId)
     val dspOn = currentStyleId != SoundStyles.OFF_ID
     val sysOn = eq.eqActive && eq.available
@@ -185,25 +191,20 @@ fun SoundEffectsPage(
         }
 
         // ---- 风格 ----
-        item { GroupLabel("风格") }
-        items(rows) { row ->
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Insets.page)
-                    .padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+        item { GroupLabel("风格", icon = { GroupIcon(MiuixIcons.Symbol.Tune) }) }
+        item {
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = Insets.page),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                for (s in row) {
+                items(SoundStyles.all) { s ->
                     StyleCard(
                         style = s,
                         selected = s.id == currentStyleId,
                         onClick = { onSelectStyle(s) },
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.width(150.dp),
                     )
                 }
-                // 奇数个时补空位，避免最后一张被拉成整行
-                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
         item {
@@ -218,7 +219,7 @@ fun SoundEffectsPage(
         }
 
         // ---- 精调 ----
-        item { GroupLabel("精调") }
+        item { GroupLabel("精调", icon = { GroupIcon(MiuixIcons.Symbol.Filter) }) }
         item {
             SectionCard(
                 title = "在风格基础上微调",
@@ -288,7 +289,7 @@ fun SoundEffectsPage(
         }
 
         // ---- 系统均衡器（另一条链） ----
-        item { GroupLabel("系统均衡器") }
+        item { GroupLabel("系统均衡器", icon = { GroupIcon(MiuixIcons.Symbol.VolumeUp) }) }
         item {
             SectionCard(
                 title = "均衡器",
@@ -353,7 +354,7 @@ fun SoundEffectsPage(
         }
 
         // ---- 设备音效 + 高级系统层 ----
-        item { GroupLabel("设备音效") }
+        item { GroupLabel("设备音效", icon = { GroupIcon(MiuixIcons.Symbol.Speaker) }) }
         item {
             val probed = probe
             SectionCard(
@@ -459,7 +460,7 @@ fun SoundEffectsPage(
         }
 
         // ---- 播放行为 ----
-        item { GroupLabel("播放") }
+        item { GroupLabel("播放", icon = { GroupIcon(MiuixIcons.Symbol.Music1) }) }
         item {
             SectionCard(
                 title = "淡入淡出",
@@ -652,17 +653,47 @@ private fun ChainNode(
     }
 }
 
-/** 小节标题：与设置页的分组标题同一套字色与缩进。 */
+/** 分组锚点图标：18dp 圆角小方块里放一个 13dp 的 symbol，统一视觉锚点。 */
 @Composable
-private fun GroupLabel(text: String) {
+private fun GroupIcon(symbol: VariableSymbol) {
     val colors = MiuixTheme.colorScheme
-    Text(
-        text = text,
-        fontSize = 11.5.sp,
-        fontWeight = FontWeight.Medium,
-        color = colors.onBackgroundVariant.copy(alpha = 0.68f),
-        modifier = Modifier.padding(start = Insets.page + 4.dp, top = 4.dp, bottom = 8.dp),
+    Icon(
+        painter = rememberSymbolPainter(symbol),
+        contentDescription = null,
+        tint = colors.onBackgroundVariant,
+        modifier = Modifier.size(13.dp),
     )
+}
+
+/** 小节标题：图标锚点 + 标题，让滚动时能一眼定位分组。 */
+@Composable
+private fun GroupLabel(
+    text: String,
+    icon: @Composable () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .padding(start = Insets.page + 4.dp, end = Insets.page, top = 8.dp, bottom = 8.dp),
+    ) {
+        Box(
+            Modifier
+                .size(18.dp)
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            icon()
+        }
+        Spacer(Modifier.width(7.dp))
+        Text(
+            text = text,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.onBackground,
+        )
+    }
 }
 
 /** 带单位与说明的滑杆，精调区专用。 */
@@ -789,7 +820,7 @@ private fun StyleCard(
                 selected = selected,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(34.dp),
+                    .height(48.dp),
             )
             Spacer(Modifier.height(6.dp))
             Text(
