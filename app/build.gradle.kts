@@ -16,10 +16,10 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 162 / v-1.0.12.MIUI：实验分支 feat/miuix-rc02-glass（lab20~lab55，
-        // 占用 161 / -labN）已合回 main，主干从 162 起继续递增。
-        versionCode = 162
-        versionName = "v-1.0.12.MIUI"
+        // 163 / v-1.0.13.MIUI：Miuix rc05 依赖升级 + 音效广场 UI 重做 +
+        // 歌词扫光同步 / 本地 lrc 变体匹配 + 代码审查与设置页信息架构优化。
+        versionCode = 163
+        versionName = "v-1.0.13.MIUI"
     }
 
     buildFeatures {
