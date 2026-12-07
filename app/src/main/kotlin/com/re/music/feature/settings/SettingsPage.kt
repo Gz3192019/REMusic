@@ -55,17 +55,20 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
+import top.yukonga.miuix.kmp.icon.symbol.ContactsCircle
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
-import top.yukonga.miuix.kmp.icon.symbol.Favorites
-import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.icon.symbol.Settings
+import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.Timer
+import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.icon.symbol.Widget
 import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -74,11 +77,11 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *
  * 之前七个分组、二十二行，每行还带两行解释，整页要滑好几屏——像文档不像设置。
  * 这次按澎湃设置页的做法收：**只留有动作的入口**，纯说明项（后台播放/断点续播/歌词）
- * 直接删掉；副标题压到一行短状态；把「从图片取色」「壁纸取色」并回主题调色台
- * （调色台的「取色来源」本来就有这两条）；「所有文件访问权限」的状态挪成
+ * 直接删掉；副标题压到一行短状态；把「从图片取色」「壁纸取色」并回「个性化」页
+ * （那页的「取色来源」本来就有这两条）；「所有文件访问权限」的状态挪成
  * 「解锁加密音乐」的尾缀，不再单独占一行。
  *
- * 结果：6 组、13 行，一屏半能看完。
+ * 结果：6 组、12 行，一屏半能看完。封面形状也已并入「个性化」页（同属外观）。
  */
 
 /** 一组设置：标题 + 若干行。 */
@@ -125,15 +128,11 @@ fun SettingsPage(
     /** 当前睡眠定时分钟数，0 = 关闭。 */
     sleepValue: Int = 0,
     onSelectSleep: (Int) -> Unit = {},
-    /** 播放页封面形状：0 默认 / 1 圆角矩形 / 2 圆形（照 Melox 的 CoverShape）。 */
-    coverShapeLabel: String = "默认",
-    coverShape: Int = 0,
-    onSelectCoverShape: (Int) -> Unit = {},
     personalizeSummary: String = "跟随系统 · 默认",
     onOpenPersonalize: () -> Unit = {},
-    /** 玻璃实验室（实验分支用，验证 miuix-glass）。 */
+    /** 玻璃实验室：玻璃材质开关与液态玻璃效果对照。 */
     onOpenGlassLab: () -> Unit = {},
-    /** v0.15.60 起不再单独成行：取色入口并回主题调色台。保留参数以免调用方改签名。 */
+    /** v0.15.60 起不再单独成行：取色入口并回「个性化」页。保留参数以免调用方改签名。 */
     onPickImage: () -> Unit = {},
     onPickWallpaper: () -> Unit = {},
     scanRuleSummary: String = "不忽略短音频 · 未排除目录",
@@ -152,7 +151,6 @@ fun SettingsPage(
 
     var showSpeed by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
-    var showCoverShape by remember { mutableStateOf(false) }
 
     val sections = listOf(
         Section("音乐库", listOf(
@@ -180,7 +178,7 @@ fun SettingsPage(
         )),
         Section("播放", listOf(
             Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.FavoritesFill),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
                 title = "音效广场",
                 subtitle = "预设 · 均衡器 · 空间低音",
                 trailingText = soundStyleName,
@@ -203,14 +201,6 @@ fun SettingsPage(
                 onClick = { showSleep = true },
             ),
             Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
-                title = "封面形状",
-                subtitle = "播放页大封面 · 默认 / 圆角矩形 / 圆形",
-                trailingText = coverShapeLabel,
-                expandable = true,
-                onClick = { showCoverShape = true },
-            ),
-            Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                 title = "播放记录回传",
                 subtitle = "同步到各平台账号 · 可诊断",
@@ -220,25 +210,25 @@ fun SettingsPage(
         )),
         Section("外观", listOf(
             Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Settings),
-                title = "主题调色台",
-                subtitle = "颜色 · 明暗 · 取色来源 · 实时预览",
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.SystemPersonalization),
+                title = "个性化",
+                subtitle = "颜色 · 字体 · 壁纸 · 封面形状",
                 trailingText = personalizeSummary,
                 onClick = onOpenPersonalize,
             ),
             Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
                 title = "玻璃实验室",
-                subtitle = "实验 · miuix-glass 液态玻璃对照",
-                trailingText = "实验",
+                subtitle = "玻璃材质开关 · 液态玻璃效果对照",
+                trailingText = "玻璃",
                 onClick = onOpenGlassLab,
             ),
         )),
         Section("在线音乐", listOf(
             Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.ContactsCircle),
                 title = "账号登录",
-                subtitle = "网易云 / QQ 音乐 / 酷我",
+                subtitle = "网易云 / QQ 音乐 / 酷我 / 酷狗",
                 onClick = onOpenAccounts,
             ),
             Entry(
@@ -248,7 +238,7 @@ fun SettingsPage(
                 onClick = onOpenDownloads,
             ),
             Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Settings),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Link),
                 title = "源中心",
                 subtitle = "洛雪源 · 检测与一键安装",
                 onClick = onOpenSources,
@@ -256,7 +246,7 @@ fun SettingsPage(
         )),
         Section("扩展", listOf(
             Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Settings),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Widget),
                 title = "脚本插件",
                 subtitle = "LX 式 JS · QuickJS 沙箱",
                 onClick = onOpenPlugins,
@@ -279,14 +269,6 @@ fun SettingsPage(
             onDismiss = { showSleep = false },
         )
     }
-    if (showCoverShape) {
-        CoverShapeDialog(
-            current = coverShape,
-            onPick = { onSelectCoverShape(it); showCoverShape = false },
-            onDismiss = { showCoverShape = false },
-        )
-    }
-
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
@@ -305,63 +287,6 @@ private val SpeedPresets = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
 
 private fun formatSpeed(v: Float): String =
     if (v % 1f == 0f) "${v.toInt()}.0×" else "${v}×"
-
-/** 封面形状三选一，照 Melox 的 CoverShape（默认 / 圆角矩形 / 圆形）。 */
-@Composable
-private fun CoverShapeDialog(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    val options = listOf(
-        0 to ("默认" to "保留专辑图原比例，不裁切"),
-        1 to ("圆角矩形" to "方形裁切，小圆角"),
-        2 to ("圆形" to "圆形裁切，封面转成唱片样"),
-    )
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(18.dp),
-        ) {
-            Text("封面形状", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
-            Spacer(Modifier.height(4.dp))
-            Text("只影响播放页大封面。", fontSize = 11.sp, color = tertiary)
-            Spacer(Modifier.height(12.dp))
-            options.forEach { (value, pair) ->
-                val (label, hint) = pair
-                val selected = value == current
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) colors.surfaceVariant else androidx.compose.ui.graphics.Color.Transparent)
-                        .clickable { onPick(value) }
-                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(label, fontSize = 15.sp, color = colors.onBackground)
-                        Text(hint, fontSize = 11.sp, color = tertiary)
-                    }
-                    if (selected) Text("使用中", fontSize = 11.5.sp, color = colors.primary)
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.surfaceVariant)
-                    .clickable { onDismiss() }
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("取消", fontSize = 14.sp, color = colors.onBackground)
-            }
-        }
-    }
-}
 
 /** 倍速选择弹窗：一次列全五档，点谁是谁，不再循环切。 */
 @Composable

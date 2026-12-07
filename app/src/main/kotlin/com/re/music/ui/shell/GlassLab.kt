@@ -59,7 +59,8 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
 /**
- * 玻璃实验室（实验分支专用，不随正式包上线）。
+ * 玻璃实验室：玻璃材质开关与液态玻璃效果对照，正式功能。
+ * 原注释写「实验分支专用，不随正式包上线」是早期遗留的误述，实际一直随正式包构建。
  *
  * **分层照官方 `example/shared/.../GlassPage.kt` 的分解来，这是这次改写的重点**：
  *
@@ -354,7 +355,7 @@ fun GlassLabPage(
 
                     item("note") {
                         Text(
-                            text = "这一页不进正式包。确认三件事再谈换主线顶栏 / 底栏：" +
+                            text = "这里对照玻璃材质的三种采样层。若要把玻璃铺到主线顶栏 / 底栏，先确认三件事：" +
                                 "壁纸模式下不闪退；边缘折射成立且不溢出轮廓；滑动与返回手势帧率可接受。",
                             fontSize = 12.sp,
                             lineHeight = 19.sp,

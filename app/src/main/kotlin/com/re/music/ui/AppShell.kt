@@ -288,7 +288,7 @@ private sealed interface PushRoute {
     data object Report : PushRoute
     /** 关于页（设置顶栏右上角进，v0.15.62）。 */
     data object About : PushRoute
-    /** 玻璃实验室（实验分支：验证 miuix-glass 液态玻璃，不进正式包）。 */
+    /** 玻璃实验室：玻璃材质开关与液态玻璃效果对照（正式功能）。 */
     data object GlassLab : PushRoute
 }
 
@@ -1206,16 +1206,6 @@ private fun AppShell() {
                                 sleepLabel = if (sleepMinutes == 0) "关闭" else "$sleepMinutes 分钟",
                                 sleepValue = sleepMinutes,
                                 onSelectSleep = { m -> sleepMinutes = m },
-                                coverShapeLabel = when (coverShape) {
-                                    1 -> "圆角矩形"
-                                    2 -> "圆形"
-                                    else -> "默认"
-                                },
-                                coverShape = coverShape,
-                                onSelectCoverShape = { v ->
-                                    coverShape = v
-                                    settings.coverShape = v
-                                },
                                 unlockSummary = remember(unlockTick, allFilesGranted, skippedEncrypted) {
                                     // 扫描时剔掉的未解密文件优先提示：它们就是「点了播不了」的那批，
                                     // 让用户一眼知道要去解锁页，而不是以为曲库少歌了。
@@ -1705,6 +1695,11 @@ private fun AppShell() {
                         onPickImage = pickImageColor,
                         onPickWallpaper = pickWallpaperColor,
                         onPickHomeWallpaper = pickHomeWallpaper,
+                        coverShape = coverShape,
+                        onSelectCoverShape = { v ->
+                            coverShape = v
+                            settings.coverShape = v
+                        },
                         modifier = pageModifier,
                     )
 

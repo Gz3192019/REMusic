@@ -81,6 +81,9 @@ fun PersonalizePage(
     onPickImage: () -> Unit,
     onPickWallpaper: () -> Unit,
     onPickHomeWallpaper: () -> Unit,
+    /** 播放页大封面形状：0 默认 / 1 圆角矩形 / 2 圆形（从设置页「外观」并入）。 */
+    coverShape: Int = 0,
+    onSelectCoverShape: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -214,7 +217,35 @@ fun PersonalizePage(
             // 5) 主页壁纸：曲库 / 文件夹 / 设置三页共用
             GroupLabel("背景")
             WallpaperCard(onPickHomeWallpaper)
+
+            // 6) 播放页大封面形状：从设置页「播放」组并进来，同属外观个性化
+            GroupLabel("封面")
+            CoverShapeCard(current = coverShape, onPick = onSelectCoverShape)
         }
+    }
+}
+
+/** 封面形状三选一（默认 / 圆角矩形 / 圆形），只影响播放页大封面。 */
+@Composable
+private fun CoverShapeCard(current: Int, onPick: (Int) -> Unit) {
+    SectionCard(title = "播放页封面形状", subtitle = "只影响播放页大封面，切歌立即生效") {
+        Spacer(Modifier.height(12.dp))
+        val options = listOf(
+            0 to ("默认" to "保留专辑图原比例"),
+            1 to ("圆角矩形" to "方形裁切，小圆角"),
+            2 to ("圆形" to "圆形裁切，唱片样"),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { (value, pair) ->
+                ChoiceChip(pair.first, current == value, { onPick(value) })
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = options.firstOrNull { it.first == current }?.second?.second ?: "",
+            fontSize = 11.sp,
+            color = MiuixTheme.colorScheme.onBackgroundVariant.copy(alpha = 0.68f),
+        )
     }
 }
 
