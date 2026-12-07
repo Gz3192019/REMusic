@@ -984,7 +984,7 @@ private fun AppShell() {
                     )
                 }.getOrDefault(emptyList())
             } else {
-                val localLrc = LyricsLoader.load(context, track.path)
+                val localLrc = LyricsLoader.load(context, track.path, track.title, track.artist)
                 if (localLrc.isNotEmpty()) {
                     localLrc
                 } else {

@@ -42,13 +42,57 @@ object LyricsLoader {
     private val OFFSET_TAG = Regex("""\[offset:\s*([+-]?\d+)]""", RegexOption.IGNORE_CASE)
     private val META_TAG = Regex("""^\[[a-zA-Z]+:.*]$""")
 
-    suspend fun load(context: Context, path: String): List<LyricLine> {
+    suspend fun load(
+        context: Context,
+        path: String,
+        title: String = "",
+        artist: String = "",
+    ): List<LyricLine> {
         if (path.isBlank()) return emptyList()
-        val lrc = File(path.substringBeforeLast('.') + ".lrc")
-        if (!lrc.isFile) return emptyList()
         return withContext(Dispatchers.IO) {
-            runCatching { parse(lrc.readText()) }.getOrDefault(emptyList())
+            // 同目录同名 .lrc，找不到就按「歌手 - 歌名」/「歌名」做变体匹配
+            findLocalLrc(path, title, artist)?.let { lrc ->
+                runCatching { parse(lrc.readText()) }
+                    .getOrDefault(emptyList())
+                    .takeIf { it.isNotEmpty() }
+            } ?: emptyList()
         }
+    }
+
+    /**
+     * 在同目录找同名 .lrc，找不到就按「歌手 - 歌名」/「歌名」做变体匹配。
+     *
+     * 很多下载包的歌词文件并不跟音频完全同名（比如歌名带「(Live)」、歌手前后缀、
+     * 全半角差异），单靠 `path 换后缀` 会漏。这里在同一目录下的 .lrc 里挑「文件名含歌名」
+     * 且「长度差最小」的那个，宁可多匹配，也不要只认死一个名字。
+     */
+    private fun findLocalLrc(path: String, title: String, artist: String): File? {
+        val dir = File(path).parentFile ?: return null
+        // 精确同名
+        val exact = File(path.substringBeforeLast('.') + ".lrc")
+        if (exact.isFile) return exact
+        // 变体：目录下所有 .lrc，按文件名是否含歌名/歌手打分
+        val candidates = dir.listFiles { f -> f.isFile && f.extension.equals("lrc", ignoreCase = true) }
+            ?: return null
+        if (candidates.isEmpty()) return null
+
+        val t = title.trim()
+        val a = artist.trim()
+        if (t.isBlank() && a.isBlank()) return null
+
+        fun scoreName(name: String): Int {
+            val base = name.substringBeforeLast('.').trim()
+            if (base.isEmpty()) return Int.MAX_VALUE
+            val hasTitle = t.isNotBlank() && base.contains(t, ignoreCase = true)
+            val hasArtist = a.isNotBlank() && base.contains(a, ignoreCase = true)
+            if (!hasTitle && !hasArtist) return Int.MAX_VALUE
+            // 命中歌手 + 歌名权重最高；长度差越小越像
+            val bonus = if (hasTitle && hasArtist) 0 else 1
+            return bonus * 1000 + kotlin.math.abs(base.length - t.length)
+        }
+
+        return candidates.minByOrNull { scoreName(it.name) }
+            ?.takeIf { scoreName(it.name) != Int.MAX_VALUE }
     }
 
     internal fun parse(raw: String): List<LyricLine> = parseText(raw)

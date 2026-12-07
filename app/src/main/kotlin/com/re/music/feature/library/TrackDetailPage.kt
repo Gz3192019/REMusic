@@ -1051,22 +1051,44 @@ private fun LyricsPanel(
     val positionMs = positionProvider()
     // 进度回填只有 ~500ms 一次（PlaybackController.syncProgress），逐字点亮要帧级时钟：
     // 以最近的 positionMs 为锚、播放中用帧时间补齐，暂停就停在锚点，不虚推。
+    //
+    // 关键：锚点不能随 positionMs 每 500ms 重置。否则 smoothPosition 会一次次被粗进度
+    // 硬覆盖回去，扫光在两句之间一顿一顿（用户反馈「扫光不同步」）。
+    // 正确做法：锚只在「开始播放 / 切歌 / 歌词重载」时重建；positionMs 刷新时只做
+    // 漂移校准——用粗进度减掉播放中已推的增量，收敛累计误差，但不产生跳变。
     var smoothPosition by remember { mutableLongStateOf(positionMs) }
-    LaunchedEffect(positionMs, isPlaying) {
-        smoothPosition = positionMs
-        if (!isPlaying) return@LaunchedEffect
-        val anchorMs = positionMs
+    // 用「歌词身份」而不是 positionMs 作 key：切歌（lyrics 变化）才重建锚，
+    // positionMs 每 500ms 刷新只做漂移校准，不再把帧级时钟硬跳回去。
+    LaunchedEffect(lyrics, isPlaying) {
+        if (!isPlaying) {
+            smoothPosition = positionProvider()
+            return@LaunchedEffect
+        }
+        var anchorMs = positionProvider()
         var anchorAt = 0L
+        smoothPosition = anchorMs
+        var lastCoarse = anchorMs
         while (true) {
             val now = withFrameNanos { it }
             if (anchorAt == 0L) anchorAt = now
             smoothPosition = anchorMs + (now - anchorAt) / 1_000_000L
+            // 粗进度刷新：只在差异大到一帧时才重设锚（校准漂移），日常采样抖动不理会
+            val coarse = positionProvider()
+            if (coarse != lastCoarse) {
+                lastCoarse = coarse
+                val drift = coarse - smoothPosition
+                if (kotlin.math.abs(drift) > 40L) {
+                    anchorMs = coarse
+                    anchorAt = now
+                    smoothPosition = coarse
+                }
+            }
         }
     }
     val currentIndex = if (lyrics.isEmpty()) {
         0
     } else {
-        lyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+        lyrics.indexOfLast { it.timeMs <= smoothPosition }.coerceAtLeast(0)
     }
     val listState = rememberLazyListState()
 
