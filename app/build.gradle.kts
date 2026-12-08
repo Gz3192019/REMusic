@@ -17,8 +17,8 @@ android {
         minSdk = 24
         targetSdk = 37
         // 168 / v-1.0.18.MIUI：取消歌词高光扫光，已唱部分回到纯色逐字点亮。
-        versionCode = 171
-        versionName = "v-1.0.21.MIUI"
+        versionCode = 172
+        versionName = "v-1.0.22.MIUI"
     }
 
     buildFeatures {

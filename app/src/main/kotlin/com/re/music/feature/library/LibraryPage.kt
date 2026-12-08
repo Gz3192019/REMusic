@@ -111,7 +111,12 @@ fun LibraryPage(
     // 411dp 宽的机器上排 2 列大字卡 —— 与之前写死 112dp（能排 3 张半）是两种观感。
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
     val gridColumns = responsiveGridColumns(screenWidthDp, Insets.page * 2)
-    val homeCardWidth = responsiveCellWidth(screenWidthDp, Insets.page * 2, gridColumns)
+    // v1.0.22：横向条（猜你喜欢 / 网络歌单）**比曲库栅格多排一列**。
+    // 这两个区块只是入口预览，按 2 列算出来 179dp 的大封面，两排加起来要占掉半屏多，
+    // 一屏只能看到「猜你喜欢」和半截「网络歌单」。多排一列后 411dp 上约 116dp/张，
+    // 一屏三张 + 第四张露个边（暗示可横滑），标题和歌手名仍然放得下。
+    val railColumns = (gridColumns + 1).coerceAtLeast(3)
+    val homeCardWidth = responsiveCellWidth(screenWidthDp, Insets.page * 2, railColumns)
 
     // 猜你喜欢：本次会话内固定的随机挑选，换个曲库就重挑。
     // key 用 tracks.size 而不是 tracks：元数据回填会不停换掉列表引用，
@@ -441,7 +446,7 @@ private fun PickCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(15.dp))
                 .background(colors.primary.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -455,7 +460,7 @@ private fun PickCard(
             } else {
                 Text(
                     text = track.title.take(1),
-                    fontSize = 24.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.primary,
                 )
@@ -545,7 +550,7 @@ private fun PlaylistMiniCard(width: Dp, ref: PlaylistHub.ListRef, onClick: () ->
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(1f)
-                .clip(RoundedCornerShape(18.dp))
+                .clip(RoundedCornerShape(15.dp))
                 .background(colors.primary.copy(alpha = 0.12f)),
             contentAlignment = Alignment.Center,
         ) {
@@ -559,7 +564,7 @@ private fun PlaylistMiniCard(width: Dp, ref: PlaylistHub.ListRef, onClick: () ->
             } else {
                 Text(
                     text = ref.name.take(1),
-                    fontSize = 24.sp,
+                    fontSize = 20.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.primary,
                 )
