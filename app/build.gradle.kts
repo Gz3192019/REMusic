@@ -16,11 +16,10 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 166 / v-1.0.16.MIUI：顶栏玻璃带真正对齐主页——二级页内容改成全屏，
-        // 顶部留白走 LazyColumn 的 contentPadding（不再用占位把内容挤到顶栏下方），
-        // 列表才滚得进顶栏后面，模糊里才有内容；列表流页面的 header 也并进列表跟着滚走。
-        versionCode = 166
-        versionName = "v-1.0.16.MIUI"
+        // 167 / v-1.0.17.MIUI：酷我取流升级——车机客户端 mobi.s 匿名 320k 优先，
+        // 失败回落老 anti.s（128k）；同一首歌体积从 3.37MB 提到 8.42MB。
+        versionCode = 167
+        versionName = "v-1.0.17.MIUI"
     }
 
     buildFeatures {

@@ -12,6 +12,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
+import kotlin.random.Random
 
 /**
  * 五平台搜索聚合（D1）。
@@ -195,7 +196,7 @@ object OnlineSearch {
      * 各源行为逐条写清楚，因为这里最容易「静默失败」：
      * - 网易云：`api/song/enhance/player/url/v1`（带 Cookie，登录后能拿到 VIP 曲），
      *   老接口 `song/media/outer/url` 已全面 302 到 `/404`，不能再用了；
-     * - 酷我：`anti.s` 直接回 mp3 地址；
+     * - 酷我：车机 `mobi.s` 匿名 320k 优先，`anti.s`（128k）兜底；
      * - 酷狗 / 咪咕：失败会抛带原因的异常（付费 / 版权）；
      * - QQ：未登录时 vkey 为空，只能回 null。
      */
@@ -207,12 +208,7 @@ object OnlineSearch {
     suspend fun resolve(song: OnlineSong): Attempt = withContext(Dispatchers.IO) {
         when (song.source) {
             Source.NETEASE -> neteaseAttempt(song)
-            Source.KUWO -> attemptOrReason("酷我：接口没返回地址（这首可能已下架）") {
-                httpGet(
-                    "https://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_${song.id}",
-                    headers = mapOf("Referer" to "http://www.kuwo.cn/"),
-                ).trim().takeIf { it.startsWith("http") }
-            }
+            Source.KUWO -> attemptOrReason("酷我：接口没返回地址（这首可能已下架）") { kuwoPlayUrl(song) }
             Source.QQ -> qqAttempt(song)
             Source.KUGOU -> attemptOrReason("酷狗：没有返回播放地址") { kugouPlayUrl(song) }
             Source.MIGU -> attemptOrReason("咪咕：这首没有免费播放地址（VIP/版权限制）") { miguPlayUrl(song) }
@@ -819,6 +815,50 @@ object OnlineSearch {
                 )
             }
         }
+    }
+
+    /**
+     * 酷我取流：车机客户端匿名 320k 优先，老 `anti.s`（只有 128k）兜底。
+     *
+     * 2026-12-08 实测同一首歌：
+     * - 车机 `mobi.s` + `br=320kmp3` → 8,419,395 B（320k）
+     * - `anti.s?format=mp3`        → 3,368,088 B（128k）
+     *
+     * 边界：
+     * - `br=2000kflac` / `format=flac` 会静默降级到 128，**拿不到无损**，320k 是天花板；
+     * - 部分曲目音源本身只有 128，车机路线也只回 128；
+     * - `source` 是写死的车机 APK 标识，酷我换版本就可能失效，所以必须留兜底。
+     *
+     * 车机路线整段包在 runCatching 里：解析失败 / 请求失败 / 非 200 都当没拿到，
+     * 直接落到旧接口，不能让一次试探失败把整首歌判成不可播。
+     */
+    private fun kuwoPlayUrl(song: OnlineSong): String? {
+        val rid = song.id.removePrefix("MUSIC_")
+        val car = runCatching {
+            val url = "https://mobi.kuwo.cn/mobi.s?f=web&user=${Random.nextInt(1_000_000, 10_000_000)}" +
+                "&type=convert_url_with_sign&br=320kmp3&rid=$rid" +
+                "&source=kwplayerhd_ar_4.3.0.8_tianbao_T1A_qirui.apk"
+            val json = JSONObject(
+                httpGet(
+                    url,
+                    headers = mapOf(
+                        "User-Agent" to "Dart/2.19 (dart:io)",
+                        "plat" to "ar",
+                        "channel" to "aliopen",
+                    ),
+                ),
+            )
+            if (json.optInt("code") != 200) null
+            else json.optJSONObject("data")
+                ?.optString("url")
+                ?.takeIf { it.startsWith("http") }
+        }.getOrNull()
+        if (!car.isNullOrBlank()) return car
+
+        return httpGet(
+            "https://antiserver.kuwo.cn/anti.s?type=convert_url&format=mp3&response=url&rid=MUSIC_$rid",
+            headers = mapOf("Referer" to "http://www.kuwo.cn/"),
+        ).trim().takeIf { it.startsWith("http") }
     }
 
     /**
