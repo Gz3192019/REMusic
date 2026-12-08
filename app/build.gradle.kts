@@ -16,10 +16,9 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 167 / v-1.0.17.MIUI：酷我取流升级——车机客户端 mobi.s 匿名 320k 优先，
-        // 失败回落老 anti.s（128k）；同一首歌体积从 3.37MB 提到 8.42MB。
-        versionCode = 167
-        versionName = "v-1.0.17.MIUI"
+        // 168 / v-1.0.18.MIUI：取消歌词高光扫光，已唱部分回到纯色逐字点亮。
+        versionCode = 168
+        versionName = "v-1.0.18.MIUI"
     }
 
     buildFeatures {
