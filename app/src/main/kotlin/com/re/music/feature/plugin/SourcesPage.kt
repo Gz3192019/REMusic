@@ -34,6 +34,8 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Source
+import com.re.music.data.online.SourceHealth
+import com.re.music.data.online.SourceProbe
 import com.re.music.data.plugin.LxCandidate
 import com.re.music.data.plugin.LxCatalog
 import com.re.music.data.plugin.LxDiscovery
@@ -76,6 +78,9 @@ fun SourcesPage(
     var message by remember { mutableStateOf("") }
     var installed by remember { mutableStateOf(store.list()) }
     var sample by remember { mutableStateOf<OnlineSong?>(null) }
+    // 内置音源健康度：每次自测后刷新快照，熔断倒计时靠这个 state 重组
+    var health by remember { mutableStateOf(SourceHealth.snapshot()) }
+    var healthBusy by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         sample = runCatching { OnlineSearch.search(Source.NETEASE, "晴天", 1).firstOrNull() }.getOrNull()
@@ -109,6 +114,35 @@ fun SourcesPage(
             }
             progress = ""
             busy = false
+        }
+    }
+
+    fun runHealthProbe(source: Source) {
+        if (healthBusy) return
+        scope.launch {
+            healthBusy = true
+            message = "自测：${source.label}…"
+            SourceProbe.probe(source)
+            health = SourceHealth.snapshot()
+            healthBusy = false
+            val st = SourceHealth.status(source)
+            message = if (st.testOk) "「${source.label}」可播，已恢复" else "「${source.label}」不可用，已暂停 ${SourceHealth.COOLDOWN_MS / 60_000} 分钟"
+        }
+    }
+
+    fun runHealthProbeAll() {
+        if (healthBusy) return
+        scope.launch {
+            healthBusy = true
+            val builtins = listOf(Source.KUWO, Source.KUGOU, Source.NETEASE, Source.QQ, Source.MIGU)
+            builtins.forEachIndexed { index, source ->
+                message = "自测内置源 ${index + 1}/${builtins.size}：${source.label}"
+                SourceProbe.probe(source)
+                health = SourceHealth.snapshot()
+            }
+            healthBusy = false
+            val ok = health.count { it.testOk }
+            message = "自测完成：可用 $ok / ${builtins.size}（不可用的已自动暂停取流）"
         }
     }
 
@@ -256,6 +290,50 @@ fun SourcesPage(
             contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
+            // ---------- 内置音源健康度 ----------
+            item(key = "builtin-health-header") {
+                GroupHeader(
+                    title = "内置音源",
+                    trailing = "免费曲自测 · 废源自动暂停",
+                )
+            }
+            item(key = "builtin-health-actions") {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillAction(
+                        text = if (healthBusy) "自测中…" else "测试全部内置源",
+                        enabled = !healthBusy,
+                        filled = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = { runHealthProbeAll() },
+                    )
+                    PillAction(
+                        text = "恢复全部",
+                        enabled = !healthBusy,
+                        filled = false,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            SourceHealth.resetAll()
+                            health = SourceHealth.snapshot()
+                            message = "已恢复所有内置源"
+                        },
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+            items(health, key = { "health-${it.source.name}" }) { st ->
+                BuiltinHealthRow(
+                    status = st,
+                    busy = healthBusy,
+                    onProbe = { runHealthProbe(st.source) },
+                    onReset = {
+                        SourceHealth.reset(st.source)
+                        health = SourceHealth.snapshot()
+                        message = "已恢复「${st.source.label}」"
+                    },
+                )
+            }
+            item(key = "lx-group-sep") { Spacer(Modifier.height(6.dp)) }
+
             LxGroup.entries.forEach { group ->
                 val items = all.filter { it.group == group }
                 if (items.isEmpty()) return@forEach
@@ -544,4 +622,69 @@ private fun formatStars(stars: Int): String = when {
     stars >= 10_000 -> "%.1fk".format(stars / 1000.0)
     stars >= 1_000 -> "%.1fk".format(stars / 1000.0)
     else -> stars.toString()
+}
+
+/** 一条内置源的健康状态：名字 + 状态徽章 + 最近原因，右侧「测试 / 恢复」。 */
+@Composable
+private fun BuiltinHealthRow(
+    status: SourceHealth.Status,
+    busy: Boolean,
+    onProbe: () -> Unit,
+    onReset: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val coolMin = status.coolRemainingMs / 60_000 + 1
+    val stateText = when {
+        status.cooling -> "已暂停 · ${coolMin} 分钟后重试"
+        status.testOk -> "可播"
+        status.lastTestMs > 0L -> "不可用"
+        else -> "未测试"
+    }
+    val stateColor = when {
+        status.cooling -> colors.onBackgroundVariant
+        status.testOk -> colors.primary
+        else -> colors.onBackgroundVariant
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Insets.page)
+            .padding(bottom = 6.dp)
+            .clip(RoundedCornerShape(Radii.md))
+            .background(colors.surface)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = status.source.label,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (status.cooling) colors.onBackgroundVariant else colors.onBackground,
+                    maxLines = 1,
+                )
+                Text(
+                    text = stateText,
+                    fontSize = 10.5.sp,
+                    color = stateColor,
+                    maxLines = 1,
+                )
+            }
+            if (status.cooling) {
+                PillAction(text = "恢复", enabled = !busy, filled = false, small = true, onClick = onReset)
+            } else {
+                PillAction(text = "测试", enabled = !busy, filled = false, small = true, onClick = onProbe)
+            }
+        }
+        status.lastReason.takeIf { it.isNotBlank() }?.let { reason ->
+            Spacer(Modifier.height(3.dp))
+            Text(
+                text = reason,
+                fontSize = 10.sp,
+                color = colors.onBackgroundVariant.copy(alpha = 0.8f),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
 }

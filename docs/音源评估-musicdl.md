@@ -172,6 +172,22 @@ GD 音乐台是唯一"接一个接口打通 10 个源"的方案，但它本身�
 
 ---
 
+## 7. 复核（2026-12-08，v1.0.19）
+
+用户对「musicdl 的功能拿就拿」的追问，逐条匿名直连复核了「值得接」的候选，结论更保守了：
+
+| 源 | 匿名实测 | 判定 |
+|---|---|---|
+| B 站 `api.bilibili.com/x/web-interface/search/type?search_type=karaoke` | `{"code":-1200,"message":"被降级过滤的请求"}`（带不带 buvid3 都一样） | 匿名被风控，接进来就是废源 |
+| 千千 `music.91q.com/search` | 返回 SSR HTML（浏览器降级页） | 无匿名 JSON 接口 |
+| 千千 `music.taihe.com/v1/search` | `errno 22001 签名错误: 缺少 appid` | 要签名头，匿名拿不到 |
+| 5sing `mobileapi.5sing.kugou.com/search/...` | 空响应 | 匿名不可用 |
+
+**唯一增量仍是酷我 320k 车机路线（v1.0.17 已落地）**，其余「值得接」的源匿名全部不可用。
+因此 v1.0.19 不硬接这些源，而是补上 **音源健康度 / 熔断 / 自测**（`SourceHealth` + `SourceProbe` + 源中心分区）：
+让现有 5 个内置源能自净——废源自动暂停、不拖慢搜索与兜底，靠已知免费曲自测判活。
+这比接四个匿名就废的源更实在，也符合「保证多音源同时自动摒弃废旧音源」的诉求。
+
 ## 附：数据来源
 
 - 仓库：`CharlesPikachu/musicdl` @ master，`musicdl/modules/{sources,common,audiobooks,thirdpartysites}/`

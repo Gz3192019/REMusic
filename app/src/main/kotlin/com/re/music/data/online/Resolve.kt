@@ -177,9 +177,12 @@ object Resolve {
         }
     }
 
-    /** 兜底顺序：酷我、酷狗的免费面最大，QQ / 咪咕其次；脚本源不参与跨源搜索。 */
+    /**
+     * 兜底顺序：酷我、酷狗的免费面最大，QQ / 咪咕其次；脚本源不参与跨源搜索。
+     * 熔断中的源在这里被剔除——跨源兜底也别再撞已经确认废掉的接口。
+     */
     private fun fallbackOrder(exclude: Source): List<Source> =
-        listOf(Source.KUWO, Source.KUGOU, Source.NETEASE, Source.QQ, Source.MIGU)
+        SourceHealth.usable(listOf(Source.KUWO, Source.KUGOU, Source.NETEASE, Source.QQ, Source.MIGU))
             .filter { it != exclude }
 
     /** 每个平台最多试几条同名候选。3 条足够覆盖「原版 / 重制 / 现场」这类多发行。 */

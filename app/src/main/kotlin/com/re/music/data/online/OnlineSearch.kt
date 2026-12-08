@@ -121,7 +121,8 @@ object OnlineSearch {
 
     suspend fun searchAll(keyword: String, limitPerSource: Int = 12): List<OnlineSong> =
         withContext(Dispatchers.IO) {
-            val merged = Source.all.flatMap { source ->
+            // 熔断中的源直接跳过：废接口每次都要等满超时，既不贡献结果又拖慢「全部」搜索。
+            val merged = SourceHealth.usable(Source.all).flatMap { source ->
                 runCatching { search(source, keyword, limitPerSource) }.getOrDefault(emptyList())
             }
             // 各源自己排过一次，这里再按跨源相关度归并一次：
@@ -206,23 +207,39 @@ object OnlineSearch {
     data class Attempt(val url: String?, val reason: String = "")
 
     suspend fun resolve(song: OnlineSong): Attempt = withContext(Dispatchers.IO) {
-        when (song.source) {
+        val attempt = when (song.source) {
             Source.NETEASE -> neteaseAttempt(song)
-            Source.KUWO -> attemptOrReason("酷我：接口没返回地址（这首可能已下架）") { kuwoPlayUrl(song) }
+            Source.KUWO -> attemptOrReason(song.source, "酷我：接口没返回地址（这首可能已下架）") { kuwoPlayUrl(song) }
             Source.QQ -> qqAttempt(song)
-            Source.KUGOU -> attemptOrReason("酷狗：没有返回播放地址") { kugouPlayUrl(song) }
-            Source.MIGU -> attemptOrReason("咪咕：这首没有免费播放地址（VIP/版权限制）") { miguPlayUrl(song) }
-            Source.PLUGIN -> attemptOrReason("脚本源：脚本没给直链（可能只做了搜索）") {
+            Source.KUGOU -> attemptOrReason(song.source, "酷狗：没有返回播放地址") { kugouPlayUrl(song) }
+            Source.MIGU -> attemptOrReason(song.source, "咪咕：这首没有免费播放地址（VIP/版权限制）") { miguPlayUrl(song) }
+            Source.PLUGIN -> attemptOrReason(song.source, "脚本源：脚本没给直链（可能只做了搜索）") {
                 val plugin = scriptProvider().firstOrNull { it.id == song.extra } ?: return@attemptOrReason null
                 ScriptEngine.resolveUrl(plugin, song.toScriptJson())
             }
         }
+        // 健康度埋点：只有「拿到直链」才算这个源真的活着。业务性失败（VIP / 下架 / 版权）
+        // 只记原因，不熔断——那是这首歌的问题，不是源废了。硬失败在 attemptOrReason 里单独记。
+        if (!attempt.url.isNullOrBlank()) {
+            SourceHealth.recordSuccess(song.source)
+        } else if (attempt.reason.isNotBlank()) {
+            SourceHealth.recordBusinessReason(song.source, attempt.reason)
+        }
+        attempt
     }
 
-    private inline fun attemptOrReason(defaultReason: String, block: () -> String?): Attempt =
+    private inline fun attemptOrReason(
+        source: Source,
+        defaultReason: String,
+        block: () -> String?,
+    ): Attempt =
         runCatching { block() }.fold(
             onSuccess = { url -> if (url.isNullOrBlank()) Attempt(null, defaultReason) else Attempt(url) },
-            onFailure = { Attempt(null, it.message?.ifBlank { defaultReason } ?: defaultReason) },
+            onFailure = { t ->
+                // 请求层真异常（超时 / 连接失败 / JSON 解析崩）才计入熔断，业务拒绝不计。
+                SourceHealth.recordHardFail(source, t.message ?: defaultReason)
+                Attempt(null, t.message?.ifBlank { defaultReason } ?: defaultReason)
+            },
         )
 
     /**

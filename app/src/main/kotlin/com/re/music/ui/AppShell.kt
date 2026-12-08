@@ -78,6 +78,7 @@ import com.re.music.data.online.MyPlaylistStore
 import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.OnlineTracks
 import com.re.music.data.online.Resolve
+import com.re.music.data.online.SourceHealth
 import com.re.music.data.download.DownloadManager
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Source
@@ -683,6 +684,17 @@ private fun AppShell() {
     var reportOn by remember { mutableStateOf(settings.reportEnabled) }
     val scriptStore = remember { ScriptStore(context).also { it.ensureBuiltins() } }
     val lxStore = remember { LxSourceStore(context) }
+    // 音源健康度：SharedPreferences 持久化熔断状态，注入数据层避免它直接依赖 Context
+    remember(context) {
+        val hp = context.applicationContext.getSharedPreferences("remusic_source_health", android.content.Context.MODE_PRIVATE)
+        SourceHealth.store = object : SourceHealth.Store {
+            override fun load() = SourceHealth.Codec.decode(hp.getString("data", null))
+            override fun save(records: Map<String, SourceHealth.Record>) =
+                hp.edit().putString("data", SourceHealth.Codec.encode(records)).apply()
+        }
+        SourceHealth.init()
+        true
+    }
 
     // 收藏读写：SettingsStore 落盘，这里加个计数触发重组
     var favoriteTick by remember { mutableStateOf(0) }
