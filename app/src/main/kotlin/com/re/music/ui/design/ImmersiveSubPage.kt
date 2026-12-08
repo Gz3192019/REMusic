@@ -25,6 +25,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.re.music.ui.shell.GlassTopBar
@@ -161,7 +163,25 @@ fun ImmersiveSubPage(
     }
 
     // 二级页 push 时整屏不透明，盖住下层；大标题区也用这层底色，和主页一致。
-    Box(modifier.fillMaxSize().background(colors.background)) {
+    //
+    // 末尾的 pointerInput 是「挡点击穿透」用的：二级页和非交互区（大标题、顶部留白、
+    // 卡片之间的空隙）本身没有 pointerInput 节点，Compose 命中测试会继续往下找，
+    // 一路命中到 push 栈里**下一层页面**的控件上——表现就是点源中心的标题/灰色副标题，
+    // 却弹出了设置页的「播放倍速」。这里挂一个只观察 Final pass、从不消费事件的节点：
+    // 命中测试把本页认作目标后就不会再去找下层兄弟，而子节点的滚动/点击完全不受影响
+    // （Final 是子节点处理完之后才到的，且我们不 consume）。
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Final)
+                    }
+                }
+            },
+    ) {
         // 内容全屏（不留占位），顶部留白交给各页的 contentPadding：
         // 这样列表才滚得进顶栏后面，采样层里才有内容可模糊。
         // 外面这层 Column 是给「顶部有固定 header（提示文字 / 筛选条）+ 列表」的页兜底：

@@ -60,6 +60,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1422,6 +1424,18 @@ private fun AppShell() {
                 }
                 val pageModifier = Modifier
                     .fillMaxSize()
+                    // 挡「点穿」：push 栈里两层页面是兄弟节点，上层页面若在某个位置没有任何
+                    // pointerInput（大标题、顶部留白、卡片间隙），Compose 命中测试会继续往下
+                    // 找，直接命中下层页面的控件——点源中心的标题却弹出设置页的「播放倍速」
+                    // 就是这么来的。这里给每层页面挂一个只观察 Final pass、从不消费的节点：
+                    // 命中测试认到本层就停，不会去找下层兄弟；子节点的滚动/点击完全不受影响。
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Final)
+                            }
+                        }
+                    }
                     .then(
                         if (isTop) {
                             Modifier
