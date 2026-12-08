@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -43,23 +45,25 @@ import com.re.music.data.plugin.LxGroup
 import com.re.music.data.plugin.LxProbe
 import com.re.music.data.plugin.LxSourceStore
 import com.re.music.ui.design.ImmersiveSubPage
-import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
+import com.re.music.ui.design.SegmentedTabs
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 源中心（v0.15.7，v0.15.75 重排）：洛雪社区源的检测与安装。
+ * 源中心（v1.0.19 重做）。
  *
- * 判定分三档，界面必须如实区分：
- * - **可解析**：脚本能加载 + 用样本歌解出了 http 直链
- * - **可初始化**：脚本活着、声明了平台，但样本直链没拿到（多半是服务端要 key）
- * - **不可用**：下载失败 / 脚本报错 / 没发 inited
+ * 之前把两套完全不同的东西塞在同一列里，才显得乱：
+ * - **内置音源**：App 自带的 5 个平台（网易 / QQ / 酷狗 / 酷我 / 咪咕），关心的是「接口还活着吗」；
+ * - **脚本源**：用户从洛雪社区装的 .js 源，关心的是「能不能装、能不能解析」。
  *
- * 排版（v0.15.75）：顶部一张统计卡 + 二级按钮，列表按「内置目录 / 社区仓库 / GitHub 发现」分组，
- * 每条只留「名字 + 仓库与更新日期 + 状态」，操作收成底部两个胶囊，避免右侧两个按钮把标题挤成一列。
+ * 两者的统计口径、操作、失败原因都不是一回事，混排时概览卡的数字对不上下面的列表。
+ * 现在用顶部 [SegmentedTabs] 分成两页，每页只讲一件事：
+ * - 「内置音源」：可用数 + 一键自测/恢复 + 每个源一张状态卡（圆点 + 原因 + 测试/恢复）。
+ * - 「脚本源」：概览卡（可装/已装/可解析/未通过）+ 检测与安装 + 分组列表 + 已安装。
  */
 @Composable
 fun SourcesPage(
@@ -70,21 +74,26 @@ fun SourcesPage(
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
 
+    var tab by remember { mutableIntStateOf(0) }
+
+    // 脚本源
     var results by remember { mutableStateOf<Map<String, LxProbe.Result>>(emptyMap()) }
-    var entries by remember { mutableStateOf(LxCatalog.entries) }
+    val entries = remember { LxCatalog.entries }
     var repoEntries by remember { mutableStateOf(emptyList<LxCandidate>()) }
     var busy by remember { mutableStateOf(false) }
-    var progress by remember { mutableStateOf("") }
-    var message by remember { mutableStateOf("") }
     var installed by remember { mutableStateOf(store.list()) }
     var sample by remember { mutableStateOf<OnlineSong?>(null) }
-    // 内置音源健康度：每次自测后刷新快照，熔断倒计时靠这个 state 重组
+
+    // 内置音源健康度
     var health by remember { mutableStateOf(SourceHealth.snapshot()) }
     var healthBusy by remember { mutableStateOf(false) }
 
+    // 两页共用一条状态行（进度 / 结果），避免各自再摆一遍
+    var progress by remember { mutableStateOf("") }
+    var message by remember { mutableStateOf("") }
+
     LaunchedEffect(Unit) {
         sample = runCatching { OnlineSearch.search(Source.NETEASE, "晴天", 1).firstOrNull() }.getOrNull()
-        // 社区仓库清单进页面就同步一次，失败不影响内置目录
         repoEntries = runCatching { LxCatalog.repoEntries() }.getOrDefault(emptyList())
     }
 
@@ -126,7 +135,11 @@ fun SourcesPage(
             health = SourceHealth.snapshot()
             healthBusy = false
             val st = SourceHealth.status(source)
-            message = if (st.testOk) "「${source.label}」可播，已恢复" else "「${source.label}」不可用，已暂停 ${SourceHealth.COOLDOWN_MS / 60_000} 分钟"
+            message = if (st.testOk) {
+                "「${source.label}」可播，已恢复"
+            } else {
+                "「${source.label}」不可用，已暂停 ${SourceHealth.COOLDOWN_MS / 60_000} 分钟"
+            }
         }
     }
 
@@ -148,249 +161,281 @@ fun SourcesPage(
 
     ImmersiveSubPage(
         title = "源中心",
-        subtitle = "洛雪源只解析直链 · 只收近半年活跃的仓库",
+        subtitle = "内置音源自测 · 洛雪脚本源解析直链",
         onBack = onBack,
         modifier = modifier,
     ) {
         Spacer(Modifier.fillMaxWidth().height(LocalSubPageTopInset.current))
 
-        // ---------- 概览卡 ----------
-        Column(
-            Modifier
-                .padding(horizontal = Insets.page)
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(Radii.md))
-                .background(colors.surface)
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StatBlock("可用源", "${all.size}", colors.primary, Modifier.weight(1f))
-                StatBlock("已安装", "${installed.size}", colors.onBackground, Modifier.weight(1f))
-                StatBlock("可解析", if (results.isEmpty()) "—" else "$okCount", colors.onBackground, Modifier.weight(1f))
-                StatBlock(
-                    "未通过",
-                    if (results.isEmpty()) "—" else "${initCount + badCount}",
-                    colors.onBackground,
-                    Modifier.weight(1f),
+        // 顶部固定：分段 + 状态行
+        Column(Modifier.fillMaxWidth().padding(horizontal = Insets.page)) {
+            SegmentedTabs(
+                items = listOf("内置音源", "脚本源"),
+                selectedIndex = tab,
+                onSelect = { tab = it },
+            )
+            if (progress.isNotBlank() || message.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = progress.ifBlank { message },
+                    fontSize = 11.5.sp,
+                    color = colors.onBackgroundVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillAction(
-                    text = if (busy) "检测中…" else "全部检测",
-                    enabled = !busy,
-                    filled = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            message = ""
-                            results = emptyMap()
-                            all.forEachIndexed { index, candidate ->
-                                progress = "检测 ${index + 1}/${all.size}：${candidate.name}"
-                                val result = LxProbe.probe(candidate, sample)
-                                results = results + (candidate.id to result)
-                            }
-                            progress = ""
-                            busy = false
-                            message = "检测完成：可解析 ${results.values.count { it.level == LxProbe.Level.OK }} / ${all.size}"
-                        }
-                    },
-                )
-                PillAction(
-                    text = "安装通过的",
-                    enabled = !busy,
-                    filled = false,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        val passed = all.filter { c -> results[c.id]?.level == LxProbe.Level.OK }
-                        if (passed.isEmpty()) {
-                            message = "先点「全部检测」；一条「可解析」都没有时不建议装"
-                        } else {
-                            scope.launch {
-                                busy = true
-                                var ok = 0
-                                passed.forEachIndexed { index, candidate ->
-                                    progress = "安装 ${index + 1}/${passed.size}：${candidate.name}"
-                                    val code = results[candidate.id]?.code.orEmpty()
-                                    val body = code.ifBlank {
-                                        runCatching { LxCatalog.download(candidate.url) }.getOrDefault("")
-                                    }
-                                    if (body.isNotBlank() && runCatching { store.install(candidate, body) }.isSuccess) ok++
-                                }
-                                installed = store.list()
-                                progress = ""
-                                busy = false
-                                message = "已安装 $ok 个可解析的源"
-                            }
-                        }
-                    },
-                )
-            }
-            Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                PillAction(
-                    text = "同步社区仓库",
-                    enabled = !busy,
-                    filled = false,
-                    small = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            progress = "同步 shellsec/lx-music-source…"
-                            val got = runCatching { LxCatalog.repoEntries() }.getOrDefault(emptyList())
-                            repoEntries = got
-                            progress = ""
-                            busy = false
-                            message = if (got.isEmpty()) "社区仓库清单没拉到（可能被限流）" else "社区仓库：${got.size} 个源"
-                        }
-                    },
-                )
-                PillAction(
-                    text = "GitHub 搜源",
-                    enabled = !busy,
-                    filled = false,
-                    small = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        scope.launch {
-                            busy = true
-                            progress = "搜索 GitHub（近 ${LxCatalog.ACTIVE_DAYS} 天内活跃）…"
-                            val more = runCatching { LxDiscovery.find() }.getOrDefault(emptyList())
-                            val merged = (repoEntries + more).distinctBy { it.id }
-                            val added = merged.size - repoEntries.size
-                            repoEntries = merged
-                            progress = ""
-                            busy = false
-                            message = if (added > 0) {
-                                "新发现 $added 个源（共 ${merged.size} 条）"
-                            } else {
-                                "没搜到新源（匿名接口有频率限制，或近期活跃仓库就这几家）"
-                            }
-                        }
-                    },
-                )
-            }
         }
 
-        if (progress.isNotBlank() || message.isNotBlank()) {
-            Text(
-                text = progress.ifBlank { message },
-                fontSize = 11.5.sp,
-                color = colors.onBackgroundVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = Insets.page, vertical = 8.dp),
-            )
-        }
-
-        // ---------- 列表 ----------
-        LazyColumn(
-            contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            // ---------- 内置音源健康度 ----------
-            item(key = "builtin-health-header") {
-                GroupHeader(
-                    title = "内置音源",
-                    trailing = "免费曲自测 · 废源自动暂停",
-                )
+        if (tab == 0) {
+            // ---------------- 内置音源 ----------------
+            val usable = health.count { it.testOk }
+            val cooling = health.count { it.cooling }
+            LazyColumn(
+                contentPadding = PaddingValues(bottom = 28.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                item(key = "builtin-head") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Insets.page)
+                            .clip(RoundedCornerShape(Radii.md))
+                            .background(colors.surface)
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatBlock("可用", if (health.none { it.lastTestMs > 0 }) "—" else "$usable", colors.primary, Modifier.weight(1f))
+                            StatBlock("已暂停", if (cooling == 0) "0" else "$cooling", colors.onBackground, Modifier.weight(1f))
+                            StatBlock("共", "${health.size}", colors.onBackground, Modifier.weight(1f))
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillAction(
+                                text = if (healthBusy) "自测中…" else "测试全部",
+                                enabled = !healthBusy,
+                                filled = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = { runHealthProbeAll() },
+                            )
+                            PillAction(
+                                text = "恢复全部",
+                                enabled = !healthBusy && cooling > 0,
+                                filled = false,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    SourceHealth.resetAll()
+                                    health = SourceHealth.snapshot()
+                                    message = "已恢复所有内置源"
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "用免费样本曲自测；取不到可播直链的源会自动暂停，不再拖慢搜索与兜底",
+                            fontSize = 10.5.sp,
+                            color = colors.onBackgroundVariant,
+                            maxLines = 2,
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                }
+                items(health, key = { "health-${it.source.name}" }) { st ->
+                    BuiltinSourceCard(
+                        status = st,
+                        busy = healthBusy,
+                        onProbe = { runHealthProbe(st.source) },
+                        onReset = {
+                            SourceHealth.reset(st.source)
+                            health = SourceHealth.snapshot()
+                            message = "已恢复「${st.source.label}」"
+                        },
+                    )
+                }
             }
-            item(key = "builtin-health-actions") {
+        } else {
+            // ---------------- 脚本源 ----------------
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page)
+                    .clip(RoundedCornerShape(Radii.md))
+                    .background(colors.surface)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    StatBlock("可装", "${all.size}", colors.primary, Modifier.weight(1f))
+                    StatBlock("已安装", "${installed.size}", colors.onBackground, Modifier.weight(1f))
+                    StatBlock("可解析", if (results.isEmpty()) "—" else "$okCount", colors.onBackground, Modifier.weight(1f))
+                    StatBlock(
+                        "未通过",
+                        if (results.isEmpty()) "—" else "${initCount + badCount}",
+                        colors.onBackground,
+                        Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     PillAction(
-                        text = if (healthBusy) "自测中…" else "测试全部内置源",
-                        enabled = !healthBusy,
+                        text = if (busy) "检测中…" else "全部检测",
+                        enabled = !busy,
                         filled = true,
                         modifier = Modifier.weight(1f),
-                        onClick = { runHealthProbeAll() },
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                message = ""
+                                results = emptyMap()
+                                all.forEachIndexed { index, candidate ->
+                                    progress = "检测 ${index + 1}/${all.size}：${candidate.name}"
+                                    val result = LxProbe.probe(candidate, sample)
+                                    results = results + (candidate.id to result)
+                                }
+                                progress = ""
+                                busy = false
+                                message = "检测完成：可解析 ${results.values.count { it.level == LxProbe.Level.OK }} / ${all.size}"
+                            }
+                        },
                     )
                     PillAction(
-                        text = "恢复全部",
-                        enabled = !healthBusy,
+                        text = "安装通过的",
+                        enabled = !busy,
                         filled = false,
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            SourceHealth.resetAll()
-                            health = SourceHealth.snapshot()
-                            message = "已恢复所有内置源"
-                        },
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
-            }
-            items(health, key = { "health-${it.source.name}" }) { st ->
-                BuiltinHealthRow(
-                    status = st,
-                    busy = healthBusy,
-                    onProbe = { runHealthProbe(st.source) },
-                    onReset = {
-                        SourceHealth.reset(st.source)
-                        health = SourceHealth.snapshot()
-                        message = "已恢复「${st.source.label}」"
-                    },
-                )
-            }
-            item(key = "lx-group-sep") { Spacer(Modifier.height(6.dp)) }
-
-            LxGroup.entries.forEach { group ->
-                val items = all.filter { it.group == group }
-                if (items.isEmpty()) return@forEach
-                item(key = "group-${group.name}") {
-                    GroupHeader(
-                        title = group.label,
-                        trailing = when (group) {
-                            LxGroup.BUILTIN -> "${items.size} 个 · pdone"
-                            LxGroup.REPO -> "${items.size} 个 · shellsec"
-                            LxGroup.DISCOVERED -> "${items.size} 个 · 搜索发现"
-                        },
-                    )
-                }
-                items(items, key = { it.id }) { candidate ->
-                    val result = results[candidate.id]
-                    val isInstalled = installed.any { it.id == candidate.id }
-                    SourceCard(
-                        candidate = candidate,
-                        result = result,
-                        installed = isInstalled,
-                        busy = busy,
-                        onProbe = {
-                            if (!busy) scope.launch {
-                                busy = true
-                                progress = "检测：${candidate.name}"
-                                val r = LxProbe.probe(candidate, sample)
-                                results = results + (candidate.id to r)
-                                progress = ""
-                                busy = false
+                            val passed = all.filter { c -> results[c.id]?.level == LxProbe.Level.OK }
+                            if (passed.isEmpty()) {
+                                message = "先点「全部检测」；一条「可解析」都没有时不建议装"
+                            } else {
+                                scope.launch {
+                                    busy = true
+                                    var ok = 0
+                                    passed.forEachIndexed { index, candidate ->
+                                        progress = "安装 ${index + 1}/${passed.size}：${candidate.name}"
+                                        val code = results[candidate.id]?.code.orEmpty()
+                                        val body = code.ifBlank {
+                                            runCatching { LxCatalog.download(candidate.url) }.getOrDefault("")
+                                        }
+                                        if (body.isNotBlank() && runCatching { store.install(candidate, body) }.isSuccess) ok++
+                                    }
+                                    installed = store.list()
+                                    progress = ""
+                                    busy = false
+                                    message = "已安装 $ok 个可解析的源"
+                                }
                             }
                         },
-                        onInstall = { install(candidate, result?.code.orEmpty()) },
+                    )
+                }
+                Spacer(Modifier.height(6.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PillAction(
+                        text = "同步社区仓库",
+                        enabled = !busy,
+                        filled = false,
+                        small = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                progress = "同步 shellsec/lx-music-source…"
+                                val got = runCatching { LxCatalog.repoEntries() }.getOrDefault(emptyList())
+                                repoEntries = got
+                                progress = ""
+                                busy = false
+                                message = if (got.isEmpty()) "社区仓库清单没拉到（可能被限流）" else "社区仓库：${got.size} 个源"
+                            }
+                        },
+                    )
+                    PillAction(
+                        text = "GitHub 搜源",
+                        enabled = !busy,
+                        filled = false,
+                        small = true,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                progress = "搜索 GitHub（近 ${LxCatalog.ACTIVE_DAYS} 天内活跃）…"
+                                val more = runCatching { LxDiscovery.find() }.getOrDefault(emptyList())
+                                val merged = (repoEntries + more).distinctBy { it.id }
+                                val added = merged.size - repoEntries.size
+                                repoEntries = merged
+                                progress = ""
+                                busy = false
+                                message = if (added > 0) {
+                                    "新发现 $added 个源（共 ${merged.size} 条）"
+                                } else {
+                                    "没搜到新源（匿名接口有频率限制，或近期活跃仓库就这几家）"
+                                }
+                            }
+                        },
                     )
                 }
             }
 
-            if (installed.isNotEmpty()) {
-                item(key = "installed-header") {
-                    GroupHeader(title = "已安装", trailing = "${installed.size} 个 · 播放时兜底解析")
+            LazyColumn(
+                contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
+                modifier = Modifier.fillMaxSize(),
+            ) {
+                LxGroup.entries.forEach { group ->
+                    val groupItems = all.filter { it.group == group }
+                    if (groupItems.isEmpty()) return@forEach
+                    item(key = "group-${group.name}") {
+                        GroupHeader(
+                            title = group.label,
+                            trailing = when (group) {
+                                LxGroup.BUILTIN -> "${groupItems.size} 个 · pdone"
+                                LxGroup.REPO -> "${groupItems.size} 个 · shellsec"
+                                LxGroup.DISCOVERED -> "${groupItems.size} 个 · 搜索发现"
+                            },
+                        )
+                    }
+                    items(groupItems, key = { it.id }) { candidate ->
+                        val result = results[candidate.id]
+                        val isInstalled = installed.any { it.id == candidate.id }
+                        SourceCard(
+                            candidate = candidate,
+                            result = result,
+                            installed = isInstalled,
+                            busy = busy,
+                            onProbe = {
+                                if (!busy) scope.launch {
+                                    busy = true
+                                    progress = "检测：${candidate.name}"
+                                    val r = LxProbe.probe(candidate, sample)
+                                    results = results + (candidate.id to r)
+                                    progress = ""
+                                    busy = false
+                                }
+                            },
+                            onInstall = { install(candidate, result?.code.orEmpty()) },
+                        )
+                    }
                 }
-                items(installed, key = { "installed-${it.id}" }) { source ->
-                    InstalledRow(
-                        name = source.name,
-                        version = source.version,
-                        enabled = source.enabled,
-                        onToggle = {
-                            store.setEnabled(source.id, !source.enabled)
-                            installed = store.list()
-                        },
-                    )
+
+                if (installed.isNotEmpty()) {
+                    item(key = "installed-header") {
+                        GroupHeader(title = "已安装", trailing = "${installed.size} 个 · 播放时兜底解析")
+                    }
+                    items(installed, key = { "installed-${it.id}" }) { source ->
+                        InstalledRow(
+                            name = source.name,
+                            version = source.version,
+                            enabled = source.enabled,
+                            onToggle = {
+                                store.setEnabled(source.id, !source.enabled)
+                                installed = store.list()
+                            },
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-/** 概览卡里的一格：数字大、标题小，四个并排。 */
+/** 概览卡里的一格：数字大、标题小，几个并排。 */
 @Composable
 private fun StatBlock(label: String, value: String, valueColor: Color, modifier: Modifier) {
     val colors = MiuixTheme.colorScheme
@@ -411,7 +456,7 @@ private fun StatBlock(label: String, value: String, valueColor: Color, modifier:
     }
 }
 
-/** 胶囊按钮：主操作用实心主色，其余用淡主色底，保证一屏里只有两个「重」的按钮。 */
+/** 胶囊按钮：主操作用实心主色，其余用淡主色底。 */
 @Composable
 private fun PillAction(
     text: String,
@@ -438,7 +483,6 @@ private fun PillAction(
             .clip(RoundedCornerShape(if (small) 16.dp else 20.dp))
             .background(bg)
             .clickable(enabled = enabled, onClick = onClick)
-            // 文字不是贴边的：小胶囊也要留出左右呼吸位，否则「安装 / 检测」看着挤成一团
             .padding(horizontal = if (small) 16.dp else 18.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -475,7 +519,7 @@ private fun GroupHeader(title: String, trailing: String) {
     }
 }
 
-/** 一条源：上排名字 + 状态，中排仓库与日期，下排两个操作胶囊。 */
+/** 一条脚本源：上排名字 + 状态，中排仓库与日期，下排两个操作胶囊。 */
 @Composable
 private fun SourceCard(
     candidate: LxCandidate,
@@ -624,9 +668,14 @@ private fun formatStars(stars: Int): String = when {
     else -> stars.toString()
 }
 
-/** 一条内置源的健康状态：名字 + 状态徽章 + 最近原因，右侧「测试 / 恢复」。 */
+/**
+ * 内置源状态卡：左侧状态圆点 + 名字 + 状态/原因，右侧「测试 / 恢复」。
+ *
+ * 圆点用颜色一眼分档：可播=主色、已暂停=灰、不可用=灰（但状态文字写清原因），
+ * 未测试=更淡。原因只在非可播时出现，避免可播卡上堆一堆没用的字。
+ */
 @Composable
-private fun BuiltinHealthRow(
+private fun BuiltinSourceCard(
     status: SourceHealth.Status,
     busy: Boolean,
     onProbe: () -> Unit,
@@ -635,56 +684,72 @@ private fun BuiltinHealthRow(
     val colors = MiuixTheme.colorScheme
     val coolMin = status.coolRemainingMs / 60_000 + 1
     val stateText = when {
-        status.cooling -> "已暂停 · ${coolMin} 分钟后重试"
+        status.cooling -> "已暂停 · ${coolMin} 分钟后可重试"
         status.testOk -> "可播"
         status.lastTestMs > 0L -> "不可用"
         else -> "未测试"
+    }
+    val dotColor = when {
+        status.cooling -> colors.onBackgroundVariant.copy(alpha = 0.45f)
+        status.testOk -> colors.primary
+        status.lastTestMs > 0L -> colors.onBackgroundVariant
+        else -> colors.onBackgroundVariant.copy(alpha = 0.35f)
     }
     val stateColor = when {
         status.cooling -> colors.onBackgroundVariant
         status.testOk -> colors.primary
         else -> colors.onBackgroundVariant
     }
-    Column(
+    val showReason = !status.testOk && status.lastReason.isNotBlank()
+
+    Row(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Insets.page)
             .padding(bottom = 6.dp)
             .clip(RoundedCornerShape(Radii.md))
             .background(colors.surface)
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = status.source.label,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = if (status.cooling) colors.onBackgroundVariant else colors.onBackground,
-                    maxLines = 1,
-                )
-                Text(
-                    text = stateText,
-                    fontSize = 10.5.sp,
-                    color = stateColor,
-                    maxLines = 1,
-                )
-            }
-            if (status.cooling) {
-                PillAction(text = "恢复", enabled = !busy, filled = false, small = true, onClick = onReset)
-            } else {
-                PillAction(text = "测试", enabled = !busy, filled = false, small = true, onClick = onProbe)
-            }
-        }
-        status.lastReason.takeIf { it.isNotBlank() }?.let { reason ->
-            Spacer(Modifier.height(3.dp))
+        Box(
+            Modifier
+                .size(8.dp)
+                .clip(CircleShape)
+                .background(dotColor),
+        )
+        Spacer(Modifier.size(10.dp))
+        Column(Modifier.weight(1f)) {
             Text(
-                text = reason,
-                fontSize = 10.sp,
-                color = colors.onBackgroundVariant.copy(alpha = 0.8f),
-                maxLines = 2,
+                text = status.source.label,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (status.cooling) colors.onBackgroundVariant else colors.onBackground,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
+            Text(
+                text = stateText,
+                fontSize = 10.5.sp,
+                color = stateColor,
+                maxLines = 1,
+            )
+            if (showReason) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = status.lastReason,
+                    fontSize = 10.sp,
+                    color = colors.onBackgroundVariant.copy(alpha = 0.8f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.size(8.dp))
+        if (status.cooling) {
+            PillAction(text = "恢复", enabled = !busy, filled = false, small = true, onClick = onReset)
+        } else {
+            PillAction(text = "测试", enabled = !busy, filled = false, small = true, onClick = onProbe)
         }
     }
 }
