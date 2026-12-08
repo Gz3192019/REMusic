@@ -253,7 +253,9 @@ fun SearchPage(
         }
         if (s.lastQuery.isNotBlank() && (s.local.isNotEmpty() || s.online.isNotEmpty())) {
             Text(
-                text = "「$s.lastQuery」本地 ${s.local.size} 条 · 在线 ${s.online.size} 条",
+                // 注意花括号：写成 "$s.lastQuery" 只会替换 $s，后面 ".lastQuery" 是字面量，
+                // 结果会把 SearchSession 的 toString（release 下被 R8 改名成 cv2@xxxx）显示出来。
+                text = "「${s.lastQuery}」本地 ${s.local.size} 条 · 在线 ${s.online.size} 条",
                 fontSize = 12.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),

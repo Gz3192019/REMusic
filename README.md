@@ -9,7 +9,7 @@
   <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc05-FF6900?style=flat-square">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.7.1-34A853?style=flat-square">
   <img alt="minSdk" src="https://img.shields.io/badge/minSdk-24-brightgreen?style=flat-square">
-  <img alt="version" src="https://img.shields.io/badge/version-v1.0.22.MIUI-blue?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v1.0.23.MIUI-blue?style=flat-square">
 </p>
 
 ## 预览
@@ -20,9 +20,17 @@
 |:---:|:---:|
 | <img src="docs/screenshots/01-library.png" width="280"> | <img src="docs/screenshots/02-player.png" width="280"> |
 
-| 音效广场 | 设置 |
+| 滚动歌词 | 在线搜索 |
 |:---:|:---:|
-| <img src="docs/screenshots/03-sound-effects.png" width="280"> | <img src="docs/screenshots/04-settings.png" width="280"> |
+| <img src="docs/screenshots/07-lyrics.png" width="280"> | <img src="docs/screenshots/08-search.png" width="280"> |
+
+| 音效广场 | 源中心 |
+|:---:|:---:|
+| <img src="docs/screenshots/03-sound-effects.png" width="280"> | <img src="docs/screenshots/06-sources.png" width="280"> |
+
+| 设置 |
+|:---:|
+| <img src="docs/screenshots/04-settings.png" width="280"> |
 
 ## 软件特色
 
@@ -32,6 +40,7 @@
 - **音效广场（自研 DSP）**：11 种风格 + 10 段均衡器 + 空间低音 / 响度 / 淡入淡出 / 音调；真峰值限幅与 3ms 淡入，避免炸麦与切风格爆音；与系统 EQ 互斥，不会双层染色。
 - **歌词与封面**：同名 `.lrc` 自动加载、点行跳转 / 滑动浏览、四级字号；封面三级缓存 + 联网匹配。
 - **五平台在线**：网易云 / QQ / 酷狗 / 酷我 / 咪咕聚合搜索、榜单、歌单、扫码登录；播放记录可选择性回传。
+- **音源健康度与自愈**：内置音源有独立的可用性追踪——连续请求异常自动熔断（冷却倒计时），跨源搜索与取流兜底自动跳过故障源；源中心一键自测，用免费样本曲「搜索 → 取流 → 探测」判活，取不到直链的源自动暂停，恢复后重新参与解析。
 - **加密音乐解锁**：NCM / KGM / VPR / XM / QMC 本地解密；支持整机扫描、原地替换、备份与已解锁记录；STag / MQMS2 走账号换 EKey。
 - **音源脚本**：QuickJS 运行洛雪 LX 脚本，源中心可检测 / 启停 / 一键安装，插件市场可安装扩展。
 
@@ -72,9 +81,7 @@ gradlew.bat assembleDebug      # Windows
 | Miuix | 0.9.5-rc05（含官方 miuix-glass 与 miuix-icons-symbol，无本地修补 AAR） |
 | 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
-| versionCode / versionName | 172 / `v-1.0.22.MIUI` |
-| 已合并实验分支（`feat/miuix-rc02-glass`） | lab20~lab55 已合入 main 并随 v1.0.12 发布：官方液态玻璃 + 动态流背景 + 全站材质、播放页照 Melox 重做（队列弹层 / 封面形状 / 模式图标）、进度改 draw 阶段避免整壳重组、洛雪源并发竞争与解析反馈、网易云歌单全量曲目补齐、R8 规则精简。实验分支原占用 161 / `-labN`，合回后主干从 162 起 |
-| v1.0.13 更新（已发版） | Miuix rc02 → rc05、Compose 1.13.0-rc01 → 1.13.0、Kotlin 2.4.21 → 2.5.0；图标迁到 `miuix-icons-symbol`（`MiuixIcons.Symbol.X` + `rememberSymbolPainter`），移除本地修补 glass AAR；播放页进音效广场不再闪、音效广场风格卡等高 + 迷你 EQ 曲线 + 横滑顺滑、歌词当前句扫光与进度同步 + 同名 `.lrc` 变体匹配、设置页信息架构重整（主题调色台并入个性化 / 封面形状合并 / 图标语义对齐）、代码审查清理（删死代码、DSP 批量读写、注释与分支修正）|
+| versionCode / versionName | 173 / `v-1.0.23.MIUI` |
 
 ## 目录
 
@@ -116,20 +123,3 @@ app/src/main/kotlin/com/re/music/
 - [Media3](https://github.com/androidx/media) —— 播放与媒体会话
 - [QuickJS](https://bellard.org/quickjs/) —— 音源脚本运行时
 - [洛雪音乐](https://github.com/lyswhut/lx-music-desktop) —— 自定义音源协议
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
