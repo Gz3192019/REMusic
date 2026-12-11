@@ -16,9 +16,10 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 176 / v-1.0.26.MIUI：关于页连点版本号 7 次抓诊断日志（设备快照 + 事件流水 + 本进程 logcat）。
-        versionCode = 176
-        versionName = "v-1.0.26.MIUI"
+        // 177 / v-1.0.27.MIUI：修选音效/切风格立刻「音乐无法播放」——
+        // DSP 批量写回前漏了 position(0)，ByteBuffer 溢出抛到播放线程。另加失败即透传兜底。
+        versionCode = 177
+        versionName = "v-1.0.27.MIUI"
     }
 
     buildFeatures {

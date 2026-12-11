@@ -2,6 +2,7 @@ package com.re.music.play.dsp
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
+import com.re.music.data.DiagLog
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.ShortBuffer
@@ -67,6 +68,15 @@ class DspAudioProcessor : AudioProcessor {
     private var lastRevision = -1
     private val frame = DoubleArray(2)
 
+    /**
+     * DSP 出过一次错就整场退回原声。
+     *
+     * 这一层是 v-1.0.27 加的保险：处理链里任何一个下标/缓冲错误都会抛 RuntimeException，
+     * 而 `AudioProcessor` 抛异常的后果是**整首歌直接播放失败**（media3 只会报一句
+     * `Unexpected runtime error`）。音效是锦上添花，绝不能把播放搞挂——出错就透传。
+     */
+    private var failed = false
+
     /** 批量读写的短整型中转缓冲，避免逐样本跨 JNI 读 [ShortBuffer]。块大小播放中恒定，扩容只发生一两次。 */
     private var ioBuf = ShortArray(0)
 
@@ -107,6 +117,8 @@ class DspAudioProcessor : AudioProcessor {
         z2 = DoubleArray(sectionCount * channelCount)
         lastRevision = -1
         supported = true
+        // 新格式 = 重新给 DSP 一次机会（换歌/换采样率时重试，而不是一次失败终生透传）
+        failed = false
         pending.clear()
         rampRemain = 0
         resetProtection()
@@ -135,9 +147,22 @@ class DspAudioProcessor : AudioProcessor {
         out.flip()
 
         // supported 为 false（没经过 configure / 格式不支持）或用户选了「原声」时透传
-        if (supported && channelCount > 0 && SoundProfile.enabled) {
-            rebuildIfNeeded()
-            process(out)
+        if (supported && channelCount > 0 && SoundProfile.enabled && !failed) {
+            // process() 只改 samples 数组、最后一步才写回 out，所以中途抛异常时
+            // out 里还是原始 PCM —— 直接跳过写回就是干净的透传，不会出爆音。
+            try {
+                rebuildIfNeeded()
+                process(out)
+            } catch (t: Throwable) {
+                failed = true
+                resetProtection()
+                z1.fill(0.0)
+                z2.fill(0.0)
+                DiagLog.event(
+                    "dsp",
+                    "处理异常已退回原声：${t.javaClass.simpleName} ${t.message.orEmpty()}",
+                )
+            }
         }
         pending.addLast(out)
     }
@@ -250,6 +275,10 @@ class DspAudioProcessor : AudioProcessor {
                 samples[base + c] = s.toShort()
             }
         }
+        // get() 已经把 short 视图的 position 推到 limit 了，直接 put 会顶到末尾报
+        // BufferOverflowException —— 而这个异常会顺着 AudioProcessor 抛到播放线程，
+        // 表现就是「选音效/切风格立刻弹『音乐无法播放』」。写回前必须把位置摆回 0。
+        shorts.position(0)
         shorts.put(samples, 0, total)
     }
 

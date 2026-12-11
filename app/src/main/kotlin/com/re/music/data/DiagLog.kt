@@ -41,8 +41,10 @@ object DiagLog {
      */
     fun event(tag: String, message: String) {
         runCatching {
-            val line = "${timeFmt.format(Date())} [$tag] $message"
+            // SimpleDateFormat 不是线程安全的，而这里会被音频线程和主线程同时调用，
+            // 格式化必须和入队放在同一把锁里。
             synchronized(events) {
+                val line = "${timeFmt.format(Date())} [$tag] $message"
                 if (events.size >= MAX_EVENTS) events.removeFirst()
                 events.addLast(line)
             }
