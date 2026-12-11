@@ -583,6 +583,9 @@ object LxRuntime {
                 ?.groupValues?.get(1)?.trim().orEmpty())
             .put("homepage", "")
             .put("rawScript", code)
+            // 脚本原文里可能出现 U+2028/U+2029：JSON 合法但塞进 JS 源码会被当成换行，
+            // evaluate 直接语法错误。转成转义序列再拼。
+            .toString().replace("\u2028", "\\u2028").replace("\u2029", "\\u2029")
         js.evaluate("globalThis.lx.currentScriptInfo = $meta", "lx-meta.js")
         js.evaluate(code, "lx-source.js")
         return js
