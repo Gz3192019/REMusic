@@ -28,10 +28,17 @@ object ScriptEngine {
 
     const val MAX_BODY_BYTES = 512 * 1024
 
-    /** 脚本里能用的网络桥（接口不能继承别的接口，方法也不能重名 —— QuickJS 的绑定限制）。 */
+    /**
+     * 脚本里能用的网络桥（接口不能继承别的接口，方法也不能重名 —— QuickJS 的绑定限制）。
+     *
+     * [scriptHttpTag] 是给 R8 看的：它会把方法集完全相同的接口合并掉（和 LxRuntime 的
+     * HttpBridge 签名一致），合并后实现类会挂到另一个文件的接口上，绑定就错位了。
+     * 名字必须和 LxRuntime 那个**不一样**，否则形状仍然相同。
+     */
     private interface HttpBridge {
         fun get(url: String, headersJson: String): String
         fun post(url: String, headersJson: String, body: String): String
+        fun scriptHttpTag(): String
     }
 
     private interface HostBridge {
@@ -78,9 +85,14 @@ object ScriptEngine {
 
     /** 建上下文 → 注入桥 → 跑脚本 → 执行 [block] → 关上下文；任何异常都吞成 null 交给调用方兜底。 */
     private fun <T> runScript(plugin: ScriptPlugin, block: (QuickJs) -> T): Result<T> = runCatching {
+        // 桥接口必须是接口（release 里 R8 会把只被一个类实现的接口合并掉，见 proguard-rules.pro）
+        listOf(HttpBridge::class.java, HostBridge::class.java).firstOrNull { !it.isInterface }?.let {
+            throw IllegalStateException("脚本运行环境被裁剪：${it.name} 不是接口（release 缺 keep 规则）")
+        }
         val js = QuickJs.create()
         try {
             js.set("http", HttpBridge::class.java, object : HttpBridge {
+                override fun scriptHttpTag(): String = "script"
                 override fun get(url: String, headersJson: String): String =
                     request("GET", url, headersJson, null)
 

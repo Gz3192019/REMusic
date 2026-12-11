@@ -438,24 +438,9 @@ fun SourcesPage(
                 }
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    PillAction(
-                        text = "同步社区仓库",
-                        enabled = !busy,
-                        filled = false,
-                        small = true,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                progress = "同步 shellsec/lx-music-source…"
-                                val got = runCatching { LxCatalog.repoEntries() }.getOrDefault(emptyList())
-                                repoEntries = got
-                                progress = ""
-                                busy = false
-                                message = if (got.isEmpty()) "社区仓库清单没拉到（可能被限流）" else "社区仓库：${got.size} 个源"
-                            }
-                        },
-                    )
+                    // 「同步社区仓库」没了：那份清单原来是 shellsec 仓库里的 sources.json，仓库已被删除，
+                    // 按钮按下去永远是「没拉到」。现在社区仓库是版本内置的固定清单（见 LxCatalog），
+                    // 想找更多源就走「GitHub 搜源」。
                     PillAction(
                         text = "GitHub 搜源",
                         enabled = !busy,
@@ -495,7 +480,7 @@ fun SourcesPage(
                             title = group.label,
                             trailing = when (group) {
                                 LxGroup.BUILTIN -> "${groupItems.size} 个 · pdone"
-                                LxGroup.REPO -> "${groupItems.size} 个 · shellsec"
+                                LxGroup.REPO -> "${groupItems.size} 个 · 社区"
                                 LxGroup.DISCOVERED -> "${groupItems.size} 个 · 搜索发现"
                             },
                         )

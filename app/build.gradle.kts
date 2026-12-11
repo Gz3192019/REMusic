@@ -16,13 +16,13 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 185 / v-1.0.35.MIUI：修「洛雪源全部失败」+ 源中心操作逻辑——
-        // ① 沙箱补齐 console / setTimeout / Buffer / btoa / currentScriptInfo（社区脚本默认它们存在，
-        //    缺一个就是 ReferenceError，表现为全部源「能加载、一解析就失败」）；
-        // ② init/resolve 按时间窗口泵定时器与微任务，异步 send(inited) 与多段 HTTP 不再被误判失败；
-        // ③ 源中心：全部检测并行、已装源可单测/删除/开关，目录里删掉仓库已移除的三个 404 条目。
-        versionCode = 185
-        versionName = "v-1.0.35.MIUI"
+        // 186 / v-1.0.36.MIUI：修 release 包脚本全灭 + 社区清单失效——
+        // ① release 里 R8 把只被一个类实现的桥接口合并进实现类，`QuickJs.set(name, 接口, 实例)`
+        //    拿到的是 class，native 抛「Only interfaces can be bound」，于是所有洛雪源 / 脚本源
+        //    一条都跑不起来（debug 正常，之前一直在真机上没验到）；proguard 里 keep 四个桥接口；
+        // ② 社区仓库清单源 shellsec/lx-music-source 仓库已被删除（404），改成内置的 5 条实测社区源。
+        versionCode = 186
+        versionName = "v-1.0.36.MIUI"
     }
 
     buildFeatures {

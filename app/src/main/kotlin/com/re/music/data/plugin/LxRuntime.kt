@@ -45,9 +45,18 @@ object LxRuntime {
 
     data class Init(val sources: List<String>, val name: String, val version: String, val error: String?)
 
+    /**
+     * 脚本里的 `http.get/post` 桥。
+     *
+     * [lxHttpTag] 看着没意义，但必须留着：R8 会合并「方法集完全相同」的两个接口
+     * （本文件和 ScriptEngine 的 HttpBridge 方法签名一模一样），合并后实现类被挂到
+     * 另一个文件的接口上，`QuickJs.set(name, 接口, 实例)` 就绑到了没实现该接口的对象上。
+     * 加一个名字不同的小方法把两者的形状区分开，R8 才没法把它们当成同一个。
+     */
     private interface HttpBridge {
         fun get(url: String, headersJson: String): String
         fun post(url: String, headersJson: String, body: String): String
+        fun lxHttpTag(): String
     }
 
     private interface HostBridge {
@@ -509,8 +518,10 @@ object LxRuntime {
     }
 
     private fun newContext(code: String, guard: CallGuard): QuickJs {
+        ensureBridges()
         val js = QuickJs.create()
         js.set("http", HttpBridge::class.java, object : HttpBridge {
+            override fun lxHttpTag(): String = "lx"
             override fun get(url: String, headersJson: String): String =
                 request("GET", url, headersJson, null, guard)
             override fun post(url: String, headersJson: String, body: String): String =
@@ -684,6 +695,25 @@ object LxRuntime {
             return text.take(512 * 1024)
         } finally {
             guard.unregister(connection)
+        }
+    }
+
+    /**
+     * 桥接口必须是**接口**。
+     *
+     * release 包里 R8 会把「只被一个类实现」的接口合并进实现类并删掉接口，
+     * `set(name, 接口, 实例)` 拿到的就成了 class，native 只回一句
+     * `Only interfaces can be bound. Received: class ck1` ——
+     * v1.0.35 那句「洛雪源全部失败」的真身（debug 正常，release 全灭）。
+     * keep 规则见 proguard-rules.pro；这里自检一次，把 native 的英文换成能对得上的原因。
+     */
+    private fun ensureBridges() {
+        val broken = listOf(HttpBridge::class.java, HostBridge::class.java)
+            .firstOrNull { !it.isInterface }
+        if (broken != null) {
+            throw IllegalStateException(
+                "脚本运行环境被裁剪：${broken.name} 不是接口（release 缺 keep 规则）",
+            )
         }
     }
 

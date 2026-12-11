@@ -9,6 +9,19 @@
 }
 -dontwarn app.cash.quickjs.**
 
+# ---------- QuickJS 的 Java 桥接口（必须原样是接口） ----------
+# `QuickJs.set(name, 接口, 实例)` 走 JNI 的 Java 动态代理，第二个参数**必须**是接口。
+# R8 默认会做「垂直类合并」：一个接口只被一个类实现时，接口被合并进实现类并从 dex 里删掉，
+# 运行时传下去的就成了 class，native 直接抛
+#   Only interfaces can be bound. Received: class ck1
+# debug 构建不混淆所以看不出来，release 包里全部脚本一条都跑不起来
+# （v1.0.35 用户反馈的「洛雪源全部失败」就是这个，不是脚本的问题）。
+# 这几条不能用 -keep,allowoptimization：允许优化就等于允许再合并回去。
+-keep interface com.re.music.data.plugin.LxRuntime$HttpBridge { *; }
+-keep interface com.re.music.data.plugin.LxRuntime$HostBridge { *; }
+-keep interface com.re.music.data.plugin.ScriptEngine$HttpBridge { *; }
+-keep interface com.re.music.data.plugin.ScriptEngine$HostBridge { *; }
+
 # ---------- Media3 / ExoPlayer ----------
 # 不再 `-keep class androidx.media3.exoplayer.** { *; }`：那等于把整个 ExoPlayer
 # （含所有 Renderer / Extractor / 解码器兜底类）原样留在 dex 里，R8 只能干看着。

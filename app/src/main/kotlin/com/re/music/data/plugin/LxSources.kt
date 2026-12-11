@@ -132,38 +132,40 @@ object LxCatalog {
         ),
     )
 
-    private const val SHELLSEC_JSON =
-        "https://raw.githubusercontent.com/shellsec/lx-music-source/master/sources.json"
-
     /**
-     * shellsec/lx-music-source 的清单是仓库自己维护的 `sources.json`（id / name / url）。
-     * 直接读它而不是把 26 条 URL 硬编码进来：仓库改文件名也不会让我这一版失效。
+     * 社区仓库（v1.0.36）。
+     *
+     * 原来读的是 shellsec/lx-music-source 自己维护的 `sources.json`。2026-12-12 核对：
+     * `api.github.com/repos/shellsec/lx-music-source` 已经 404，仓库没了，清单永远拉不到 ——
+     * 界面上那句「社区仓库清单没拉到（可能被限流）」其实是源被删了，跟限流无关。
+     * 现在改成盯几家还活着的仓库，直接指向它们根目录里的脚本：
+     * - 只用根目录：这些作者的版本号都写在文件名里，子目录结构改得更勤；
+     * - 优先作者维护的稳定别名（`lx-source.js`、`xinghai-music-source.js` 这种），
+     *   比 `-v1.0.10` 这类带版本号的文件名耐放。
+     * 条目哪天 404 了，检测会照实显示「下载失败」，不会假装能用。
      */
-    suspend fun repoEntries(): List<LxCandidate> = withContext(Dispatchers.IO) {
-        val text = download(SHELLSEC_JSON).ifBlank { return@withContext emptyList() }
-        val arr = runCatching { JSONObject(text).optJSONArray("sources") }.getOrNull()
-            ?: return@withContext emptyList()
-        buildList {
-            for (i in 0 until arr.length()) {
-                val item = arr.optJSONObject(i) ?: continue
-                val url = item.optString("url")
-                val name = item.optString("name").ifBlank { item.optString("id") }
-                if (url.isBlank()) continue
-                add(
-                    LxCandidate(
-                        id = "shellsec-" + item.optString("id").ifBlank { "s$i" },
-                        // 名字里有一堆花体字符，原样保留；这是仓库自己起的名字
-                        name = name,
-                        url = url.replace("https://gh-proxy.com/", "https://"),
-                        repo = "shellsec/lx-music-source",
-                        group = LxGroup.REPO,
-                        updated = "2026-11-20",
-                        stars = 33,
-                    ),
-                )
-            }
-        }
-    }
+    private fun community(repo: String, name: String, file: String, updated: String, stars: Int) =
+        LxCandidate(
+            id = "gh-" + repo.replace('/', '-') + "-" + file.substringBefore('.').take(24),
+            name = name,
+            url = "https://raw.githubusercontent.com/$repo/main/$file",
+            repo = repo,
+            group = LxGroup.REPO,
+            updated = updated,
+            stars = stars,
+        )
+
+    /** 2026-12-12 按各仓库根目录核对（地址取自 GitHub contents 接口的 download_url）。 */
+    private val communityEntries: List<LxCandidate> = listOf(
+        community("dialen2/lx-music-source", "Dialen 音源", "lx-source.js", "2026-12-08", 14),
+        community("cdyUuu/lx-music-xinghai-source", "星海（cdyUuu 版）", "xinghai-music-source.js", "2026-11-26", 352),
+        community("wangxanshen/lx-music-source", "GD Studio", "gdstudio-source.js", "2026-06-24", 32),
+        community("Lingeng27/lx-music-1010-source", "1010 音源（手机版）", "1010-mobile.js", "2026-11-09", 21),
+        community("ZhonX07/lx-music-source-netease", "网易云专属源", "Script.js", "2026-09-06", 3),
+    )
+
+    /** 静态清单，不再走网络：省一次请求，也避免「清单源挂了整组都空」。 */
+    suspend fun repoEntries(): List<LxCandidate> = withContext(Dispatchers.IO) { communityEntries }
 
     /** 下载脚本：raw 失败就走 gh-proxy 镜像（本机直连 GitHub 时好时坏）。 */
     fun download(url: String): String {
