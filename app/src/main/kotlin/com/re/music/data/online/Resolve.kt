@@ -1,6 +1,8 @@
 package com.re.music.data.online
 
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
@@ -41,6 +43,17 @@ object Resolve {
     /** 一次解析的结果：成功时 [url] 非空，失败时 [reason] 说明为什么。 */
     data class Outcome(val url: String?, val reason: String)
 
+    /**
+     * 洛雪脚本的独立调度域。
+     *
+     * `async` 默认是当前协程的子任务，而 `withContext` 返回前会等全部子任务跑完 ——
+     * 脚本把线程堵在 `HttpURLConnection` 里时，`cancel()` 只是「请求取消」，
+     * 不打断阻塞调用，于是短窗口超时形同虚设，一次点击还是得等脚本自己超时。
+     * 放到独立域里之后，超出窗口的脚本调用**不再拖住调用方**；
+     * 配套的 `CallGuard` 会在 `cancel()` 时直接 disconnect，把后台那条也尽快收掉。
+     */
+    private val lxScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     suspend fun url(song: OnlineSong): String? {
         val outcome = attempt(song)
         lastReason = outcome.reason
@@ -63,7 +76,7 @@ object Resolve {
         // 洛雪脚本常把 HTTP 阻塞在 10s 超时里，不能让它把本平台解析一起拖住：
         // 两条路并行，先给洛雪一个短窗口抢优先，拿不到就立刻吃本平台的结果。
         val lxJob = if (provider != null && lxOn) {
-            async { runCatching { provider(song) }.getOrNull() }
+            lxScope.async { runCatching { provider(song) }.getOrNull() }
         } else null
         val directJob = async { runCatching { OnlineSearch.resolve(song) }.getOrNull() }
 
@@ -198,6 +211,9 @@ object Resolve {
     private const val LX_PRIORITY_MS = 2_000L
     private const val LX_REMAINING_MS = 3_000L
 
+    /** 跨源兜底里「单个候选交给脚本」的上限：候选多，不能每条都等它 10s。 */
+    private const val LX_CANDIDATE_MS = 2_000L
+
     /**
      * 并行把其他四个源都试一遍，按优先级取第一个能播的。
      *
@@ -246,7 +262,15 @@ object Resolve {
         notes: MutableList<String>,
     ): String? {
         if (lx != null) {
-            runCatching { lx(hit) }.getOrNull()?.let { pickPlayable(it) }?.let { return it }
+            // 跨源兜底最多试十几个候选，每一条都等脚本走完自己的 10s 超时就是几分钟。
+            // 单条给 2s；超时的这一条照样 cancel 掉（call guard 会断开它正在等的连接）。
+            val job = lxScope.async { runCatching { lx(hit) }.getOrNull() }
+            val quick = try {
+                withTimeoutOrNull(LX_CANDIDATE_MS) { job.await() }
+            } finally {
+                job.cancel()
+            }
+            quick?.let { pickPlayable(it) }?.let { return it }
         }
         val attempt = runCatching { OnlineSearch.resolve(hit) }.getOrNull()
         pickPlayable(attempt?.url)?.let { return it }

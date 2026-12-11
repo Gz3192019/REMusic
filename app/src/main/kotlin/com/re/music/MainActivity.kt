@@ -48,16 +48,29 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 壁纸自愈：上一轮如果没跑到「启动稳定」这一步就崩了，下次进来先把壁纸清掉。
+     * 壁纸自愈：连续两轮都没跑到「启动稳定」这一步，下次进来先把壁纸清掉。
      *
      * 否则用户选了一张图、App 每次都在画壁纸那一步崩，就再也进不去设置去关掉它——
-     * 这种死循环必须留一条自动退路。判定用的是上次是否写出了 boot_healthy 标记：
-     * 有标记 = 上次正常起来了，这次照常；没标记 = 上次没起完整，清壁纸并删文件。
+     * 这种死循环必须留一条自动退路。
+     *
+     * 判定不能只看「上次有没有写出 boot_healthy」：正常用户点进来 2.5 秒内退出去
+     * （清通知、瞄一眼就走、从最近任务划掉）同样写不出标记，一次误判就把人家精心
+     * 挑的壁纸删了。改成**记连续失败次数**：第一次没起完整只记一笔，连续两次才动手，
+     * 真崩在壁纸上的话第三天就自愈了，而正常快进快出只会留下无副作用的一笔。
      */
     private fun resetWallpaperAfterBadBoot() {
         val healthy = File(filesDir, BOOT_OK_FILE)
+        val attempt = File(filesDir, BOOT_ATTEMPT_FILE)
         if (healthy.exists()) {
             healthy.delete()
+            runCatching { attempt.writeText("0") }
+            return
+        }
+        val strikes = runCatching {
+            if (attempt.exists()) attempt.readText().trim().toIntOrNull() ?: 0 else 0
+        }.getOrDefault(0)
+        if (strikes < BAD_BOOT_STRIKES) {
+            runCatching { attempt.writeText((strikes + 1).toString()) }
             return
         }
         runCatching {
@@ -68,10 +81,17 @@ class MainActivity : ComponentActivity() {
                 runCatching { File(path).delete() }
             }
         }
+        runCatching { attempt.delete() }
     }
 
     companion object {
         const val BOOT_OK_FILE = "boot_healthy"
+
+        /** 连续失败计数落在这个文件里，成功启动时归零。 */
+        const val BOOT_ATTEMPT_FILE = "boot_attempt"
+
+        /** 连续几次「没起完整」才认定是死循环并清壁纸。 */
+        private const val BAD_BOOT_STRIKES = 2
 
         /** 通知栏点封面/标题时带上它，表示「进来直接看播放页」。 */
         const val EXTRA_OPEN_PLAYER = "com.re.music.extra.OPEN_PLAYER"

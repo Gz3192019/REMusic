@@ -306,6 +306,9 @@ fun RemusicApp() {
         delay(2500)
         runCatching {
             java.io.File(bootContext.filesDir, com.re.music.MainActivity.BOOT_OK_FILE).createNewFile()
+            // 归零「连续没起完整」的计数，否则几次正常的快进快出会攒到阈值，把壁纸误删
+            java.io.File(bootContext.filesDir, com.re.music.MainActivity.BOOT_ATTEMPT_FILE)
+                .takeIf { it.exists() }?.writeText("0")
         }
     }
     RemusicTheme {
@@ -862,8 +865,8 @@ private fun AppShell() {
     // 最近在听：曲目一换就记一条历史，计数触发首页重组
     var recentsTick by remember { mutableStateOf(0) }
     LaunchedEffect(player.current?.id) {
-        val id = player.current?.id ?: return@LaunchedEffect
-        settings.recordRecent(id)
+        val track = player.current ?: return@LaunchedEffect
+        settings.recordRecent(track)
         recentsTick++
     }
 

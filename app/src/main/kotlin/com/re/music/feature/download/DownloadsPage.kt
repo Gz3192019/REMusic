@@ -1,6 +1,7 @@
 package com.re.music.feature.download
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -58,7 +59,7 @@ fun DownloadsPage(
         onBack = onBack,
         modifier = modifier,
         actions = {
-            if (jobs.any { it.state == DownloadManager.State.DONE || it.state == DownloadManager.State.FAILED }) {
+            if (jobs.any { it.state != DownloadManager.State.QUEUED && it.state != DownloadManager.State.RUNNING }) {
                 SoftButton(
                     text = "清理已完成",
                     onClick = { DownloadManager.clearFinished() },
@@ -98,6 +99,7 @@ fun DownloadsPage(
                                         DownloadManager.State.DONE -> append(" · 已完成")
                                         DownloadManager.State.FAILED ->
                                             append(" · 失败：").append(job.detail)
+                                        DownloadManager.State.CANCELED -> append(" · 已取消")
                                     }
                                 },
                                 fontSize = 11.5.sp,
@@ -111,6 +113,19 @@ fun DownloadsPage(
                                 text = "已保存",
                                 fontSize = 11.sp,
                                 color = colors.primary.copy(alpha = 0.85f),
+                            )
+                        } else if (job.state == DownloadManager.State.QUEUED ||
+                            job.state == DownloadManager.State.RUNNING
+                        ) {
+                            // 排队中的也要能撤：点了几个大文件才发现选错，以前只能等它下完
+                            Text(
+                                text = "取消",
+                                fontSize = 11.sp,
+                                color = colors.onBackgroundVariant,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .clickable { DownloadManager.cancel(job.id) }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
                             )
                         }
                     }

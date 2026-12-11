@@ -377,10 +377,22 @@ class SettingsStore(context: Context) {
             .distinct()
             .take(RECENTS_LIMIT)
 
-    /** 记一条播放历史（只记本地曲目，在线曲目 id 为负且随会话变化）。 */
-    fun recordRecent(trackId: Long) {
-        if (trackId <= 0L) return
-        val next = (listOf(trackId) + recents()).distinct().take(RECENTS_LIMIT)
+    /**
+     * 记一条播放历史。
+     *
+     * 判据是「有没有本地文件」而不是「id 正不正」：解锁出来的曲目 id 是负数
+     * （`-(abs(path.hashCode())+1)`，见 `UnlockRepository.trackOfFile`），以前用 `<= 0` 挡，
+     * 结果解锁的曲子永远进不了「最近在听」，可它们明明就在曲库里、能离线播。
+     * 在线曲目 id 同样为负，但直链十几分钟就过期，记进去点开就是一条死链，所以按
+     * 「有没有 path / file: / content:」判，而不是按符号判。
+     */
+    fun recordRecent(track: Track) {
+        if (track.id == 0L || track.id == NO_TRACK_ID) return
+        val offline = track.path.isNotBlank() ||
+            track.uri.startsWith("file:") ||
+            track.uri.startsWith("content:")
+        if (!offline) return
+        val next = (listOf(track.id) + recents()).distinct().take(RECENTS_LIMIT)
         prefs.edit().putString(KEY_RECENTS, next.joinToString(",")).apply()
     }
 

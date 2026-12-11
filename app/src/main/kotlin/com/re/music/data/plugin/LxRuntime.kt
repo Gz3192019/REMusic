@@ -3,6 +3,7 @@ package com.re.music.data.plugin
 import android.util.Log
 import app.cash.quickjs.QuickJs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -57,6 +58,43 @@ object LxRuntime {
         fun random(size: Int): String
         fun aesEncrypt(dataB64: String, keyB64: String, ivB64: String, mode: String): String
         fun rsaEncrypt(dataB64: String, keyBody: String): String
+    }
+
+    /**
+     * 一次脚本调用的「急停开关」。
+     *
+     * QuickJS 的 `evaluate` 是**阻塞**调用的：脚本里 `lx.request` 走到宿主 `get/post`，
+     * 就是一个最多 20 秒的 `HttpURLConnection` 读。这种阻塞没有挂起点，
+     * 协程的 `cancel()` 打不断它 —— 而 `Resolve` 的短窗口超时正是靠 cancel 收尾的，
+     * 于是「超时了」的那次调用会一直挂在那里，`withContext` 又要等子协程跑完才返回，
+     * 用户看到的还是两三层解析串成一次十几秒的等待。
+     *
+     * 这里的做法是把还开着的连接记下来，取消时**从别的线程直接 disconnect()**：
+     * 读立刻抛 IOException → 脚本那层抛错 → `runCatching` 收住 → 调用在毫秒级返回。
+     */
+    private class CallGuard {
+        @Volatile
+        private var aborted = false
+
+        private val open = java.util.Collections.newSetFromMap(
+            java.util.concurrent.ConcurrentHashMap<HttpURLConnection, Boolean>(),
+        )
+
+        fun register(c: HttpURLConnection) {
+            open.add(c)
+            // 登记与 abort 之间有竞态：abort 先跑的话这里补一刀，
+            // 否则这条连接会一直挂到 readTimeout
+            if (aborted) runCatching { c.disconnect() }
+        }
+
+        fun unregister(c: HttpURLConnection) {
+            open.remove(c)
+        }
+
+        fun abort() {
+            aborted = true
+            open.forEach { runCatching { it.disconnect() } }
+        }
     }
 
     /** 在 QuickJS 里搭 lx 对象；按 LX 原版 preload 的语义实现。 */
@@ -251,7 +289,7 @@ object LxRuntime {
 
     suspend fun init(code: String): Init = withContext(Dispatchers.IO) {
         runCatching {
-            newContext(code).use { js ->
+            newContext(code, CallGuard()).use { js ->
                 val raw = js.evaluate("JSON.stringify(globalThis.__lxInited)") as? String
                 readInit(raw)
             }
@@ -265,25 +303,37 @@ object LxRuntime {
         musicInfoJson: String,
         quality: String = "320k",
     ): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            newContext(code).use { js ->
-                val info = JSONObject()
-                    .put("musicInfo", JSONObject(musicInfoJson))
-                    .put("type", quality)
-                js.evaluate("__lxDispatch(${JSONObject.quote(source)}, 'musicUrl', ${JSONObject.quote(info.toString())})")
-                repeat(120) {
-                    val url = (js.evaluate("String(globalThis.__lxResult || '')") as? String).orEmpty()
-                    if (url.startsWith("http")) return@use url
-                    if ((js.evaluate("String(globalThis.__lxError || '')") as? String).orEmpty().isNotBlank()) {
-                        return@use null
+        val guard = CallGuard()
+        // 协程被取消（Resolve 的短窗口用完、或用户换了一首）时走这里：
+        // invokeOnCompletion 在取消的瞬间同步执行，disconnect 掉在等的那条连接，
+        // 把「阻塞的脚本」变成「立刻抛错」。正常完成时 cause 为 null，不动它。
+        val hook = coroutineContext.job.invokeOnCompletion { cause ->
+            if (cause != null) guard.abort()
+        }
+        try {
+            runCatching {
+                newContext(code, guard).use { js ->
+                    val info = JSONObject()
+                        .put("musicInfo", JSONObject(musicInfoJson))
+                        .put("type", quality)
+                    js.evaluate("__lxDispatch(${JSONObject.quote(source)}, 'musicUrl', ${JSONObject.quote(info.toString())})")
+                    repeat(120) {
+                        val url = (js.evaluate("String(globalThis.__lxResult || '')") as? String).orEmpty()
+                        if (url.startsWith("http")) return@use url
+                        if ((js.evaluate("String(globalThis.__lxError || '')") as? String).orEmpty().isNotBlank()) {
+                            return@use null
+                        }
+                        js.evaluate("0")
+                        Thread.sleep(2)
                     }
-                    js.evaluate("0")
-                    Thread.sleep(2)
+                    val url = (js.evaluate("String(globalThis.__lxResult || '')") as? String).orEmpty()
+                    url.takeIf { it.startsWith("http") }
                 }
-                val url = (js.evaluate("String(globalThis.__lxResult || '')") as? String).orEmpty()
-                url.takeIf { it.startsWith("http") }
-            }
-        }.getOrNull()
+            }.getOrNull()
+        } finally {
+            hook.dispose()
+            guard.abort()
+        }
     }
 
     private fun readInit(raw: String?): Init {
@@ -297,12 +347,13 @@ object LxRuntime {
         }.getOrElse { Init(emptyList(), "", "", "inited 内容解析失败") }
     }
 
-    private fun newContext(code: String): QuickJs {
+    private fun newContext(code: String, guard: CallGuard): QuickJs {
         val js = QuickJs.create()
         js.set("http", HttpBridge::class.java, object : HttpBridge {
-            override fun get(url: String, headersJson: String): String = request("GET", url, headersJson, null)
+            override fun get(url: String, headersJson: String): String =
+                request("GET", url, headersJson, null, guard)
             override fun post(url: String, headersJson: String, body: String): String =
-                request("POST", url, headersJson, body)
+                request("POST", url, headersJson, body, guard)
         })
         js.set("host", HostBridge::class.java, object : HostBridge {
             override fun log(message: String): String {
@@ -416,7 +467,13 @@ object LxRuntime {
         return BigInteger(1, value) to (pos + len)
     }
 
-    private fun request(method: String, url: String, headersJson: String, body: String?): String {
+    private fun request(
+        method: String,
+        url: String,
+        headersJson: String,
+        body: String?,
+        guard: CallGuard,
+    ): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
             requestMethod = method
             connectTimeout = 10_000
@@ -431,11 +488,16 @@ object LxRuntime {
                 setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
             }
         }
-        if (body != null) connection.outputStream.use { it.write(body.toByteArray()) }
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val text = stream?.bufferedReader()?.use(BufferedReader::readText).orEmpty()
-        return text.take(512 * 1024)
+        guard.register(connection)
+        try {
+            if (body != null) connection.outputStream.use { it.write(body.toByteArray()) }
+            val code = connection.responseCode
+            val stream = if (code in 200..299) connection.inputStream else connection.errorStream
+            val text = stream?.bufferedReader()?.use(BufferedReader::readText).orEmpty()
+            return text.take(512 * 1024)
+        } finally {
+            guard.unregister(connection)
+        }
     }
 
     private inline fun <T> QuickJs.use(block: (QuickJs) -> T): T = try {
