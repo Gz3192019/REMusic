@@ -510,7 +510,13 @@ class PresetEq {
      */
     fun bypass() {
         val wasAvailable = available
-        release()
+        val wasEnabled = enabled
+        // 只有系统效果链真的在接管音频（enabled=true）时才 release 句柄。
+        // 光是为了读频段而由 refreshBands() → ensureCreated() 临时建出来的 Equalizer，
+        // 从未 enabled=true，release 它没有任何意义，反而会在部分机型（HyperOS 的
+        // 音频 HAL）上让全局混音输出短暂中断，导致正在播放的 ExoPlayer AudioTrack
+        // 报错、弹「音乐无法播放」——这就是「选音效就报错」的根因。
+        if (wasEnabled) release()
         available = wasAvailable
         // 内部状态一并归零，避免界面读到的还是上一轮的值
         enabled = false

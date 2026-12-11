@@ -16,9 +16,9 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 168 / v-1.0.18.MIUI：取消歌词高光扫光，已唱部分回到纯色逐字点亮。
-        versionCode = 173
-        versionName = "v-1.0.23.MIUI"
+        // 174 / v-1.0.24.MIUI：修选音效时 release 未启用的全局 Equalizer 导致播放报错。
+        versionCode = 174
+        versionName = "v-1.0.24.MIUI"
     }
 
     buildFeatures {
