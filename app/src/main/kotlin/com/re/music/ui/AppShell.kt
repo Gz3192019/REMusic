@@ -652,6 +652,20 @@ private fun AppShell() {
     LaunchedEffect(pushVisible) { allFilesGranted = AllFilesAccess.granted() }
     val eq = remember { PresetEq() }
 
+    // 空间小节（环绕 / 低音 / 混响）以前只有内存态，重启后开关和真实挂载会互相脱节：
+    // 开关是灰的、virtualizerOn 却把环绕重新挂上了。这里挂一个落盘钩子，
+    // 让「界面上看到的」和「session 0 上真的挂着的」永远同一份数据。
+    // 幂等赋值：每轮重组写一次和写多次等价，不用再包 SideEffect。
+    eq.onSpatialChanged = {
+        settings.spatialEnabled = eq.spatialEnabled
+        settings.spatialStrength = eq.virtualizerStrength
+        settings.spatialBass = eq.bassStrength
+        settings.spatialReverb = eq.reverbPreset
+        settings.spatialPresetId = eq.spatialPresetId
+        // 老字段一起写，避免别的入口（设置页那行旧开关）读到过期值
+        settings.virtualizerOn = eq.virtualizerEnabled
+    }
+
     /**
      * 系统效果链与 DSP 风格二选一：谁最后被手动操作，谁独占这条链。
      *
@@ -732,7 +746,16 @@ private fun AppShell() {
             val mb = settings.loudnessMb.coerceIn(0, PresetEq.MAX_LOUDNESS_MB)
             if (mb != settings.loudnessMb) settings.loudnessMb = mb
             eq.setLoudness(mb)
-            eq.setVirtualizer(settings.virtualizerOn)
+            // 空间小节按落盘值整段恢复：强度 / 低音 / 混响 / 开关 / 预设高亮一起回来。
+            // 以前只 eq.setVirtualizer(virtualizerOn)，强度被写死成 300、低音混响全丢，
+            // 而且开关状态没人恢复 —— 界面显示关、实际在跑。
+            eq.restoreSpatial(
+                enabled = settings.spatialEnabled,
+                strength = settings.spatialStrength,
+                bassLevel = settings.spatialBass,
+                reverb = settings.spatialReverb,
+                presetId = settings.spatialPresetId,
+            )
         }
         // 账号 Cookie 注入给在线搜索层：没登录时这里就是 null，行为与以前一致
         OnlineSearch.cookieProvider = { source -> accounts.cookie(source) }
@@ -1706,9 +1729,12 @@ private fun AppShell() {
                             settings.soundTuning = SoundProfile.snapshot()
                             soundStyleId = SoundProfile.CUSTOM_ID
                         },
-                        // 套预设 = 均衡器接管，落盘开关也要跟上，冷启动才恢复
+                        // 动了系统效果链 = DSP 让位。落盘的 eqEnabled 必须写**真实状态**，
+                        // 不能一律写 true：以前这里是 `settings.eqEnabled = true`，
+                        // 于是只开「空间与低音」也会把均衡器落盘成开，重启后均衡器自己亮，
+                        // 音色被 10 段 EQ 一起改了 —— 用户看到的「开关串台」就是这个。
                         onSystemEdited = {
-                            settings.eqEnabled = true
+                            settings.eqEnabled = eq.eqActive
                             closeDspStyle()
                         },
                         onToggleSystemEq = toggleSystemEq,

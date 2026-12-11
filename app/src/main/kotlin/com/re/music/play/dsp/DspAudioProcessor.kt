@@ -36,7 +36,9 @@ import kotlin.math.sqrt
  * 和 **宽度能量补偿**（mid/side 拉宽后除以 sqrt(width)，音量不会跟着变）。
  *
  * 实现约束（音频线程上跑，一帧都不能卡）：
- * - 只处理 16-bit PCM；其它编码判为不适用，退回系统原样输出；
+ * - 作为 AudioProcessor 时只吃 16-bit PCM（media3 整数路径链首就是 ToInt16，
+ *   到这里的必然已是 16 位）；24 位 / 浮点由 [com.re.music.play.RemusicAudioSink]
+ *   在 handleBuffer 里直接调 [processFloat] / [processPacked24]，算法与状态完全共用；
  * - 系数只在 [SoundProfile.revision] 变化时重算，逐样本路径里没有除法、没有分配；
  * - 所有状态都在本对象里，[flush]/[reset] 清干净，切歌不带上一首的残余。
  */
@@ -113,6 +115,12 @@ class DspAudioProcessor : AudioProcessor {
     /** 空间强度 0..1：0 = 完全不动 side 结构，1 = 低频全单声道 + 满反射。 */
     private var space = 0.0
 
+    /** `1 - space`，低频保留系数。每帧都要用，缓存成字段避免逐样本做减法。 */
+    private var monoScale = 1.0
+
+    /** 当前是否需要动空间结构（仅立体声、且宽度或空间偏离中性时才值得跑）。 */
+    private var useSpace = false
+
     /** 限制器当前增益，1.0 = 不压。stereo link：两声道共用一个，声像不会跑。 */
     private var limGain = 1.0
     private var limAttack = 0.0
@@ -162,6 +170,7 @@ class DspAudioProcessor : AudioProcessor {
         pending.clear()
         rampRemain = 0
         resetProtection()
+        updateSpatialFlags()
         return inputAudioFormat
     }
 
@@ -242,6 +251,12 @@ class DspAudioProcessor : AudioProcessor {
 
     // ------------------------------------------------------------------ 处理
 
+    /**
+     * 16 位 PCM 的 IO 层：批量读进本地数组 → 逐帧过 [processFrame] → 量化写回。
+     *
+     * 算法全在 [processFrame] 里，跟位深无关。24 位 / 浮点分别走 [processPacked24] /
+     * [processFloat]，用的是同一套滤波器状态与限幅器 —— 换位深不会让音效手感变样。
+     */
     private fun process(buffer: ByteBuffer) {
         val shorts: ShortBuffer = buffer.order(ByteOrder.nativeOrder()).asShortBuffer()
         val total = shorts.remaining()
@@ -249,13 +264,6 @@ class DspAudioProcessor : AudioProcessor {
         if (total < ch) return
 
         val frames = total / ch
-        val sp = space
-        val useSpace = ch == 2 && (abs(width - 1.0) > 0.005 || sp > 0.01)
-        val pg = preGain
-        val wc = widthComp
-        val w = width
-        val mono = 1.0 - sp
-
         // 一次性批量读进本地数组，循环内不再跨 JNI 取数；结束时一次性写回。
         if (ioBuf.size < total) ioBuf = ShortArray(total)
         val samples = ioBuf
@@ -266,85 +274,9 @@ class DspAudioProcessor : AudioProcessor {
             for (c in 0 until ch) {
                 frame[c] = samples[base + c] / 32768.0
             }
-
-            // 1) 空间处理：低频单声道化 + 分频段加宽 + side 早期反射
-            //
-            // 三步都在 mid/side 域做，且只改 side：
-            //   a. side 分频（两级一阶低通 ≈12dB/oct @150Hz），低频那部分按 space 衰减到 0
-            //      —— 低频不再左右飘，中高频的宽度才立得住，也顺带稳住了声像；
-            //   b. 中高频 side 按 width 放大（低频不跟着放大，人声不会被推薄）；
-            //   c. 把 side 的中高频送进两个短抽头（7ms / 13ms）再混回来，
-            //      模拟小房间的前几次反射，给出深度感。
-            //      side 在单声道求和时本来就会抵消，所以这层不会破坏单声道兼容性。
-            if (useSpace) {
-                val mid = (frame[0] + frame[1]) * 0.5
-                var side = (frame[0] - frame[1]) * 0.5
-
-                sideLp1 += lpCoef * (side - sideLp1)
-                sideLp2 += lpCoef * (sideLp1 - sideLp2)
-                val low = sideLp2
-                val high = side - low
-
-                val lowOut = low * mono
-                var highOut = high * w
-
-                if (sp > 0.01 && delayBuf.isNotEmpty()) {
-                    val d1 = readTap(tap1)
-                    val d2 = readTap(tap2)
-                    highOut += (d1 * 0.5 + d2 * 0.28) * sp * 0.8
-                    writeDelay(high)
-                }
-
-                side = (lowOut + highOut) * wc
-                frame[0] = mid + side
-                frame[1] = mid - side
-            }
-
-            // 2) 串联 biquad + DC 阻断 + pre-gain
+            processFrame(ch)
             for (c in 0 until ch) {
-                var x = frame[c]
-                for (s in 0 until sectionCount) {
-                    val k = s * 5
-                    val st = s * ch + c
-                    val y = coef[k] * x + z1[st]
-                    z1[st] = coef[k + 1] * x - coef[k + 3] * y + z2[st]
-                    z2[st] = coef[k + 2] * x - coef[k + 4] * y
-                    x = y
-                }
-                // 一阶高通：y = x - x[-1] + R*y[-1]，砍掉 20Hz 以下的直流与次声
-                val yh = x - dcX[c] + dcR * dcY[c]
-                dcX[c] = x
-                dcY[c] = yh
-                frame[c] = yh * pg
-            }
-
-            // 3) 峰值限制器（stereo link）→ 软膝兜底 → 参数切换淡入
-            var peak = 0.0
-            for (c in 0 until ch) {
-                val a = abs(frame[c])
-                if (a > peak) peak = a
-            }
-            if (peak > 0.0) {
-                val need = if (peak > CEILING) CEILING / peak else 1.0
-                limGain = if (need < limGain) {
-                    // attack：向目标压过去，0.5ms 时刻到位，避免单样本硬拐
-                    limGain + (need - limGain) * limAttack
-                } else {
-                    // release：缓慢放回 1.0
-                    limGain + (1.0 - limGain) * limRelease
-                }
-            }
-            val ramp = if (rampRemain > 0) {
-                1.0 - rampRemain.toDouble() / rampTotal
-            } else {
-                1.0
-            }
-            if (rampRemain > 0) rampRemain--
-
-            for (c in 0 until ch) {
-                val v = softKnee(frame[c] * limGain) * ramp
-                val s = (v * 32767.0).toInt().coerceIn(-32768, 32767)
-                samples[base + c] = s.toShort()
+                samples[base + c] = (frame[c] * 32767.0).toInt().coerceIn(-32768, 32767).toShort()
             }
         }
         // get() 已经把 short 视图的 position 推到 limit 了，直接 put 会顶到末尾报
@@ -352,6 +284,228 @@ class DspAudioProcessor : AudioProcessor {
         // 表现就是「选音效/切风格立刻弹『音乐无法播放』」。写回前必须把位置摆回 0。
         shorts.position(0)
         shorts.put(samples, 0, total)
+    }
+
+    /**
+     * 处理一帧：输入输出都在 [frame]（-1..1 归一化），就地改写。
+     *
+     * 刻意不碰任何 ByteBuffer —— 这样 16 位 / 24 位 / 浮点三条 IO 路径共用同一份算法，
+     * 状态（biquad 延迟、限制器增益、空间延迟线）也天然共享。
+     */
+    private fun processFrame(ch: Int) {
+        val sp = space
+        val pg = preGain
+        val wc = widthComp
+        val w = width
+        val mono = monoScale
+
+        // 1) 空间处理：低频单声道化 + 分频段加宽 + side 早期反射
+        //
+        // 三步都在 mid/side 域做，且只改 side：
+        //   a. side 分频（两级一阶低通 ≈12dB/oct @150Hz），低频那部分按 space 衰减到 0
+        //      —— 低频不再左右飘，中高频的宽度才立得住，也顺带稳住了声像；
+        //   b. 中高频 side 按 width 放大（低频不跟着放大，人声不会被推薄）；
+        //   c. 把 side 的中高频送进两个短抽头（7ms / 13ms）再混回来，
+        //      模拟小房间的前几次反射，给出深度感。
+        //      side 在单声道求和时本来就会抵消，所以这层不会破坏单声道兼容性。
+        if (useSpace) {
+            val mid = (frame[0] + frame[1]) * 0.5
+            var side = (frame[0] - frame[1]) * 0.5
+
+            sideLp1 += lpCoef * (side - sideLp1)
+            sideLp2 += lpCoef * (sideLp1 - sideLp2)
+            val low = sideLp2
+            val high = side - low
+
+            val lowOut = low * mono
+            var highOut = high * w
+
+            if (sp > 0.01 && delayBuf.isNotEmpty()) {
+                val d1 = readTap(tap1)
+                val d2 = readTap(tap2)
+                highOut += (d1 * 0.5 + d2 * 0.28) * sp * 0.8
+                writeDelay(high)
+            }
+
+            side = (lowOut + highOut) * wc
+            frame[0] = mid + side
+            frame[1] = mid - side
+        }
+
+        // 2) 串联 biquad + DC 阻断 + pre-gain
+        for (c in 0 until ch) {
+            var x = frame[c]
+            for (s in 0 until sectionCount) {
+                val k = s * 5
+                val st = s * ch + c
+                val y = coef[k] * x + z1[st]
+                z1[st] = coef[k + 1] * x - coef[k + 3] * y + z2[st]
+                z2[st] = coef[k + 2] * x - coef[k + 4] * y
+                x = y
+            }
+            // 一阶高通：y = x - x[-1] + R*y[-1]，砍掉 20Hz 以下的直流与次声
+            val yh = x - dcX[c] + dcR * dcY[c]
+            dcX[c] = x
+            dcY[c] = yh
+            frame[c] = yh * pg
+        }
+
+        // 3) 峰值限制器（stereo link）→ 软膝兜底 → 参数切换淡入
+        var peak = 0.0
+        for (c in 0 until ch) {
+            val a = abs(frame[c])
+            if (a > peak) peak = a
+        }
+        if (peak > 0.0) {
+            val need = if (peak > CEILING) CEILING / peak else 1.0
+            limGain = if (need < limGain) {
+                // attack：向目标压过去，0.5ms 时刻到位，避免单样本硬拐
+                limGain + (need - limGain) * limAttack
+            } else {
+                // release：缓慢放回 1.0
+                limGain + (1.0 - limGain) * limRelease
+            }
+        }
+        val ramp = if (rampRemain > 0) {
+            1.0 - rampRemain.toDouble() / rampTotal
+        } else {
+            1.0
+        }
+        if (rampRemain > 0) rampRemain--
+
+        for (c in 0 until ch) {
+            frame[c] = softKnee(frame[c] * limGain) * ramp
+        }
+    }
+
+    // ------------------------------------------------------- 高解析直通路径
+    //
+    // media3 的 DefaultAudioSink 里，24 位 / 浮点输入走的是「浮点路径」，
+    // 而那条路**不加载自定义 AudioProcessor**（源码 configure()：
+    // 浮点分支只 addAll(toFloatPcmAvailableAudioProcessors)，没有
+    // audioProcessorChain.getAudioProcessors()）。所以这几种输入到不了 [queueInput]。
+    //
+    // 但它们会先经过 AudioSink.handleBuffer —— 那是解码器输出之后、
+    // DefaultAudioSink 自己处理之前的拦截点。下面几个方法就是给那一层用的：
+    // 手动初始化状态（不走 AudioProcessor 生命周期），原地处理，
+    // 然后把原格式的数据交还给 DefaultAudioSink 继续输出。
+    //
+    // 结果：24 位源既保住了位深（全程 double 运算、输出仍是 float/24bit），
+    // 又吃到了同一套音效。
+
+    /** 供 sink 层直通路径按需初始化。重复调用同一格式是空操作。 */
+    fun attachDirect(sampleRate: Int, channels: Int) {
+        if (supported && this.sampleRate == sampleRate && this.channelCount == channels) {
+            // 状态可以复用，但 AudioProcessor 那条路的在途块要清掉，
+            // 否则 getOutput() 还会吐出上一首 16 位路径没被消费的缓冲。
+            while (pending.isNotEmpty()) recycle(pending.removeFirst())
+            return
+        }
+        if (channels !in 1..2 || sampleRate <= 0) {
+            supported = false
+            return
+        }
+        this.sampleRate = sampleRate
+        this.channelCount = channels
+        z1 = DoubleArray(sectionCount * channels)
+        z2 = DoubleArray(sectionCount * channels)
+        delayBuf = DoubleArray((sampleRate * 0.02).toInt().coerceAtLeast(64))
+        tap1 = (sampleRate * 0.007).toInt()
+        tap2 = (sampleRate * 0.013).toInt()
+        delayPos = 0
+        sideLp1 = 0.0
+        sideLp2 = 0.0
+        lastRevision = -1
+        supported = true
+        failed = false
+        rampRemain = 0
+        resetProtection()
+        updateSpatialFlags()
+    }
+
+    /** 直通路径的状态复位（切歌 / seek 时调，避免上一首的残余串进来）。 */
+    fun resetDirect() {
+        if (!supported) return
+        z1.fill(0.0)
+        z2.fill(0.0)
+        delayBuf.fill(0.0)
+        delayPos = 0
+        sideLp1 = 0.0
+        sideLp2 = 0.0
+        lastRevision = -1
+        rampRemain = 0
+        resetProtection()
+    }
+
+    /** 原地处理一段浮点 PCM（32-bit float，-1..1）。用绝对索引读写，不动 position。 */
+    fun processFloat(buffer: ByteBuffer) {
+        if (!supported || failed || !SoundProfile.enabled) return
+        val ch = channelCount
+        if (ch <= 0) return
+        try {
+            rebuildIfNeeded()
+            val fb = buffer.order(ByteOrder.nativeOrder()).asFloatBuffer()
+            val start = fb.position()
+            val frames = fb.remaining() / ch
+            for (f in 0 until frames) {
+                val base = start + f * ch
+                for (c in 0 until ch) frame[c] = fb.get(base + c).toDouble()
+                processFrame(ch)
+                for (c in 0 until ch) fb.put(base + c, frame[c].toFloat())
+            }
+        } catch (t: Throwable) {
+            failSoft(t)
+        }
+    }
+
+    /** 原地处理 24-bit packed PCM（每样本 3 字节小端，符号扩展后按 2^23 归一化）。 */
+    fun processPacked24(buffer: ByteBuffer) {
+        if (!supported || failed || !SoundProfile.enabled) return
+        val ch = channelCount
+        if (ch <= 0) return
+        try {
+            rebuildIfNeeded()
+            val start = buffer.position()
+            val samples = (buffer.limit() - start) / 3
+            val frames = samples / ch
+            for (f in 0 until frames) {
+                for (c in 0 until ch) {
+                    val i = start + (f * ch + c) * 3
+                    var v = (buffer.get(i).toInt() and 0xFF) or
+                        ((buffer.get(i + 1).toInt() and 0xFF) shl 8) or
+                        ((buffer.get(i + 2).toInt() and 0xFF) shl 16)
+                    if (v >= 0x800000) v -= 0x1000000
+                    frame[c] = v / 8388608.0
+                }
+                processFrame(ch)
+                for (c in 0 until ch) {
+                    val i = start + (f * ch + c) * 3
+                    val q = (frame[c] * 8388607.0).toInt().coerceIn(-8388608, 8388607)
+                    buffer.put(i, (q and 0xFF).toByte())
+                    buffer.put(i + 1, ((q shr 8) and 0xFF).toByte())
+                    buffer.put(i + 2, ((q shr 16) and 0xFF).toByte())
+                }
+            }
+        } catch (t: Throwable) {
+            failSoft(t)
+        }
+    }
+
+    private fun failSoft(t: Throwable) {
+        failed = true
+        resetProtection()
+        z1.fill(0.0)
+        z2.fill(0.0)
+        DiagLog.event(
+            "dsp",
+            "直通处理异常已退回原声：${t.javaClass.simpleName} ${t.message.orEmpty()}",
+        )
+    }
+
+    /** 按当前声道数与参数决定要不要跑空间处理。 */
+    private fun updateSpatialFlags() {
+        monoScale = 1.0 - space
+        useSpace = channelCount == 2 && (abs(width - 1.0) > 0.005 || space > 0.01)
     }
 
     /**
@@ -451,6 +605,7 @@ class DspAudioProcessor : AudioProcessor {
         width = SoundProfile.width.toDouble().coerceIn(0.5, MAX_WIDTH.toDouble())
         widthComp = 1.0 / sqrt(max(1.0, width))
         space = SoundProfile.space.toDouble().coerceIn(0.0, 1.0)
+        updateSpatialFlags()
 
         // 留余量：最大提升量的一半拿来衰减。加倍补偿会让「提升感」全没了，
         // 完全不补又让限制器一直在压、动态被吃光，取一半是听感与安全的折中。

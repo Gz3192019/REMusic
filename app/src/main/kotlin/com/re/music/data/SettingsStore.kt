@@ -36,6 +36,37 @@ class SettingsStore(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_VIRTUALIZER, value).apply()
 
     /**
+     * 「空间与低音」小节开关：管环绕 + 低音增强 + 混响三项。
+     *
+     * 与 [virtualizerOn] 的区别：那个只是环绕一项的老字段，这个是整小节电源。
+     * 单独存一份是因为以前只有内存态 —— 重启后开关是灰的、环绕却已经被
+     * [virtualizerOn] 重新挂上，界面与实际效果对不上。
+     */
+    var spatialEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SPATIAL_ON, false)
+        set(value) = prefs.edit().putBoolean(KEY_SPATIAL_ON, value).apply()
+
+    /** 空间环绕强度 0..1000（Virtualizer strength）。 */
+    var spatialStrength: Int
+        get() = prefs.getInt(KEY_SPATIAL_STRENGTH, 0).coerceIn(0, 1000)
+        set(value) = prefs.edit().putInt(KEY_SPATIAL_STRENGTH, value.coerceIn(0, 1000)).apply()
+
+    /** 系统低音增强 strength 0..1000（BassBoost）。 */
+    var spatialBass: Int
+        get() = prefs.getInt(KEY_SPATIAL_BASS, 0).coerceIn(0, 1000)
+        set(value) = prefs.edit().putInt(KEY_SPATIAL_BASS, value.coerceIn(0, 1000)).apply()
+
+    /** 混响档位：0=关，1..6（PresetReverb）。 */
+    var spatialReverb: Int
+        get() = prefs.getInt(KEY_SPATIAL_REVERB, 0).coerceIn(0, 6)
+        set(value) = prefs.edit().putInt(KEY_SPATIAL_REVERB, value.coerceIn(0, 6)).apply()
+
+    /** 声场预设 id，只用于高亮当前 chip。 */
+    var spatialPresetId: String
+        get() = prefs.getString(KEY_SPATIAL_PRESET, "headphone") ?: "headphone"
+        set(value) = prefs.edit().putString(KEY_SPATIAL_PRESET, value).apply()
+
+    /**
      * 高解析直通：把 24/32 位音源按浮点原样送到 AudioTrack，不再降成 16 位。
      *
      * 为什么是个开关而不是默认行为：media3 的 [androidx.media3.exoplayer.audio.DefaultAudioSink]
@@ -331,6 +362,11 @@ class SettingsStore(context: Context) {
         const val KEY_EQ = "eq_enabled"
         const val KEY_LOUDNESS = "loudness_mb"
         const val KEY_VIRTUALIZER = "virtualizer_on"
+        const val KEY_SPATIAL_ON = "spatial_on"
+        const val KEY_SPATIAL_STRENGTH = "spatial_strength"
+        const val KEY_SPATIAL_BASS = "spatial_bass"
+        const val KEY_SPATIAL_REVERB = "spatial_reverb"
+        const val KEY_SPATIAL_PRESET = "spatial_preset"
         const val KEY_SOUND_STYLE = "sound_style_id"
         const val KEY_SOUND_TUNING = "sound_tuning"
         const val KEY_HIRES_PASSTHROUGH = "hires_passthrough"

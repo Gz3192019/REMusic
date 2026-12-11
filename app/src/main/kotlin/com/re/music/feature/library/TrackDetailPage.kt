@@ -1479,7 +1479,7 @@ private fun TrackInfoPage(
                     value = q.summary,
                     highlight = q.isHiRes,
                     note = when {
-                        q.isHiRes -> "高解析无损，播放时走直通输出（音效在这首上不生效）"
+                        q.isHiRes -> "高解析无损，按原生位深输出"
                         q.bitDepth != null -> "16 位无损，信息量与 320k 有损接近，听感差异本来就小"
                         else -> null
                     },

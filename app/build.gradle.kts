@@ -16,10 +16,12 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 180 / v-1.0.30.MIUI：曲目信息显示真实位深/采样率（读文件头，FLAC 的 16/24 位同后缀
-        // 只能这样区分）；新增「高解析直通」——24 位音源按原生位深输出，16 位源与音效不受影响。
-        versionCode = 180
-        versionName = "v-1.0.30.MIUI"
+        // 181 / v-1.0.31.MIUI：24 位/浮点音源也能走音效——在 AudioSink.handleBuffer 拦截，
+        // 复用同一套 DSP 算法，把「位深保真」和「音效生效」两个原本互斥的选项合到一起。
+        // 同版修复音效广场「高级：系统叠加项」开关：句柄释放后开关不落、关掉不释放、
+        // 空间小节不落盘导致重启后开关与实际效果脱节；均衡器开关不再被空间开关带亮。
+        versionCode = 181
+        versionName = "v-1.0.31.MIUI"
     }
 
     buildFeatures {

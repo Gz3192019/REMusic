@@ -140,6 +140,29 @@ class PresetEq {
     var spatialPresetId by mutableStateOf("headphone")
         private set
 
+    /**
+     * 这台机器到底**探测过**没有。
+     *
+     * 和 [available] 不是一回事：v-1.0.25 起不再进页就建句柄探测，所以冷启动时
+     * `available=false` 只代表「还没试过」，不代表「本机拒绝全局音效」。
+     * 界面要把这两种情况分开说，否则用户一进音效页就看到「本机拒绝了全局音效」。
+     */
+    var probed by mutableStateOf(false)
+        private set
+
+    /**
+     * 空间小节状态变化回调，由 UI 层挂上来落盘。
+     *
+     * 这几个值以前只在内存里，重启后开关与真实状态会互相脱节：
+     * 开关看着是灰的、`virtualizerOn` 却把环绕重新挂上了；或者反过来，
+     * 开关亮着但句柄早被 bypass 释放干净。落盘之后两者才不会再打架。
+     */
+    var onSpatialChanged: (() -> Unit)? = null
+
+    private fun notifySpatial() {
+        onSpatialChanged?.invoke()
+    }
+
     /** 当前音效包 id，`custom` 表示手动调过。 */
     var presetId by mutableStateOf("off")
         private set
@@ -188,7 +211,13 @@ class PresetEq {
     }
 
     /** 环绕声开关：等价于 strength 0 / 300。 */
-    fun setVirtualizer(on: Boolean) = updateVirtualizer(if (on) 300 else 0)
+    fun setVirtualizer(on: Boolean) {
+        // 开关状态要跟着走：只改强度不改 spatialEnabled 的话，
+        // 冷启动按 virtualizerOn 把环绕挂上了，界面上的「空间与低音」却还是灰的。
+        spatialEnabled = on
+        updateVirtualizer(if (on) 300 else 0)
+        notifySpatial()
+    }
 
     fun updateVirtualizer(strength: Int) {
         val value = strength.coerceIn(0, 1000)
@@ -238,21 +267,74 @@ class PresetEq {
         updateVirtualizer(preset.strength)
         setReverb(preset.reverb)
         presetId = CUSTOM_SOUND_PRESET
+        notifySpatial()
     }
 
-    /** 空间与低音小节总开关：开则重放当前强度/混响/低音，关则只 disable 不改记忆值。 */
+    /**
+     * 空间与低音小节总开关：开则重放当前强度/混响/低音，关则只 disable 不改记忆值。
+     *
+     * v-1.0.32 修两处「开关亮了但没用」：
+     * 1. 原来开的时候用 `virtualizerStrength.coerceAtLeast(1)` 兜底 —— 1% 的
+     *    Virtualizer 基本听不出来，低音和混响还都是 0，等于开关点下去什么都没发生。
+     *    现在三个值全为 0（全新打开 / 刚被 bypass 清过）时给一组能听出来的默认值。
+     * 2. 强度被 bypass 清零后重新打开，起点也变成了 1% 而不是用户上次调的值。
+     *    现在 bypass 保留记忆值，重开按上次的来。
+     */
     fun updateSpatialEnabled(on: Boolean) {
         spatialEnabled = on
         if (on) {
-            updateVirtualizer(virtualizerStrength.coerceAtLeast(1))
-            setReverb(reverbPreset)
-            updateBass(bassStrength)
+            if (virtualizerStrength <= 0 && bassStrength <= 0 && reverbPreset <= 0) {
+                updateVirtualizer(DEFAULT_SPATIAL_STRENGTH)
+                updateBass(DEFAULT_BASS_STRENGTH)
+            } else {
+                updateVirtualizer(virtualizerStrength)
+                updateBass(bassStrength)
+                setReverb(reverbPreset)
+            }
         } else {
-            runCatching { virtualizer?.enabled = false }
-            runCatching { reverb?.enabled = false }
-            runCatching { bass?.enabled = false }
+            // 关的时候**真释放句柄**，不是只 enabled=false。
+            // 这是我们早就验证过的坑（LoudnessEnhancer / BassBoost / PresetReverb 同理）：
+            // 实例挂在 session 0 上，部分 HAL 在 enabled=false 之后仍按残留的
+            // strength / preset 处理，听感就是「开关关了声音还在染」。
+            // 记忆值留在字段里，重新打开时按上次的强度重建。
+            runCatching { virtualizer?.release() }
+            runCatching { bass?.release() }
+            runCatching { reverb?.release() }
+            virtualizer = null
+            bass = null
+            reverb = null
+            virtualizerEnabled = false
         }
         presetId = CUSTOM_SOUND_PRESET
+        notifySpatial()
+    }
+
+    /**
+     * 冷启动恢复空间小节：按落盘的值重挂，并保证开关显示与真实挂载一致。
+     *
+     * 之前只恢复 `virtualizerOn` 这个布尔，强度固定成 300、低音和混响全丢，
+     * 而且 `spatialEnabled` 没人恢复 —— 于是开关是灰的、环绕却已经在跑。
+     */
+    fun restoreSpatial(
+        enabled: Boolean,
+        strength: Int,
+        bassLevel: Int,
+        reverb: Int,
+        presetId: String,
+    ) {
+        spatialPresetId = presetId.ifBlank { "headphone" }
+        virtualizerStrength = strength.coerceIn(0, 1000)
+        bassStrength = bassLevel.coerceIn(0, 1000)
+        reverbPreset = reverb.coerceIn(0, 6)
+        if (!enabled) {
+            spatialEnabled = false
+            return
+        }
+        spatialEnabled = true
+        updateVirtualizer(virtualizerStrength)
+        updateBass(bassStrength)
+        setReverb(reverbPreset)
+        notifySpatial()
     }
 
     /** 环绕强度滑杆；拖动即视为自定义并打开空间小节。 */
@@ -260,6 +342,7 @@ class PresetEq {
         spatialEnabled = true
         updateVirtualizer(value)
         presetId = CUSTOM_SOUND_PRESET
+        notifySpatial()
     }
 
     /** 低音增强滑杆；拖动即视为自定义并打开空间小节。 */
@@ -267,6 +350,7 @@ class PresetEq {
         spatialEnabled = true
         updateBass(value)
         presetId = CUSTOM_SOUND_PRESET
+        notifySpatial()
     }
 
     /** 单独设置混响编号（老版一键音效包会带自己的 reverb）。 */
@@ -314,6 +398,7 @@ class PresetEq {
         spatialEnabled = preset.virtualizer > 0 || preset.reverb > 0 || preset.bass > 0
         eqEnabled = preset.eqEnabled
         refreshBands()
+        notifySpatial()
     }
 
     /** 手动拖某条频段；[ratio] 为 0..1。 */
@@ -387,6 +472,7 @@ class PresetEq {
         val probe = runCatching { Equalizer(0, 0) }.getOrNull()
         if (probe == null) {
             available = false
+            probed = true
             bands = emptyList()
             return
         }
@@ -464,6 +550,7 @@ class PresetEq {
 
     private fun ensureCreated() {
         if (equalizer != null) return
+        probed = true
         runCatching {
             val eq = Equalizer(0, 0)
             if (eq.numberOfPresets > 0) {
@@ -493,6 +580,13 @@ class PresetEq {
             virtualizer = null
             virtualizerEnabled = false
         }
+        // 能建出来就说明这台机器允许 App 在 session 0 上挂全局效果。
+        // 不把 available 置真的话，[com.re.music.ui.AppShell] 的 closeDspStyle()
+        // 会以为「系统那层没挂上」而不让 DSP 退出，两条链同时染同一段频谱 = 削波。
+        if (virtualizer != null) {
+            available = true
+            probed = true
+        }
     }
 
     private fun ensureBass() {
@@ -501,6 +595,10 @@ class PresetEq {
             bass = null
             bassStrength = 0
         }
+        if (bass != null) {
+            available = true
+            probed = true
+        }
     }
 
     private fun ensureReverb() {
@@ -508,6 +606,10 @@ class PresetEq {
         runCatching { reverb = PresetReverb(0, 0) }.onFailure {
             reverb = null
             reverbPreset = 0
+        }
+        if (reverb != null) {
+            available = true
+            probed = true
         }
     }
 
@@ -561,11 +663,18 @@ class PresetEq {
         enabled = false
         eqEnabled = false
         loudnessMb = 0
-        virtualizerStrength = 0
         virtualizerEnabled = false
-        bassStrength = 0
-        reverbPreset = 0
+        // v-1.0.32：spatialEnabled 必须跟着落下来。
+        //
+        // 旧版这里只清了强度、没清这个开关，于是凡是走 bypass 的路径（选 DSP 风格、
+        // 拖精调滑杆、冷启动选了风格、全部旁路）之后，回到音效页看到的「空间与低音」
+        // 还是亮的，但句柄全被释放、滑杆显示 0 —— 点一下只是把它关掉，得再点一次才真开。
+        // 这就是「高级系统叠加项的开关有问题」。
+        spatialEnabled = false
+        // 但强度 / 混响 / 低音的记忆值保留：句柄没了不等于用户调的参数也该忘掉，
+        // 下次打开要按上次的来，而不是从 0 起步（0 起步等于开了也没声）。
         com.re.music.data.DiagLog.event("eq", "bypass：清空 session 0 上的全部系统音效")
+        notifySpatial()
     }
 
     companion object {
@@ -576,6 +685,16 @@ class PresetEq {
          * +20dB 那档在安静段基本就是在听电流声，所以砍到 +6dB。
          */
         const val MAX_LOUDNESS_MB = 600
+
+        /**
+         * 「空间与低音」第一次打开时的默认强度。
+         *
+         * 必须给一组**听得出来**的值：旧版用 `coerceAtLeast(1)` 兜底，1% 的 Virtualizer
+         * 加 0 低音等于什么都没开，用户只会觉得开关坏了。450/200 大约相当于
+         * 「耳机宽声场 + 一点点低频」，打开即有感知，又不会一上来就轰。
+         */
+        const val DEFAULT_SPATIAL_STRENGTH = 450
+        const val DEFAULT_BASS_STRENGTH = 200
 
         /** 混响档位名称，下标即 PresetReverb 的 preset 值。 */
         val reverbLabels: List<String> = listOf("关", "小房间", "中房间", "大房间", "礼堂", "剧场", "板式")

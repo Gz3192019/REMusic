@@ -287,6 +287,9 @@ fun SoundEffectsPage(
             SectionCard(
                 title = "均衡器",
                 subtitle = when {
+                    // 没探测过 ≠ 被拒绝。v-1.0.25 起不再进页就建句柄，所以冷启动时
+                    // available 一定是 false，旧文案会一进页就冤枉本机「拒绝了全局音效」。
+                    !eq.probed -> "频段增益 · 点预设或打开开关时才会接管音频"
                     !eq.available -> "本机拒绝了全局音效（Android 9+ 限制），用上面的风格就够"
                     eq.eqActive -> "频段增益 · 正在接管音频，DSP 已退回原声"
                     else -> "频段增益 · 与 DSP 互斥，打开它会顶上"
@@ -387,13 +390,49 @@ fun SoundEffectsPage(
             SectionCard(
                 title = "高级：系统叠加项",
                 subtitle = "会与 DSP 叠加，可能削波；只在原声时用比较稳",
-                trailing = { MiniSwitch(checked = showAdvanced, onCheckedChange = { showAdvanced = it }) },
+                // 这里原来放的是 MiniSwitch(checked = showAdvanced)。那颗开关只是
+                // 展开/收起面板，长得却像「叠加项总开关」，点了没效果就被当成开关坏了。
+                // 换成明确的「展开 / 收起」。
+                trailing = {
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(
+                                if (showAdvanced) colors.primary.copy(alpha = 0.12f)
+                                else colors.surfaceVariant,
+                            )
+                            .clickable { showAdvanced = !showAdvanced }
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = if (showAdvanced) "收起" else "展开",
+                            fontSize = 12.sp,
+                            color = if (showAdvanced) colors.primary else colors.onBackgroundVariant,
+                        )
+                    }
+                },
             ) {
                 if (showAdvanced) {
                     Spacer(Modifier.height(10.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("空间与低音", fontSize = 12.5.sp, color = colors.onBackground)
-                        Spacer(Modifier.weight(1f))
+                        Column(Modifier.weight(1f)) {
+                            Text("空间与低音", fontSize = 12.5.sp, color = colors.onBackground)
+                            Text(
+                                text = when {
+                                    !eq.spatialEnabled -> "环绕 · 低音 · 混响三项，打开即生效"
+                                    else -> buildString {
+                                        append("环绕 ${eq.virtualizerStrength / 10}%")
+                                        append(" · 低音 ${eq.bassStrength / 10}%")
+                                        if (eq.reverbPreset > 0) {
+                                            append(" · ${PresetEq.reverbLabels[eq.reverbPreset]}")
+                                        }
+                                    }
+                                },
+                                fontSize = 11.sp,
+                                color = tertiary,
+                            )
+                        }
+                        Spacer(Modifier.width(10.dp))
                         MiniSwitch(
                             checked = eq.spatialEnabled,
                             onCheckedChange = { on ->
@@ -404,19 +443,25 @@ fun SoundEffectsPage(
                     }
                     if (eq.spatialEnabled) {
                         Spacer(Modifier.height(8.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            SpatialPresets.all.forEach { p ->
-                                ChoiceChip(
-                                    label = p.label,
-                                    selected = eq.spatialPresetId == p.id,
-                                    onClick = {
-                                        eq.selectSpatialPreset(p)
-                                        onSystemEdited()
-                                    },
-                                )
+                        // 5 个 chip 挤一行会在窄屏上被裁掉，按 3 个一行排
+                        SpatialPresets.all.chunked(3).forEach { rowItems ->
+                            Row(
+                                Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                rowItems.forEach { p ->
+                                    ChoiceChip(
+                                        label = p.label,
+                                        selected = eq.spatialPresetId == p.id,
+                                        onClick = {
+                                            eq.selectSpatialPreset(p)
+                                            onSystemEdited()
+                                        },
+                                    )
+                                }
                             }
                         }
-                        Spacer(Modifier.height(10.dp))
+                        Spacer(Modifier.height(4.dp))
                         PercentSlider("环绕强度", eq.virtualizerStrength) {
                             eq.setSpatialStrength(it)
                             onSystemEdited()
@@ -425,6 +470,16 @@ fun SoundEffectsPage(
                         PercentSlider("低音增强", eq.bassStrength) {
                             eq.setSpatialBass(it)
                             onSystemEdited()
+                        }
+                        if (eq.probed && !eq.available) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "本机没让 App 挂上全局效果，这几项不会有听感变化；" +
+                                    "用上面的风格（DSP）更稳。",
+                                fontSize = 11.sp,
+                                color = tertiary,
+                                lineHeight = 16.sp,
+                            )
                         }
                     }
                     Spacer(Modifier.height(12.dp))
@@ -464,9 +519,9 @@ fun SoundEffectsPage(
             SectionCard(
                 title = "高解析直通",
                 subtitle = if (hires) {
-                    "24 位音源按原生位深输出 · 这些曲目上音效不生效"
+                    "24 位音源按原生位深输出 · 音效照常生效"
                 } else {
-                    "一律 16 位输出 · 所有曲目都能用音效"
+                    "一律 16 位输出 · 更省电，个别机型浮点输出异常时可关"
                 },
                 trailing = {
                     MiniSwitch(
@@ -481,8 +536,8 @@ fun SoundEffectsPage(
             ) {
                 Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "16 位的歌完全不受影响，照常走音效；只有 24 位音源会绕开音效处理、" +
-                        "按原生位深送到输出。想知道某首歌是 16 位还是 24 位，看播放页的「曲目信息」。",
+                    text = "16 位的歌走原有路径；24 位音源按原生位深送到输出，音效在输出层补上，" +
+                        "两条路都能用。想知道某首歌是 16 位还是 24 位，看播放页的「曲目信息」。",
                     fontSize = 11.sp,
                     color = tertiary,
                 )

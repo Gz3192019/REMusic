@@ -65,6 +65,9 @@ class PlaybackService : MediaSessionService() {
         //
         // 关掉它就是「一律 16 位、音效优先」，适合更在意音效而不是位深的场景。
         val hiresPassthrough = SettingsStore(this).hiresPassthrough
+        // 同一个 DSP 实例同时交给 AudioProcessor 链（处理 16 位）和 AudioSink 包装层
+        // （处理浮点/24 位直通）。两条路互斥地生效，状态也就不会互相踩。
+        val dsp = DspAudioProcessor()
         val renderers = object : DefaultRenderersFactory(this) {
             init {
                 setEnableAudioFloatOutput(hiresPassthrough)
@@ -74,12 +77,13 @@ class PlaybackService : MediaSessionService() {
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink = DiagAudioSink(
+            ): AudioSink = RemusicAudioSink(
                 DefaultAudioSink.Builder(context)
-                    .setAudioProcessors(arrayOf(DspAudioProcessor()))
+                    .setAudioProcessors(arrayOf(dsp))
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build(),
+                dsp,
             )
         }
 
