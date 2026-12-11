@@ -618,6 +618,25 @@ private fun AppShell() {
             context.checkSelfPermission(audioPermission) == PackageManager.PERMISSION_GRANTED
     }
 
+    // 回到前台时重读一次权限。
+    //
+    // 用户第一次点了拒绝（或 ROM 的授权弹窗直接吞掉请求）之后，只能自己去系统设置里打开；
+    // 以前这里只在申请回调里更新 granted，手动开完权限切回来仍然是「未授权」——
+    // 曲库空、扫描不跑，只有杀进程重启才恢复。这类“去设置里开一下”是 MIUI 上的常态。
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, audioPermission) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                granted = context.checkSelfPermission(audioPermission) ==
+                    PackageManager.PERMISSION_GRANTED
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // 设置与音效：断点续播、均衡器开关都落在这里
+    val settings = remember { SettingsStore(context) }
     var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var folders by remember { mutableStateOf<List<MusicFolder>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
@@ -633,13 +652,15 @@ private fun AppShell() {
     var metaMatchTick by remember { mutableIntStateOf(0) }
     // 倍速与睡眠定时的档位表：设置页点一下切一档，不弹二级面板
     val speedLevels = remember { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
-    var speedIndex by remember { mutableIntStateOf(2) }   // 2 = 1.0×，索引 1 是 0.75×（旧默认值写错了）
+    var speedIndex by remember {
+        val saved = settings.playbackSpeed
+        val idx = speedLevels.indexOfFirst { kotlin.math.abs(it - saved) < 0.001f }
+        mutableIntStateOf(if (idx >= 0) idx else 2)
+    }
     val sleepLevels = remember { listOf(0, 15, 30, 45, 60, 90, 120) }
     var sleepIndex by remember { mutableIntStateOf(0) }
     var sleepMinutes by remember { mutableIntStateOf(0) }
 
-    // 设置与音效：断点续播、均衡器开关都落在这里
-    val settings = remember { SettingsStore(context) }
     // 播放页封面形状：0 默认 / 1 圆角矩形 / 2 圆形（落盘，重启保留）
     var coverShape by remember { mutableIntStateOf(settings.coverShape) }
     // 当前音效风格：DSP 的参数总线是单例，这里留一份 UI 态用来高亮卡片
@@ -784,6 +805,16 @@ private fun AppShell() {
     }
 
     val player = remember(context) { PlaybackController(context) }
+    // 倍速 / 淡入淡出按落盘值摆回去。
+    //
+    // 这两个以前只在内存里：重启后倍速回 1.0×、淡入淡出变关，而设置页上明明写着用户开过。
+    // 倍速要在 connect 之前写进字段 —— 连接完成时 connect() 会用 speed 组装 PlaybackParameters；
+    // 就算晚于连接写也没问题，setSpeed 会立刻再写一次控制器。
+    LaunchedEffect(player) {
+        player.setSpeed(settings.playbackSpeed)
+        player.updateFadeEnabled(settings.fadeEnabled)
+        player.setFadeDuration(settings.fadeDurationMs)
+    }
     // 播放器级错误不再静默：直链 403 / 超时这类问题，解析阶段是「地址拿到且探测通过」，
     // 真正打开时才失败，不弹出来用户只能看到「点了没反应」。
     LaunchedEffect(player.lastError) {
@@ -1006,12 +1037,11 @@ private fun AppShell() {
     LaunchedEffect(tracks.isNotEmpty()) {
         if (restoredOnce || tracks.isEmpty()) return@LaunchedEffect
         restoredOnce = true
-        val savedId = settings.lastTrackId
-        if (savedId > 0L) {
-            val index = tracks.indexOfFirst { it.id == savedId }
-            if (index >= 0) {
-                player.restore(tracks, index, settings.lastPositionMs)
-            }
+        // 不能再用 `savedId > 0`：解锁曲目的 id 是负数，那样等于解锁的曲子永远不恢复断点。
+        // 直接拿 id 去曲库里找，找不到（在线曲目不在曲库里）自然就跳过。
+        val index = tracks.indexOfFirst { it.id == settings.lastTrackId }
+        if (index >= 0) {
+            player.restore(tracks, index, settings.lastPositionMs)
         }
     }
 
@@ -1631,6 +1661,8 @@ private fun AppShell() {
                             if (idx >= 0) {
                                 speedIndex = idx
                                 player.setSpeed(v)
+                                // 落盘：冷启动 LaunchedEffect(player) 会把它读回来
+                                settings.playbackSpeed = v
                             }
                         },
                         sleepLevels = sleepLevels,

@@ -84,6 +84,9 @@ class PlaybackService : MediaSessionService() {
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build(),
                 dsp,
+                // 把「走没走浮点路径」一起带进去：sink 层只在浮点路径上补音效，
+                // 否则直通关掉时 24 位源会被 DSP 处理两遍（EQ/限幅各两次）。
+                floatOutputEnabled = enableFloatOutput,
             )
         }
 

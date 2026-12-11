@@ -55,7 +55,7 @@ object DownloadManager {
     fun enqueue(context: Context, url: String, title: String, artist: String, source: String) {
         val id = nextId.getAndIncrement()
         jobs = jobs + Job(id, title, artist, source, State.QUEUED)
-        scope.launch { run(context.applicationContext, id, url) }
+        scope.launch { run(context.applicationContext, id, url, title, artist) }
     }
 
     fun clearFinished() {
@@ -66,9 +66,15 @@ object DownloadManager {
         jobs = jobs.map { if (it.id == id) block(it) else it }
     }
 
-    private fun run(context: Context, id: Long, url: String) {
+    private fun run(context: Context, id: Long, url: String, title: String, artist: String) {
         update(id) { it.copy(state = State.RUNNING) }
-        val name = sanitize(deriveName(url))
+        // 文件名必须用歌手 - 歌名，而不是 URL 最后一段。
+        //
+        // CDN 直链的文件名基本是哈希（网易云是 `C40000xxxx.m4a`，酷狗是 `xxx.kgm`），
+        // 以前直接用 URL 取名，下载完在系统音乐库里显示的就是这串乱码，
+        // 歌手/歌名全丢 —— 而 enqueue 本来就收了 title/artist，只是没用上。
+        val ext = extensionOf(url)
+        val name = sanitize(if (title.isBlank()) deriveName(url) else "$artist - $title.$ext")
         runCatching { download(context, id, url, name) }
             .onSuccess {
                 completedCount++
@@ -145,6 +151,26 @@ object DownloadManager {
         val path = url.substringBefore('?').substringAfterLast('/')
         val base = if (path.isBlank() || !path.contains('.')) "remusic_${System.currentTimeMillis()}" else path
         return if (base.contains('.')) base else "$base.mp3"
+    }
+
+    /**
+     * 从直链里认扩展名；认不出来按 mp3。
+     *
+     * 常见直链：网易云 `.../xxx.mp3?auth...`、QQ `.../F0M0xxxx.mflac?guid=...`、
+     * 酷狗 `.../xxx.flac`（带时间戳查询串）。先看路径后缀，再看查询串里的 `format`。
+     */
+    private fun extensionOf(url: String): String {
+        val lower = url.lowercase()
+        val pathExt = lower.substringBefore('?').substringAfterLast('/', "")
+            .substringAfterLast('.', "")
+        val known = setOf("mp3", "flac", "m4a", "aac", "wav", "ogg", "opus", "wma", "ape")
+        if (pathExt in known) return pathExt
+        // mflac / mgg 之类是加密容器，下载下来也无法直接播，统一按 flac 命名便于识别
+        if (pathExt.startsWith("mflac")) return "flac"
+        for (k in known) {
+            if (lower.contains("format=$k") || lower.contains("type=$k")) return k
+        }
+        return "mp3"
     }
 
     private fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {

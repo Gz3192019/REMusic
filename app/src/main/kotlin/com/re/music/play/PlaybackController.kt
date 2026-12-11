@@ -137,7 +137,13 @@ class PlaybackController(private val context: Context) {
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlayingNow: Boolean) {
             isPlaying = isPlayingNow
-            if (isPlayingNow) startReportTick() else stopReportTick()
+            if (isPlayingNow) {
+                // 从通知栏 / 锁屏 / 蓝牙恢复播放时，音量可能还停在淡出的 0
+                restoreVolumeIfSilent()
+                startReportTick()
+            } else {
+                stopReportTick()
+            }
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -264,6 +270,23 @@ class PlaybackController(private val context: Context) {
         controller?.playbackParameters = PlaybackParameters(speed, pitch)
     }
 
+    /**
+     * 注意淡入淡出对音量的占用：淡出结束时音量停在 0，必须有人把它还回去。
+     *
+     * 只靠 [togglePlay] 里的 fadeTo 是不够的 —— 用户在通知栏 / 锁屏 / 蓝牙耳机上按播放时
+     * 走的是 media3 的直接 resume，不经过这里，音量就还是 0，听起来就是「按了播放但没声音」。
+     * 所以真正的恢复点放在 [listener] 的 onIsPlayingChanged：只要开始播且当前不在淡入淡出中，
+     * 就把音量拉回基准值。
+     */
+    private fun restoreVolumeIfSilent() {
+        val active = controller ?: return
+        if (!fadeEnabled) return
+        if (fadeRunnable != null) return
+        if (playerVolume > 0.001f) return
+        playerVolume = 1f
+        active.setVolume(1f)
+    }
+
     fun updateFadeEnabled(on: Boolean) {
         fadeEnabled = on
         if (!on) {
@@ -328,6 +351,14 @@ class PlaybackController(private val context: Context) {
         if (index !in queue.indices) return
         active.removeMediaItem(index)
         queue = queue.filterIndexed { i, _ -> i != index }
+        // 下标必须回读，不能原样留着。
+        //
+        // 删的是「当前这首之前」的项时 media3 不会发 onMediaItemTransition，
+        // 只是把 currentMediaItemIndex 左移一位；本地 currentIndex 不动的话，
+        // 队列页的高亮、"N / M"、上移/下移的目标格会整体错一行。
+        currentIndex = (controller?.currentMediaItemIndex ?: currentIndex)
+            .coerceIn(0, queue.lastIndex.coerceAtLeast(0))
+        refreshBorders()
     }
 
     /**
@@ -502,7 +533,21 @@ class PlaybackController(private val context: Context) {
      */
     fun prependToQueue(track: Track) {
         val active = controller
-        if (active == null || active.mediaItemCount == 0) {
+        if (active == null) {
+            // 控制器还没连上：并进 pending。
+            // 以前这里直接 playAll(listOf(track))，会把「用户点的那首」的整条队列
+            // 换成这条预取来的上一首 —— 冷启动进在线歌单点歌时，队列会莫名只剩一首。
+            pending = pending?.let { p ->
+                if (p.tracks.any { it.id == track.id }) {
+                    p
+                } else {
+                    // 插到队首，被播的那首下标跟着 +1
+                    p.copy(tracks = listOf(track) + p.tracks, index = p.index + 1)
+                }
+            }
+            return
+        }
+        if (active.mediaItemCount == 0) {
             playAll(listOf(track), 0)
             return
         }

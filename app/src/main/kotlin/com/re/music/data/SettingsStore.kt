@@ -14,7 +14,7 @@ class SettingsStore(context: Context) {
     private val prefs = context.applicationContext.getSharedPreferences("remusic", Context.MODE_PRIVATE)
 
     var lastTrackId: Long
-        get() = prefs.getLong(KEY_TRACK_ID, -1L)
+        get() = prefs.getLong(KEY_TRACK_ID, NO_TRACK_ID)
         private set(value) = prefs.edit().putLong(KEY_TRACK_ID, value).apply()
 
     var lastPositionMs: Long
@@ -90,6 +90,26 @@ class SettingsStore(context: Context) {
     var soundStyleId: String
         get() = prefs.getString(KEY_SOUND_STYLE, "off") ?: "off"
         set(value) = prefs.edit().putString(KEY_SOUND_STYLE, value).apply()
+
+    /**
+     * 播放倍速（0.5..2.0）。
+     *
+     * 以前只活在 PlaybackController 的字段里，冷启动一律回 1.0× —— 用户明明调过，
+     * 重启就"自己变回正常速度"，看起来像开关没记住。
+     */
+    var playbackSpeed: Float
+        get() = prefs.getFloat(KEY_SPEED, 1.0f).coerceIn(0.5f, 2.0f)
+        set(value) = prefs.edit().putFloat(KEY_SPEED, value.coerceIn(0.5f, 2.0f)).apply()
+
+    /** 淡入淡出开关（起播淡入、暂停淡出）。 */
+    var fadeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_FADE, false)
+        set(value) = prefs.edit().putBoolean(KEY_FADE, value).apply()
+
+    /** 淡入淡出时长（毫秒），100..800。 */
+    var fadeDurationMs: Int
+        get() = prefs.getInt(KEY_FADE_MS, 200).coerceIn(100, 800)
+        set(value) = prefs.edit().putInt(KEY_FADE_MS, value.coerceIn(100, 800)).apply()
 
     /**
      * 精调快照（`bass|clarity|width|10 段增益`）。
@@ -303,8 +323,16 @@ class SettingsStore(context: Context) {
         }
     }
 
+    /**
+     * 记断点。
+     *
+     * 只挡两种情况：id 为 0（从来没写过），以及 [NO_TRACK_ID]（"没有曲目"哨兵）。
+     * **不能写成 `trackId <= 0`** —— 解锁出来的曲目 id 是负数
+     * （`-(abs(path.hashCode())+1)`，见 UnlockRepository），那样等于解锁的曲子
+     * 从来没有断点续播，"重开 App 回到上次那句"只对 MediaStore 曲目有效。
+     */
     fun saveProgress(trackId: Long, positionMs: Long) {
-        if (trackId <= 0L) return
+        if (trackId == 0L || trackId == NO_TRACK_ID) return
         // 合并成一次 apply：原来分两次写，播放中每 2 秒落一次盘就是两轮写 + 两轮监听通知
         prefs.edit()
             .putLong(KEY_TRACK_ID, trackId)
@@ -357,6 +385,8 @@ class SettingsStore(context: Context) {
     }
 
     private companion object {
+        /** "没有曲目"哨兵：`lastTrackId` 的初值。真实曲目 id 只会是正数（MediaStore）或 ≤ -1（在线/解锁）。 */
+        const val NO_TRACK_ID = -1L
         const val KEY_TRACK_ID = "last_track_id"
         const val KEY_POSITION = "last_position"
         const val KEY_EQ = "eq_enabled"
@@ -368,6 +398,9 @@ class SettingsStore(context: Context) {
         const val KEY_SPATIAL_REVERB = "spatial_reverb"
         const val KEY_SPATIAL_PRESET = "spatial_preset"
         const val KEY_SOUND_STYLE = "sound_style_id"
+        const val KEY_SPEED = "playback_speed"
+        const val KEY_FADE = "fade_enabled"
+        const val KEY_FADE_MS = "fade_ms"
         const val KEY_SOUND_TUNING = "sound_tuning"
         const val KEY_HIRES_PASSTHROUGH = "hires_passthrough"
         const val KEY_THEME_MODE = "theme_mode"

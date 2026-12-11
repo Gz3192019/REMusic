@@ -529,7 +529,14 @@ fun SoundEffectsPage(
                         onCheckedChange = { on ->
                             hires = on
                             prefs.hiresPassthrough = on
-                            Toast.makeText(context, "已保存，重启 App 后生效", Toast.LENGTH_SHORT).show()
+                            // 不能只说「重启 App」：这个开关是建 ExoPlayer 时定死的，
+                            // 而播放器活在常驻 Service 里 —— 后台还在播的时候，
+                            // 杀掉界面再打开也不会重建渲染链，开关看着变了其实没生效。
+                            Toast.makeText(
+                                context,
+                                "已保存 · 下次冷启动生效（正在后台播放时需先从最近任务划掉）",
+                                Toast.LENGTH_LONG,
+                            ).show()
                         },
                     )
                 },
@@ -544,13 +551,18 @@ fun SoundEffectsPage(
             }
         }
         item {
+            // 淡入淡出与倍速一样要落盘：以前只改内存，重启后开关自己变回「关闭」。
+            val fadePrefs = remember { SettingsStore(context) }
             SectionCard(
                 title = "淡入淡出",
                 subtitle = if (player.fadeEnabled) "起播淡入、暂停淡出，${player.fadeDurationMs}ms" else "关闭",
                 trailing = {
                     MiniSwitch(
                         checked = player.fadeEnabled,
-                        onCheckedChange = { player.updateFadeEnabled(it) },
+                        onCheckedChange = {
+                            player.updateFadeEnabled(it)
+                            fadePrefs.fadeEnabled = it
+                        },
                     )
                 },
             ) {
@@ -561,7 +573,10 @@ fun SoundEffectsPage(
                             ChoiceChip(
                                 label = "${ms}ms",
                                 selected = player.fadeDurationMs == ms,
-                                onClick = { player.setFadeDuration(ms) },
+                                onClick = {
+                                    player.setFadeDuration(ms)
+                                    fadePrefs.fadeDurationMs = ms
+                                },
                             )
                         }
                     }

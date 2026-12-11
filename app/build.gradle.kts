@@ -16,12 +16,13 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 181 / v-1.0.31.MIUI：24 位/浮点音源也能走音效——在 AudioSink.handleBuffer 拦截，
-        // 复用同一套 DSP 算法，把「位深保真」和「音效生效」两个原本互斥的选项合到一起。
-        // 同版修复音效广场「高级：系统叠加项」开关：句柄释放后开关不落、关掉不释放、
-        // 空间小节不落盘导致重启后开关与实际效果脱节；均衡器开关不再被空间开关带亮。
-        versionCode = 181
-        versionName = "v-1.0.31.MIUI"
+        // 182 / v-1.0.32.MIUI：一轮逻辑体检后的修复——
+        // ① 直通关掉时 24 位源被 DSP 处理两遍（sink 层与处理器链都跑），改成只在浮点路径补；
+        // ② 队列删歌后 currentIndex 不跟、删当前项之前的高亮/上移目标整体错一行；
+        // ③ 淡出后音量停在 0，从通知栏/锁屏/蓝牙恢复播放没声音；
+        // ④ 解锁曲目 id 为负，进度既不落盘也不恢复；⑤ 下载文件名是 CDN 哈希，没有歌名歌手。
+        versionCode = 182
+        versionName = "v-1.0.32.MIUI"
     }
 
     buildFeatures {
