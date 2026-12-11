@@ -15,11 +15,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -61,14 +66,21 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
-import com.re.music.ui.design.SegmentedTabs
+import com.re.music.ui.shell.FloatingNavBar
+import com.re.music.ui.shell.NavItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Widget
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -342,54 +354,88 @@ fun SourcesPage(
 
     ImmersiveSubPage(
         title = "源中心",
-        subtitle = "内置音源自测 · 洛雪脚本源解析直链",
+        subtitle = when (tab) {
+            0 -> "内置音源于样本曲自测 · 取不到直链的自动暂停"
+            else -> "洛雪脚本源 · 逐个解析样本曲直链"
+        },
         onBack = onBack,
         modifier = modifier,
-    ) {
-        Spacer(Modifier.fillMaxWidth().height(LocalSubPageTopInset.current))
-
-        // 顶部固定：分段 + 状态行
-        Column(Modifier.fillMaxWidth().padding(horizontal = Insets.page)) {
-            SegmentedTabs(
-                items = listOf("内置音源", "脚本源"),
+        actions = {
+            // 右上角主操作：直接挂在沉浸顶栏上，随顶栏一起折叠（折叠后仍在这一行，
+            // 不会因为列表滚动就找不到）。跑的时候变「停止」，这一颗按钮同时是进度入口。
+            TopProbeAction(
+                running = if (tab == 0) healthBusy else batchActive,
+                label = when {
+                    tab == 0 && healthBusy -> "停止"
+                    tab == 0 -> "自测"
+                    batchActive -> "停止"
+                    else -> "检测"
+                },
+                onClick = { if (tab == 0) runHealthProbeAll() else probeAll() },
+            )
+        },
+        bottomBar = {
+            // 两页的切换从页内分段挪到底部悬浮导航：拇指区好够，列表也少一条固定占位
+            FloatingNavBar(
+                items = listOf(
+                    NavItem("内置音源", MiuixIcons.Symbol.Widget),
+                    NavItem("脚本源", MiuixIcons.Symbol.Layers),
+                ),
                 selectedIndex = tab,
                 onSelect = {
-                    // 两页共用一条状态行：不切回去就会带着上一页的「检测完成：可解析 3/17」
+                    // 两页共用一条状态行：不切回去就会带着上一页的「检测完成：可解析 3/27」
                     if (it != tab) {
                         message = ""
                         progress = ""
                     }
                     tab = it
                 },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(horizontal = Insets.page, vertical = 12.dp),
             )
-            if (progress.isNotBlank() || message.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = progress.ifBlank { message },
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            // 批量检测 / 自测的实时进度固定在顶部：翻到列表中间也看得到跑到哪了。
-            // 只显示当前这一页自己的任务，免得切到内置页时冒出脚本源的进度
-            if ((tab == 0 && healthBusy) || (tab == 1 && batchActive)) {
-                Spacer(Modifier.height(8.dp))
-                if (tab == 0) {
-                    ProbeBar(
-                        fraction = (health.size - healthRunning.size).toFloat() / health.size.coerceAtLeast(1),
-                        label = "自测中 · ${healthRunning.size} 路并行",
-                    )
-                } else {
-                    ProbeBar(
-                        fraction = batchDone.toFloat() / batchTotal.coerceAtLeast(1),
-                        label = "已完成 $batchDone / $batchTotal" +
-                            " · 检测中 ${runningIds.size} · 排队 ${queuedIds.size}",
+        },
+    ) {
+        Spacer(Modifier.fillMaxWidth().height(LocalSubPageTopInset.current))
+
+        // 悬浮导航在列表之上，最后一项要能整个露出来：58 高的条 + 上下各 12 + 系统导航栏
+        val navReserve = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+        // 顶部只留一条状态 / 进度，且只在真有内容时出现；两页共用一个位置，切页不会串字
+        val stripRunning = (tab == 0 && healthBusy) || (tab == 1 && batchActive)
+        if (progress.isNotBlank() || message.isNotBlank() || stripRunning) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page)
+                    .padding(bottom = 8.dp),
+            ) {
+                if (progress.isNotBlank() || message.isNotBlank()) {
+                    Text(
+                        text = progress.ifBlank { message },
+                        fontSize = 11.5.sp,
+                        color = colors.onBackgroundVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
+                if (stripRunning) {
+                    Spacer(Modifier.height(7.dp))
+                    if (tab == 0) {
+                        ProbeBar(
+                            fraction = (health.size - healthRunning.size).toFloat() / health.size.coerceAtLeast(1),
+                            label = "自测中 · ${healthRunning.size} 路并行",
+                        )
+                    } else {
+                        ProbeBar(
+                            fraction = batchDone.toFloat() / batchTotal.coerceAtLeast(1),
+                            label = "已完成 $batchDone / $batchTotal" +
+                                " · 检测中 ${runningIds.size} · 排队 ${queuedIds.size}",
+                        )
+                    }
+                }
             }
-            Spacer(Modifier.height(10.dp))
         }
 
         if (tab == 0) {
@@ -397,7 +443,7 @@ fun SourcesPage(
             val usable = health.count { it.testOk }
             val cooling = health.count { it.cooling }
             LazyColumn(
-                contentPadding = PaddingValues(bottom = 28.dp),
+                contentPadding = PaddingValues(bottom = navReserve),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item(key = "builtin-head") {
@@ -407,38 +453,40 @@ fun SourcesPage(
                             .padding(horizontal = Insets.page)
                             .clip(RoundedCornerShape(Radii.md))
                             .background(colors.surface)
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             StatBlock("可用", if (health.none { it.lastTestMs > 0 }) "—" else "$usable", colors.primary, Modifier.weight(1f))
-                            StatBlock("已暂停", if (cooling == 0) "0" else "$cooling", colors.onBackground, Modifier.weight(1f))
+                            StatBlock("已暂停", "$cooling", colors.onBackground, Modifier.weight(1f))
                             StatBlock("共", "${health.size}", colors.onBackground, Modifier.weight(1f))
                         }
                         Spacer(Modifier.height(10.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            // 自测在跑时这颗按钮变成「停止」而不是变灰：原来一按就整列全灰，
-                            // 用户既看不到进度也没法中断，只能干等
-                            PillAction(
-                                text = if (healthBusy) "停止" else "测试全部",
-                                enabled = true,
-                                filled = true,
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "用免费样本曲自测；取不到可播直链的源会自动暂停，不再拖慢搜索与兜底",
+                                fontSize = 10.5.sp,
+                                color = colors.onBackgroundVariant,
                                 modifier = Modifier.weight(1f),
-                                onClick = { runHealthProbeAll() },
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                            PillAction(
-                                text = "恢复全部",
-                                enabled = cooling > 0,
-                                filled = false,
-                                modifier = Modifier.weight(1f),
-                                onClick = {
-                                    SourceHealth.resetAll()
-                                    health = SourceHealth.snapshot()
-                                    message = "已恢复所有内置源"
-                                },
-                            )
+                            if (cooling > 0) {
+                                Spacer(Modifier.width(10.dp))
+                                PillAction(
+                                    text = "恢复全部",
+                                    enabled = true,
+                                    filled = false,
+                                    small = true,
+                                    onClick = {
+                                        SourceHealth.resetAll()
+                                        health = SourceHealth.snapshot()
+                                        message = "已恢复所有内置源"
+                                    },
+                                )
+                            }
                         }
                         if (healthBusy) {
-                            Spacer(Modifier.height(6.dp))
+                            Spacer(Modifier.height(7.dp))
                             Text(
                                 text = "自测中：${healthRunning.joinToString("、") { it.label }}",
                                 fontSize = 10.5.sp,
@@ -447,13 +495,6 @@ fun SourcesPage(
                                 overflow = TextOverflow.Ellipsis,
                             )
                         }
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "用免费样本曲自测；取不到可播直链的源会自动暂停，不再拖慢搜索与兜底",
-                            fontSize = 10.5.sp,
-                            color = colors.onBackgroundVariant,
-                            maxLines = 2,
-                        )
                     }
                     Spacer(Modifier.height(6.dp))
                 }
@@ -472,118 +513,123 @@ fun SourcesPage(
             }
         } else {
             // ---------------- 脚本源 ----------------
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Insets.page)
-                    .clip(RoundedCornerShape(Radii.md))
-                    .background(colors.surface)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    StatBlock("可装", "${all.size}", colors.primary, Modifier.weight(1f))
-                    StatBlock("已安装", "${installed.size}", colors.onBackground, Modifier.weight(1f))
-                    StatBlock("可解析", if (results.isEmpty()) "—" else "$okCount", colors.onBackground, Modifier.weight(1f))
-                    StatBlock(
-                        "未通过",
-                        if (results.isEmpty()) "—" else "${initCount + badCount}",
-                        colors.onBackground,
-                        Modifier.weight(1f),
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // 检测在跑时这颗按钮变「停止」：能中断，才不至于点了之后只能干等
-                    PillAction(
-                        text = if (batchActive) "停止" else "全部检测",
-                        enabled = true,
-                        filled = true,
-                        modifier = Modifier.weight(1f),
-                        onClick = { probeAll() },
-                    )
-                    PillAction(
-                        text = "安装通过的",
-                        enabled = !installingMany,
-                        filled = false,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            val passed = all.filter { c ->
-                                results[c.id]?.level == LxProbe.Level.OK && installed.none { it.id == c.id }
-                            }
-                            if (passed.isEmpty()) {
-                                message = if (installed.isNotEmpty() && results.values.any { it.level == LxProbe.Level.OK }) {
-                                    "可解析的都已经装过了"
-                                } else {
-                                    "先点「全部检测」；一条「可解析」都没有时不建议装"
-                                }
-                            } else {
-                                scope.launch {
-                                    installingMany = true
-                                    var ok = 0
-                                    passed.forEachIndexed { index, candidate ->
-                                        progress = "安装 ${index + 1}/${passed.size}：${candidate.name}"
-                                        val code = codes[candidate.id].orEmpty()
-                                        val body = code.ifBlank {
-                                            runCatching { LxCatalog.download(candidate.url) }.getOrDefault("")
-                                        }
-                                        if (body.isNotBlank() && runCatching { store.install(candidate, body) }.isSuccess) ok++
-                                    }
-                                    installed = store.list()
-                                    progress = ""
-                                    installingMany = false
-                                    message = "已安装 $ok 个可解析的源"
-                                }
-                            }
-                        },
-                    )
-                }
-                // 检测进度在顶部固定区（见上），这里只放最终统计，避免同一个数字出现两遍
-                Spacer(Modifier.height(6.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    // 「同步社区仓库」没了：那份清单原来是 shellsec 仓库里的 sources.json，仓库已被删除，
-                    // 按钮按下去永远是「没拉到」。现在社区仓库是版本内置的固定清单（见 LxCatalog），
-                    // 想找更多源就走「GitHub 搜源」。
-                    PillAction(
-                        text = if (discovering) "搜索中…" else "GitHub 搜源",
-                        enabled = !discovering,
-                        filled = false,
-                        small = true,
-                        modifier = Modifier.weight(1f),
-                        onClick = {
-                            scope.launch {
-                                discovering = true
-                                progress = "搜索 GitHub（近 ${LxCatalog.ACTIVE_DAYS} 天内活跃）…"
-                                val more = runCatching { LxDiscovery.find() }.getOrDefault(emptyList())
-                                val merged = (repoEntries + more).distinctBy { it.id }
-                                val added = merged.size - repoEntries.size
-                                repoEntries = merged
-                                progress = ""
-                                discovering = false
-                                message = if (added > 0) {
-                                    "新发现 $added 个源（共 ${merged.size} 条）"
-                                } else {
-                                    "没搜到新源（匿名接口有频率限制，或近期活跃仓库就这几家）"
-                                }
-                            }
-                        },
-                    )
-                }
-            }
-
             LazyColumn(
-                contentPadding = PaddingValues(top = 2.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(top = 2.dp, bottom = navReserve),
                 modifier = Modifier.fillMaxSize(),
             ) {
+                item(key = "script-head") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Insets.page)
+                            .clip(RoundedCornerShape(Radii.md))
+                            .background(colors.surface)
+                            .padding(horizontal = 14.dp, vertical = 13.dp),
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            StatBlock("可装", "${all.size}", colors.primary, Modifier.weight(1f))
+                            StatBlock("已安装", "${installed.size}", colors.onBackground, Modifier.weight(1f))
+                            StatBlock("可解析", if (results.isEmpty()) "—" else "$okCount", colors.onBackground, Modifier.weight(1f))
+                            StatBlock(
+                                "未通过",
+                                if (results.isEmpty()) "—" else "${initCount + badCount}",
+                                colors.onBackground,
+                                Modifier.weight(1f),
+                            )
+                        }
+                        Spacer(Modifier.height(10.dp))
+                        // 次要操作留在卡里：主操作（检测全部）已经搬到顶栏右上角
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            PillAction(
+                                text = "安装通过的",
+                                enabled = !installingMany,
+                                filled = false,
+                                small = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val passed = all.filter { c ->
+                                        results[c.id]?.level == LxProbe.Level.OK && installed.none { it.id == c.id }
+                                    }
+                                    if (passed.isEmpty()) {
+                                        message = if (installed.isNotEmpty() && results.values.any { it.level == LxProbe.Level.OK }) {
+                                            "可解析的都已经装过了"
+                                        } else {
+                                            "先在右上角点「检测」；一条「可解析」都没有时不建议装"
+                                        }
+                                    } else {
+                                        scope.launch {
+                                            installingMany = true
+                                            var ok = 0
+                                            passed.forEachIndexed { index, candidate ->
+                                                progress = "安装 ${index + 1}/${passed.size}：${candidate.name}"
+                                                val code = codes[candidate.id].orEmpty()
+                                                val body = code.ifBlank {
+                                                    runCatching { LxCatalog.download(candidate.url) }.getOrDefault("")
+                                                }
+                                                if (body.isNotBlank() && runCatching { store.install(candidate, body) }.isSuccess) ok++
+                                            }
+                                            installed = store.list()
+                                            progress = ""
+                                            installingMany = false
+                                            message = "已安装 $ok 个可解析的源"
+                                        }
+                                    }
+                                },
+                            )
+                            PillAction(
+                                text = if (discovering) "搜索中…" else "GitHub 搜源",
+                                enabled = !discovering,
+                                filled = false,
+                                small = true,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    scope.launch {
+                                        discovering = true
+                                        progress = "搜索 GitHub（近 ${LxCatalog.ACTIVE_DAYS} 天内活跃）…"
+                                        val more = runCatching { LxDiscovery.find() }.getOrDefault(emptyList())
+                                        val merged = (repoEntries + more).distinctBy { it.id }
+                                        val added = merged.size - repoEntries.size
+                                        repoEntries = merged
+                                        progress = ""
+                                        discovering = false
+                                        message = if (added > 0) {
+                                            "新发现 $added 个源（共 ${merged.size} 条）"
+                                        } else {
+                                            "没搜到新源（匿名接口有频率限制，或近期活跃仓库就这几家）"
+                                        }
+                                    }
+                                },
+                            )
+                        }
+                        if (results.isEmpty()) {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "检测会把每条脚本下载下来跑一遍：能出直链=可解析，只能加载=可加载，脚本自己报错会附在卡下面",
+                                fontSize = 10.5.sp,
+                                color = colors.onBackgroundVariant,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                }
+
                 LxGroup.entries.forEach { group ->
                     val groupItems = all.filter { it.group == group }
                     if (groupItems.isEmpty()) return@forEach
+                    val groupOk = groupItems.count { results[it.id]?.level == LxProbe.Level.OK }
                     item(key = "group-${group.name}") {
                         GroupHeader(
                             title = group.label,
-                            trailing = when (group) {
-                                LxGroup.BUILTIN -> "${groupItems.size} 个 · pdone"
-                                LxGroup.REPO -> "${groupItems.size} 个 · 社区"
-                                LxGroup.DISCOVERED -> "${groupItems.size} 个 · 搜索发现"
+                            trailing = buildString {
+                                append(groupItems.size).append(" 个")
+                                when (group) {
+                                    LxGroup.BUILTIN -> append(" · pdone")
+                                    LxGroup.REPO -> append(" · 社区")
+                                    LxGroup.DISCOVERED -> append(" · 搜索发现")
+                                }
+                                if (groupOk > 0) append(" · 可解析 ").append(groupOk)
                             },
                         )
                     }
@@ -630,6 +676,45 @@ fun SourcesPage(
                 }
             }
         }
+    }
+}
+
+/**
+ * 顶栏右上角的主操作：图标 + 两个字的动作名，跑起来换成转圈 + 「停止」。
+ *
+ * 放进 [ImmersiveSubPage] 的 actions 槽，随顶栏折叠——大标题收起后它还在原处，
+ * 不需要为了让用户点得到而在页里再摆一颗「全部检测」。
+ */
+@Composable
+private fun TopProbeAction(running: Boolean, label: String, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .height(32.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.primary.copy(alpha = 0.12f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (running) {
+            ProbeSpinner(size = 13.dp, color = colors.primary)
+        } else {
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                contentDescription = null,
+                modifier = Modifier.size(15.dp),
+                tint = colors.primary,
+            )
+        }
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = label,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.primary,
+            maxLines = 1,
+        )
     }
 }
 

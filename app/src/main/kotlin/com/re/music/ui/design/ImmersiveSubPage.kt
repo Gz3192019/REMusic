@@ -2,6 +2,7 @@ package com.re.music.ui.design
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -125,6 +126,14 @@ fun ImmersiveSubPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
+    /**
+     * 悬浮在内容之上的底部控件（悬浮导航 / 操作条）。
+     *
+     * 单独开一个槽而不是让页面自己再包一层 Box：内容必须全屏、从顶栏后面滚过，
+     * 页面若在外面套 Box 就会把整页框住，采样层和 nestedScroll 都跟着失效。
+     * 这里把 [bottomBar] 画在内容之后、顶栏之前，页面用 `Modifier.align(BottomCenter)` 定位即可。
+     */
+    bottomBar: @Composable BoxScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -208,5 +217,8 @@ fun ImmersiveSubPage(
             backdrop = backdrop,
             actions = actions,
         )
+
+        // 悬浮底栏最后画：盖在内容之上，但不参与 Column 布局，内容仍能滚到屏幕最底
+        bottomBar()
     }
 }
