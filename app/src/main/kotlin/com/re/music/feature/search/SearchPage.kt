@@ -1,5 +1,12 @@
 package com.re.music.feature.search
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,10 +38,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
@@ -77,7 +91,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 class SearchSession {
     var keyword by mutableStateOf("")
     var selected by mutableStateOf<Source?>(null)
-    var localOnly by mutableStateOf(false)
+    // 默认只搜本地：进搜索页先拿本地命中（零请求、毫秒级），要在线再去点平台。
+    // 以前默认是「全部」，输入一个字就把五个平台的搜索全发出去，弱网下按钮长时间灰着。
+    var localOnly by mutableStateOf(true)
     var online by mutableStateOf<List<OnlineSong>>(emptyList())
     var local by mutableStateOf<List<Track>>(emptyList())
     var loading by mutableStateOf(false)
@@ -124,7 +140,7 @@ fun SearchPage(
 
         if (s.localOnly) {
             s.loading = false
-            if (localHit.isEmpty()) s.message = "本地没有匹配的曲目"
+            if (localHit.isEmpty()) s.message = "本地没有匹配的曲目 · 点上面的平台可以搜在线"
             return
         }
 
@@ -208,25 +224,29 @@ fun SearchPage(
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(10.dp))
-            Button(onClick = { runSearch() }, enabled = !s.loading) {
-                Text(if (s.loading) "搜索中" else "搜索", fontSize = 14.sp)
+            // 不能用 enabled = !loading：Miuix 的禁用态就是一块灰底，搜索中整颗按钮变灰，
+            // 看起来像"卡住了"。保持可点（runSearch 自己挡重复触发），搜索中换成转圈 + 文案。
+            Button(onClick = { runSearch() }) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (s.loading) {
+                        SearchSpinner(size = 13.dp, color = colors.onPrimary)
+                        Spacer(Modifier.width(7.dp))
+                    }
+                    Text(if (s.loading) "搜索中" else "搜索", fontSize = 14.sp)
+                }
             }
         }
 
         Spacer(Modifier.height(10.dp))
 
-        // 来源：本地 + 五平台，窄屏放不下就横向滚，绝不把字挤成竖排
+        // 来源：本地（默认）+ 五平台。
+        // 去掉原来的「全部」：它等于「一次打五个平台的接口」，搜索结果里还混着本地命中的副本，
+        // 弱网下既慢又难分辨。现在进来就是本地，要在线就明确点一个平台。
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = Insets.page),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item {
-                SourceChip(label = "全部", selected = s.selected == null && !s.localOnly) {
-                    s.selected = null
-                    s.localOnly = false
-                }
-            }
             item {
                 SourceChip(label = "本地", selected = s.localOnly) {
                     s.selected = null
@@ -255,10 +275,23 @@ fun SearchPage(
             Text(
                 // 注意花括号：写成 "$s.lastQuery" 只会替换 $s，后面 ".lastQuery" 是字面量，
                 // 结果会把 SearchSession 的 toString（release 下被 R8 改名成 cv2@xxxx）显示出来。
-                text = "「${s.lastQuery}」本地 ${s.local.size} 条 · 在线 ${s.online.size} 条",
+                text = if (s.localOnly) {
+                    "「${s.lastQuery}」本地 ${s.local.size} 条"
+                } else {
+                    "「${s.lastQuery}」本地 ${s.local.size} 条 · 在线 ${s.online.size} 条"
+                },
                 fontSize = 12.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),
+            )
+        }
+
+        // 搜索中的可视化：以前只有按钮上两个字变灰，弱网下看不出到底在动还是在死。
+        // 这里用跳动的频谱条占住结果区，顺带说明正在搜哪个范围。
+        if (s.loading && s.local.isEmpty() && s.online.isEmpty()) {
+            SearchingPanel(
+                keyword = s.lastQuery.ifBlank { s.keyword.trim() },
+                scopeLabel = if (s.localOnly) "本地曲库" else (s.selected?.label ?: "在线平台"),
             )
         }
 
@@ -399,8 +432,94 @@ private fun SourceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     }
 }
 
+@Composable
 private fun mmss(ms: Long): String {
     val sec = (ms / 1000).coerceAtLeast(0)
     return "${sec / 60}:${(sec % 60).toString().padStart(2, '0')}"
+}
+
+/**
+ * 搜索中的占位面板。
+ *
+ * 之所以不用一条 CircularProgressIndicator：这个页面的搜索是「一路并发打接口」，
+ * 用时不确定（本地毫秒级、在线可能几秒），转圈时间一长就像卡死。跳动的频谱条 + 明确的
+ * 搜索范围，能让人分清「在动」和「没了」。
+ */
+@Composable
+private fun SearchingPanel(keyword: String, scopeLabel: String) {
+    val colors = MiuixTheme.colorScheme
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 46.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        SpectrumBars(width = 96.dp, height = 26.dp, color = colors.primary)
+        Spacer(Modifier.height(14.dp))
+        Text(
+            text = if (keyword.isBlank()) "正在搜索…" else "正在搜索「$keyword」",
+            fontSize = 13.sp,
+            color = colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(text = scopeLabel, fontSize = 11.5.sp, color = colors.onBackgroundVariant)
+    }
+}
+
+/** 七根错相位跳动的条，1 秒一轮。 */
+@Composable
+private fun SpectrumBars(width: Dp, height: Dp, color: Color) {
+    val transition = rememberInfiniteTransition(label = "searching")
+    val phase by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 1000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "phase",
+    )
+    val bars = 7
+    Canvas(Modifier.size(width, height)) {
+        val slot = size.width / (bars * 2f - 1f)
+        for (i in 0 until bars) {
+            // 三角波 0→1→0，每条错开 1/7 相位：整体看起来像一段跑动的频谱
+            val p = (phase + i / bars.toFloat()) % 1f
+            val k = if (p < 0.5f) p * 2f else (1f - p) * 2f
+            val h = size.height * (0.22f + 0.78f * k)
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(i * slot * 2f, size.height - h),
+                size = Size(slot, h),
+                cornerRadius = CornerRadius(slot / 2f, slot / 2f),
+            )
+        }
+    }
+}
+
+/** 按钮上的小转圈（整圈 850ms，110° 弧，避免细线在深色底上看不见）。 */
+@Composable
+private fun SearchSpinner(size: Dp, color: Color) {
+    val transition = rememberInfiniteTransition(label = "spinner")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "angle",
+    )
+    Canvas(Modifier.size(size)) {
+        drawArc(
+            color = color,
+            startAngle = angle,
+            sweepAngle = 110f,
+            useCenter = false,
+            style = Stroke(width = this.size.minDimension * 0.18f, cap = StrokeCap.Round),
+        )
+    }
 }
 

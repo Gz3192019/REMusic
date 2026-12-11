@@ -16,13 +16,10 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 183 / v-1.0.33.MIUI：把上版「留待观察」的四项收掉——
-        // ① 洛雪脚本阻塞会把取流协程一起钉住：连接可被 disconnect + 脚本调用放到独立调度域；
-        // ② 下载无并发上限、不能取消、进度每 64KB 重建一次列表；
-        // ③ 解锁曲目（负 id）进不了「最近在听」；
-        // ④ 正常快进快出也会被当成「上次没起完整」把壁纸删掉。
-        versionCode = 183
-        versionName = "v-1.0.33.MIUI"
+        // 184 / v-1.0.34.MIUI：搜索页收敛 + 搜索中可视化——
+        // 「全部」去掉，进来默认只搜本地（零请求）；搜索中不再把按钮弄灰，改成转圈 + 频谱条动画。
+        versionCode = 184
+        versionName = "v-1.0.34.MIUI"
     }
 
     buildFeatures {
