@@ -120,12 +120,12 @@ fun SoundEffectsPage(
         probe = withContext(Dispatchers.IO) { VendorSound.probe(context) }
     }
 
-    // 频段只在需要时读一次：refreshBands 内部会 ensureCreated，
-    // 但只读不启用——不能为了显示把系统均衡器打开。
-    LaunchedEffect(eq.bands.isEmpty()) {
-        if (!eq.bands.isEmpty()) return@LaunchedEffect
-        runCatching { eq.refreshBands() }
-    }
+    // 频段不再进入页面就探测（v-1.0.25）。
+    //
+    // 旧版进页就 refreshBands()，会在 session 0 上 new 一个 Equalizer 去读频段，
+    // 在 HyperOS/MIUI 上这个「建句柄」动作会跟正在播放的 ExoPlayer 抢全局混音输出，
+    // 是「选音效 / 进音效页弹『音乐无法播放』」的触发点之一。现在系统均衡器的频段
+    // 只在用户真正点预设 / 打开开关时才通过 ensureCreated 按需创建与读取。
 
     var editBand by remember { mutableStateOf<EqBand?>(null) }
     var showBands by remember { mutableStateOf(false) }
@@ -271,7 +271,6 @@ fun SoundEffectsPage(
                 title = "均衡器",
                 subtitle = when {
                     !eq.available -> "本机拒绝了全局音效（Android 9+ 限制），用上面的风格就够"
-                    eq.bands.isEmpty() -> "当前设备不支持"
                     eq.eqActive -> "频段增益 · 正在接管音频，DSP 已退回原声"
                     else -> "频段增益 · 与 DSP 互斥，打开它会顶上"
                 },
@@ -282,25 +281,28 @@ fun SoundEffectsPage(
                     )
                 },
             ) {
-                if (eq.bands.isNotEmpty()) {
-                    Spacer(Modifier.height(10.dp))
-                    kEqPresets.chunked(4).forEach { rowItems ->
-                        Row(
-                            Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            rowItems.forEach { preset ->
-                                ChoiceChip(
-                                    label = preset.name,
-                                    selected = false,
-                                    onClick = {
-                                        eq.applyEqPreset(preset)
-                                        onSystemEdited()
-                                    },
-                                )
-                            }
+                // 预设按钮始终显示，点它才会去创建系统均衡器（内部 ensureCreated + refreshBands）。
+                // 不再在进入页面时探测——那会在 session 0 上建句柄，跟正在播放的
+                // ExoPlayer 抢全局混音，HyperOS 上会弹「音乐无法播放」。
+                Spacer(Modifier.height(10.dp))
+                kEqPresets.chunked(4).forEach { rowItems ->
+                    Row(
+                        Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        rowItems.forEach { preset ->
+                            ChoiceChip(
+                                label = preset.name,
+                                selected = false,
+                                onClick = {
+                                    eq.applyEqPreset(preset)
+                                    onSystemEdited()
+                                },
+                            )
                         }
                     }
+                }
+                if (eq.bands.isNotEmpty()) {
                     Spacer(Modifier.height(4.dp))
                     Row(
                         Modifier.fillMaxWidth().clickable { showBands = !showBands },

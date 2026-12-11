@@ -1654,36 +1654,38 @@ private fun AppShell() {
                         currentStyleId = soundStyleId,
                         onSelectStyle = { style ->
                             // 风格只走 DSP 一条链（v-1.0.1）。
-                            SoundProfile.apply(style)
-                            settings.soundStyleId = style.id
-                            soundStyleId = style.id
-                            // 系统 effect 全部**真正释放**，不是只把 enabled 置 false。
-                            // 旧版在这里还叠了 BassBoost/Reverb/Loudness：DSP 已经把低频抬了 8dB
-                            // 并限幅到 0.98，系统那层在它**之后**又抬一次 → 越限就削波，
-                            // 这就是「全景声炸麦」。而只关开关不释放句柄时，部分机型的 HAL
-                            // 仍按残留的 targetGain 处理，于是「关了音效还有电流声」。
+                            //
+                            // 顺序很关键：先 release 系统句柄、再 apply DSP。若反过来，
+                            // DSP 参数一变会触发 ExoPlayer 重建渲染链，而这时 session 0 上
+                            // 还挂着系统效果，release 动作与重建撞在同一时刻，HyperOS 的
+                            // 音频 HAL 就会在全局混音输出上中断，抛「音乐无法播放」。
                             eq.bypass()
                             settings.loudnessMb = 0
                             settings.virtualizerOn = false
                             // 系统 EQ 与 DSP 的 10 段是同一件事：两个都开等于把同一频段抬两次
                             settings.eqEnabled = false
+                            SoundProfile.apply(style)
+                            settings.soundStyleId = style.id
+                            soundStyleId = style.id
                             // 选预设就不再是「自定义」，清掉精调快照免得起歧义
                             settings.soundTuning = ""
                         },
                         onTune = { b, c, w ->
                             // 精调走的是「微调」路径：DSP 只重算系数、不清滤波器状态，
                             // 否则滑块每动一帧都要淡入一次，拖一下就听不到了。
+                            //
+                            // 同样先把系统句柄 release 掉，再动 DSP，避免 release 与
+                            // 渲染链重建撞在同一时刻（见 onSelectStyle 的说明）。
+                            eq.bypass()
+                            settings.loudnessMb = 0
+                            settings.virtualizerOn = false
+                            settings.eqEnabled = false
                             SoundProfile.setBass(b)
                             SoundProfile.setClarity(c)
                             SoundProfile.setWidth(w)
                             settings.soundStyleId = SoundProfile.CUSTOM_ID
                             settings.soundTuning = SoundProfile.snapshot()
                             soundStyleId = SoundProfile.CUSTOM_ID
-                            // 手调 DSP 等于接管，系统那条链必须让位
-                            eq.bypass()
-                            settings.loudnessMb = 0
-                            settings.virtualizerOn = false
-                            settings.eqEnabled = false
                         },
                         // 套预设 = 均衡器接管，落盘开关也要跟上，冷启动才恢复
                         onSystemEdited = {

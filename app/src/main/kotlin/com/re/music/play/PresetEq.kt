@@ -364,15 +364,40 @@ class PresetEq {
         return applied
     }
 
-    /** 重新读一次设备频段。 */
+    /**
+     * 重新读一次设备频段。
+     *
+     * v-1.0.25 修：只读不常驻。读频段纯粹是「显示」，读到就立即 release 掉临时句柄，
+     * 绝不在 session 0（全局混音输出）上留一个 disabled 的 Equalizer。
+     *
+     * 旧实现走 [ensureCreated]，会把一个从未 enabled 的 Equalizer 挂到 session 0 上
+     * 赖着不走。在 HyperOS/MIUI 上，这个残留句柄会在下一次 ExoPlayer 重建渲染链时
+     * 让全局混音输出短暂中断，表现为「选音效 / 切歌弹『音乐无法播放』」。
+     * 这里改成探测专用：要么复用真正在用的句柄，要么临时建一个用完立刻 release。
+     */
     fun refreshBands() {
-        ensureCreated()
-        val eq = equalizer
-        if (eq == null) {
+        // 真正在用的均衡器直接读，不新建
+        val existing = equalizer
+        if (existing != null) {
+            readBandsInto(existing)
+            return
+        }
+        // 否则临时探测一次，读完立刻释放，不留句柄
+        val probe = runCatching { Equalizer(0, 0) }.getOrNull()
+        if (probe == null) {
             available = false
             bands = emptyList()
             return
         }
+        try {
+            readBandsInto(probe)
+        } finally {
+            runCatching { probe.release() }
+        }
+    }
+
+    /** 把 [eq] 的频段读进 [bands]；读失败置为不可用。 */
+    private fun readBandsInto(eq: Equalizer) {
         val range = runCatching { eq.bandLevelRange }.getOrNull()
         if (range == null) {
             available = false
@@ -510,13 +535,17 @@ class PresetEq {
      */
     fun bypass() {
         val wasAvailable = available
-        val wasEnabled = enabled
-        // 只有系统效果链真的在接管音频（enabled=true）时才 release 句柄。
-        // 光是为了读频段而由 refreshBands() → ensureCreated() 临时建出来的 Equalizer，
-        // 从未 enabled=true，release 它没有任何意义，反而会在部分机型（HyperOS 的
-        // 音频 HAL）上让全局混音输出短暂中断，导致正在播放的 ExoPlayer AudioTrack
-        // 报错、弹「音乐无法播放」——这就是「选音效就报错」的根因。
-        if (wasEnabled) release()
+        // 无条件释放所有句柄，把 session 0（全局混音输出）清干净。
+        //
+        // v-1.0.25 改回无条件 release。上一版（v-1.0.24）这里加了「只有 enabled 才 release」，
+        // 本意是避免「读频段临时建的 Equalizer 被误 release 导致 HAL 中断」。但这个判断
+        // 反而漏掉了真正的坑：那个 disabled 的 Equalizer 一直赖在 session 0 上没被清掉，
+        // 等下次 ExoPlayer 重建 AudioTrack / 渲染链时，HyperOS 的音频 HAL 在全局混音输出
+        // 上被这个残留句柄打断，照样抛「音乐无法播放」。
+        //
+        // 正确的修法是把「读频段」和「真接管」拆开（见 refreshBands）：读频段不再留句柄，
+        // 那这里就不存在「误释放临时句柄」的问题，可以放心地无条件 release。
+        release()
         available = wasAvailable
         // 内部状态一并归零，避免界面读到的还是上一轮的值
         enabled = false

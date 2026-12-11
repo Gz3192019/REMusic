@@ -16,9 +16,10 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 174 / v-1.0.24.MIUI：修选音效时 release 未启用的全局 Equalizer 导致播放报错。
-        versionCode = 174
-        versionName = "v-1.0.24.MIUI"
+        // 175 / v-1.0.25.MIUI：音效广场/切歌不再弹「音乐无法播放」——
+        // 读频段不再在 session 0 留句柄；bypass 无条件 release；选风格先清系统句柄再切 DSP。
+        versionCode = 175
+        versionName = "v-1.0.25.MIUI"
     }
 
     buildFeatures {
