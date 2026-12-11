@@ -43,13 +43,18 @@ import com.re.music.data.plugin.LxCatalog
 import com.re.music.data.plugin.LxDiscovery
 import com.re.music.data.plugin.LxGroup
 import com.re.music.data.plugin.LxProbe
+import com.re.music.data.plugin.LxRuntime
+import com.re.music.data.plugin.LxSource
 import com.re.music.data.plugin.LxSourceStore
+import com.re.music.feature.eq.MiniSwitch
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
 import com.re.music.ui.design.SegmentedTabs
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -78,11 +83,19 @@ fun SourcesPage(
 
     // 脚本源
     var results by remember { mutableStateOf<Map<String, LxProbe.Result>>(emptyMap()) }
+    /** 本次会话里下载过的脚本正文：重复检测/安装时直接复用，不再拉一遍。 */
+    var codes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val entries = remember { LxCatalog.entries }
     var repoEntries by remember { mutableStateOf(emptyList<LxCandidate>()) }
+    /** 批量操作（全部检测 / 安装通过的）在跑；此时锁住所有按钮。 */
     var busy by remember { mutableStateOf(false) }
+    /** 单条操作在跑（检测某一条 / 安装某一条 / 检测某个已装源）：只锁这一条。 */
+    var busyId by remember { mutableStateOf<String?>(null) }
     var installed by remember { mutableStateOf(store.list()) }
+    /** 已装源的实测结果：url 非空 = 能解出直链。 */
+    var installedProbe by remember { mutableStateOf<Map<String, LxRuntime.Resolved>>(emptyMap()) }
     var sample by remember { mutableStateOf<OnlineSong?>(null) }
+    var sampleError by remember { mutableStateOf("") }
 
     // 内置音源健康度
     var health by remember { mutableStateOf(SourceHealth.snapshot()) }
@@ -93,8 +106,15 @@ fun SourcesPage(
     var message by remember { mutableStateOf("") }
 
     LaunchedEffect(Unit) {
-        sample = runCatching { OnlineSearch.search(Source.NETEASE, "晴天", 1).firstOrNull() }.getOrNull()
+        runCatching { OnlineSearch.search(Source.NETEASE, "晴天", 1).firstOrNull() }
+            .onSuccess { sample = it }
+            .onFailure { sampleError = it.message ?: "样本曲搜索失败" }
         repoEntries = runCatching { LxCatalog.repoEntries() }.getOrDefault(emptyList())
+    }
+
+    // 切到「脚本源」时重读已装列表：安装/删除可能发生在别的页面或上一次会话
+    LaunchedEffect(tab) {
+        if (tab == 1) installed = store.list()
     }
 
     val all = remember(entries, repoEntries) { (entries + repoEntries).distinctBy { it.id } }
@@ -103,9 +123,9 @@ fun SourcesPage(
     val badCount = results.values.count { it.level == LxProbe.Level.BAD }
 
     fun install(candidate: LxCandidate, code: String) {
-        if (busy) return
+        if (busy || busyId != null) return
         scope.launch {
-            busy = true
+            busyId = candidate.id
             message = ""
             progress = "安装：${candidate.name}"
             val body = code.ifBlank {
@@ -114,15 +134,97 @@ fun SourcesPage(
             if (body.isBlank()) {
                 message = "「${candidate.name}」脚本没下载到（raw 与镜像都没拿到）"
             } else {
+                codes = codes + (candidate.id to body)
                 runCatching { store.install(candidate, body) }
                     .onSuccess {
                         installed = store.list()
-                        message = "已安装「${candidate.name}」"
+                        message = "已安装「${candidate.name}」，播放时参与兜底解析"
                     }
                     .onFailure { message = "安装失败：${it.message}" }
             }
             progress = ""
+            busyId = null
+        }
+    }
+
+    /** 检测一条候选：本轮下载过的脚本直接复用，不重复拉。 */
+    fun probeOne(candidate: LxCandidate) {
+        if (busy || busyId != null) return
+        scope.launch {
+            busyId = candidate.id
+            progress = "检测：${candidate.name}"
+            val r = runCatching { LxProbe.probe(candidate, sample, codes[candidate.id].orEmpty()) }
+                .getOrNull()
+            if (r != null) {
+                results = results + (candidate.id to r)
+                if (r.code.isNotBlank()) codes = codes + (candidate.id to r.code)
+            }
+            progress = ""
+            busyId = null
+            if (r != null && r.level != LxProbe.Level.OK) message = "「${candidate.name}」：${r.detail}"
+        }
+    }
+
+    /**
+     * 全部检测：最多 3 条并行。
+     *
+     * 之前是一条一条串行跑完 17 个源、每个源都要下载 + init + 解析（脚本里还是阻塞 HTTP），
+     * 十几分钟都跑不完，中途还没有任何反馈。现在并起来、每完成一条就刷新那一条的状态。
+     */
+    fun probeAll() {
+        if (busy) return
+        scope.launch {
+            busy = true
+            message = ""
+            results = emptyMap()
+            val total = all.size
+            var done = 0
+            val sem = Semaphore(3)
+            val jobs = all.map { candidate ->
+                launch {
+                    sem.withPermit {
+                        val r = runCatching {
+                            LxProbe.probe(candidate, sample, codes[candidate.id].orEmpty())
+                        }.getOrNull()
+                        if (r != null) {
+                            results = results + (candidate.id to r)
+                            if (r.code.isNotBlank()) codes = codes + (candidate.id to r.code)
+                        }
+                        done += 1
+                        progress = "检测中 $done/$total：${candidate.name}"
+                    }
+                }
+            }
+            jobs.forEach { it.join() }
+            progress = ""
             busy = false
+            val ok = results.values.count { it.level == LxProbe.Level.OK }
+            val initOnly = results.values.count { it.level == LxProbe.Level.INIT }
+            message = if (sample == null) {
+                "样本曲没取到（${sampleError.ifBlank { "网易云搜索失败" }}），只能验证脚本能否加载"
+            } else {
+                "检测完成：可解析 $ok / $total，可加载但直链失败 $initOnly"
+            }
+        }
+    }
+
+    /** 测一个已装源：直接跑它自己的解析，把脚本抛出的原因原样显示。 */
+    fun probeInstalled(source: LxSource) {
+        if (busy || busyId != null) return
+        val song = sample
+        if (song == null) {
+            message = "样本曲没取到（${sampleError.ifBlank { "网易云搜索失败" }}），暂时不能测已装源"
+            return
+        }
+        scope.launch {
+            busyId = source.id
+            progress = "检测：${source.name}"
+            val r = runCatching { store.probeOne(source, song) }
+                .getOrElse { LxRuntime.Resolved(null, it.message ?: "检测异常") }
+            installedProbe = installedProbe + (source.id to r)
+            progress = ""
+            busyId = null
+            message = if (r.url != null) "「${source.name}」能解出直链" else "「${source.name}」失败：${r.error}"
         }
     }
 
@@ -148,11 +250,19 @@ fun SourcesPage(
         scope.launch {
             healthBusy = true
             val builtins = listOf(Source.KUWO, Source.KUGOU, Source.NETEASE, Source.QQ, Source.MIGU)
-            builtins.forEachIndexed { index, source ->
-                message = "自测内置源 ${index + 1}/${builtins.size}：${source.label}"
-                SourceProbe.probe(source)
-                health = SourceHealth.snapshot()
-            }
+            var done = 0
+            // 五个源串行跑 = 一路失败时前面几个都要等满超时；并行两路足够，也不至于把网络打满
+            val sem = Semaphore(2)
+            builtins.map { source ->
+                launch {
+                    sem.withPermit {
+                        message = "自测内置源 ${done + 1}/${builtins.size}：${source.label}"
+                        runCatching { SourceProbe.probe(source) }
+                        health = SourceHealth.snapshot()
+                        done += 1
+                    }
+                }
+            }.forEach { it.join() }
             healthBusy = false
             val ok = health.count { it.testOk }
             message = "自测完成：可用 $ok / ${builtins.size}（不可用的已自动暂停取流）"
@@ -172,7 +282,14 @@ fun SourcesPage(
             SegmentedTabs(
                 items = listOf("内置音源", "脚本源"),
                 selectedIndex = tab,
-                onSelect = { tab = it },
+                onSelect = {
+                    // 两页共用一条状态行：不切回去就会带着上一页的「检测完成：可解析 3/17」
+                    if (it != tab) {
+                        message = ""
+                        progress = ""
+                    }
+                    tab = it
+                },
             )
             if (progress.isNotBlank() || message.isNotBlank()) {
                 Spacer(Modifier.height(8.dp))
@@ -281,21 +398,7 @@ fun SourcesPage(
                         enabled = !busy,
                         filled = true,
                         modifier = Modifier.weight(1f),
-                        onClick = {
-                            scope.launch {
-                                busy = true
-                                message = ""
-                                results = emptyMap()
-                                all.forEachIndexed { index, candidate ->
-                                    progress = "检测 ${index + 1}/${all.size}：${candidate.name}"
-                                    val result = LxProbe.probe(candidate, sample)
-                                    results = results + (candidate.id to result)
-                                }
-                                progress = ""
-                                busy = false
-                                message = "检测完成：可解析 ${results.values.count { it.level == LxProbe.Level.OK }} / ${all.size}"
-                            }
-                        },
+                        onClick = { probeAll() },
                     )
                     PillAction(
                         text = "安装通过的",
@@ -303,16 +406,22 @@ fun SourcesPage(
                         filled = false,
                         modifier = Modifier.weight(1f),
                         onClick = {
-                            val passed = all.filter { c -> results[c.id]?.level == LxProbe.Level.OK }
+                            val passed = all.filter { c ->
+                                results[c.id]?.level == LxProbe.Level.OK && installed.none { it.id == c.id }
+                            }
                             if (passed.isEmpty()) {
-                                message = "先点「全部检测」；一条「可解析」都没有时不建议装"
+                                message = if (installed.isNotEmpty() && results.values.any { it.level == LxProbe.Level.OK }) {
+                                    "可解析的都已经装过了"
+                                } else {
+                                    "先点「全部检测」；一条「可解析」都没有时不建议装"
+                                }
                             } else {
                                 scope.launch {
                                     busy = true
                                     var ok = 0
                                     passed.forEachIndexed { index, candidate ->
                                         progress = "安装 ${index + 1}/${passed.size}：${candidate.name}"
-                                        val code = results[candidate.id]?.code.orEmpty()
+                                        val code = codes[candidate.id].orEmpty()
                                         val body = code.ifBlank {
                                             runCatching { LxCatalog.download(candidate.url) }.getOrDefault("")
                                         }
@@ -399,17 +508,9 @@ fun SourcesPage(
                             result = result,
                             installed = isInstalled,
                             busy = busy,
-                            onProbe = {
-                                if (!busy) scope.launch {
-                                    busy = true
-                                    progress = "检测：${candidate.name}"
-                                    val r = LxProbe.probe(candidate, sample)
-                                    results = results + (candidate.id to r)
-                                    progress = ""
-                                    busy = false
-                                }
-                            },
-                            onInstall = { install(candidate, result?.code.orEmpty()) },
+                            busyHere = busyId == candidate.id,
+                            onProbe = { probeOne(candidate) },
+                            onInstall = { install(candidate, codes[candidate.id].orEmpty()) },
                         )
                     }
                 }
@@ -423,9 +524,18 @@ fun SourcesPage(
                             name = source.name,
                             version = source.version,
                             enabled = source.enabled,
-                            onToggle = {
-                                store.setEnabled(source.id, !source.enabled)
+                            probe = installedProbe[source.id],
+                            busy = busy || busyId != null,
+                            onToggle = { on ->
+                                store.setEnabled(source.id, on)
                                 installed = store.list()
+                            },
+                            onProbe = { probeInstalled(source) },
+                            onRemove = {
+                                store.remove(source.id)
+                                installed = store.list()
+                                installedProbe = installedProbe - source.id
+                                message = "已删除「${source.name}」"
                             },
                         )
                     }
@@ -526,21 +636,26 @@ private fun SourceCard(
     result: LxProbe.Result?,
     installed: Boolean,
     busy: Boolean,
+    busyHere: Boolean,
     onProbe: () -> Unit,
     onInstall: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val statusText = when (result?.level) {
-        LxProbe.Level.OK -> "可解析" + result.sources.takeIf { it.isNotEmpty() }?.joinToString("/", prefix = " · ") { it }.orEmpty()
-        LxProbe.Level.INIT -> "可初始化" + result.sources.takeIf { it.isNotEmpty() }?.joinToString("/", prefix = " · ") { it }.orEmpty()
-        LxProbe.Level.BAD -> "不可用"
-        null -> if (installed) "已安装 · 未检测" else "未检测"
+    val statusText = when {
+        busyHere -> "处理中…"
+        result?.level == LxProbe.Level.OK ->
+            "可解析" + result.sources.takeIf { it.isNotEmpty() }?.joinToString("/", prefix = " · ") { it }.orEmpty()
+        result?.level == LxProbe.Level.INIT ->
+            "可加载" + result.sources.takeIf { it.isNotEmpty() }?.joinToString("/", prefix = " · ") { it }.orEmpty()
+        result?.level == LxProbe.Level.BAD -> "不可用"
+        installed -> "已安装 · 未检测"
+        else -> "未检测"
     }
-    val statusColor = when (result?.level) {
-        LxProbe.Level.OK -> colors.primary
-        LxProbe.Level.INIT -> colors.primary.copy(alpha = 0.75f)
-        LxProbe.Level.BAD -> colors.onBackgroundVariant
-        null -> colors.onBackgroundVariant
+    val statusColor = when {
+        busyHere -> colors.primary
+        result?.level == LxProbe.Level.OK -> colors.primary
+        result?.level == LxProbe.Level.INIT -> colors.primary.copy(alpha = 0.75f)
+        else -> colors.onBackgroundVariant
     }
 
     Column(
@@ -599,15 +714,15 @@ private fun SourceCard(
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillAction(
-                text = "检测",
-                enabled = !busy,
+                text = if (busyHere) "检测中…" else "检测",
+                enabled = !busy && !busyHere,
                 filled = false,
                 small = true,
                 onClick = onProbe,
             )
             PillAction(
                 text = if (installed) "重新安装" else "安装",
-                enabled = !busy,
+                enabled = !busy && !busyHere,
                 filled = true,
                 small = true,
                 onClick = onInstall,
@@ -629,36 +744,83 @@ private fun Badge(text: String, color: Color) {
 }
 
 @Composable
-private fun InstalledRow(name: String, version: String, enabled: Boolean, onToggle: () -> Unit) {
+private fun InstalledRow(
+    name: String,
+    version: String,
+    enabled: Boolean,
+    probe: LxRuntime.Resolved?,
+    busy: Boolean,
+    onToggle: (Boolean) -> Unit,
+    onProbe: () -> Unit,
+    onRemove: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
-    Row(
+    val statusText = when {
+        probe == null -> if (enabled) "启用中 · 未检测" else "已停用"
+        probe.url != null -> "可解析直链 · 启用中参与兜底"
+        else -> "直链失败：${probe.error}"
+    }
+    val statusColor = when {
+        probe?.url != null -> colors.primary
+        probe != null -> colors.onBackgroundVariant
+        enabled -> colors.onBackgroundVariant
+        else -> colors.onBackgroundVariant.copy(alpha = 0.7f)
+    }
+    Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Insets.page)
             .padding(bottom = 6.dp)
             .clip(RoundedCornerShape(Radii.md))
             .background(colors.surface)
-            .clickable(onClick = onToggle)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(horizontal = 14.dp, vertical = 10.dp),
     ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = name,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (enabled) colors.onBackground else colors.onBackgroundVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = name,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (enabled) colors.onBackground else colors.onBackgroundVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = version.ifBlank { "未知版本" },
+                    fontSize = 10.5.sp,
+                    color = colors.onBackgroundVariant,
+                    maxLines = 1,
+                )
+            }
+            // 开关就是开关：原来整行可点、右侧挂一个写着「停用」的角标，
+            // 看着像按钮却表示状态，点一下还整行都变——用户没法判断到底开没开
+            MiniSwitch(checked = enabled, onCheckedChange = onToggle)
+        }
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = statusText,
+            fontSize = 11.sp,
+            color = statusColor,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PillAction(
+                text = "检测",
+                enabled = !busy,
+                filled = false,
+                small = true,
+                onClick = onProbe,
             )
-            Text(
-                text = version.ifBlank { "未知版本" } + if (enabled) " · 启用中" else " · 已停用",
-                fontSize = 10.5.sp,
-                color = colors.onBackgroundVariant,
-                maxLines = 1,
+            PillAction(
+                text = "删除",
+                enabled = !busy,
+                filled = false,
+                small = true,
+                onClick = onRemove,
             )
         }
-        Badge(if (enabled) "停用" else "启用", colors.primary)
     }
 }
 

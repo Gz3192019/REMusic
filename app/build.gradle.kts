@@ -16,10 +16,13 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 184 / v-1.0.34.MIUI：搜索页收敛 + 搜索中可视化——
-        // 「全部」去掉，进来默认只搜本地（零请求）；搜索中不再把按钮弄灰，改成转圈 + 频谱条动画。
-        versionCode = 184
-        versionName = "v-1.0.34.MIUI"
+        // 185 / v-1.0.35.MIUI：修「洛雪源全部失败」+ 源中心操作逻辑——
+        // ① 沙箱补齐 console / setTimeout / Buffer / btoa / currentScriptInfo（社区脚本默认它们存在，
+        //    缺一个就是 ReferenceError，表现为全部源「能加载、一解析就失败」）；
+        // ② init/resolve 按时间窗口泵定时器与微任务，异步 send(inited) 与多段 HTTP 不再被误判失败；
+        // ③ 源中心：全部检测并行、已装源可单测/删除/开关，目录里删掉仓库已移除的三个 404 条目。
+        versionCode = 185
+        versionName = "v-1.0.35.MIUI"
     }
 
     buildFeatures {

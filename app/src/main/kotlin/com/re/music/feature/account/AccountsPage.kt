@@ -404,7 +404,7 @@ fun AccountsPage(
                 text = "登录后：QQ 音乐的 vkey 才会返回播放地址；网易云、酷我、酷狗的会员曲同样靠这份 Cookie 判权。" +
                     "酷我的还用于「发现 → 歌单导入」里的私有歌单；酷狗的用于把账号的 VIP 时长带进取流请求。" +
                     "不登录也能用，只是付费曲目会提示缺凭证。" +
-                    "装了洛雪源（设置 → 源管理）时会先问源再问这里，源解不出的才回落到账号。",
+                    "装了洛雪源（设置 → 源中心）时会先问源再问这里，源解不出的才回落到账号。",
                 fontSize = 12.sp,
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page),

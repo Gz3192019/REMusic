@@ -55,10 +55,11 @@ object LxCatalog {
     const val ACTIVE_DAYS = 180
 
     /**
-     * pdone/lx-music-source 的全部 20 个源（2026-11-20 核对：每个目录下都有 `latest.js`）。
+     * pdone/lx-music-source 的源（2026-12-12 按仓库根目录核对）。
      *
-     * 前 7 个沿用了早先的 id（`sixyin` / `huibq` …），升级后不会和已装的脚本文件重名；
-     * 新增的一律加 `pdone-` 前缀。名字取自该仓库 README 的标题，不自己编。
+     * 旧清单里的 `sixyin` / `lx` / `ikun` 三个目录已经被仓库删掉，`latest.js` 回 404：
+     * 在源中心里表现为「检测一律不可用、安装一律失败」，看起来像功能坏了。
+     * 这里只保留真实存在的目录；以后再消失，检测会明确显示「下载失败」。
      */
     private fun pdone(dir: String, name: String, legacyId: String? = null) = LxCandidate(
         id = legacyId ?: "pdone-$dir",
@@ -66,16 +67,13 @@ object LxCatalog {
         url = "$RAW/$dir/latest.js",
         repo = "pdone/lx-music-source",
         group = LxGroup.BUILTIN,
-        updated = "2026-11-20",
+        updated = "2026-12-12",
         stars = 11541,
     )
 
     val entries: List<LxCandidate> = listOf(
-        pdone("sixyin", "SixYin", "sixyin"),
         pdone("huibq", "Huibq", "huibq"),
-        pdone("flower", "Flower", "flower"),
-        pdone("lx", "LX", "lx"),
-        pdone("ikun", "ikun", "ikun"),
+        pdone("flower", "野花", "flower"),
         pdone("grass", "Grass", "grass"),
         pdone("juhe", "JuheApi", "juhe"),
         pdone("changqing", "ChangQing"),
@@ -204,32 +202,39 @@ object LxProbe {
         val code: String = "",
     )
 
-    suspend fun probe(candidate: LxCandidate, sample: OnlineSong?): Result = withContext(Dispatchers.IO) {
-        val code = LxCatalog.download(candidate.url)
-        if (code.isBlank()) {
-            return@withContext Result(candidate, Level.BAD, emptyList(), "下载失败（raw 与镜像都没拿到）")
-        }
-        val init = LxRuntime.init(code)
-        if (init.sources.isEmpty()) {
-            return@withContext Result(
-                candidate, Level.BAD, emptyList(),
-                init.error ?: "脚本没有声明任何平台", code = code,
-            )
-        }
-        val sampleUrl = sample?.let { song ->
-            val (lxSource, infoJson) = LxSourceStore.musicInfoFor(song) ?: ("" to "")
-            if (lxSource.isBlank()) "" else {
-                LxRuntime.resolve(code, lxSource, infoJson).orEmpty()
+    suspend fun probe(candidate: LxCandidate, sample: OnlineSong?, code: String = ""): Result =
+        withContext(Dispatchers.IO) {
+            // 本轮已经下载过就复用，别为了一次检测再拉一遍脚本（20 个源就是 20 次下载）
+            val body = code.ifBlank { LxCatalog.download(candidate.url) }
+            if (body.isBlank()) {
+                return@withContext Result(candidate, Level.BAD, emptyList(), "下载失败（raw 与镜像都没拿到）")
             }
-        }.orEmpty()
-        val level = if (sampleUrl.isNotBlank()) Level.OK else Level.INIT
-        val detail = if (sampleUrl.isNotBlank()) {
-            "直链解析通过：" + sampleUrl.substringBefore('?').take(72)
-        } else {
-            "可加载，声明 ${init.sources.joinToString("/")}；样本直链没拿到（可能要 key 或服务端不可用）"
+            val init = LxRuntime.init(body)
+            if (init.sources.isEmpty()) {
+                return@withContext Result(
+                    candidate, Level.BAD, emptyList(),
+                    init.error ?: "脚本没有声明任何平台", code = body,
+                )
+            }
+            val resolved = sample?.let { song ->
+                val (lxSource, infoJson) = LxSourceStore.musicInfoFor(song) ?: ("" to "")
+                if (lxSource.isBlank()) LxRuntime.Resolved("", "") else {
+                    val r = LxRuntime.resolve(body, lxSource, infoJson)
+                    LxRuntime.Resolved(r.url.orEmpty(), r.error)
+                }
+            } ?: LxRuntime.Resolved("", "")
+            val sampleUrl = resolved.url.orEmpty()
+            val level = if (sampleUrl.isNotBlank()) Level.OK else Level.INIT
+            val detail = if (sampleUrl.isNotBlank()) {
+                "直链解析通过：" + sampleUrl.substringBefore('?').take(72)
+            } else if (sample == null) {
+                "可加载，声明 ${init.sources.joinToString("/")}；样本曲没取到，未能验证直链"
+            } else {
+                "可加载，声明 ${init.sources.joinToString("/")}；直链失败：" +
+                    resolved.error.ifBlank { "脚本没有返回地址" }
+            }
+            Result(candidate, level, init.sources, detail, sampleUrl, body)
         }
-        Result(candidate, level, init.sources, detail, sampleUrl, code)
-    }
 }
 
 /** 动态发现：拿 GitHub 搜索接口找社区里分享的洛雪源仓库，再从仓库根目录挑脚本文件。 */
@@ -437,7 +442,7 @@ class LxSourceStore(context: Context) {
             raceScope.launch {
                 try {
                     if (!supports(source, lxSource)) return@launch
-                    val url = LxRuntime.resolve(source.code, lxSource, json)
+                    val url = LxRuntime.resolve(source.code, lxSource, json).url
                     if (!url.isNullOrBlank()) channel.send(source.id to url)
                 } catch (_: Throwable) {
                     // 单个源失败不影响其它源，下面统一按「没结果」处理
@@ -462,6 +467,22 @@ class LxSourceStore(context: Context) {
             }
         return known.isEmpty() || platform in known
     }
+
+    /**
+     * 单独测一个已装源：在「源中心 → 已安装」里点检测用。
+     *
+     * 与 [resolve] 的区别是**不做多源竞争、不吞原因**——用户就是想知道这个源
+     * 到底卡在哪一步（不支持该平台 / 脚本报错 / 超时），吞掉原因等于又变回「全部失败」。
+     */
+    suspend fun probeOne(source: LxSource, song: OnlineSong): LxRuntime.Resolved =
+        withContext(Dispatchers.IO) {
+            val (lxSource, json) = musicInfoFor(song)
+                ?: return@withContext LxRuntime.Resolved(null, "样本曲没有对应平台，无法测试")
+            if (!supports(source, lxSource)) {
+                return@withContext LxRuntime.Resolved(null, "脚本不支持「$lxSource」平台")
+            }
+            LxRuntime.resolve(source.code, lxSource, json)
+        }
 
     companion object {
         private const val KEY_DISABLED = "lx_disabled"

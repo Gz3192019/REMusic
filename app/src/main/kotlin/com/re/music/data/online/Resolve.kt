@@ -132,7 +132,7 @@ object Resolve {
             }
             if (reasons.isEmpty()) {
                 if (runCatching { lxAvailable() }.getOrDefault(false).not()) {
-                    reasons += "洛雪源：没有启用（可去 设置 → 源管理 安装）"
+                    reasons += "洛雪源：没有启用（可去 设置 → 源中心 安装）"
                 }
                 reasons += "其他平台没找到同一歌手的可播版本（同名翻唱会被跳过）"
             }
@@ -205,14 +205,18 @@ object Resolve {
      * 洛雪源的优先窗口与剩余窗口。
      *
      * 脚本里的 HTTP 是阻塞的（`LxRuntime.request` 默认 10s 超时），而一次点击最多会顺序试
-     * 几十个启用源；真机上表现就是「点歌没反应」。本平台解析并行起步，最多等洛雪 2s；
-     * 本平台失败后再补 3s，总计 5s 上限，剩下的交给跨平台兜底。
+     * 几十个启用源；真机上表现就是「点歌没反应」。本平台解析并行起步，最多等洛雪 2.5s；
+     * 本平台失败后再补 5.5s，总计 8s 上限，剩下的交给跨平台兜底。
+     *
+     * v1.0.35：原来 2s + 3s 太紧。社区源普遍要串 2~3 次请求（查信息 → 换音质 → 取直链），
+     * 2s 常常刚好卡在第二次请求上，看起来就是「洛雪源全部失败」。上限抬到 8s，
+     * 与 `LxRuntime` 单次解析的上限对齐；拿不到也会被 CallGuard 立刻断开，不会拖满。
      */
-    private const val LX_PRIORITY_MS = 2_000L
-    private const val LX_REMAINING_MS = 3_000L
+    private const val LX_PRIORITY_MS = 2_500L
+    private const val LX_REMAINING_MS = 5_500L
 
     /** 跨源兜底里「单个候选交给脚本」的上限：候选多，不能每条都等它 10s。 */
-    private const val LX_CANDIDATE_MS = 2_000L
+    private const val LX_CANDIDATE_MS = 3_500L
 
     /**
      * 并行把其他四个源都试一遍，按优先级取第一个能播的。

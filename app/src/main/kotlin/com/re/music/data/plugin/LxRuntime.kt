@@ -225,6 +225,119 @@ object LxRuntime {
               return bytesToUtf8(bytes);
             }
           };
+          // ---------- 宿主标准对象（QuickJS 里没有，社区脚本却当它们存在） ----------
+          // 社区源大量直接用 console.log / setTimeout / Buffer，这些在浏览器和 LX 客户端里都有，
+          // 但裸 QuickJS 只给 ECMAScript 内建对象。缺一个就是 ReferenceError，
+          // 表现是所有脚本「能加载、一解析就失败」——这正是「洛雪源全部失败」的主因。
+          function argText(args) {
+            var out = [];
+            for (var i = 0; i < args.length; i++) {
+              var v = args[i];
+              if (typeof v === 'string') out.push(v);
+              else {
+                try { out.push(JSON.stringify(v)); } catch (e) { out.push(String(v)); }
+              }
+            }
+            return out.join(' ');
+          }
+          globalThis.console = {
+            log: function () { host.log(argText(arguments)); },
+            info: function () { host.log(argText(arguments)); },
+            debug: function () { host.log(argText(arguments)); },
+            warn: function () { host.log('[warn] ' + argText(arguments)); },
+            error: function () { host.log('[error] ' + argText(arguments)); },
+            trace: function () { host.log('[trace] ' + argText(arguments)); },
+            dir: function (v) { host.log(argText([v])); },
+            table: function (v) { host.log(argText([v])); },
+            group: function () { host.log(argText(arguments)); },
+            groupCollapsed: function () { host.log(argText(arguments)); },
+            groupEnd: function () {},
+            assert: function (cond) {
+              if (!cond) host.log('[assert] ' + argText(Array.prototype.slice.call(arguments, 1)));
+            },
+            count: function () {},
+            time: function () {},
+            timeEnd: function () {}
+          };
+          var timerSeq = 1;
+          var timers = [];
+          globalThis.setTimeout = function (fn, ms) {
+            var id = timerSeq++;
+            timers.push({
+              id: id,
+              due: Date.now() + (ms > 0 ? ms : 0),
+              fn: fn,
+              args: Array.prototype.slice.call(arguments, 2)
+            });
+            return id;
+          };
+          // 脚本里的 setInterval 基本都是「延迟一次」的误用；按 setTimeout 处理，
+          // 不实现真循环，避免 pump 里出现永不退出的任务
+          globalThis.setInterval = globalThis.setTimeout;
+          globalThis.clearTimeout = function (id) {
+            for (var i = 0; i < timers.length; i++) {
+              if (timers[i].id === id) { timers.splice(i, 1); return; }
+            }
+          };
+          globalThis.clearInterval = globalThis.clearTimeout;
+          // 宿主侧每轮 evaluate 调一次：把到期的定时器跑掉，顺便把微任务推进
+          globalThis.__lxPump = function () {
+            var now = Date.now();
+            var pending = 0;
+            for (var i = 0; i < timers.length; i++) {
+              var t = timers[i];
+              if (t.due > now) { pending++; continue; }
+              timers.splice(i, 1);
+              i--;
+              try {
+                if (typeof t.fn === 'function') t.fn.apply(null, t.args);
+              } catch (e) {
+                globalThis.__lxError = String(e && e.message ? e.message : e);
+              }
+            }
+            return pending;
+          };
+          function wrapBuffer(bytes) {
+            var b = new Uint8Array(toBytes(bytes));
+            b.toString = function (enc) {
+              return buffer.bufToString(b, enc ? String(enc).toLowerCase() : 'utf-8');
+            };
+            b.slice = function (start, end) { return wrapBuffer(b.subarray(start, end)); };
+            return b;
+          }
+          globalThis.Buffer = {
+            from: function (input, encoding) {
+              var enc = encoding ? String(encoding).toLowerCase() : 'utf-8';
+              if (typeof input === 'string') {
+                if (enc === 'base64') return wrapBuffer(b64ToBytes(input));
+                if (enc === 'hex') return wrapBuffer(buffer.from(input, 'hex'));
+                if (enc === 'latin1' || enc === 'binary') {
+                  var arr = new Uint8Array(input.length);
+                  for (var i = 0; i < input.length; i++) arr[i] = input.charCodeAt(i) & 0xff;
+                  return wrapBuffer(arr);
+                }
+                return wrapBuffer(utf8ToBytes(input));
+              }
+              return wrapBuffer(toBytes(input));
+            },
+            isBuffer: function (o) { return o instanceof Uint8Array; },
+            alloc: function (n) { return wrapBuffer(new Uint8Array(n | 0)); },
+            concat: function (list) {
+              var total = 0, i;
+              for (i = 0; i < list.length; i++) total += toBytes(list[i]).length;
+              var out = new Uint8Array(total);
+              var at = 0;
+              for (i = 0; i < list.length; i++) {
+                var part = toBytes(list[i]);
+                out.set(part, at);
+                at += part.length;
+              }
+              return wrapBuffer(out);
+            },
+            byteLength: function (v) { return toBytes(v).length; }
+          };
+          globalThis.btoa = function (s) { return bytesToB64(utf8ToBytes(String(s))); };
+          globalThis.atob = function (s) { return bytesToUtf8(b64ToBytes(String(s))); };
           var utils = {
             crypto: {
               aesEncrypt: function (data, mode, key, iv) {
@@ -255,6 +368,9 @@ object LxRuntime {
           globalThis.lx = {
             version: 2,
             env: 'mobile',
+            // 真实 LX 会把当前脚本的元信息挂在这里；不少源靠 `rawScript` 读文件头里的
+            // @cookie/@key 注解，缺失时会直接读 undefined 崩掉（野花、星澜、杰翔都是）
+            currentScriptInfo: null,
             EVENT_NAMES: { request: 'request', inited: 'inited', updateAlert: 'updateAlert' },
             on: function (event, handler) { handlers[event] = handler; },
             send: function (event, data) {
@@ -287,22 +403,56 @@ object LxRuntime {
 
     // ---------- 初始化 ----------
 
+    /**
+     * 加载脚本，拿到它声明的平台。
+     *
+     * 不能「evaluate 一次就读结果」：一部分源（星海、野花…）在 init 里先跑一轮网络探测，
+     * `lx.send(inited)` 落在 Promise / setTimeout 之后。Evaluate 返回时它还没执行完，
+     * 直接读就是 null，等于把「脚本正常」误判成「协议不匹配」。
+     * 所以这里按窗口泵定时器 + 微任务，直到拿到 inited 或到上限。
+     */
     suspend fun init(code: String): Init = withContext(Dispatchers.IO) {
-        runCatching {
-            newContext(code, CallGuard()).use { js ->
-                val raw = js.evaluate("JSON.stringify(globalThis.__lxInited)") as? String
-                readInit(raw)
+        val guard = CallGuard()
+        val hook = coroutineContext.job.invokeOnCompletion { cause ->
+            if (cause != null) guard.abort()
+        }
+        try {
+            runCatching {
+                newContext(code, guard).use { js ->
+                    val deadline = System.currentTimeMillis() + INIT_TIMEOUT_MS
+                    var raw: String? = null
+                    var error = ""
+                    while (true) {
+                        raw = js.evaluate("JSON.stringify(globalThis.__lxInited)") as? String
+                        if (!raw.isNullOrBlank() && raw != "null") break
+                        error = (js.evaluate("String(globalThis.__lxError || '')") as? String).orEmpty()
+                        if (error.isNotBlank()) break
+                        if (System.currentTimeMillis() >= deadline) break
+                        js.evaluate("__lxPump()")
+                        Thread.sleep(PUMP_INTERVAL_MS)
+                    }
+                    readInit(raw, error)
+                }
+            }.getOrElse {
+                com.re.music.data.DiagLog.event("lx", "脚本加载失败：${(it.message ?: "未知异常").take(160)}")
+                Init(emptyList(), "", "", it.message ?: "脚本初始化异常")
             }
-        }.getOrElse { Init(emptyList(), "", "", it.message ?: "脚本初始化异常") }
+        } finally {
+            hook.dispose()
+            guard.abort()
+        }
     }
 
-    /** 单平台直链解析；返回 http(s) 地址或 null。 */
+    /** 一次直链解析的结果：成功时 [url] 非空，失败时 [error] 是脚本自己抛的原因。 */
+    data class Resolved(val url: String?, val error: String)
+
+    /** 单平台直链解析；返回 http(s) 地址，失败时带原因。 */
     suspend fun resolve(
         code: String,
         source: String,
         musicInfoJson: String,
         quality: String = "320k",
-    ): String? = withContext(Dispatchers.IO) {
+    ): Resolved = withContext(Dispatchers.IO) {
         val guard = CallGuard()
         // 协程被取消（Resolve 的短窗口用完、或用户换了一首）时走这里：
         // invokeOnCompletion 在取消的瞬间同步执行，disconnect 掉在等的那条连接，
@@ -317,28 +467,39 @@ object LxRuntime {
                         .put("musicInfo", JSONObject(musicInfoJson))
                         .put("type", quality)
                     js.evaluate("__lxDispatch(${JSONObject.quote(source)}, 'musicUrl', ${JSONObject.quote(info.toString())})")
-                    repeat(120) {
+                    // 脚本经常要连着发 2~3 个 HTTP（查专辑 → 换音质 → 取直链），
+                    // 每次都要靠 pump 把 Promise / setTimeout 推进，120 轮（约 240ms）远远不够，
+                    // 原来很多源就是在「还没等到回调」时被判成失败。改成按时间窗口泵。
+                    val deadline = System.currentTimeMillis() + RESOLVE_TIMEOUT_MS
+                    while (true) {
                         val url = (js.evaluate("String(globalThis.__lxResult || '')") as? String).orEmpty()
-                        if (url.startsWith("http")) return@use url
-                        if ((js.evaluate("String(globalThis.__lxError || '')") as? String).orEmpty().isNotBlank()) {
-                            return@use null
+                        if (url.startsWith("http")) return@use Resolved(url, "")
+                        val error = (js.evaluate("String(globalThis.__lxError || '')") as? String).orEmpty()
+                        if (error.isNotBlank()) {
+                            // 落到诊断日志里：用户抓日志就能看到是哪个脚本、因为什么失败，
+                            // 不用再靠「全部检测」逐条猜
+                            com.re.music.data.DiagLog.event("lx", "解析失败（$source）：${error.take(160)}")
+                            return@use Resolved(null, error)
                         }
-                        js.evaluate("0")
-                        Thread.sleep(2)
+                        if (System.currentTimeMillis() >= deadline) break
+                        js.evaluate("__lxPump()")
+                        Thread.sleep(PUMP_INTERVAL_MS)
                     }
-                    val url = (js.evaluate("String(globalThis.__lxResult || '')") as? String).orEmpty()
-                    url.takeIf { it.startsWith("http") }
+                    val error = (js.evaluate("String(globalThis.__lxError || '')") as? String).orEmpty()
+                    val reason = error.ifBlank { "脚本在 ${RESOLVE_TIMEOUT_MS / 1000}s 内没有返回直链" }
+                    com.re.music.data.DiagLog.event("lx", "解析超时（$source）：$reason")
+                    Resolved(null, reason)
                 }
-            }.getOrNull()
+            }.getOrElse { Resolved(null, it.message ?: "脚本执行异常") }
         } finally {
             hook.dispose()
             guard.abort()
         }
     }
 
-    private fun readInit(raw: String?): Init {
+    private fun readInit(raw: String?, error: String = ""): Init {
         if (raw.isNullOrBlank() || raw == "null") {
-            return Init(emptyList(), "", "", "脚本没发 inited（协议不匹配或脚本报错）")
+            return Init(emptyList(), "", "", error.ifBlank { "脚本没发 inited（协议不匹配或脚本报错）" })
         }
         return runCatching {
             val json = JSONObject(raw)
@@ -411,9 +572,32 @@ object LxRuntime {
             }
         })
         js.evaluate(SHIM, "lx-shim.js")
+        // currentScriptInfo.rawScript 必须是脚本原文：野花/星澜/杰翔会用它解析文件头的
+        // @cookie / @key 注解，给空串等于让它们拿不到凭据，直链必然失败
+        val (name, version, desc) = ScriptPlugin.parseHeader(code)
+        val meta = JSONObject()
+            .put("name", name)
+            .put("description", desc)
+            .put("version", version)
+            .put("author", HEADER_AUTHOR.find(code.lineSequence().take(24).joinToString("\n"))
+                ?.groupValues?.get(1)?.trim().orEmpty())
+            .put("homepage", "")
+            .put("rawScript", code)
+        js.evaluate("globalThis.lx.currentScriptInfo = $meta", "lx-meta.js")
         js.evaluate(code, "lx-source.js")
         return js
     }
+
+    private val HEADER_AUTHOR = Regex("""@author\s+(.+)""")
+
+    /** init 的等待上限：有的源要在 init 里跑一轮连通性探测才 send(inited)。 */
+    private const val INIT_TIMEOUT_MS = 4_000L
+
+    /** 单次直链解析的等待上限（多段 HTTP 串起来时，240ms 那套轮数完全不够）。 */
+    private const val RESOLVE_TIMEOUT_MS = 8_000L
+
+    /** 每次泵之间歇一下，让脚本里的 setTimeout(…, 100) 这类延时也能被跑到。 */
+    private const val PUMP_INTERVAL_MS = 4L
 
     // ---------- RSA 公钥解析（X.509 优先，退回 PKCS#1） ----------
 
