@@ -64,6 +64,7 @@ import com.re.music.data.plugin.LxSourceStore
 import com.re.music.feature.eq.MiniSwitch
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalSubPageBackdrop
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
 import com.re.music.ui.shell.FloatingNavBar
@@ -375,7 +376,9 @@ fun SourcesPage(
             )
         },
         bottomBar = {
-            // 两页的切换从页内分段挪到底部悬浮导航：拇指区好够，列表也少一条固定占位
+            // 两页的切换从页内分段挪到底部悬浮导航：拇指区好够，列表也少一条固定占位。
+            // 材质直接用本页采样层做真玻璃（与主页 GlassNavBar 同一套），
+            // 内容从条后面滚过时会被模糊，而不是被实色胶囊硬切。
             FloatingNavBar(
                 items = listOf(
                     NavItem("内置音源", MiuixIcons.Symbol.Widget),
@@ -390,17 +393,18 @@ fun SourcesPage(
                     }
                     tab = it
                 },
+                backdrop = LocalSubPageBackdrop.current,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(horizontal = Insets.page, vertical = 12.dp),
+                    .padding(bottom = 12.dp),
             )
         },
     ) {
         Spacer(Modifier.fillMaxWidth().height(LocalSubPageTopInset.current))
 
-        // 悬浮导航在列表之上，最后一项要能整个露出来：58 高的条 + 上下各 12 + 系统导航栏
-        val navReserve = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        // 悬浮导航在列表之上，最后一项要能整个露出来：54 高的条 + 底距 12 + 条上留 12 + 系统导航栏
+        val navReserve = 78.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
         // 顶部只留一条状态 / 进度，且只在真有内容时出现；两页共用一个位置，切页不会串字
         val stripRunning = (tab == 0 && healthBusy) || (tab == 1 && batchActive)

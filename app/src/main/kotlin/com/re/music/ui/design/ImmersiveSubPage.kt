@@ -119,6 +119,18 @@ fun ImmersiveTopBar(
  */
 val LocalSubPageTopInset = compositionLocalOf { 0.dp }
 
+/**
+ * 本页自己的采样层，供**画在采样层外面**的控件取用（悬浮底栏、顶栏）。
+ *
+ * 为什么需要这个：二级页的玻璃不能借主页 [GlassBackdropHolder] 那一层——那层录的是主页
+ * pager 的内容，二级页盖上去以后模糊出来会透出主页的卡片和文字（错位鬼影）。
+ * 本页在 [ImmersiveSubPage] 里自建一层，通过这里发下去，底栏原文具实色就能换成真玻璃。
+ *
+ * **只能给采样层之外的兄弟节点用**（`bottomBar` / 顶栏这类画在内容之后的控件）。
+ * 在 `content` 内部取它做模糊 = 采样层正在录自己 → 自采样循环，画面会糊成一片死色。
+ */
+val LocalSubPageBackdrop = compositionLocalOf<LayerBackdrop?> { null }
+
 @Composable
 fun ImmersiveSubPage(
     title: String,
@@ -144,12 +156,15 @@ fun ImmersiveSubPage(
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val topInset = statusTop + TopBarMetrics.collapsedHeight + TopBarMetrics.largeTitleArea + 8.dp
 
-    // 玻璃链路是否可用：主页在壁纸模式（以及 API < 33）会把 holder 置 null，
-    // 二级页跟着走同一策略，避免澎湃OS 上 RuntimeShader 把进程带走。
-    val glassOn = GlassBackdropHolder.current != null
-    // 本页采样层：record 里先铺底色再录内容，所以层里自带背景，顶栏采样不会采到透明黑。
-    val rawBackdrop = rememberGlassBackdrop(colors.background)
-    val backdrop: LayerBackdrop? = if (glassOn) rawBackdrop else null
+    // 本页采样层：record 里先铺底色再录内容，所以层里自带背景，顶栏 / 底栏采样不会采到透明黑。
+    //
+    // 不再照抄主页的「壁纸模式关玻璃」策略：
+    // 主页关它的原因是采样层会把整张壁纸 Bitmap 圈进同一棵子树，miuix 的 textureBlur 走
+    // AGSL RuntimeShader，部分机型在 draw 阶段直接把进程带走。
+    // 而二级页这一层里没有任何壁纸——整页先铺一层不透明的 colors.background 盖住下层，
+    // 层里只有底色 + 本页卡片，[rememberGlassBackdrop] 也只按 Android 13 判断可用性。
+    // 所以壁纸模式下二级页的顶栏 / 底栏照样能模糊，模糊的是本页自己的内容。
+    val backdrop: LayerBackdrop? = rememberGlassBackdrop(colors.background)
 
     // 折叠进度用累加的滚动位移派生，跟主页「firstVisibleItemScrollOffset / travel」等价；
     // 都 clamp 到 rampPx，保证 bandAlpha 能走到满强度。
@@ -191,34 +206,37 @@ fun ImmersiveSubPage(
                 }
             },
     ) {
-        // 内容全屏（不留占位），顶部留白交给各页的 contentPadding：
-        // 这样列表才滚得进顶栏后面，采样层里才有内容可模糊。
-        // 外面这层 Column 是给「顶部有固定 header（提示文字 / 筛选条）+ 列表」的页兜底：
-        // 它们直接铺多个子项也不会在 Box 里叠成一团，列表仍能 fillMaxSize 吃掉剩余高度。
-        Column(
-            Modifier
-                .fillMaxSize()
-                // 采样层只圈内容；顶栏在它外面画，才不会把自己录进去。
-                .then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
-                .nestedScroll(connection),
-        ) {
-            CompositionLocalProvider(LocalSubPageTopInset provides topInset) {
-                content()
+        // 采样层发给「画在内容之外」的控件：底栏拿它做真玻璃（和主页 GlassNavBar 同款材质）。
+        CompositionLocalProvider(LocalSubPageBackdrop provides backdrop) {
+            // 内容全屏（不留占位），顶部留白交给各页的 contentPadding：
+            // 这样列表才滚得进顶栏后面，采样层里才有内容可模糊。
+            // 外面这层 Column 是给「顶部有固定 header（提示文字 / 筛选条）+ 列表」的页兜底：
+            // 它们直接铺多个子项也不会在 Box 里叠成一团，列表仍能 fillMaxSize 吃掉剩余高度。
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    // 采样层只圈内容；顶栏 / 底栏在它外面画，才不会把自己录进去。
+                    .then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
+                    .nestedScroll(connection),
+            ) {
+                CompositionLocalProvider(LocalSubPageTopInset provides topInset) {
+                    content()
+                }
             }
+
+            ImmersiveTopBar(
+                title = title,
+                subtitle = subtitle,
+                onBack = onBack,
+                collapse = { collapseValue.value },
+                bandAlpha = { bandValue.value },
+                modifier = Modifier.align(Alignment.TopCenter),
+                backdrop = backdrop,
+                actions = actions,
+            )
+
+            // 悬浮底栏最后画：盖在内容之上，但不参与 Column 布局，内容仍能滚到屏幕最底
+            bottomBar()
         }
-
-        ImmersiveTopBar(
-            title = title,
-            subtitle = subtitle,
-            onBack = onBack,
-            collapse = { collapseValue.value },
-            bandAlpha = { bandValue.value },
-            modifier = Modifier.align(Alignment.TopCenter),
-            backdrop = backdrop,
-            actions = actions,
-        )
-
-        // 悬浮底栏最后画：盖在内容之上，但不参与 Column 布局，内容仍能滚到屏幕最底
-        bottomBar()
     }
 }
