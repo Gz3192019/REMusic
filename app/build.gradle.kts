@@ -16,13 +16,14 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 186 / v-1.0.36.MIUI：修 release 包脚本全灭 + 社区清单失效——
-        // ① release 里 R8 把只被一个类实现的桥接口合并进实现类，`QuickJs.set(name, 接口, 实例)`
-        //    拿到的是 class，native 抛「Only interfaces can be bound」，于是所有洛雪源 / 脚本源
-        //    一条都跑不起来（debug 正常，之前一直在真机上没验到）；proguard 里 keep 四个桥接口；
-        // ② 社区仓库清单源 shellsec/lx-music-source 仓库已被删除（404），改成内置的 5 条实测社区源。
-        versionCode = 186
-        versionName = "v-1.0.36.MIUI"
+        // 187 / v-1.0.37.MIUI：源中心检测改成可视化——
+        // 「全部检测」原来是一个全局 busy，一按下去整列 27 张卡片的按钮同时变灰，
+        // 真正的进度只有顶上一行小字，列表里看不出哪条在跑、哪条还没轮到，就是用户说的
+        // 「全部不可点击」。现在每张卡按自己的处境画：排队=空心圈、检测中=转圈、完成=结果色点；
+        // 按钮只锁正在跑的那一条（排队中点「检测」= 插队先跑），顶部固定一条可数进度条，
+        // 「全部检测」在跑时变「停止」可中断。内置音源页同样不再全局变灰。
+        versionCode = 187
+        versionName = "v-1.0.37.MIUI"
     }
 
     buildFeatures {

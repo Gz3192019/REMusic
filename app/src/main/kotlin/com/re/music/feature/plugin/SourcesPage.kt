@@ -1,5 +1,12 @@
 package com.re.music.feature.plugin
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -29,8 +36,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.online.OnlineSearch
@@ -52,6 +62,9 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
 import com.re.music.ui.design.SegmentedTabs
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -87,19 +100,39 @@ fun SourcesPage(
     var codes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val entries = remember { LxCatalog.entries }
     var repoEntries by remember { mutableStateOf(emptyList<LxCandidate>()) }
-    /** 批量操作（全部检测 / 安装通过的）在跑；此时锁住所有按钮。 */
-    var busy by remember { mutableStateOf(false) }
-    /** 单条操作在跑（检测某一条 / 安装某一条 / 检测某个已装源）：只锁这一条。 */
-    var busyId by remember { mutableStateOf<String?>(null) }
+
+    /**
+     * 「正在检测」的条目 id —— 批量检测与单条检测共用这一份。
+     *
+     * v1.0.36 之前是一个全局 `busy`：点「全部检测」后整列卡片上的按钮同时变灰，
+     * 真正的进度只有顶上一行小字，列表里看不出哪条在跑、哪条还没轮到，看着就是「全部不可点」。
+     * 现在每张卡用自己的状态（排队 / 检测中 / 已完成）自己画，别的条目在检测不影响它自己的按钮。
+     */
+    var runningIds by remember { mutableStateOf(emptySet<String>()) }
+    /** 本次「全部检测」里还没轮到、也没被单条插队跑掉的条目。 */
+    var queuedIds by remember { mutableStateOf(emptySet<String>()) }
+    var batchDone by remember { mutableIntStateOf(0) }
+    var batchTotal by remember { mutableIntStateOf(0) }
+    var batchJob by remember { mutableStateOf<Job?>(null) }
+    var batchActive by remember { mutableStateOf(false) }
+    /** 正在安装的单条（下载 + 落盘）；同一时刻只允许一条。 */
+    var installingId by remember { mutableStateOf<String?>(null) }
+    var installingMany by remember { mutableStateOf(false) }
+    var discovering by remember { mutableStateOf(false) }
     var installed by remember { mutableStateOf(store.list()) }
     /** 已装源的实测结果：url 非空 = 能解出直链。 */
     var installedProbe by remember { mutableStateOf<Map<String, LxRuntime.Resolved>>(emptyMap()) }
+    /** 已装源里正在检测的 id。 */
+    var installedRunning by remember { mutableStateOf(emptySet<String>()) }
     var sample by remember { mutableStateOf<OnlineSong?>(null) }
     var sampleError by remember { mutableStateOf("") }
 
     // 内置音源健康度
     var health by remember { mutableStateOf(SourceHealth.snapshot()) }
-    var healthBusy by remember { mutableStateOf(false) }
+    /** 正在自测的内置源；空 = 没在跑。不再用一个全局布尔把 5 个「测试」按钮一起变灰。 */
+    var healthRunning by remember { mutableStateOf(emptySet<Source>()) }
+    var healthJob by remember { mutableStateOf<Job?>(null) }
+    val healthBusy = healthRunning.isNotEmpty()
 
     // 两页共用一条状态行（进度 / 结果），避免各自再摆一遍
     var progress by remember { mutableStateOf("") }
@@ -123,9 +156,9 @@ fun SourcesPage(
     val badCount = results.values.count { it.level == LxProbe.Level.BAD }
 
     fun install(candidate: LxCandidate, code: String) {
-        if (busy || busyId != null) return
+        if (installingId != null || installingMany) return
         scope.launch {
-            busyId = candidate.id
+            installingId = candidate.id
             message = ""
             progress = "安装：${candidate.name}"
             val body = code.ifBlank {
@@ -143,99 +176,124 @@ fun SourcesPage(
                     .onFailure { message = "安装失败：${it.message}" }
             }
             progress = ""
-            busyId = null
+            installingId = null
         }
     }
 
-    /** 检测一条候选：本轮下载过的脚本直接复用，不重复拉。 */
+    /**
+     * 检测一条候选：本轮下载过的脚本直接复用，不重复拉。
+     *
+     * 批量检测跑到一半时点某条的「检测」= 插队 —— 把它从 [queuedIds] 里摘掉，
+     * 批量的那个协程拿到许可后发现它不在队列里就直接跳过，不会跑两遍。
+     */
     fun probeOne(candidate: LxCandidate) {
-        if (busy || busyId != null) return
+        if (runningIds.contains(candidate.id)) return
         scope.launch {
-            busyId = candidate.id
+            queuedIds = queuedIds - candidate.id
+            runningIds = runningIds + candidate.id
+            message = ""
             progress = "检测：${candidate.name}"
-            val r = runCatching { LxProbe.probe(candidate, sample, codes[candidate.id].orEmpty()) }
-                .getOrNull()
+            val r = probeCatching { LxProbe.probe(candidate, sample, codes[candidate.id].orEmpty()) }
             if (r != null) {
                 results = results + (candidate.id to r)
                 if (r.code.isNotBlank()) codes = codes + (candidate.id to r.code)
             }
             progress = ""
-            busyId = null
+            runningIds = runningIds - candidate.id
             if (r != null && r.level != LxProbe.Level.OK) message = "「${candidate.name}」：${r.detail}"
         }
     }
 
     /**
-     * 全部检测：最多 3 条并行。
+     * 全部检测：最多 3 条并行，跑的过程中再点一次 = 停止。
      *
      * 之前是一条一条串行跑完 17 个源、每个源都要下载 + init + 解析（脚本里还是阻塞 HTTP），
-     * 十几分钟都跑不完，中途还没有任何反馈。现在并起来、每完成一条就刷新那一条的状态。
+     * 十几分钟都跑不完，中途还没有任何反馈。现在并起来、每完成一条就刷新那一条的状态，
+     * 每张卡片自己显示「排队中 / 检测中 / 结果」，顶上是可数的进度条。
      */
     fun probeAll() {
-        if (busy) return
-        scope.launch {
-            busy = true
+        if (batchActive) {
+            batchJob?.cancel()
+            return
+        }
+        batchJob = scope.launch {
+            batchActive = true
             message = ""
             results = emptyMap()
-            val total = all.size
-            var done = 0
+            val targets = all
+            batchTotal = targets.size
+            batchDone = 0
+            queuedIds = targets.map { it.id }.toSet()
             val sem = Semaphore(3)
-            val jobs = all.map { candidate ->
-                launch {
-                    sem.withPermit {
-                        val r = runCatching {
-                            LxProbe.probe(candidate, sample, codes[candidate.id].orEmpty())
-                        }.getOrNull()
-                        if (r != null) {
-                            results = results + (candidate.id to r)
-                            if (r.code.isNotBlank()) codes = codes + (candidate.id to r.code)
+            try {
+                coroutineScope {
+                    targets.forEach { candidate ->
+                        launch {
+                            sem.withPermit {
+                                // 已经被单条「插队」跑过 / 已被取消：直接放手
+                                if (candidate.id !in queuedIds) return@withPermit
+                                queuedIds = queuedIds - candidate.id
+                                runningIds = runningIds + candidate.id
+                                val r = probeCatching {
+                                    LxProbe.probe(candidate, sample, codes[candidate.id].orEmpty())
+                                }
+                                if (r != null) {
+                                    results = results + (candidate.id to r)
+                                    if (r.code.isNotBlank()) codes = codes + (candidate.id to r.code)
+                                }
+                                runningIds = runningIds - candidate.id
+                                batchDone += 1
+                            }
                         }
-                        done += 1
-                        progress = "检测中 $done/$total：${candidate.name}"
                     }
                 }
-            }
-            jobs.forEach { it.join() }
-            progress = ""
-            busy = false
-            val ok = results.values.count { it.level == LxProbe.Level.OK }
-            val initOnly = results.values.count { it.level == LxProbe.Level.INIT }
-            message = if (sample == null) {
-                "样本曲没取到（${sampleError.ifBlank { "网易云搜索失败" }}），只能验证脚本能否加载"
-            } else {
-                "检测完成：可解析 $ok / $total，可加载但直链失败 $initOnly"
+                val ok = results.values.count { it.level == LxProbe.Level.OK }
+                val initOnly = results.values.count { it.level == LxProbe.Level.INIT }
+                message = if (sample == null) {
+                    "样本曲没取到（${sampleError.ifBlank { "网易云搜索失败" }}），只能验证脚本能否加载"
+                } else {
+                    "检测完成：可解析 $ok / $batchTotal，可加载但直链失败 $initOnly"
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                message = "已停止：完成 $batchDone / $batchTotal，未跑的不再检测"
+                throw e
+            } finally {
+                queuedIds = emptySet()
+                runningIds = emptySet()
+                batchActive = false
+                batchJob = null
             }
         }
     }
 
     /** 测一个已装源：直接跑它自己的解析，把脚本抛出的原因原样显示。 */
     fun probeInstalled(source: LxSource) {
-        if (busy || busyId != null) return
+        if (installedRunning.contains(source.id)) return
         val song = sample
         if (song == null) {
             message = "样本曲没取到（${sampleError.ifBlank { "网易云搜索失败" }}），暂时不能测已装源"
             return
         }
         scope.launch {
-            busyId = source.id
+            installedRunning = installedRunning + source.id
             progress = "检测：${source.name}"
             val r = runCatching { store.probeOne(source, song) }
                 .getOrElse { LxRuntime.Resolved(null, it.message ?: "检测异常") }
             installedProbe = installedProbe + (source.id to r)
             progress = ""
-            busyId = null
+            installedRunning = installedRunning - source.id
             message = if (r.url != null) "「${source.name}」能解出直链" else "「${source.name}」失败：${r.error}"
         }
     }
 
     fun runHealthProbe(source: Source) {
-        if (healthBusy) return
+        if (healthRunning.contains(source)) return
         scope.launch {
-            healthBusy = true
+            healthRunning = healthRunning + source
             message = "自测：${source.label}…"
             SourceProbe.probe(source)
             health = SourceHealth.snapshot()
-            healthBusy = false
+            healthRunning = healthRunning - source
             val st = SourceHealth.status(source)
             message = if (st.testOk) {
                 "「${source.label}」可播，已恢复"
@@ -246,26 +304,39 @@ fun SourcesPage(
     }
 
     fun runHealthProbeAll() {
-        if (healthBusy) return
-        scope.launch {
-            healthBusy = true
+        if (healthBusy) {
+            healthJob?.cancel()
+            return
+        }
+        healthJob = scope.launch {
             val builtins = listOf(Source.KUWO, Source.KUGOU, Source.NETEASE, Source.QQ, Source.MIGU)
             var done = 0
             // 五个源串行跑 = 一路失败时前面几个都要等满超时；并行两路足够，也不至于把网络打满
             val sem = Semaphore(2)
-            builtins.map { source ->
-                launch {
-                    sem.withPermit {
-                        message = "自测内置源 ${done + 1}/${builtins.size}：${source.label}"
-                        runCatching { SourceProbe.probe(source) }
-                        health = SourceHealth.snapshot()
-                        done += 1
+            try {
+                coroutineScope {
+                    builtins.forEach { source ->
+                        launch {
+                            sem.withPermit {
+                                healthRunning = healthRunning + source
+                                message = "自测内置源 ${done + 1}/${builtins.size}：${source.label}"
+                                probeCatching { SourceProbe.probe(source) }
+                                health = SourceHealth.snapshot()
+                                healthRunning = healthRunning - source
+                                done += 1
+                            }
+                        }
                     }
                 }
-            }.forEach { it.join() }
-            healthBusy = false
-            val ok = health.count { it.testOk }
-            message = "自测完成：可用 $ok / ${builtins.size}（不可用的已自动暂停取流）"
+                val ok = SourceHealth.snapshot().count { it.testOk }
+                message = "自测完成：可用 $ok / ${builtins.size}（不可用的已自动暂停取流）"
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                message = "已停止自测（已完成 $done / ${builtins.size}）"
+                throw e
+            } finally {
+                healthRunning = emptySet()
+                healthJob = null
+            }
         }
     }
 
@@ -301,6 +372,23 @@ fun SourcesPage(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
+            // 批量检测 / 自测的实时进度固定在顶部：翻到列表中间也看得到跑到哪了。
+            // 只显示当前这一页自己的任务，免得切到内置页时冒出脚本源的进度
+            if ((tab == 0 && healthBusy) || (tab == 1 && batchActive)) {
+                Spacer(Modifier.height(8.dp))
+                if (tab == 0) {
+                    ProbeBar(
+                        fraction = (health.size - healthRunning.size).toFloat() / health.size.coerceAtLeast(1),
+                        label = "自测中 · ${healthRunning.size} 路并行",
+                    )
+                } else {
+                    ProbeBar(
+                        fraction = batchDone.toFloat() / batchTotal.coerceAtLeast(1),
+                        label = "已完成 $batchDone / $batchTotal" +
+                            " · 检测中 ${runningIds.size} · 排队 ${queuedIds.size}",
+                    )
+                }
+            }
             Spacer(Modifier.height(10.dp))
         }
 
@@ -328,16 +416,18 @@ fun SourcesPage(
                         }
                         Spacer(Modifier.height(10.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            // 自测在跑时这颗按钮变成「停止」而不是变灰：原来一按就整列全灰，
+                            // 用户既看不到进度也没法中断，只能干等
                             PillAction(
-                                text = if (healthBusy) "自测中…" else "测试全部",
-                                enabled = !healthBusy,
+                                text = if (healthBusy) "停止" else "测试全部",
+                                enabled = true,
                                 filled = true,
                                 modifier = Modifier.weight(1f),
                                 onClick = { runHealthProbeAll() },
                             )
                             PillAction(
                                 text = "恢复全部",
-                                enabled = !healthBusy && cooling > 0,
+                                enabled = cooling > 0,
                                 filled = false,
                                 modifier = Modifier.weight(1f),
                                 onClick = {
@@ -345,6 +435,16 @@ fun SourcesPage(
                                     health = SourceHealth.snapshot()
                                     message = "已恢复所有内置源"
                                 },
+                            )
+                        }
+                        if (healthBusy) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "自测中：${healthRunning.joinToString("、") { it.label }}",
+                                fontSize = 10.5.sp,
+                                color = colors.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         }
                         Spacer(Modifier.height(6.dp))
@@ -360,7 +460,7 @@ fun SourcesPage(
                 items(health, key = { "health-${it.source.name}" }) { st ->
                     BuiltinSourceCard(
                         status = st,
-                        busy = healthBusy,
+                        running = healthRunning.contains(st.source),
                         onProbe = { runHealthProbe(st.source) },
                         onReset = {
                             SourceHealth.reset(st.source)
@@ -393,16 +493,17 @@ fun SourcesPage(
                 }
                 Spacer(Modifier.height(10.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // 检测在跑时这颗按钮变「停止」：能中断，才不至于点了之后只能干等
                     PillAction(
-                        text = if (busy) "检测中…" else "全部检测",
-                        enabled = !busy,
+                        text = if (batchActive) "停止" else "全部检测",
+                        enabled = true,
                         filled = true,
                         modifier = Modifier.weight(1f),
                         onClick = { probeAll() },
                     )
                     PillAction(
                         text = "安装通过的",
-                        enabled = !busy,
+                        enabled = !installingMany,
                         filled = false,
                         modifier = Modifier.weight(1f),
                         onClick = {
@@ -417,7 +518,7 @@ fun SourcesPage(
                                 }
                             } else {
                                 scope.launch {
-                                    busy = true
+                                    installingMany = true
                                     var ok = 0
                                     passed.forEachIndexed { index, candidate ->
                                         progress = "安装 ${index + 1}/${passed.size}：${candidate.name}"
@@ -429,34 +530,35 @@ fun SourcesPage(
                                     }
                                     installed = store.list()
                                     progress = ""
-                                    busy = false
+                                    installingMany = false
                                     message = "已安装 $ok 个可解析的源"
                                 }
                             }
                         },
                     )
                 }
+                // 检测进度在顶部固定区（见上），这里只放最终统计，避免同一个数字出现两遍
                 Spacer(Modifier.height(6.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     // 「同步社区仓库」没了：那份清单原来是 shellsec 仓库里的 sources.json，仓库已被删除，
                     // 按钮按下去永远是「没拉到」。现在社区仓库是版本内置的固定清单（见 LxCatalog），
                     // 想找更多源就走「GitHub 搜源」。
                     PillAction(
-                        text = "GitHub 搜源",
-                        enabled = !busy,
+                        text = if (discovering) "搜索中…" else "GitHub 搜源",
+                        enabled = !discovering,
                         filled = false,
                         small = true,
                         modifier = Modifier.weight(1f),
                         onClick = {
                             scope.launch {
-                                busy = true
+                                discovering = true
                                 progress = "搜索 GitHub（近 ${LxCatalog.ACTIVE_DAYS} 天内活跃）…"
                                 val more = runCatching { LxDiscovery.find() }.getOrDefault(emptyList())
                                 val merged = (repoEntries + more).distinctBy { it.id }
                                 val added = merged.size - repoEntries.size
                                 repoEntries = merged
                                 progress = ""
-                                busy = false
+                                discovering = false
                                 message = if (added > 0) {
                                     "新发现 $added 个源（共 ${merged.size} 条）"
                                 } else {
@@ -492,8 +594,9 @@ fun SourcesPage(
                             candidate = candidate,
                             result = result,
                             installed = isInstalled,
-                            busy = busy,
-                            busyHere = busyId == candidate.id,
+                            running = runningIds.contains(candidate.id),
+                            queued = queuedIds.contains(candidate.id),
+                            installing = installingId == candidate.id,
                             onProbe = { probeOne(candidate) },
                             onInstall = { install(candidate, codes[candidate.id].orEmpty()) },
                         )
@@ -510,7 +613,7 @@ fun SourcesPage(
                             version = source.version,
                             enabled = source.enabled,
                             probe = installedProbe[source.id],
-                            busy = busy || busyId != null,
+                            running = installedRunning.contains(source.id),
                             onToggle = { on ->
                                 store.setEnabled(source.id, on)
                                 installed = store.list()
@@ -614,20 +717,28 @@ private fun GroupHeader(title: String, trailing: String) {
     }
 }
 
-/** 一条脚本源：上排名字 + 状态，中排仓库与日期，下排两个操作胶囊。 */
+/**
+ * 一条脚本源：上排状态灯 + 名字，中排仓库与日期，下排两个操作胶囊。
+ *
+ * 状态灯与文字按这张卡自己的处境画：排队=空心圈、检测中=转圈、有结果=实心点。
+ * 检测期间只有「正在跑的那一条」按钮不可点，其它条目照常能点（点「检测」= 插队先跑）。
+ */
 @Composable
 private fun SourceCard(
     candidate: LxCandidate,
     result: LxProbe.Result?,
     installed: Boolean,
-    busy: Boolean,
-    busyHere: Boolean,
+    running: Boolean,
+    queued: Boolean,
+    installing: Boolean,
     onProbe: () -> Unit,
     onInstall: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val statusText = when {
-        busyHere -> "处理中…"
+        running -> "检测中…"
+        installing -> "安装中…"
+        queued -> "排队中，等前面的源跑完"
         result?.level == LxProbe.Level.OK ->
             "可解析" + result.sources.takeIf { it.isNotEmpty() }?.joinToString("/", prefix = " · ") { it }.orEmpty()
         result?.level == LxProbe.Level.INIT ->
@@ -637,7 +748,8 @@ private fun SourceCard(
         else -> "未检测"
     }
     val statusColor = when {
-        busyHere -> colors.primary
+        running || installing -> colors.primary
+        queued -> colors.onBackgroundVariant.copy(alpha = 0.8f)
         result?.level == LxProbe.Level.OK -> colors.primary
         result?.level == LxProbe.Level.INIT -> colors.primary.copy(alpha = 0.75f)
         else -> colors.onBackgroundVariant
@@ -653,6 +765,8 @@ private fun SourceCard(
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            ProbeDot(running = running, queued = queued, level = result?.level)
+            Spacer(Modifier.size(8.dp))
             Text(
                 text = candidate.name,
                 fontSize = 14.5.sp,
@@ -699,20 +813,105 @@ private fun SourceCard(
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillAction(
-                text = if (busyHere) "检测中…" else "检测",
-                enabled = !busy && !busyHere,
+                text = if (running) "检测中…" else "检测",
+                enabled = !running,
                 filled = false,
                 small = true,
                 onClick = onProbe,
             )
             PillAction(
-                text = if (installed) "重新安装" else "安装",
-                enabled = !busy && !busyHere,
+                text = when {
+                    installing -> "安装中…"
+                    installed -> "重新安装"
+                    else -> "安装"
+                },
+                enabled = !installing,
                 filled = true,
                 small = true,
                 onClick = onInstall,
             )
         }
+    }
+}
+
+/** 卡片左侧的状态灯：检测中转圈、排队空心、有结果实心（颜色随结果）。 */
+@Composable
+private fun ProbeDot(running: Boolean, queued: Boolean, level: LxProbe.Level?) {
+    val colors = MiuixTheme.colorScheme
+    when {
+        running -> ProbeSpinner(size = 13.dp, color = colors.primary)
+        queued -> Box(
+            Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(colors.onBackgroundVariant.copy(alpha = 0.30f)),
+        )
+        level == LxProbe.Level.OK -> Box(Modifier.size(9.dp).clip(CircleShape).background(colors.primary))
+        level == LxProbe.Level.INIT ->
+            Box(Modifier.size(9.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.5f)))
+        level == LxProbe.Level.BAD ->
+            Box(Modifier.size(9.dp).clip(CircleShape).background(colors.onBackgroundVariant.copy(alpha = 0.55f)))
+        else -> Box(
+            Modifier
+                .size(9.dp)
+                .clip(CircleShape)
+                .background(colors.onBackgroundVariant.copy(alpha = 0.25f)),
+        )
+    }
+}
+
+/** 进度条 + 一行可数的说明。检测在跑时每完成一条就往前走一格，不再只是「检测中…」。 */
+@Composable
+private fun ProbeBar(fraction: Float, label: String) {
+    val colors = MiuixTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(colors.primary.copy(alpha = 0.13f)),
+        ) {
+            Box(
+                Modifier
+                    .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.primary),
+            )
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = label,
+            fontSize = 10.5.sp,
+            color = colors.onBackgroundVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+/** 12dp 的圆弧转圈（与搜索页那颗同款），用于「这一条正在跑」。 */
+@Composable
+private fun ProbeSpinner(size: Dp, color: Color) {
+    val transition = rememberInfiniteTransition(label = "probe-spinner")
+    val angle by transition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 850, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "probe-angle",
+    )
+    Canvas(Modifier.size(size)) {
+        drawArc(
+            color = color,
+            startAngle = angle,
+            sweepAngle = 110f,
+            useCenter = false,
+            style = Stroke(width = this.size.minDimension * 0.18f, cap = StrokeCap.Round),
+        )
     }
 }
 
@@ -734,19 +933,20 @@ private fun InstalledRow(
     version: String,
     enabled: Boolean,
     probe: LxRuntime.Resolved?,
-    busy: Boolean,
+    running: Boolean,
     onToggle: (Boolean) -> Unit,
     onProbe: () -> Unit,
     onRemove: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val statusText = when {
+        running -> "检测中…"
         probe == null -> if (enabled) "启用中 · 未检测" else "已停用"
         probe.url != null -> "可解析直链 · 启用中参与兜底"
         else -> "直链失败：${probe.error}"
     }
     val statusColor = when {
-        probe?.url != null -> colors.primary
+        running || probe?.url != null -> colors.primary
         probe != null -> colors.onBackgroundVariant
         enabled -> colors.onBackgroundVariant
         else -> colors.onBackgroundVariant.copy(alpha = 0.7f)
@@ -782,25 +982,31 @@ private fun InstalledRow(
             MiniSwitch(checked = enabled, onCheckedChange = onToggle)
         }
         Spacer(Modifier.height(4.dp))
-        Text(
-            text = statusText,
-            fontSize = 11.sp,
-            color = statusColor,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (running) {
+                ProbeSpinner(size = 11.dp, color = colors.primary)
+                Spacer(Modifier.size(6.dp))
+            }
+            Text(
+                text = statusText,
+                fontSize = 11.sp,
+                color = statusColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
         Spacer(Modifier.height(6.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PillAction(
-                text = "检测",
-                enabled = !busy,
+                text = if (running) "检测中…" else "检测",
+                enabled = !running,
                 filled = false,
                 small = true,
                 onClick = onProbe,
             )
             PillAction(
                 text = "删除",
-                enabled = !busy,
+                enabled = !running,
                 filled = false,
                 small = true,
                 onClick = onRemove,
@@ -816,6 +1022,20 @@ private fun formatStars(stars: Int): String = when {
 }
 
 /**
+ * 检测用的 try：普通异常吞成 null（这一条算没测出结果），但**协程取消必须原样抛出**。
+ *
+ * `runCatching` 会把 `CancellationException` 一起吞掉，「停止」按下去之后正在跑的那条
+ * 还会走完「完成 +1」，进度条上的数字就比真实完成的多了。
+ */
+private suspend fun <T> probeCatching(block: suspend () -> T): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    null
+}
+
+/**
  * 内置源状态卡：左侧状态圆点 + 名字 + 状态/原因，右侧「测试 / 恢复」。
  *
  * 圆点用颜色一眼分档：可播=主色、已暂停=灰、不可用=灰（但状态文字写清原因），
@@ -824,13 +1044,14 @@ private fun formatStars(stars: Int): String = when {
 @Composable
 private fun BuiltinSourceCard(
     status: SourceHealth.Status,
-    busy: Boolean,
+    running: Boolean,
     onProbe: () -> Unit,
     onReset: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val coolMin = status.coolRemainingMs / 60_000 + 1
     val stateText = when {
+        running -> "自测中…"
         status.cooling -> "已暂停 · ${coolMin} 分钟后可重试"
         status.testOk -> "可播"
         status.lastTestMs > 0L -> "不可用"
@@ -843,11 +1064,10 @@ private fun BuiltinSourceCard(
         else -> colors.onBackgroundVariant.copy(alpha = 0.35f)
     }
     val stateColor = when {
-        status.cooling -> colors.onBackgroundVariant
-        status.testOk -> colors.primary
+        running || status.testOk -> colors.primary
         else -> colors.onBackgroundVariant
     }
-    val showReason = !status.testOk && status.lastReason.isNotBlank()
+    val showReason = !running && !status.testOk && status.lastReason.isNotBlank()
 
     Row(
         Modifier
@@ -859,13 +1079,19 @@ private fun BuiltinSourceCard(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(8.dp)
-                .clip(CircleShape)
-                .background(dotColor),
-        )
-        Spacer(Modifier.size(10.dp))
+        // 这一条在跑就转圈，没在跑的照旧显示状态圆点 —— 只影响自己，不牵连别的卡片
+        if (running) {
+            ProbeSpinner(size = 12.dp, color = colors.primary)
+            Spacer(Modifier.size(6.dp))
+        } else {
+            Box(
+                Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(dotColor),
+            )
+            Spacer(Modifier.size(10.dp))
+        }
         Column(Modifier.weight(1f)) {
             Text(
                 text = status.source.label,
@@ -893,10 +1119,12 @@ private fun BuiltinSourceCard(
             }
         }
         Spacer(Modifier.size(8.dp))
-        if (status.cooling) {
-            PillAction(text = "恢复", enabled = !busy, filled = false, small = true, onClick = onReset)
+        if (running) {
+            PillAction(text = "自测中…", enabled = false, filled = false, small = true, onClick = {})
+        } else if (status.cooling) {
+            PillAction(text = "恢复", enabled = true, filled = false, small = true, onClick = onReset)
         } else {
-            PillAction(text = "测试", enabled = !busy, filled = false, small = true, onClick = onProbe)
+            PillAction(text = "测试", enabled = true, filled = false, small = true, onClick = onProbe)
         }
     }
 }
