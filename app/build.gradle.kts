@@ -16,10 +16,9 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 175 / v-1.0.25.MIUI：音效广场/切歌不再弹「音乐无法播放」——
-        // 读频段不再在 session 0 留句柄；bypass 无条件 release；选风格先清系统句柄再切 DSP。
-        versionCode = 175
-        versionName = "v-1.0.25.MIUI"
+        // 176 / v-1.0.26.MIUI：关于页连点版本号 7 次抓诊断日志（设备快照 + 事件流水 + 本进程 logcat）。
+        versionCode = 176
+        versionName = "v-1.0.26.MIUI"
     }
 
     buildFeatures {

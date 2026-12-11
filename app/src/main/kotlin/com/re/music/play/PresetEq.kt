@@ -158,6 +158,7 @@ class PresetEq {
         } else {
             runCatching { equalizer?.enabled = false }
         }
+        com.re.music.data.DiagLog.event("eq", "系统均衡器总开关 → $on（available=$available）")
     }
 
     /**
@@ -470,9 +471,11 @@ class PresetEq {
             }
             equalizer = eq
             available = true
+            com.re.music.data.DiagLog.event("eq", "Equalizer 在 session 0 上创建成功")
         }.onFailure {
             available = false
             equalizer = null
+            com.re.music.data.DiagLog.event("eq", "Equalizer 创建失败：${it.message}")
         }
     }
 
@@ -509,6 +512,8 @@ class PresetEq {
     }
 
     fun release() {
+        val hadHandles = equalizer != null || loudness != null ||
+            virtualizer != null || bass != null || reverb != null
         runCatching { equalizer?.release() }
         runCatching { loudness?.release() }
         runCatching { virtualizer?.release() }
@@ -520,6 +525,11 @@ class PresetEq {
         bass = null
         reverb = null
         available = false
+        // 记录「有没有真的释放过句柄」——排查「音乐无法播放」时，
+        // 需要知道报错前一刻 session 0 上到底还挂着东西没有。
+        if (hadHandles) {
+            com.re.music.data.DiagLog.event("eq", "释放全部系统音效句柄（release）")
+        }
     }
 
     /**
@@ -555,6 +565,7 @@ class PresetEq {
         virtualizerEnabled = false
         bassStrength = 0
         reverbPreset = 0
+        com.re.music.data.DiagLog.event("eq", "bypass：清空 session 0 上的全部系统音效")
     }
 
     companion object {

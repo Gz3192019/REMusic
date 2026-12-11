@@ -164,6 +164,15 @@ class PlaybackController(private val context: Context) {
                 ?: error.errorCodeName
             lastError = detail
             android.util.Log.e("REmusicPlayer", "onPlayerError: $detail", error)
+            // 诊断日志：把错误码、原因类型、当前曲目一起记下来。
+            // 光看 Toast 那句「Unexpected runtime error」分不出是 AudioTrack 被抢占
+            // 还是直链打不开，这几项才够定位。
+            com.re.music.data.DiagLog.event(
+                "player",
+                "onPlayerError code=${error.errorCodeName} detail=$detail " +
+                    "cause=${error.cause?.javaClass?.simpleName ?: "null"} " +
+                    "track=${current?.title ?: "-"} src=${current?.onlineSource?.ifBlank { "本地" } ?: "-"}",
+            )
         }
 
         override fun onPositionDiscontinuity(

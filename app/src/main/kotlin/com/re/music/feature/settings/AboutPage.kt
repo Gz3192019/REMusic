@@ -5,12 +5,14 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import android.widget.Toast
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -25,7 +27,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,11 +43,20 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.re.music.R
+import com.re.music.data.DiagLog
+import com.re.music.exportTextFile
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -76,6 +93,48 @@ fun AboutPage(
         }.getOrNull().orEmpty()
     }
 
+    // ---- 隐藏入口：连点版本号 7 次抓诊断日志 ----
+    //
+    // 播放报错（Unexpected runtime error）只有一句 Toast，看不出是哪一层出的错；
+    // 普通用户又不会开 USB 调试读 logcat。这里留一个不用教就会用的取证口：
+    // 连点版本号 → 抓「设备快照 + App 事件流水 + 本进程 logcat」→ 存进 Download/REmusic/。
+    var taps by remember { mutableIntStateOf(0) }
+    var lastTapAt by remember { mutableLongStateOf(0L) }
+    var capturing by remember { mutableStateOf(false) }
+    var diag by remember { mutableStateOf<DiagResult?>(null) }
+    val scope = rememberCoroutineScope()
+
+    fun captureDiag() {
+        if (capturing) return
+        capturing = true
+        scope.launch {
+            val report = withContext(Dispatchers.IO) { DiagLog.capture(context) }
+            val name = "REmusic-diag-" +
+                SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) + ".txt"
+            val path = withContext(Dispatchers.IO) { exportTextFile(context, name, report) }
+            capturing = false
+            diag = DiagResult(path, report)
+        }
+    }
+
+    fun onVersionTap() {
+        val now = SystemClock.elapsedRealtime()
+        // 间隔超过 1.5 秒就重新计数：零散点几下不该触发，免得误抓。
+        taps = if (now - lastTapAt > 1500L) 1 else taps + 1
+        lastTapAt = now
+        when {
+            taps >= TAPS_TO_CAPTURE -> {
+                taps = 0
+                captureDiag()
+            }
+            taps >= 4 -> Toast.makeText(
+                context,
+                "再点 ${TAPS_TO_CAPTURE - taps} 次可抓取诊断日志",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     ImmersiveSubPage(
         title = "关于",
         onBack = onBack,
@@ -110,9 +169,18 @@ fun AboutPage(
                         )
                         Spacer(Modifier.height(5.dp))
                         Text(
-                            text = "版本 " + versionName.ifBlank { versionCode },
+                            text = if (capturing) {
+                                "正在抓取诊断日志…"
+                            } else {
+                                "版本 " + versionName.ifBlank { versionCode }
+                            },
                             fontSize = 12.sp,
                             color = colors.onBackgroundVariant,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .clickable { onVersionTap() }
+                                // 字号小，加一圈内边距让连点不至于点空
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                     }
                 }
@@ -194,6 +262,83 @@ fun AboutPage(
                             .padding(horizontal = 24.dp, vertical = 10.dp),
                     )
                 }
+        }
+    }
+
+    diag?.let { result ->
+        DiagDialog(result) { diag = null }
+    }
+}
+
+/** 连点版本号触发抓取的次数。和 Android 的「开发者选项」一个路子，7 次。 */
+private const val TAPS_TO_CAPTURE = 7
+
+/** 一次抓取的结果：[path] 为 null 表示写文件失败，此时只能靠复制全文。 */
+private data class DiagResult(val path: String?, val text: String)
+
+/**
+ * 诊断日志结果弹窗。
+ *
+ * 写完文件只告诉用户「在哪」，不展示整份内容——里面有 logcat，动辄上千行，
+ * 塞进弹窗既看不懂也没法读。真正需要全文时点「复制全文」。
+ */
+@Composable
+private fun DiagDialog(result: DiagResult, onDismiss: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val context = LocalContext.current
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.surface)
+                .padding(18.dp),
+        ) {
+            Text(
+                text = if (result.path != null) "诊断日志已导出" else "日志没能写出去",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onBackground,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = result.path?.let {
+                    "已保存到：\n$it\n\n在「文件管理 → 下载 → REmusic」里能找到，直接发给开发者就行。"
+                } ?: "存储不可写，没能落成文件。可以点下面「复制全文」，把内容贴给开发者。",
+                fontSize = 12.sp,
+                color = tertiary,
+                lineHeight = 18.sp,
+            )
+            Spacer(Modifier.height(16.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.surfaceVariant)
+                        .clickable {
+                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                            cb.setPrimaryClip(ClipData.newPlainText("diag", result.text))
+                            Toast.makeText(context, "已复制全文", Toast.LENGTH_SHORT).show()
+                        }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("复制全文", fontSize = 14.sp, color = colors.onBackground)
+                }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.primary.copy(alpha = 0.12f))
+                        .clickable { onDismiss() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("知道了", fontSize = 14.sp, color = colors.primary)
+                }
+            }
         }
     }
 }

@@ -206,6 +206,7 @@ object SoundProfile {
         width = style.width.coerceIn(0.5f, DspAudioProcessor.MAX_WIDTH)
         tuningOnly = false
         revision++
+        com.re.music.data.DiagLog.event("dsp", "切换风格 → ${style.name}（${style.id}）")
     }
 
     fun disable() {
@@ -217,6 +218,7 @@ object SoundProfile {
         width = 1f
         tuningOnly = false
         revision++
+        com.re.music.data.DiagLog.event("dsp", "DSP 退回原声")
     }
 
     fun restore(id: String) {

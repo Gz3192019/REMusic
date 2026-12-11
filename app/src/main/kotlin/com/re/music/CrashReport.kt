@@ -39,6 +39,16 @@ fun clearCrashLog(context: Context) {
  */
 fun exportCrashLog(context: Context, text: String): String? {
     val name = "REmusic-crash-${SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())}.txt"
+    return exportTextFile(context, name, text)
+}
+
+/**
+ * 把一段文本写成用户能拿到的文件，返回给用户看的路径（失败为 null）。
+ *
+ * 崩溃日志和诊断日志都走这里：Android 10+ 落 `Download/REmusic/`，
+ * 更低版本退回应用外部私有目录。抽出来是为了两处写文件的路径与失败处理只有一份。
+ */
+fun exportTextFile(context: Context, name: String, text: String): String? {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
