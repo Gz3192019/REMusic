@@ -16,16 +16,14 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 189 / v-1.0.39.MIUI：底栏与顶栏统一走真玻璃——
-        // ① 底栏不再自绘实色胶囊（surface + 描边 + 18dp 阴影），改为直接复用主页 GlassNavBar：
-        //    textureBlur 25 半径 + surface 44% 染色 + 0.5dp 细描边 + 液态指示块 + 按住横拖手势，全一致；
-        // ② 本页采样层通过 LocalSubPageBackdrop 发给「画在内容之外」的控件，底栏不再借主页那层
-        //    （借主页层会把主页的卡片糊进底栏）；降级时退回半透明白 + 描边，与主页同一表现；
-        // ③ 顶栏不再照抄主页的「壁纸模式关玻璃」：二级页整页先铺不透明底色，层里没有壁纸 Bitmap，
-        //    那条会把进程带走的路径不存在，壁纸模式下顶栏同样 progressiveTextureBlur 羽化 + 模糊；
-        // ④ 列表底部留白 96 → 78（条高 54 + 底距 12 + 呼吸 12）。
-        versionCode = 189
-        versionName = "v-1.0.39.MIUI"
+        // 190 / v-1.0.40.MIUI：修「顶栏没有透明模糊」的真因——
+        // 不是模糊没开，是顶栏下面**从来没有内容经过**：源中心把顶部留白做成列表外面的一根
+        // Spacer（外加一个状态 Column），LazyColumn 被挤到它们下面，而 LazyColumn 会裁在
+        // 自己边界内 → 卡片永远滚不到顶栏后面，采样层顶栏那块只剩空白底色，糊出来就是纯色带。
+        // 现在列表从屏幕顶（y=0）开始、顶部留白只走 contentPadding，状态/进度改成浮层，
+        // 由 contentPadding 按实测高度预留，第一项不会被压住。
+        versionCode = 190
+        versionName = "v-1.0.40.MIUI"
     }
 
     buildFeatures {
