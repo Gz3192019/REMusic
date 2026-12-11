@@ -1688,7 +1688,7 @@ private fun AppShell() {
                             // 选预设就不再是「自定义」，清掉精调快照免得起歧义
                             settings.soundTuning = ""
                         },
-                        onTune = { b, c, w ->
+                        onTune = { b, c, w, sp ->
                             // 精调走的是「微调」路径：DSP 只重算系数、不清滤波器状态，
                             // 否则滑块每动一帧都要淡入一次，拖一下就听不到了。
                             //
@@ -1701,6 +1701,7 @@ private fun AppShell() {
                             SoundProfile.setBass(b)
                             SoundProfile.setClarity(c)
                             SoundProfile.setWidth(w)
+                            SoundProfile.setSpace(sp)
                             settings.soundStyleId = SoundProfile.CUSTOM_ID
                             settings.soundTuning = SoundProfile.snapshot()
                             soundStyleId = SoundProfile.CUSTOM_ID

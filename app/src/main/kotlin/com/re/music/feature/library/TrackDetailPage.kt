@@ -52,6 +52,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -85,8 +86,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.data.AudioQuality
+import com.re.music.data.AudioQualityReader
 import com.re.music.data.LyricLine
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.filter
 import kotlin.math.abs
 import kotlin.math.roundToLong
@@ -1410,6 +1415,15 @@ private fun TrackInfoPage(
             }.getOrDefault("")
         }
     }
+    // 位深只有读文件头才知道：`Track.format` 只有扩展名，FLAC 的 16/24 位共用同一个后缀。
+    // 放后台线程读，读不到就是 null（界面不显示这一行）。
+    val quality by produceState<AudioQuality?>(initialValue = null, track.path) {
+        value = if (track.path.isBlank()) {
+            null
+        } else {
+            withContext(Dispatchers.IO) { AudioQualityReader.read(track.path) }
+        }
+    }
 
     Column(
         modifier.padding(horizontal = Insets.page),
@@ -1459,6 +1473,18 @@ private fun TrackInfoPage(
             InfoRow("来源", if (track.onlineSource.isNotBlank()) track.onlineSource else sourceLabel)
             InfoRow("时长", trackDuration(durationMs))
             InfoRow("格式", track.format.ifBlank { "—" }.uppercase())
+            quality?.let { q ->
+                InfoRow(
+                    label = "音质",
+                    value = q.summary,
+                    highlight = q.isHiRes,
+                    note = when {
+                        q.isHiRes -> "高解析无损，播放时走直通输出（音效在这首上不生效）"
+                        q.bitDepth != null -> "16 位无损，信息量与 320k 有损接近，听感差异本来就小"
+                        else -> null
+                    },
+                )
+            }
             if (fileSize.isNotBlank()) InfoRow("大小", fileSize)
             if (track.onlineId.isNotBlank()) InfoRow("在线 id", track.onlineId)
             if (track.path.isNotBlank()) InfoRow("路径", track.path, singleLine = false)
@@ -1467,7 +1493,13 @@ private fun TrackInfoPage(
 }
 
 @Composable
-private fun InfoRow(label: String, value: String, singleLine: Boolean = true) {
+private fun InfoRow(
+    label: String,
+    value: String,
+    singleLine: Boolean = true,
+    highlight: Boolean = false,
+    note: String? = null,
+) {
     val colors = MiuixTheme.colorScheme
     Row(
         Modifier
@@ -1476,14 +1508,26 @@ private fun InfoRow(label: String, value: String, singleLine: Boolean = true) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(text = label, fontSize = 12.sp, color = colors.onBackgroundVariant, modifier = Modifier.width(64.dp))
-        Text(
-            text = value,
-            fontSize = 12.sp,
-            color = colors.onBackground,
-            maxLines = if (singleLine) 1 else 3,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = value,
+                fontSize = 12.sp,
+                fontWeight = if (highlight) FontWeight.SemiBold else FontWeight.Normal,
+                color = if (highlight) colors.primary else colors.onBackground,
+                maxLines = if (singleLine) 1 else 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!note.isNullOrBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = note,
+                    fontSize = 10.sp,
+                    color = colors.onBackgroundVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 

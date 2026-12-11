@@ -1,5 +1,6 @@
 package com.re.music.feature.settings
 
+import android.widget.Toast
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,6 +45,7 @@ import com.re.music.feature.eq.BandValueDialog
 import com.re.music.feature.eq.ChoiceChip
 import com.re.music.feature.eq.MiniSwitch
 import com.re.music.feature.eq.SectionCard
+import com.re.music.data.SettingsStore
 import com.re.music.play.EqBand
 import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
@@ -99,8 +101,8 @@ fun SoundEffectsPage(
     player: PlaybackController,
     currentStyleId: String,
     onSelectStyle: (SoundStyle) -> Unit,
-    /** 精调：低音 dB / 清晰度 dB / 宽度。调用方负责落 SoundProfile 与持久化。 */
-    onTune: (Float, Float, Float) -> Unit,
+    /** 精调：低音 dB / 清晰度 dB / 宽度 / 空间强度。调用方负责落 SoundProfile 与持久化。 */
+    onTune: (Float, Float, Float, Float) -> Unit,
     /** 用户动了系统效果链（EQ 开关/曲线/频段/空间/声场）。调用方在这里让 DSP 退出。 */
     onSystemEdited: () -> Unit,
     onToggleSystemEq: (Boolean) -> Unit,
@@ -136,10 +138,12 @@ fun SoundEffectsPage(
     var bass by remember { mutableStateOf(SoundProfile.bassDb) }
     var clarity by remember { mutableStateOf(SoundProfile.clarityDb) }
     var width by remember { mutableStateOf(SoundProfile.width) }
+    var space by remember { mutableStateOf(SoundProfile.space) }
     LaunchedEffect(currentStyleId) {
         bass = SoundProfile.bassDb
         clarity = SoundProfile.clarityDb
         width = SoundProfile.width
+        space = SoundProfile.space
     }
 
     val style = SoundStyles.byId(currentStyleId)
@@ -214,7 +218,8 @@ fun SoundEffectsPage(
                                     bass = 0f
                                     clarity = 0f
                                     width = 1f
-                                    onTune(0f, 0f, 1f)
+                                    space = 0f
+                                    onTune(0f, 0f, 1f, 0f)
                                 }
                                 .padding(horizontal = 12.dp, vertical = 5.dp),
                         ) {
@@ -234,7 +239,7 @@ fun SoundEffectsPage(
                     hint = "120Hz 以下的搁架。抬太多会吃掉动态余量",
                     onChange = {
                         bass = it
-                        onTune(bass, clarity, width)
+                        onTune(bass, clarity, width, space)
                     },
                 )
                 Spacer(Modifier.height(10.dp))
@@ -246,7 +251,7 @@ fun SoundEffectsPage(
                     hint = "2.8kHz 附近，人声与齿音的着力点",
                     onChange = {
                         clarity = it
-                        onTune(bass, clarity, width)
+                        onTune(bass, clarity, width, space)
                     },
                 )
                 Spacer(Modifier.height(10.dp))
@@ -255,10 +260,22 @@ fun SoundEffectsPage(
                     value = width,
                     range = 0.5f..DspAudioProcessorMaxWidth,
                     unit = "x",
-                    hint = "mid/side 拉宽，上限 1.45——再高声像会塌",
+                    hint = "只拉中高频的差信号，低频不动，所以人声不会被推薄",
                     onChange = {
                         width = it
-                        onTune(bass, clarity, width)
+                        onTune(bass, clarity, width, space)
+                    },
+                )
+                Spacer(Modifier.height(10.dp))
+                TuneSlider(
+                    label = "空间",
+                    value = space,
+                    range = 0f..1f,
+                    unit = "",
+                    hint = "低频收成单声道 + side 早期反射；耳机上最明显，外放有限",
+                    onChange = {
+                        space = it
+                        onTune(bass, clarity, width, space)
                     },
                 )
             }
@@ -439,6 +456,38 @@ fun SoundEffectsPage(
 
         // ---- 播放行为 ----
         item { GroupLabel("播放", icon = { GroupIcon(MiuixIcons.Symbol.Music1) }) }
+        item {
+            // 高解析直通：跟音效互斥，所以放在音效页而不是「播放」设置里——
+            // 用户看到「音效怎么没反应」时，答案就在同一页。
+            val prefs = remember { SettingsStore(context) }
+            var hires by remember { mutableStateOf(prefs.hiresPassthrough) }
+            SectionCard(
+                title = "高解析直通",
+                subtitle = if (hires) {
+                    "24 位音源按原生位深输出 · 这些曲目上音效不生效"
+                } else {
+                    "一律 16 位输出 · 所有曲目都能用音效"
+                },
+                trailing = {
+                    MiniSwitch(
+                        checked = hires,
+                        onCheckedChange = { on ->
+                            hires = on
+                            prefs.hiresPassthrough = on
+                            Toast.makeText(context, "已保存，重启 App 后生效", Toast.LENGTH_SHORT).show()
+                        },
+                    )
+                },
+            ) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "16 位的歌完全不受影响，照常走音效；只有 24 位音源会绕开音效处理、" +
+                        "按原生位深送到输出。想知道某首歌是 16 位还是 24 位，看播放页的「曲目信息」。",
+                    fontSize = 11.sp,
+                    color = tertiary,
+                )
+            }
+        }
         item {
             SectionCard(
                 title = "淡入淡出",

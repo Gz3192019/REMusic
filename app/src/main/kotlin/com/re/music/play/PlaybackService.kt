@@ -55,16 +55,32 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
+        // 高解析直通（v-1.0.30）。
+        //
+        // 这个开关只影响「解码器交出高解析 PCM 之后」的走向，不改变解码器本身：
+        // media3 的 DefaultRenderersFactory 只把 enableFloatOutput 传给 buildAudioSink，
+        // 不传给 MediaCodecAudioRenderer（见 1.7.1 createRenderers / buildAudioRenderers）。
+        // 所以 16 位源照旧交 16 位，`shouldUseFloatOutput` 为 false，走整数路径、音效正常；
+        // 只有 24/32 位源才会进浮点路径（位深保真，但这首歌上不加载自定义处理器）。
+        //
+        // 关掉它就是「一律 16 位、音效优先」，适合更在意音效而不是位深的场景。
+        val hiresPassthrough = SettingsStore(this).hiresPassthrough
         val renderers = object : DefaultRenderersFactory(this) {
+            init {
+                setEnableAudioFloatOutput(hiresPassthrough)
+            }
+
             override fun buildAudioSink(
                 context: Context,
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean,
-            ): AudioSink = DefaultAudioSink.Builder(context)
-                .setAudioProcessors(arrayOf(DspAudioProcessor()))
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                .build()
+            ): AudioSink = DiagAudioSink(
+                DefaultAudioSink.Builder(context)
+                    .setAudioProcessors(arrayOf(DspAudioProcessor()))
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .build(),
+            )
         }
 
         val player = ExoPlayer.Builder(this, renderers)

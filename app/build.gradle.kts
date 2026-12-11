@@ -16,9 +16,10 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 178 / v-1.0.28.MIUI：通知栏点封面/标题直接进播放页；修复 DSP 缓冲溢出导致的「音乐无法播放」。
-        versionCode = 178
-        versionName = "v-1.0.28.MIUI"
+        // 180 / v-1.0.30.MIUI：曲目信息显示真实位深/采样率（读文件头，FLAC 的 16/24 位同后缀
+        // 只能这样区分）；新增「高解析直通」——24 位音源按原生位深输出，16 位源与音效不受影响。
+        versionCode = 180
+        versionName = "v-1.0.30.MIUI"
     }
 
     buildFeatures {

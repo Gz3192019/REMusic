@@ -21,8 +21,15 @@ data class SoundStyle(
     val bassDb: Float = 0f,
     /** 人声清晰度：2.8kHz 附近的 peaking 提升（dB）。 */
     val clarityDb: Float = 0f,
-    /** 立体声宽度，1.0 = 原样，上限 1.45（再高会把中置声像推塌）。 */
+    /** 中高频立体声宽度，1.0 = 原样，上限 1.45（再高会把中置声像推塌）。 */
     val width: Float = 1f,
+    /**
+     * 空间强度 0..1（v-1.0.29）。
+     *
+     * 决定 side 声道怎么处理：低频是否收成单声道、是否叠早期反射。
+     * 只有真正想营造「空间」的风格才该给它非 0 值——纯 EQ 风格给了只会白烧 CPU。
+     */
+    val space: Float = 0f,
 )
 
 /** DSP 频段中心频率（Hz）。 */
@@ -52,20 +59,24 @@ object SoundStyles {
         SoundStyle(
             id = "atmos",
             name = "全景声",
-            subtitle = "宽声场 + 低频包围，杜比全景声那种「头顶也有声」的听感",
+            // 老实说清楚能做到什么：立体声没有高度信息，做不出「头顶」。
+            // 能做的就是把声像推到音箱外侧、低频收稳、加一点早期反射给出包围感。
+            subtitle = "声像推到音箱外侧，低频收稳，带一点房间反射的包围感",
             gains = listOf(2f, 2.5f, 1.5f, 0f, -1f, 0f, 1f, 1.5f, 2f, 1.5f),
             bassDb = 2.0f,
             clarityDb = 1.0f,
             width = 1.40f,
+            space = 1f,
         ),
         SoundStyle(
             id = "dtsx",
             name = "DTS:X 风格",
-            subtitle = "分离度优先：声像拉宽、细节前移，DTS 系那种锋利感",
+            subtitle = "分离度优先：声像拉宽、细节前移，锋利但不刺耳",
             gains = listOf(2f, 2.5f, 1f, 0f, -1f, 0f, 1f, 2.5f, 3f, 2.5f),
             bassDb = 1.5f,
             clarityDb = 1.0f,
             width = 1.42f,
+            space = 0.85f,
         ),
         SoundStyle(
             id = "vocal",
@@ -87,11 +98,12 @@ object SoundStyles {
         SoundStyle(
             id = "wide3d",
             name = "3D 丽音",
-            subtitle = "极致声场，耳机里像坐在舞台中央",
+            subtitle = "最大声场 + 满量反射，耳机里像坐进一个小厅",
             gains = listOf(1f, 2f, 0f, -1f, 0f, 1f, 2f, 3f, 3f, 2f),
             bassDb = 1.0f,
             clarityDb = 1.0f,
             width = DspAudioProcessor.MAX_WIDTH,
+            space = 1f,
         ),
         SoundStyle(
             id = "hifi",
@@ -178,6 +190,17 @@ object SoundProfile {
     var width: Float = 1f
         private set
 
+    /**
+     * 空间强度 0..1（v-1.0.29）。
+     *
+     * 0 = 不做空间处理；1 = side 低频全单声道化 + 满量早期反射。
+     * 和 [width] 是两件事：width 只决定「差信号放多大」，space 决定
+     * 「差信号里低频要不要收掉、要不要加反射」——前者是量，后者是结构。
+     */
+    @Volatile
+    var space: Float = 0f
+        private set
+
     /** 精调过任意一项之后落这个 id，界面上不再高亮任何预设。 */
     const val CUSTOM_ID = "custom"
 
@@ -204,6 +227,7 @@ object SoundProfile {
         bassDb = style.bassDb
         clarityDb = style.clarityDb
         width = style.width.coerceIn(0.5f, DspAudioProcessor.MAX_WIDTH)
+        space = style.space.coerceIn(0f, 1f)
         tuningOnly = false
         revision++
         com.re.music.data.DiagLog.event("dsp", "切换风格 → ${style.name}（${style.id}）")
@@ -216,6 +240,7 @@ object SoundProfile {
         bassDb = 0f
         clarityDb = 0f
         width = 1f
+        space = 0f
         tuningOnly = false
         revision++
         com.re.music.data.DiagLog.event("dsp", "DSP 退回原声")
@@ -274,6 +299,22 @@ object SoundProfile {
         revision++
     }
 
+    /**
+     * 空间强度 0..1。
+     *
+     * 它改的是 side 的结构（低频收不收、加不加反射），不是音量，
+     * 所以和拖 width 一样属于「微调」：只重算参数、不清滤波器状态。
+     */
+    fun setSpace(value: Float) {
+        val next = value.coerceIn(0f, 1f)
+        if (next == space) return
+        space = next
+        styleId = CUSTOM_ID
+        enabled = true
+        tuningOnly = true
+        revision++
+    }
+
     /** 精调结果的整体复位（回原声）。 */
     fun resetTuning() = disable()
 
@@ -282,12 +323,16 @@ object SoundProfile {
      *
      * 为什么要存：PlaybackService 可能先于 UI 被系统拉起，它只能靠这份快照恢复；
      * 不存的话「精调过的声音」每次冷启动都会退回原声。
-     * 格式固定四段 `bass|clarity|width|g1,g2,...,g10`，解析失败就整体作废（不放半截进去）。
+     * 格式固定五段 `bass|clarity|width|space|g1,g2,...,g10`，解析失败就整体作废（不放半截进去）。
+     *
+     * v-1.0.29 加了第四段 space。旧版存的四段串仍然能读（见 [restoreTuning]），
+     * 否则用户升级一次，之前手调的音效就被悄悄清掉了。
      */
     fun snapshot(): String = buildString {
         append(bassDb).append('|')
         append(clarityDb).append('|')
         append(width).append('|')
+        append(space).append('|')
         for (i in gainsRef.indices) {
             if (i > 0) append(',')
             append(gainsRef[i])
@@ -297,16 +342,20 @@ object SoundProfile {
     fun restoreTuning(raw: String?): Boolean {
         if (raw.isNullOrBlank()) return false
         val parts = raw.split('|')
-        if (parts.size != 4) return false
+        // 四段 = v-1.0.28 及更早存的，没有 space，按 0 处理
+        if (parts.size != 5 && parts.size != 4) return false
+        val legacy = parts.size == 4
         val b = parts[0].toFloatOrNull() ?: return false
         val c = parts[1].toFloatOrNull() ?: return false
         val w = parts[2].toFloatOrNull() ?: return false
-        val g = parts[3].split(',').mapNotNull { it.toFloatOrNull() }
+        val sp = if (legacy) 0f else parts[3].toFloatOrNull() ?: return false
+        val g = parts[if (legacy) 3 else 4].split(',').mapNotNull { it.toFloatOrNull() }
         if (g.size != DSP_BANDS.size) return false
         gainsRef = g.toFloatArray()
         bassDb = b.coerceIn(-8f, 8f)
         clarityDb = c.coerceIn(-6f, 6f)
         width = w.coerceIn(0.5f, DspAudioProcessor.MAX_WIDTH)
+        space = sp.coerceIn(0f, 1f)
         styleId = CUSTOM_ID
         enabled = true
         tuningOnly = false

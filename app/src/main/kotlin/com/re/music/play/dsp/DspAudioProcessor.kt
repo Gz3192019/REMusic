@@ -68,6 +68,27 @@ class DspAudioProcessor : AudioProcessor {
     private var lastRevision = -1
     private val frame = DoubleArray(2)
 
+    // ---------- 空间处理状态（v-1.0.29） ----------
+    //
+    // 旧版所谓的「空间」只有一个 mid/side 整体缩放（width），那不是空间：
+    // 把 L-R 的差值整体放大，只会让本来就宽的频段更宽、让居中的人声相对变薄，
+    // 听感是「两边响中间空」，不是「有空间」。
+    //
+    // 真正的做法分三步，而且**全部只作用在 side（L-R）声道上**——这一点很关键：
+    // side 在单声道求和时会被抵消，所以动它天然单声道兼容，
+    // 不会像给左右声道加延迟那样产生梳状滤波（那是「糊」的来源）。
+
+    /** side 声道的两级一阶低通状态，用来把低频从中高频里分出来。 */
+    private var sideLp1 = 0.0
+    private var sideLp2 = 0.0
+    private var lpCoef = 0.0
+
+    /** side 早期反射延迟线：两个抽头模拟小房间的前几次反射，给出深度感。 */
+    private var delayBuf = DoubleArray(0)
+    private var delayPos = 0
+    private var tap1 = 0
+    private var tap2 = 0
+
     /**
      * DSP 出过一次错就整场退回原声。
      *
@@ -89,6 +110,9 @@ class DspAudioProcessor : AudioProcessor {
     private var width = 1.0
     private var widthComp = 1.0
 
+    /** 空间强度 0..1：0 = 完全不动 side 结构，1 = 低频全单声道 + 满反射。 */
+    private var space = 0.0
+
     /** 限制器当前增益，1.0 = 不压。stereo link：两声道共用一个，声像不会跑。 */
     private var limGain = 1.0
     private var limAttack = 0.0
@@ -107,6 +131,15 @@ class DspAudioProcessor : AudioProcessor {
         val ok = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT &&
             inputAudioFormat.channelCount in 1..2 &&
             inputAudioFormat.sampleRate > 0
+        // 记下处理链真正收到的 PCM 格式：这是「位深有没有被砍」的唯一可靠证据。
+        // media3 的整数路径会先插一个 ToInt16PcmAudioProcessor，所以这里理应永远是 16bit；
+        // 一旦某天打出 24bit/float，说明链路变了，音效的输入前提也要跟着改。
+        DiagLog.event(
+            "dsp",
+            "configure encoding=${encodingName(inputAudioFormat.encoding)} " +
+                "sr=${inputAudioFormat.sampleRate} ch=${inputAudioFormat.channelCount} " +
+                "ok=$ok",
+        )
         if (!ok) {
             supported = false
             return AudioProcessor.AudioFormat.NOT_SET
@@ -115,6 +148,13 @@ class DspAudioProcessor : AudioProcessor {
         channelCount = inputAudioFormat.channelCount
         z1 = DoubleArray(sectionCount * channelCount)
         z2 = DoubleArray(sectionCount * channelCount)
+        // 20ms 的延迟线够放两个抽头（7ms / 13ms），再长就是回声不是反射了
+        delayBuf = DoubleArray((sampleRate * 0.02).toInt().coerceAtLeast(64))
+        tap1 = (sampleRate * 0.007).toInt()
+        tap2 = (sampleRate * 0.013).toInt()
+        delayPos = 0
+        sideLp1 = 0.0
+        sideLp2 = 0.0
         lastRevision = -1
         supported = true
         // 新格式 = 重新给 DSP 一次机会（换歌/换采样率时重试，而不是一次失败终生透传）
@@ -180,6 +220,11 @@ class DspAudioProcessor : AudioProcessor {
         inputEnded = false
         z1.fill(0.0)
         z2.fill(0.0)
+        // 延迟线必须一起清：切歌时留着上一首的残余，下一首开头会听到一拍回声
+        delayBuf.fill(0.0)
+        delayPos = 0
+        sideLp1 = 0.0
+        sideLp2 = 0.0
         lastRevision = -1
         rampRemain = 0
         resetProtection()
@@ -204,10 +249,12 @@ class DspAudioProcessor : AudioProcessor {
         if (total < ch) return
 
         val frames = total / ch
-        val useWidth = ch == 2 && abs(width - 1.0) > 0.005
+        val sp = space
+        val useSpace = ch == 2 && (abs(width - 1.0) > 0.005 || sp > 0.01)
         val pg = preGain
         val wc = widthComp
         val w = width
+        val mono = 1.0 - sp
 
         // 一次性批量读进本地数组，循环内不再跨 JNI 取数；结束时一次性写回。
         if (ioBuf.size < total) ioBuf = ShortArray(total)
@@ -220,12 +267,37 @@ class DspAudioProcessor : AudioProcessor {
                 frame[c] = samples[base + c] / 32768.0
             }
 
-            // 1) 立体声宽度：mid/side 缩放后按 1/sqrt(width) 补偿能量
-            if (useWidth) {
+            // 1) 空间处理：低频单声道化 + 分频段加宽 + side 早期反射
+            //
+            // 三步都在 mid/side 域做，且只改 side：
+            //   a. side 分频（两级一阶低通 ≈12dB/oct @150Hz），低频那部分按 space 衰减到 0
+            //      —— 低频不再左右飘，中高频的宽度才立得住，也顺带稳住了声像；
+            //   b. 中高频 side 按 width 放大（低频不跟着放大，人声不会被推薄）；
+            //   c. 把 side 的中高频送进两个短抽头（7ms / 13ms）再混回来，
+            //      模拟小房间的前几次反射，给出深度感。
+            //      side 在单声道求和时本来就会抵消，所以这层不会破坏单声道兼容性。
+            if (useSpace) {
                 val mid = (frame[0] + frame[1]) * 0.5
-                val side = (frame[0] - frame[1]) * 0.5 * w
-                frame[0] = (mid + side) * wc
-                frame[1] = (mid - side) * wc
+                var side = (frame[0] - frame[1]) * 0.5
+
+                sideLp1 += lpCoef * (side - sideLp1)
+                sideLp2 += lpCoef * (sideLp1 - sideLp2)
+                val low = sideLp2
+                val high = side - low
+
+                val lowOut = low * mono
+                var highOut = high * w
+
+                if (sp > 0.01 && delayBuf.isNotEmpty()) {
+                    val d1 = readTap(tap1)
+                    val d2 = readTap(tap2)
+                    highOut += (d1 * 0.5 + d2 * 0.28) * sp * 0.8
+                    writeDelay(high)
+                }
+
+                side = (lowOut + highOut) * wc
+                frame[0] = mid + side
+                frame[1] = mid - side
             }
 
             // 2) 串联 biquad + DC 阻断 + pre-gain
@@ -304,7 +376,32 @@ class DspAudioProcessor : AudioProcessor {
             limAttack = 1.0 - exp(-1.0 / (ATTACK_SEC * fs))
             limRelease = 1.0 - exp(-1.0 / (RELEASE_SEC * fs))
             dcR = 1.0 - 2.0 * PI * DC_HZ / fs
+            lpCoef = 1.0 - exp(-2.0 * PI * SIDE_SPLIT_HZ / fs)
         }
+    }
+
+    private fun encodingName(encoding: Int): String = when (encoding) {
+        C.ENCODING_PCM_8BIT -> "8bit"
+        C.ENCODING_PCM_16BIT -> "16bit"
+        C.ENCODING_PCM_24BIT -> "24bit"
+        C.ENCODING_PCM_32BIT -> "32bit"
+        C.ENCODING_PCM_FLOAT -> "float"
+        else -> "未知($encoding)"
+    }
+
+    /** 读延迟线上的某个抽头（相对当前写入位置回退 [tapSamples] 个样本）。 */
+    private fun readTap(tapSamples: Int): Double {
+        if (delayBuf.isEmpty()) return 0.0
+        var idx = delayPos - tapSamples
+        if (idx < 0) idx += delayBuf.size
+        return delayBuf[idx]
+    }
+
+    private fun writeDelay(value: Double) {
+        if (delayBuf.isEmpty()) return
+        delayBuf[delayPos] = value
+        delayPos++
+        if (delayPos >= delayBuf.size) delayPos = 0
     }
 
     // ------------------------------------------------------------------ 缓冲
@@ -353,6 +450,7 @@ class DspAudioProcessor : AudioProcessor {
 
         width = SoundProfile.width.toDouble().coerceIn(0.5, MAX_WIDTH.toDouble())
         widthComp = 1.0 / sqrt(max(1.0, width))
+        space = SoundProfile.space.toDouble().coerceIn(0.0, 1.0)
 
         // 留余量：最大提升量的一半拿来衰减。加倍补偿会让「提升感」全没了，
         // 完全不补又让限制器一直在压、动态被吃光，取一半是听感与安全的折中。
@@ -461,6 +559,14 @@ class DspAudioProcessor : AudioProcessor {
 
         /** DC blocker 转折频率。 */
         private const val DC_HZ = 20.0
+
+        /**
+         * side 声道的低/高频分界。
+         *
+         * 150Hz 是母带处理里常用的分界：再低会把男声基频也算进「低频」而被单声道化，
+         * 再高则低频单声道化起不到稳住声像的作用。
+         */
+        private const val SIDE_SPLIT_HZ = 150.0
 
         /** 参数切换时的淡入时长。 */
         private const val RAMP_SEC = 0.003

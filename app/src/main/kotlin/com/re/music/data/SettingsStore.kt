@@ -35,6 +35,26 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_VIRTUALIZER, false)
         set(value) = prefs.edit().putBoolean(KEY_VIRTUALIZER, value).apply()
 
+    /**
+     * 高解析直通：把 24/32 位音源按浮点原样送到 AudioTrack，不再降成 16 位。
+     *
+     * 为什么是个开关而不是默认行为：media3 的 [androidx.media3.exoplayer.audio.DefaultAudioSink]
+     * 里这两条路是互斥的（1.7.1 源码 configure()）——
+     * 整数路径先插 `ToInt16PcmAudioProcessor` 再挂自定义处理器，24 位必被砍；
+     * 浮点路径只挂 `ToFloatPcmAudioProcessor`，**完全不加载自定义处理器**。
+     * 也就是说「保住 24 位」和「音效生效」只能二选一，没法自动两全。
+     *
+     * 开启后：16 位音源不受影响（`isEncodingHighResolutionPcm` 为 false，仍走整数路径、
+     * 音效照常）；24 位音源走直通，位深保真，但这首歌上音效不生效。
+     * 关闭后：一律 16 位，音效在所有曲目上可用。
+     *
+     * 改这一项要重建播放器（[androidx.media3.exoplayer.ExoPlayer] 的 renderers 是构建期固定的），
+     * 所以界面提示「下次启动生效」。
+     */
+    var hiresPassthrough: Boolean
+        get() = prefs.getBoolean(KEY_HIRES_PASSTHROUGH, true)
+        set(value) = prefs.edit().putBoolean(KEY_HIRES_PASSTHROUGH, value).apply()
+
     /** 音效风格 id（[com.re.music.play.dsp.SoundStyles] 里的 id），"off" = 不处理。 */
     var soundStyleId: String
         get() = prefs.getString(KEY_SOUND_STYLE, "off") ?: "off"
@@ -313,6 +333,7 @@ class SettingsStore(context: Context) {
         const val KEY_VIRTUALIZER = "virtualizer_on"
         const val KEY_SOUND_STYLE = "sound_style_id"
         const val KEY_SOUND_TUNING = "sound_tuning"
+        const val KEY_HIRES_PASSTHROUGH = "hires_passthrough"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_ACCENT = "accent_id"
         const val KEY_ACCENT_MODE = "accent_mode"
