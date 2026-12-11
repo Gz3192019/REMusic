@@ -49,9 +49,18 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.REmusic">
 
+        <!--
+          configChanges 必须把 fontScale / density / locale 一起挡掉。
+
+          以前只挡了 orientation|screenSize|screenLayout|keyboardHidden|uiMode ——
+          改系统字体大小、显示大小或语言时 Activity 会被重建，而 PlaybackController
+          是 remember 出来的：新实例的 tracksById 是空的，connect() 里
+          `current = mediaId?.let { tracksById[it] }` 只能拿到 null，
+          于是「服务里还在播、界面却显示没在播」（迷你播放器消失、播放页空白）。
+        -->
         <activity
             android:name=".MainActivity"
-            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden|uiMode"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|fontScale|density|locale|layoutDirection"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">

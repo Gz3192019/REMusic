@@ -660,6 +660,9 @@ private fun AppShell() {
     val sleepLevels = remember { listOf(0, 15, 30, 45, 60, 90, 120) }
     var sleepIndex by remember { mutableIntStateOf(0) }
     var sleepMinutes by remember { mutableIntStateOf(0) }
+    // 选同一个档位也要重置倒计时：sleepMinutes 值没变，光靠它做 key 的
+    // LaunchedEffect 不会重启，用户「再点一次 30 分钟想重新计时」会毫无反应。
+    var sleepRestart by remember { mutableIntStateOf(0) }
 
     // 播放页封面形状：0 默认 / 1 圆角矩形 / 2 圆形（落盘，重启保留）
     var coverShape by remember { mutableIntStateOf(settings.coverShape) }
@@ -982,10 +985,23 @@ private fun AppShell() {
     // 每次扫描/冷启动走一轮：先同步回填已缓存的匹配（读盘、无网络），再后台限流补未匹配的。
     LaunchedEffect(metaMatchTick) {
         if (tracks.isEmpty()) return@LaunchedEffect
-        // 1) 已落盘的匹配直接回填，封面/歌词立即可用
-        tracks.filter { it.onlineId.isBlank() }.forEach { t ->
+        // 1) 已落盘的匹配直接回填，封面/歌词立即可用。
+        //
+        // 这里刻意**先攒后写**：原来在循环里逐首调 applyMeta，而 applyMeta 每次都会
+        // `tracks.map{}` 重建整张列表 —— 5000 首的库、上千首待回填时就是上千次全表拷贝，
+        // 全在组合线程上做，冷启动会明显卡住。
+        val patch = HashMap<Long, com.re.music.data.Track>()
+        for (t in tracks) {
+            if (t.onlineId.isNotBlank()) continue
             val cached = LocalMatcher.cached(context, t)
-            if (cached != null) applyMeta(merged(t, cached))
+            if (cached != null) patch[t.id] = merged(t, cached)
+        }
+        if (patch.isNotEmpty()) {
+            tracks = tracks.map { patch[it.id] ?: it }
+            patch.values.forEach { player.applyTrackMeta(it) }
+            val route = pushRoute
+            val now = (route as? PushRoute.TrackPage)?.track?.let { patch[it.id] }
+            if (route is PushRoute.TrackPage && now != null) pushRoute = route.copy(track = now)
         }
         // 2) 未匹配的后台串行补齐：限总量 + 间隔，避免冷启动对整库狂发请求
         withContext(Dispatchers.IO) {
@@ -1013,7 +1029,7 @@ private fun AppShell() {
     }
 
     // 睡眠定时：改一次就重置倒计时，到点只暂停不切播放态
-    LaunchedEffect(sleepMinutes) {
+    LaunchedEffect(sleepMinutes, sleepRestart) {
         if (sleepMinutes > 0) {
             delay(sleepMinutes * 60_000L)
             player.pause()
@@ -1290,7 +1306,11 @@ private fun AppShell() {
                                 },
                                 sleepLabel = if (sleepMinutes == 0) "关闭" else "$sleepMinutes 分钟",
                                 sleepValue = sleepMinutes,
-                                onSelectSleep = { m -> sleepMinutes = m },
+                                onSelectSleep = { m ->
+                                    // 同档位再点一次 = 重新计时（见 sleepRestart 的说明）
+                                    if (m == sleepMinutes && m > 0) sleepRestart++
+                                    sleepMinutes = m
+                                },
                                 unlockSummary = remember(unlockTick, allFilesGranted, skippedEncrypted) {
                                     // 扫描时剔掉的未解密文件优先提示：它们就是「点了播不了」的那批，
                                     // 让用户一眼知道要去解锁页，而不是以为曲库少歌了。
@@ -1669,6 +1689,7 @@ private fun AppShell() {
                         sleepValue = sleepMinutes,
                         coverShape = coverShape,
                         onSelectSleep = { m ->
+                            if (m == sleepMinutes && m > 0) sleepRestart++
                             sleepMinutes = m
                             val idx = sleepLevels.indexOfFirst { it == m }
                             if (idx >= 0) sleepIndex = idx

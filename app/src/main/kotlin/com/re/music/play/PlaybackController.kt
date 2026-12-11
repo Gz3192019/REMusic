@@ -205,6 +205,15 @@ class PlaybackController(private val context: Context) {
                 isPlaying = connectedController.isPlaying
                 durationMs = connectedController.duration.coerceAtLeast(0L)
                 current = connectedController.currentMediaItem?.mediaId?.let { tracksById[it] }
+                if (current == null && connectedController.mediaItemCount > 0) {
+                    // 控制器里已经有内容、本地却查不到 Track：说明这一轮 UI 是新建的
+                    // （Activity 被重建等），tracksById 还是空的。声音在播但界面显示"没在播"，
+                    // 记一条诊断，免得下次又被当成"播放器自己停了"。
+                    com.re.music.data.DiagLog.event(
+                        "player",
+                        "连上控制器时当前曲目查不到（count=${connectedController.mediaItemCount}）",
+                    )
+                }
                 refreshBorders()
                 connectedController.playbackParameters = PlaybackParameters(speed, pitch)
                 shuffle = connectedController.shuffleModeEnabled
