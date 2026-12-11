@@ -1,5 +1,6 @@
 package com.re.music.play
 
+import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
@@ -13,6 +14,7 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import com.re.music.MainActivity
 import com.re.music.data.SettingsStore
 import com.re.music.play.dsp.DspAudioProcessor
 import com.re.music.play.dsp.SoundProfile
@@ -78,6 +80,10 @@ class PlaybackService : MediaSessionService() {
 
         mediaSession = MediaSession.Builder(this, player)
             .setBitmapLoader(RemusicBitmapLoader(this))
+            // 点通知栏的封面/标题 → 回到 App 并直接进播放页。
+            // 不设的话 media3 用的是启动意图，只会把 App 拉到前台，
+            // 用户停在哪个页面就还是哪个页面（多半是曲库），点了像没反应。
+            .setSessionActivity(openPlayerIntent())
             .build()
 
         val provider = DefaultMediaNotificationProvider.Builder(this)
@@ -91,6 +97,28 @@ class PlaybackService : MediaSessionService() {
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         mediaSession
+
+    /**
+     * 通知栏的内容意图：拉起 MainActivity，并带「直接看播放页」的标记。
+     *
+     * SINGLE_TOP + CLEAR_TOP：App 已在后台时复用现有实例（走 onNewIntent），
+     * 不叠出第二个 MainActivity；进程被杀掉了就正常冷启动，onCreate 里同样会消费这个标记。
+     * 固定 requestCode 0 + FLAG_UPDATE_CURRENT，重复创建只更新，不会攒一堆 PendingIntent。
+     */
+    private fun openPlayerIntent(): PendingIntent {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            putExtra(MainActivity.EXTRA_OPEN_PLAYER, true)
+            addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        return PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+    }
 
     /** 从最近任务划掉后，如果没有在播就把服务收掉，不常驻后台。 */
     override fun onTaskRemoved(rootIntent: Intent?) {

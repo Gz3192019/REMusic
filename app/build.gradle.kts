@@ -16,10 +16,9 @@ android {
         applicationId = "com.re.music"
         minSdk = 24
         targetSdk = 37
-        // 177 / v-1.0.27.MIUI：修选音效/切风格立刻「音乐无法播放」——
-        // DSP 批量写回前漏了 position(0)，ByteBuffer 溢出抛到播放线程。另加失败即透传兜底。
-        versionCode = 177
-        versionName = "v-1.0.27.MIUI"
+        // 178 / v-1.0.28.MIUI：通知栏点封面/标题直接进播放页；修复 DSP 缓冲溢出导致的「音乐无法播放」。
+        versionCode = 178
+        versionName = "v-1.0.28.MIUI"
     }
 
     buildFeatures {

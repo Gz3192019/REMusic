@@ -20,6 +20,7 @@ docs/回归清单-历史.md
 docs/UI规划.md
 docs/优化审查-2026-11-19.md
 docs/会话压缩稿.md
+docs/发布规则.md
 
 # 本地临时备份（补丁回滚用，不入库）
 .bak-*/

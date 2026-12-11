@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
+import com.re.music.PlayerOpenRequest
 import com.re.music.data.LyricLine
 import com.re.music.data.LyricsLoader
 import com.re.music.data.MediaStoreScanner
@@ -782,6 +783,23 @@ private fun AppShell() {
         if (now.id == route.track.id) return@LaunchedEffect
         if (player.queue.none { it.id == now.id }) return@LaunchedEffect
         pushRoute = route.copy(track = now)
+    }
+
+    // 通知栏点封面/标题 → 直接进播放页（v-1.0.28）。
+    //
+    // 分两步是因为冷启动时控制器还在异步连接：点通知那一刻 `player.current` 可能是 null，
+    // 直接取就会把这个请求丢掉。所以先落一个「想看播放页」的意图，等 current 有值了再执行。
+    var wantPlayerPage by remember { mutableStateOf(false) }
+    LaunchedEffect(PlayerOpenRequest.tick) {
+        if (PlayerOpenRequest.tick > 0) wantPlayerPage = true
+    }
+    LaunchedEffect(wantPlayerPage, player.current?.id) {
+        if (!wantPlayerPage) return@LaunchedEffect
+        val track = player.current ?: return@LaunchedEffect
+        wantPlayerPage = false
+        // 已经在播放页就不重复压栈
+        if (pushRoute is PushRoute.TrackPage) return@LaunchedEffect
+        openPush(PushRoute.TrackPage(track))
     }
 
     // 最近在听：曲目一换就记一条历史，计数触发首页重组

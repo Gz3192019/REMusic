@@ -1,5 +1,6 @@
 package com.re.music
 
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -18,6 +19,32 @@ class MainActivity : ComponentActivity() {
         setContent {
             RemusicApp()
         }
+        // 冷启动：从通知栏点进来的，直接落到播放页
+        consumeOpenPlayer(intent)
+    }
+
+    /**
+     * 已在运行（App 在后台）时点通知：不再新建一个 Activity，而是走这里。
+     *
+     * 清单里 MainActivity 是 `singleTop`，配合通知意图的 SINGLE_TOP 标记，
+     * 点通知就是把已有实例提到前台并把新意图送进来。
+     */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        consumeOpenPlayer(intent)
+    }
+
+    /**
+     * 消费「打开播放页」意图。
+     *
+     * 必须把 extra 抹掉：Activity 因配置变化/进程恢复重建时会拿着同一份 intent 再走一遍
+     * onCreate，不抹的话每次重建都会重新弹一次播放页。
+     */
+    private fun consumeOpenPlayer(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) != true) return
+        intent.removeExtra(EXTRA_OPEN_PLAYER)
+        PlayerOpenRequest.request()
     }
 
     /**
@@ -45,5 +72,8 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val BOOT_OK_FILE = "boot_healthy"
+
+        /** 通知栏点封面/标题时带上它，表示「进来直接看播放页」。 */
+        const val EXTRA_OPEN_PLAYER = "com.re.music.extra.OPEN_PLAYER"
     }
 }
