@@ -8,6 +8,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import com.re.music.data.DiagLog
 import com.re.music.data.net.Http
+import com.re.music.quietly
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -161,7 +162,7 @@ object DownloadManager {
                 )
             } catch (e: Exception) {
                 // 取消也走这里：半成品必须删掉，否则取消一次就在曲库里留一条 0 秒的空记录
-                runCatching { resolver.delete(uri, null, null) }
+                quietly { resolver.delete(uri, null, null) }
                 throw e
             }
         } else {
@@ -172,7 +173,7 @@ object DownloadManager {
             try {
                 file.outputStream().use { output -> copyWithProgress(connection, id, output) }
             } catch (e: Exception) {
-                runCatching { file.delete() }
+                quietly { file.delete() }
                 throw e
             }
             MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), null, null)

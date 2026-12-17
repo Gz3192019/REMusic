@@ -20,6 +20,8 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -75,7 +77,8 @@ fun DiscoverPage(
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
 
-    var input by remember { mutableStateOf("") }
+    // v-1.0.56：改用 TextFieldState（value 版 Miuix TextField 已弃用）
+    val inputField = rememberTextFieldState()
     var message by remember { mutableStateOf("") }
     var busyId by remember { mutableStateOf<String?>(null) }
     val play = rememberOnlinePlayback(
@@ -109,7 +112,7 @@ fun DiscoverPage(
     }
 
     fun openTarget() {
-        val target = PlaylistHub.parse(input)
+        val target = PlaylistHub.parse(inputField.text.toString())
         if (target == null) {
             message = "没认出歌单：粘完整链接（含 playlist / dissid / specialid / pid），或直接输数字 ID"
             return
@@ -212,8 +215,7 @@ fun DiscoverPage(
                     )
                     Spacer(Modifier.height(8.dp))
                     TextField(
-                        value = input,
-                        onValueChange = { input = it },
+                        state = inputField,
                         label = "https://music.163.com/playlist?id=…",
                         useLabelAsPlaceholder = true,
                         modifier = Modifier.fillMaxWidth(),
@@ -281,7 +283,7 @@ fun DiscoverPage(
                     ) {
                         items(section.lists, key = { "pl-${it.source.name}-${it.id}" }) { ref ->
                             PlaylistCard(ref = ref) {
-                                input = ref.id
+                                inputField.setTextAndPlaceCursorAtEnd(ref.id)
                                 message = ""
                                 opening = true
                                 scope.launch {

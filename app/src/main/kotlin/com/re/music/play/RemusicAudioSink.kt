@@ -9,6 +9,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import com.re.music.data.DiagLog
 import com.re.music.play.dsp.DspAudioProcessor
+import com.re.music.quietly
 import java.nio.ByteBuffer
 
 /**
@@ -61,7 +62,7 @@ class RemusicAudioSink(
         channels = inputFormat.channelCount
         sampleRate = inputFormat.sampleRate
         // 诊断不能反过来把播放搞挂：任何异常都吞掉，照常往下走
-        runCatching {
+        quietly {
             val handled = handledHere()
             DiagLog.event(
                 "sink",

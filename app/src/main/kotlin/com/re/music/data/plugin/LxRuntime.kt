@@ -3,6 +3,7 @@ package com.re.music.data.plugin
 import android.util.Log
 import app.cash.quickjs.QuickJs
 import com.re.music.data.net.Http
+import com.re.music.quietly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
@@ -93,7 +94,7 @@ object LxRuntime {
             open.add(c)
             // 登记与 abort 之间有竞态：abort 先跑的话这里补一刀，
             // 否则这条连接会一直挂到 readTimeout
-            if (aborted) runCatching { c.disconnect() }
+            if (aborted) quietly { c.disconnect() }
         }
 
         fun unregister(c: HttpURLConnection) {
@@ -102,7 +103,7 @@ object LxRuntime {
 
         fun abort() {
             aborted = true
-            open.forEach { runCatching { it.disconnect() } }
+            open.forEach { quietly { it.disconnect() } }
         }
     }
 
@@ -618,7 +619,7 @@ object LxRuntime {
     private fun parseRsaPublicKey(body: String): PublicKey {
         val clean = body.replace(Regex("[^A-Za-z0-9+/=]"), "")
         val bytes = Base64.getDecoder().decode(clean)
-        runCatching {
+        quietly {
             return KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(bytes))
         }
         // PKCS#1：SEQUENCE { INTEGER modulus, INTEGER exponent }
@@ -721,6 +722,6 @@ object LxRuntime {
     private inline fun <T> QuickJs.use(block: (QuickJs) -> T): T = try {
         block(this)
     } finally {
-        runCatching { close() }
+        quietly { close() }
     }
 }

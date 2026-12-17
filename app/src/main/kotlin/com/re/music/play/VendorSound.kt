@@ -6,6 +6,7 @@ import android.content.Intent
 import android.media.audiofx.AudioEffect
 import android.os.Build
 import android.provider.Settings
+import com.re.music.quietly
 
 /**
  * 设备自带音效（杜比 / DTS / Dirac / Histen…）的探测与入口。
@@ -72,7 +73,7 @@ object VendorSound {
         val engines = LinkedHashMap<String, Engine>()
         val all = mutableListOf<String>()
 
-        runCatching {
+        quietly {
             AudioEffect.queryEffects()?.forEach { d ->
                 val name = d.name ?: ""
                 val impl = d.implementor ?: ""
@@ -90,7 +91,7 @@ object VendorSound {
             }
         }
 
-        runCatching {
+        quietly {
             val pm = context.packageManager
             for ((pkg, label) in VENDOR_PACKAGES) {
                 if (pm.getPackageInfo(pkg, 0) != null) {

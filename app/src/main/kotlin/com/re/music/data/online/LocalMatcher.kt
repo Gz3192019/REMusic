@@ -6,6 +6,7 @@ import com.re.music.data.DiagLog
 import com.re.music.data.LyricLine
 import com.re.music.data.LyricWord
 import com.re.music.data.Track
+import com.re.music.quietly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -128,7 +129,7 @@ object LocalMatcher {
     private fun ensureLoadedBlocking(context: Context) {
         if (cache != null) return
         val loaded = HashMap<String, CacheEntry>()
-        runCatching {
+        quietly {
             val file = File(context.filesDir, CACHE_FILE)
             if (file.isFile) {
                 val arr = JSONArray(file.readText())

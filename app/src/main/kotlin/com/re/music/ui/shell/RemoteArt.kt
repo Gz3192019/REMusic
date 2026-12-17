@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import com.re.music.data.net.Http
+import com.re.music.quietly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -87,7 +88,7 @@ object RemoteArtCache {
         appContext = app
         // 首次初始化顺手清一次磁盘超额（后台，不挡 UI）
         ioScope.launch {
-            runCatching { trimDisk(File(app.filesDir, DISK_DIR)) }
+            quietly { trimDisk(File(app.filesDir, DISK_DIR)) }
         }
     }
 
@@ -180,8 +181,8 @@ object RemoteArtCache {
         ) ?: return null
 
         // 落盘（写 tmp 再 rename，避免半截文件）
-        runCatching {
-            val target = writeFile(url) ?: return@runCatching
+        quietly {
+            val target = writeFile(url) ?: return@quietly
             val tmp = File(target.parentFile, "${target.name}.tmp")
             tmp.outputStream().use { out -> out.write(bytes) }
             if (!tmp.renameTo(target)) {

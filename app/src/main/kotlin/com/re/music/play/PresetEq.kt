@@ -13,6 +13,7 @@ import android.media.audiofx.Virtualizer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.re.music.quietly
 
 /** 一条频段的展示信息：[ratio] 是 0..1 的归一化电平，用来画竖条。 */
 data class EqBand(
@@ -176,10 +177,10 @@ class PresetEq {
         enabled = on
         if (on) {
             ensureCreated()
-            runCatching { equalizer?.enabled = eqEnabled }
+            quietly { equalizer?.enabled = eqEnabled }
             refreshBands()
         } else {
-            runCatching { equalizer?.enabled = false }
+            quietly { equalizer?.enabled = false }
         }
         com.re.music.data.DiagLog.event("eq", "系统均衡器总开关 → $on（available=$available）")
     }
@@ -197,14 +198,14 @@ class PresetEq {
     fun setLoudness(mb: Int) {
         loudnessMb = mb.coerceIn(0, MAX_LOUDNESS_MB)
         if (loudnessMb == 0) {
-            runCatching {
+            quietly {
                 loudness?.setTargetGain(0)
                 loudness?.enabled = false
             }
             return
         }
         ensureLoudness()
-        runCatching {
+        quietly {
             loudness?.setTargetGain(loudnessMb)
             loudness?.enabled = true
         }
@@ -224,11 +225,11 @@ class PresetEq {
         virtualizerStrength = value
         virtualizerEnabled = value > 0
         if (value == 0) {
-            runCatching { virtualizer?.enabled = false }
+            quietly { virtualizer?.enabled = false }
             return
         }
         ensureVirtualizer()
-        runCatching {
+        quietly {
             virtualizer?.setStrength(value.toShort())
             virtualizer?.enabled = true
         }
@@ -237,11 +238,11 @@ class PresetEq {
     fun updateBass(strength: Int) {
         bassStrength = strength.coerceIn(0, 1000)
         if (bassStrength == 0) {
-            runCatching { bass?.enabled = false }
+            quietly { bass?.enabled = false }
             return
         }
         ensureBass()
-        runCatching {
+        quietly {
             bass?.setStrength(bassStrength.toShort())
             bass?.enabled = true
         }
@@ -250,11 +251,11 @@ class PresetEq {
     fun setReverb(preset: Int) {
         reverbPreset = preset.coerceIn(0, 6)
         if (reverbPreset == 0) {
-            runCatching { reverb?.enabled = false }
+            quietly { reverb?.enabled = false }
             return
         }
         ensureReverb()
-        runCatching {
+        quietly {
             reverb?.setPreset(reverbPreset.toShort())
             reverb?.enabled = true
         }
@@ -297,9 +298,9 @@ class PresetEq {
             // 实例挂在 session 0 上，部分 HAL 在 enabled=false 之后仍按残留的
             // strength / preset 处理，听感就是「开关关了声音还在染」。
             // 记忆值留在字段里，重新打开时按上次的强度重建。
-            runCatching { virtualizer?.release() }
-            runCatching { bass?.release() }
-            runCatching { reverb?.release() }
+            quietly { virtualizer?.release() }
+            quietly { bass?.release() }
+            quietly { reverb?.release() }
             virtualizer = null
             bass = null
             reverb = null
@@ -365,7 +366,7 @@ class PresetEq {
         eqEnabled = true
         ensureCreated()
         equalizer?.let { writeGains(it, preset.gains) }
-        runCatching { equalizer?.enabled = true }
+        quietly { equalizer?.enabled = true }
         refreshBands()
         presetId = CUSTOM_SOUND_PRESET
     }
@@ -376,7 +377,7 @@ class PresetEq {
 
     fun updateEqEnabled(on: Boolean) {
         eqEnabled = on
-        runCatching { equalizer?.enabled = on }
+        quietly { equalizer?.enabled = on }
         presetId = CUSTOM_SOUND_PRESET
     }
 
@@ -387,9 +388,9 @@ class PresetEq {
         if (preset.eqEnabled) {
             ensureCreated()
             equalizer?.let { writeGains(it, preset.gains) }
-            runCatching { equalizer?.enabled = true }
+            quietly { equalizer?.enabled = true }
         } else {
-            runCatching { equalizer?.enabled = false }
+            quietly { equalizer?.enabled = false }
         }
         updateBass(preset.bass)
         updateVirtualizer(preset.virtualizer)
@@ -410,7 +411,7 @@ class PresetEq {
         val min = range[0].toFloat()
         val max = range[1].toFloat()
         val mB = (min + (max - min) * ratio.coerceIn(0f, 1f)).toInt()
-        runCatching { eq.setBandLevel(bandIndex.toShort(), mB.toShort()) }
+        quietly { eq.setBandLevel(bandIndex.toShort(), mB.toShort()) }
         presetId = CUSTOM_SOUND_PRESET
         bands = bands.map {
             if (it.index == bandIndex) {
@@ -431,13 +432,13 @@ class PresetEq {
         if (!eqActive) {
             enabled = true
             eqEnabled = true
-            runCatching { eq.enabled = true }
+            quietly { eq.enabled = true }
         }
         val range = runCatching { eq.bandLevelRange }.getOrNull() ?: return band.db
         val min = range[0].toFloat()
         val max = range[1].toFloat()
         val mB = db.times(100).toInt().coerceIn(min.toInt(), max.toInt())
-        runCatching { eq.setBandLevel(bandIndex.toShort(), mB.toShort()) }
+        quietly { eq.setBandLevel(bandIndex.toShort(), mB.toShort()) }
         presetId = CUSTOM_SOUND_PRESET
         val applied = mB / 100f
         bands = bands.map {
@@ -479,7 +480,7 @@ class PresetEq {
         try {
             readBandsInto(probe)
         } finally {
-            runCatching { probe.release() }
+            quietly { probe.release() }
         }
     }
 
@@ -528,7 +529,7 @@ class PresetEq {
                 interpolate(gains, b * (gains.size - 1).toDouble() / (count - 1))
             }
             val mB = (db * 100).toInt().coerceIn(min.toInt(), max.toInt())
-            runCatching { eq.setBandLevel(b.toShort(), mB.toShort()) }
+            quietly { eq.setBandLevel(b.toShort(), mB.toShort()) }
         }
     }
 
@@ -616,11 +617,11 @@ class PresetEq {
     fun release() {
         val hadHandles = equalizer != null || loudness != null ||
             virtualizer != null || bass != null || reverb != null
-        runCatching { equalizer?.release() }
-        runCatching { loudness?.release() }
-        runCatching { virtualizer?.release() }
-        runCatching { bass?.release() }
-        runCatching { reverb?.release() }
+        quietly { equalizer?.release() }
+        quietly { loudness?.release() }
+        quietly { virtualizer?.release() }
+        quietly { bass?.release() }
+        quietly { reverb?.release() }
         equalizer = null
         loudness = null
         virtualizer = null

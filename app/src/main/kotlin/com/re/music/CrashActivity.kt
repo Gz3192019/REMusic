@@ -26,7 +26,7 @@ fun installCrashCatcher(context: Context) {
     val app = context.applicationContext
     val prev = Thread.getDefaultUncaughtExceptionHandler()
     Thread.setDefaultUncaughtExceptionHandler { thread, error ->
-        runCatching {
+        quietly {
             val sw = StringWriter()
             error.printStackTrace(PrintWriter(sw))
             val text = "thread = ${thread.name}\n\n${sw}"
@@ -53,8 +53,8 @@ private fun writeCrash(context: Context, text: String) {
     val stamp = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.US)
         .format(java.util.Date())
     val body = "time = $stamp\n$text"
-    runCatching { File(context.filesDir, CRASH_FILE_NAME).writeText(body) }
-    runCatching {
+    quietly { File(context.filesDir, CRASH_FILE_NAME).writeText(body) }
+    quietly {
         context.getExternalFilesDir(null)?.let { File(it, CRASH_FILE_NAME).writeText(body) }
     }
 }

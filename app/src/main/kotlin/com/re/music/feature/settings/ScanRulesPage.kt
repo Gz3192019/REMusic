@@ -19,12 +19,17 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +48,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
+import kotlinx.coroutines.flow.drop
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -342,13 +348,17 @@ private fun MinDurationSheet(
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
 
     var customMode by remember(resetKey) { mutableStateOf(false) }
-    var text by remember(resetKey) {
-        mutableStateOf(if (current > 0) current.toString() else "")
-    }
+    // v-1.0.56：秒数输入改用 TextFieldState（value 版 Miuix TextField 已弃用）
+    val field = remember(resetKey) { TextFieldState(if (current > 0) current.toString() else "") }
     var showHint by remember(resetKey) { mutableStateOf(false) }
 
+    val text = field.text.toString()
     val parsed = text.toIntOrNull()
     val valid = parsed != null && parsed in 1..600
+    // 一改输入就收起错误提示（对齐旧 onValueChange 里的 showHint = false）
+    LaunchedEffect(field) {
+        snapshotFlow { field.text.toString() }.drop(1).collect { showHint = false }
+    }
 
     Column(
         Modifier
@@ -385,15 +395,12 @@ private fun MinDurationSheet(
                     .padding(top = 14.dp),
             ) {
                 TextField(
-                    value = text,
-                    onValueChange = { input ->
-                        // 只收数字、最多三位：秒数上限 600，多打的字符直接丢掉比报错好
-                        text = input.filter { it.isDigit() }.take(3)
-                        showHint = false
-                    },
+                    state = field,
+                    // 只收数字、最多三位：秒数上限 600，多打的字符直接丢掉比报错好
+                    inputTransformation = SecondsInputTransformation,
                     label = "秒数（1–600）",
                     useLabelAsPlaceholder = true,
-                    singleLine = true,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(8.dp))
@@ -622,4 +629,11 @@ private fun FolderRow(folder: MusicFolder, checked: Boolean, onClick: () -> Unit
             }
         }
     }
+}
+
+/** 秒数输入过滤：只留数字、最多 3 位（对齐旧 onValueChange 的 filter + take(3)）。 */
+private val SecondsInputTransformation = InputTransformation {
+    val raw = asCharSequence().toString()
+    val filtered = raw.filter { it.isDigit() }.take(3)
+    if (filtered != raw) replace(0, length, filtered)
 }

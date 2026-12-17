@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.re.music.ui.ThemePrefs
+import com.re.music.quietly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -117,5 +118,5 @@ fun rememberHomeWallpaperPicker(onPicked: (Uri) -> Unit): () -> Unit {
 fun clearHomeWallpaper() {
     val old = ThemePrefs.wallpaperPathValue
     ThemePrefs.setWallpaper("")
-    if (old.isNotBlank()) runCatching { File(old).delete() }
+    if (old.isNotBlank()) quietly { File(old).delete() }
 }

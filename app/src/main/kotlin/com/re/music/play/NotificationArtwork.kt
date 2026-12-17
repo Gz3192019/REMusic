@@ -10,6 +10,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.re.music.data.Track
 import com.re.music.ui.shell.RemoteArtCache
+import com.re.music.quietly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -188,7 +189,7 @@ class RemusicBitmapLoader(context: Context) : BitmapLoader {
         } catch (t: Throwable) {
             raw = null
         } finally {
-            runCatching { retriever.release() }
+            quietly { retriever.release() }
         }
         if (raw == null || raw.isEmpty()) return null
         return NotificationArtwork.decodeSampled(raw)

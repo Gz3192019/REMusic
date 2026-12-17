@@ -13,6 +13,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,10 +63,11 @@ fun PluginsPage(
 
     var plugins by remember { mutableStateOf(store.list()) }
     var panel by remember { mutableStateOf(Panel.NONE) }
-    var code by remember { mutableStateOf("") }
-    var marketUrl by remember { mutableStateOf(store.marketUrl) }
+    // v-1.0.56：三处输入改用 TextFieldState（value 版 Miuix TextField 已弃用）
+    val codeField = rememberTextFieldState()
+    val marketUrlField = rememberTextFieldState(store.marketUrl)
     var entries by remember { mutableStateOf<List<PluginMarket.Entry>>(emptyList()) }
-    var singleUrl by remember { mutableStateOf("") }
+    val singleUrlField = rememberTextFieldState()
     var pending by remember { mutableStateOf<Pending?>(null) }
     var message by remember { mutableStateOf("") }
 
@@ -111,7 +115,7 @@ fun PluginsPage(
                     text = "市场",
                     onClick = {
                         panel = if (panel == Panel.MARKET) Panel.NONE else Panel.MARKET
-                        if (marketUrl.isBlank()) marketUrl = store.marketUrl
+                        if (marketUrlField.text.isBlank()) marketUrlField.setTextAndPlaceCursorAtEnd(store.marketUrl)
                     },
                     filled = panel == Panel.MARKET,
                     small = true,
@@ -138,8 +142,7 @@ fun PluginsPage(
                     )
                     Spacer(Modifier.height(8.dp))
                     TextField(
-                        value = code,
-                        onValueChange = { code = it },
+                        state = codeField,
                         label = "源码（头部需含 // @name）",
                         useLabelAsPlaceholder = true,
                         modifier = Modifier
@@ -150,17 +153,17 @@ fun PluginsPage(
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SoftButton(
                             text = "载入示例",
-                            onClick = { code = ScriptStore.EXAMPLE },
+                            onClick = { codeField.setTextAndPlaceCursorAtEnd(ScriptStore.EXAMPLE) },
                             small = true,
                         )
                         SoftButton(
                             text = "导入",
                             onClick = {
                                 try {
-                                    val plugin = store.install(code)
+                                    val plugin = store.install(codeField.text.toString())
                                     message = "已导入「${plugin.name}」"
                                     panel = Panel.NONE
-                                    code = ""
+                                    codeField.setTextAndPlaceCursorAtEnd("")
                                     refresh()
                                 } catch (e: Exception) {
                                     message = e.message ?: "导入失败"
@@ -183,11 +186,10 @@ fun PluginsPage(
                     )
                     Spacer(Modifier.height(8.dp))
                     TextField(
-                        value = marketUrl,
-                        onValueChange = { marketUrl = it },
+                        state = marketUrlField,
                         label = "https://…/index.json",
                         useLabelAsPlaceholder = true,
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
@@ -195,10 +197,10 @@ fun PluginsPage(
                         SoftButton(
                             text = "刷新索引",
                             onClick = {
-                                store.marketUrl = marketUrl
+                                store.marketUrl = marketUrlField.text.toString()
                                 scope.launch {
                                     message = "正在拉取索引…"
-                                    runCatching { PluginMarket.fetchIndex(marketUrl.trim()) }
+                                    runCatching { PluginMarket.fetchIndex(marketUrlField.text.toString().trim()) }
                                         .onSuccess {
                                             entries = it
                                             message = "索引里 ${it.size} 个脚本"
@@ -285,11 +287,10 @@ fun PluginsPage(
                     )
                     Spacer(Modifier.height(8.dp))
                     TextField(
-                        value = singleUrl,
-                        onValueChange = { singleUrl = it },
+                        state = singleUrlField,
                         label = "https://…/x.js（可带 #sha256=…）",
                         useLabelAsPlaceholder = true,
-                        singleLine = true,
+                        lineLimits = TextFieldLineLimits.SingleLine,
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(10.dp))
@@ -297,7 +298,7 @@ fun PluginsPage(
                         SoftButton(
                             text = "检查",
                             onClick = {
-                                val raw = singleUrl.trim()
+                                val raw = singleUrlField.text.toString().trim()
                                 val hash = raw.substringAfter("#sha256=", "").lowercase()
                                 val url = raw.substringBefore("#sha256=")
                                 val entry = PluginMarket.Entry(
@@ -348,7 +349,7 @@ fun PluginsPage(
                             }.onSuccess {
                                 message = "已安装「${it.name}」"
                                 pending = null
-                                singleUrl = ""
+                                singleUrlField.setTextAndPlaceCursorAtEnd("")
                                 refresh()
                             }.onFailure { message = it.message ?: "安装失败" }
                         },

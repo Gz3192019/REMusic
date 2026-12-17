@@ -10,14 +10,10 @@ import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import kotlin.math.abs
-import kotlin.math.min
-import kotlin.math.round
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -31,7 +27,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -108,7 +103,6 @@ import com.re.music.feature.online.OnlinePlaylistPage
 import com.re.music.feature.online.PlaylistsPage
 import com.re.music.feature.plugin.PluginsPage
 import com.re.music.feature.plugin.SourcesPage
-import com.re.music.feature.library.TrackDetailPage
 import com.re.music.feature.settings.AboutPage
 import com.re.music.feature.settings.PersonalizePage
 import com.re.music.feature.settings.ReportPage
@@ -129,7 +123,6 @@ import com.re.music.ui.shell.AlbumArtCache
 import com.re.music.ui.shell.GlassNavBar
 import com.re.music.ui.shell.GlassLabPage
 import com.re.music.ui.shell.GlassTopBar
-import com.re.music.ui.shell.MiniPlayer
 import com.re.music.ui.shell.MiniPlayerHeight
 import com.re.music.ui.shell.PlaybackCapsule
 import com.re.music.ui.shell.formatSpeed
@@ -141,8 +134,11 @@ import com.re.music.ui.shell.IntroDialog
 import com.re.music.ui.shell.WallpaperCropOverlay
 import com.re.music.ui.shell.rememberGlassBackdrop
 import com.re.music.ui.shell.rememberHomeWallpaperPicker
+import com.re.music.quietly
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.collectLatest
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.basic.NavigationRail
@@ -185,7 +181,7 @@ fun RemusicApp() {
         delay(2500)
         // 启动存活标记的磁盘读写放 IO：只是两个小文件，没必要占主线程。
         withContext(Dispatchers.IO) {
-            runCatching {
+            quietly {
                 java.io.File(bootContext.filesDir, com.re.music.MainActivity.BOOT_OK_FILE).createNewFile()
                 // 归零「连续没起完整」的计数，否则几次正常的快进快出会攒到阈值，把壁纸误删
                 java.io.File(bootContext.filesDir, com.re.music.MainActivity.BOOT_ATTEMPT_FILE)
@@ -617,7 +613,11 @@ private fun AppShell() {
     // 设置项本身不是 Compose 状态，直接读 prefs 拨完开关界面不会动（v0.15.78 修）：
     // 用一个本地状态做单一事实来源，写入时两处一起更新
     var reportOn by remember { mutableStateOf(settings.reportEnabled) }
-    val scriptStore = remember { ScriptStore(context).also { it.ensureBuiltins() } }
+    val scriptStore = remember { ScriptStore(context) }
+    // v-1.0.56：内置脚本补全（exists 3 次 + 首装写文件）挪到 IO，不在冷启动组合期碰磁盘
+    LaunchedEffect(scriptStore) {
+        withContext(Dispatchers.IO) { scriptStore.ensureBuiltins() }
+    }
     val lxStore = remember { LxSourceStore(context) }
     // 音源健康度：SharedPreferences 持久化熔断状态，注入数据层避免它直接依赖 Context
     remember(context) {
@@ -627,17 +627,25 @@ private fun AppShell() {
             override fun save(records: Map<String, SourceHealth.Record>) =
                 hp.edit().putString("data", SourceHealth.Codec.encode(records)).apply()
         }
-        SourceHealth.init()
+        // v-1.0.56：init 的 JSON 解码挪到 LaunchedEffect(Unit) 的 IO 里，这里只注入 store
         true
     }
 
     // 收藏读写：SettingsStore 落盘，这里加个计数触发重组
     var favoriteTick by remember { mutableStateOf(0) }
+    // 「我的歌单」条数：原来在组合里直接 MyPlaylistStore.all().size，首次会把 JSON 读盘
+    // 压进首帧主线程；现在首次读取放 IO，返回主页时（pushVisible 复位）再刷新一次。
+    var myPlaylistCount by remember { mutableStateOf(0) }
+    LaunchedEffect(pushVisible) {
+        myPlaylistCount = withContext(Dispatchers.IO) { MyPlaylistStore.all().size }
+    }
     val favoriteTracks = remember(tracks, favoriteTick) {
         val ids = settings.favorites()
         tracks.filter { it.id in ids }
     }
     LaunchedEffect(Unit) {
+        // v-1.0.56：熔断状态的 JSON 恢复挪到 IO，不和首帧抢主线程
+        withContext(Dispatchers.IO) { SourceHealth.init() }
         // 音效风格：PlaybackService 里也会恢复一次（它可能先于 App 被拉起）
         if (settings.soundStyleId == SoundProfile.CUSTOM_ID) {
             // 「自定义」没有对应的 SoundStyle，只能从精调快照恢复
@@ -798,17 +806,25 @@ private fun AppShell() {
         onDispose { player.release() }
     }
     // 播放中每 500ms 回填进度；进度每 2 秒落一次盘，暂停/切歌时再补一次
-    LaunchedEffect(player.isPlaying) {
-        var tick = 0
-        while (player.isPlaying) {
-            player.syncProgress()
-            if (tick % 4 == 0) {
+    // v-1.0.56：不再用 LaunchedEffect(player.isPlaying) 当 key —— 在组合期读 isPlaying，
+    // 按一下暂停/播放就会让整份 AppShell 重组。改成只订阅一次 player，在协程里 snapshotFlow。
+    LaunchedEffect(player) {
+        snapshotFlow { player.isPlaying }.collectLatest { playing ->
+            if (!playing) {
+                // 暂停：补一次落盘
                 player.current?.let { settings.saveProgress(it.id, player.positionMs) }
+            } else {
+                var tick = 0
+                while (true) {
+                    player.syncProgress()
+                    if (tick % 4 == 0) {
+                        player.current?.let { settings.saveProgress(it.id, player.positionMs) }
+                    }
+                    tick++
+                    kotlinx.coroutines.delay(500)
+                }
             }
-            tick++
-            kotlinx.coroutines.delay(500)
         }
-        player.current?.let { settings.saveProgress(it.id, player.positionMs) }
     }
 
     // 歌词：只在播放页加载，切换曲目时重新读同名 .lrc
@@ -1142,7 +1158,7 @@ private fun AppShell() {
                                 // selected（底部导航高亮），没切 pager，画面根本没动。现在换成
                                 // 「我的歌单」并走 push，不再经手 tab 索引。
                                 onOpenMyPlaylists = { openPush(PushRoute.MyPlaylists) },
-                                myPlaylistCount = MyPlaylistStore.all().size,
+                                myPlaylistCount = myPlaylistCount,
                                 onOpenDiscover = {
                                     openPush(PushRoute.Discover)
                                 },
@@ -1257,7 +1273,7 @@ private fun AppShell() {
                                 },
                                 allFilesLabel = if (allFilesGranted) "已授予" else "未授予",
                                 onOpenAllFiles = {
-                                    runCatching {
+                                    quietly {
                                         context.startActivity(
                                             AllFilesAccess.intent(context)
                                                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -1313,47 +1329,15 @@ private fun AppShell() {
                             // 之前那层"淡出 + 下移"正是"一大块慢慢透明挪走"的观感来源。
                             .padding(horizontal = 12.dp),
                     ) {
-                        // 滑动切歌时的目标预览：从队列里取当前曲目前后各一首。
-                        // v-1.0.44：这段原来是组合体内的裸表达式——播放进度每 500ms 回填一次、
-                        // 这页就重组一次，每次都对整条队列做一次 indexOfFirst。改成带 key 的派生。
-                        val queueList = player.queue
-                        val currentInQueue = player.current?.id
-                        val neighbors = remember(queueList, currentInQueue) {
-                            val at = if (currentInQueue == null) -1
-                            else queueList.indexOfFirst { it.id == currentInQueue }
-                            if (at < 0) null else at
-                        }
-                        val nextTrack = neighbors?.let { at ->
-                            queueList.getOrNull(at + 1)
-                                ?: if (queueList.size > 1) queueList.first() else null
-                        }
-                        val previousTrack = neighbors?.let { at ->
-                            queueList.getOrNull(at - 1)
-                                ?: if (queueList.size > 1) queueList.last() else null
-                        }
-                        MiniPlayer(
-                            track = player.current ?: tracks.firstOrNull() ?: SampleLibrary.nowPlaying,
-                            isPlaying = player.isPlaying,
-                            progress = {
-                                if (player.durationMs > 0) {
-                                    (player.positionMs.toFloat() / player.durationMs.toFloat())
-                                        .coerceIn(0f, 1f)
-                                } else {
-                                    0f
-                                }
-                            },
-                            onTogglePlay = { player.togglePlay() },
-                            onPrevious = { player.previous() },
-                            onNext = { player.next() },
-                            favorite = player.current?.let { it.id > 0L && settings.isFavorite(it.id) } ?: false,
-                            onToggleFavorite = {
-                                player.current?.let {
-                                    if (it.id > 0L) {
-                                        settings.toggleFavorite(it.id)
-                                        favoriteTick++
-                                    }
-                                }
-                            },
+                        // v-1.0.56：胶囊宿主单独成一个 composable（PlayerDock，见 AppPlayerHosts.kt）。
+                        // player.current / isPlaying / queue 的读取都关进它自己的重组作用域，暂停/切歌不再重组整份 AppShell。
+                        PlayerDock(
+                            player = player,
+                            tracks = tracks,
+                            settings = settings,
+                            favoriteTick = favoriteTick,
+                            onFavoriteChanged = { favoriteTick++ },
+                            backdrop = backdrop,
                             onOpen = {
                                 val playing = player.current
                                 if (playing != null && pushRoute !is PushRoute.TrackPage) {
@@ -1365,7 +1349,6 @@ private fun AppShell() {
                                     }
                                 }
                             },
-                            // 胶囊右侧队列入口（lab40）：上/下一首按钮已去掉，队列从这里进
                             onOpenQueue = { queueOpen = true },
                             // lab19：上滑跟手——一开始竖向拖动就把播放页组合进来，进度由手指驱动
                             onExpandStart = {
@@ -1398,9 +1381,6 @@ private fun AppShell() {
                                     }
                                 }
                             },
-                            backdrop = backdrop,
-                            nextTrack = nextTrack,
-                            previousTrack = previousTrack,
                         )
                         Spacer(Modifier.height(8.dp))
                         if (!isWide) {
@@ -1591,31 +1571,18 @@ private fun AppShell() {
                                 }
                             },
                     ) {
-                    TrackDetailPage(
-                        track = route.track,
-                        isPlaying = player.isPlaying,
-                        positionMs = { player.positionMs },
-                        durationMs = player.durationMs,
-                        hasNext = player.hasNext,
-                        hasPrevious = player.hasPrevious,
+                    TrackDetailHost(
+                        route = route,
+                        player = player,
+                        tracks = tracks,
                         lyrics = lyrics,
-                        currentIndex = if (player.queue.isEmpty()) {
-                            // 组合期求值的参数：原来每次重组都对整库 O(N) 扫一遍 indexOfFirst。
-                            // 队列为空只在没播放时出现；tracks / 曲目 id 变了才需要重查。
-                            remember(tracks, route.track.id) {
-                                tracks.indexOfFirst { it.id == route.track.id }.coerceAtLeast(0)
-                            }
-                        } else {
-                            player.currentIndex
-                        },
-                        favorite = route.track.id > 0L && settings.isFavorite(route.track.id),
-                        shuffle = player.shuffle,
-                        repeatMode = player.repeatMode,
-                        onCyclePlayMode = { player.cyclePlayMode() },
-                        
-                        sourceLabel = if (route.track.id > 0L) "来自 曲库" else "来自 在线",
+                        settings = settings,
+                        favoriteTick = favoriteTick,
                         speedLevels = speedLevels,
-                        speedValue = speedLevels[speedIndex],
+                        speedIndex = speedIndex,
+                        sleepLevels = sleepLevels,
+                        sleepMinutes = sleepMinutes,
+                        coverShape = coverShape,
                         onSelectSpeed = { v ->
                             val idx = speedLevels.indexOfFirst { kotlin.math.abs(it - v) < 0.001f }
                             if (idx >= 0) {
@@ -1625,29 +1592,16 @@ private fun AppShell() {
                                 settings.playbackSpeed = v
                             }
                         },
-                        sleepLevels = sleepLevels,
-                        sleepValue = sleepMinutes,
-                        coverShape = coverShape,
                         onSelectSleep = { m ->
                             if (m == sleepMinutes && m > 0) sleepRestart++
                             sleepMinutes = m
                             val idx = sleepLevels.indexOfFirst { it == m }
                             if (idx >= 0) sleepIndex = idx
                         },
-                        onToggleFavorite = {
-                            settings.toggleFavorite(route.track.id)
-                            favoriteTick++
-                        },
+                        onFavoriteChanged = { favoriteTick++ },
                         onMore = {
                             sheetTrack = route.track
                             sheetVisible = true
-                        },
-                        onTogglePlay = { player.togglePlay() },
-                        onNext = { player.next() },
-                        onPrevious = { player.previous() },
-                        onSeek = { ms -> player.seekTo(ms) },
-                        onOpenQueue = {
-                            queueOpen = true
                         },
                         onOpenEq = {
                             // 只把频段读数刷出来（refreshBands 内部会 ensureCreated），
@@ -1656,6 +1610,7 @@ private fun AppShell() {
                             eq.refreshBands()
                             openPush(PushRoute.Eq)
                         },
+                        onOpenQueue = { queueOpen = true },
                         onBack = { closePush() },
                         // 几何由页面自己的下拉手势 + 外层的升起进度负责，这里只铺满
                         modifier = Modifier.fillMaxSize(),
@@ -2095,7 +2050,7 @@ private fun AppShell() {
                     cropUri = null
                     val old = ThemePrefs.wallpaperPathValue
                     ThemePrefs.setWallpaper(path)
-                    if (old.isNotBlank() && old != path) runCatching { java.io.File(old).delete() }
+                    if (old.isNotBlank() && old != path) quietly { java.io.File(old).delete() }
                 },
             )
         }

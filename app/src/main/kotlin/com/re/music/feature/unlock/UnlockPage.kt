@@ -16,12 +16,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -57,6 +57,7 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import com.re.music.quietly
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
@@ -64,7 +65,6 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -267,7 +267,7 @@ fun UnlockPage(
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri == null) return@rememberLauncherForActivityResult
-        runCatching {
+        quietly {
             context.contentResolver.takePersistableUriPermission(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION,
@@ -464,7 +464,7 @@ fun UnlockPage(
                     }
                     Spacer(Modifier.width(10.dp))
                     Button(onClick = {
-                        runCatching { picker.launch(null) }
+                        quietly { picker.launch(null) }
                     }, enabled = !running && !scanning) {
                         Text(if (folderLabel.isBlank()) "选文件夹" else "重选", fontSize = 14.sp)
                     }
@@ -741,7 +741,9 @@ private fun EkeyDialog(
     onSave: (String) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    var text by remember { mutableStateOf(initial) }
+    // v-1.0.56：改用 TextFieldState（TextFieldValue 版 BasicTextField 已弃用）
+    val field = rememberTextFieldState(initial)
+    val text = field.text.toString()
     val cleaned = text.filterNot { it.isWhitespace() }
 
     Dialog(onDismissRequest = onDismiss) {
@@ -768,8 +770,7 @@ private fun EkeyDialog(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
                 BasicTextField(
-                    value = text,
-                    onValueChange = { text = it },
+                    state = field,
                     textStyle = TextStyle(fontSize = 13.sp, color = colors.onBackground),
                     cursorBrush = SolidColor(colors.primary),
                 )

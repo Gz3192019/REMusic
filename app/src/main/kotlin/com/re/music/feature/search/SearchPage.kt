@@ -27,8 +27,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -93,7 +95,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 @Stable
 class SearchSession {
-    var keyword by mutableStateOf("")
+    // v-1.0.56：关键词改用 TextFieldState 承载（Miuix 的 value/onValueChange 版 TextField 已弃用）。
+    // 页面销毁重进时状态照样活在 Session 里；外部只读 keyword，写入统一走 keywordField。
+    val keywordField = TextFieldState()
+    val keyword: String get() = keywordField.text.toString()
     var selected by mutableStateOf<Source?>(null)
     // 默认只搜本地：进搜索页先拿本地命中（零请求、毫秒级），要在线再去点平台。
     // 以前默认是「全部」，输入一个字就把五个平台的搜索全发出去，弱网下按钮长时间灰着。
@@ -215,13 +220,12 @@ fun SearchPage(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             TextField(
-                value = s.keyword,
-                onValueChange = { s.keyword = it },
+                state = s.keywordField,
                 label = "歌名 / 歌手 / 专辑",
                 useLabelAsPlaceholder = true,
-                singleLine = true,
+                lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { runSearch() }),
+                onKeyboardAction = KeyboardActionHandler { runSearch() },
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(10.dp))

@@ -2,7 +2,6 @@ package com.re.music.ui.shell
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.SpringSpec
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture

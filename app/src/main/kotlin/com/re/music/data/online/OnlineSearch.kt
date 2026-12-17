@@ -6,6 +6,7 @@ import com.re.music.data.LyricsLoader
 import com.re.music.data.net.Http
 import com.re.music.data.plugin.ScriptEngine
 import com.re.music.data.plugin.ScriptPlugin
+import com.re.music.quietly
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -1165,7 +1166,7 @@ object OnlineSearch {
         qqRefreshTried = raw
         val refreshed = runCatching { refreshQqCookie(raw) }.getOrNull()
         if (refreshed.isNullOrBlank() || refreshed == raw) return raw
-        runCatching { cookieSink(Source.QQ, refreshed) }
+        quietly { cookieSink(Source.QQ, refreshed) }
         return refreshed
     }
 
@@ -1179,7 +1180,7 @@ object OnlineSearch {
         )
         val code = connection.responseCode
         val fresh = Http.setCookiesOf(connection)
-        runCatching { (if (code in 200..299) connection.inputStream else connection.errorStream)?.close() }
+        quietly { (if (code in 200..299) connection.inputStream else connection.errorStream)?.close() }
 
         val jar = LinkedHashMap<String, String>()
         cookie.split(';').forEach { part ->

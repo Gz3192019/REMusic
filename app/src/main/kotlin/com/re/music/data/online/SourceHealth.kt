@@ -7,6 +7,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
+import com.re.music.quietly
 
 /**
  * 内置音源健康度 / 自动熔断（v-1.0.19）。
@@ -237,7 +238,7 @@ object SourceHealth {
                 testOk = s.testOk,
             )
         }.toMap()
-        runCatching { store?.save(records) }
+        quietly { store?.save(records) }
     }
 
     /** 给 SharedPreferences 适配器用的 JSON 编解码，避免数据层到处拼字符串。 */

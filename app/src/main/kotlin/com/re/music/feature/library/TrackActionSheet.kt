@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import com.re.music.quietly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -220,7 +221,7 @@ private fun probe(track: Track): ProbeInfo {
     } catch (_: Throwable) {
         ProbeInfo(fileName = name, sizeBytes = size)
     } finally {
-        runCatching { retriever.release() }
+        quietly { retriever.release() }
     }
 }
 
@@ -378,7 +379,7 @@ private fun InfoRow(label: String, value: String) {
 }
 
 private fun copyToClipboard(context: Context, text: String) {
-    runCatching {
+    quietly {
         val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
         cm?.setPrimaryClip(ClipData.newPlainText("remusic", text))
     }

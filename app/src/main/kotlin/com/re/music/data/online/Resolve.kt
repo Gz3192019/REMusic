@@ -1,6 +1,7 @@
 package com.re.music.data.online
 
 import com.re.music.data.net.Http
+import com.re.music.quietly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -200,7 +201,7 @@ object Resolve {
             opened = connection
             val code = connection.responseCode
             val type = connection.contentType.orEmpty().lowercase()
-            runCatching {
+            quietly {
                 val stream = if (code in 200..299) connection.inputStream else connection.errorStream
                 stream?.use { it.read(ByteArray(512)) }
             }
@@ -209,7 +210,7 @@ object Resolve {
             false
         } finally {
             // 探测连接不复用：半截读完的 socket 回连接池会污染后续请求
-            runCatching { opened?.disconnect() }
+            quietly { opened?.disconnect() }
         }
     }
 

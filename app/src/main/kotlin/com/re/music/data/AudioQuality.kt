@@ -4,6 +4,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import java.io.File
 import java.io.RandomAccessFile
+import com.re.music.quietly
 
 /**
  * 一个本地音频文件的真实规格。
@@ -243,7 +244,7 @@ object AudioQualityReader {
         } catch (_: Throwable) {
             null
         } finally {
-            runCatching { extractor.release() }
+            quietly { extractor.release() }
         }
     }
 

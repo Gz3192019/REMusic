@@ -52,8 +52,8 @@ android {
         // 主色淡染指示块（12dp 圆角）；Melox 保持 25dp 乳白磨砂胶囊 + 细描边 + 中性指示块。
         // 205 / v-1.0.55.MIUI：底栏形状改回全圆角胶囊（与 Melox 完全一致），只保留材质差异——
         // Miuix 清透水透镜折射 vs Melox 乳白磨砂；指示块也恢复全胶囊。
-        versionCode = 205
-        versionName = "v-1.0.55.MIUI"
+        versionCode = 206
+        versionName = "v-1.0.56.MIUI"
     }
 
     buildFeatures {
@@ -133,74 +133,3 @@ dependencies {
     // 缓存映射这类要构造 JSONObject 的测试全跑不起来。
     testImplementation("org.json:json:20231013")
 }
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

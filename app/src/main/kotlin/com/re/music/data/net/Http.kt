@@ -2,6 +2,7 @@ package com.re.music.data.net
 
 import java.net.HttpURLConnection
 import java.net.URL
+import com.re.music.quietly
 
 /**
  * 全 App 唯一的 HTTP 出口（v1.0.42）。
@@ -159,7 +160,7 @@ object Http {
                 contentType = type,
             )
         } finally {
-            if (disconnect) runCatching { conn.disconnect() }
+            if (disconnect) quietly { conn.disconnect() }
         }
     }
 

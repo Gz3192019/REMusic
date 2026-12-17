@@ -7,6 +7,7 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import com.re.music.data.Track
 import com.re.music.data.online.QqEkey
+import com.re.music.quietly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -242,7 +243,7 @@ object UnlockRepository {
         var freed = 0L
         dir.listFiles()?.forEach { file ->
             freed += file.length()
-            runCatching { file.delete() }
+            quietly { file.delete() }
         }
         freed
     }
@@ -290,25 +291,25 @@ object UnlockRepository {
             if (dst.exists() && dst.length() > 0) {
                 return@withContext Replace.Skipped("同目录已有 ${dst.name}，跳过（源文件未动）")
             }
-            if (dst.exists()) runCatching { dst.delete() }
+            if (dst.exists()) quietly { dst.delete() }
 
             val tmp = File(parent, "${dst.name}.remusic-tmp")
-            runCatching { tmp.delete() }
+            quietly { tmp.delete() }
             tmp.outputStream().use { out ->
                 out.write(result.bytes)
                 out.flush()
-                runCatching { out.fd.sync() }
+                quietly { out.fd.sync() }
             }
             if (!tmp.renameTo(dst)) {
                 // 个别 FUSE 实现上 rename 可能失败，退化成复制再删
                 tmp.copyTo(dst, overwrite = true)
-                runCatching { tmp.delete() }
+                quietly { tmp.delete() }
             }
             written = result.bytes.size.toLong()
             target = dst
             // 新文件的明文落在用户目录，要让系统媒体库知道，
             // 否则下次曲库增量扫描按 MediaStore 走会看不见它。
-            runCatching {
+            quietly {
                 MediaScannerConnection.scanFile(context, arrayOf(dst.absolutePath), null, null)
             }
 
@@ -366,7 +367,7 @@ object UnlockRepository {
                 note = if (removed) "" else "原文件删不掉（权限或占用），已保留",
             )
         } catch (e: QmcDecryptor.QmcException) {
-            runCatching { target?.let { t -> if (t.length() != written) t.delete() } }
+            quietly { target?.let { t -> if (t.length() != written) t.delete() } }
             if (e.code == QmcDecryptor.ERR_NO_EMBEDDED_KEY) {
                 Replace.NeedKey(e.message ?: "需要 EKey")
             } else {
@@ -416,7 +417,7 @@ object UnlockRepository {
         } catch (_: Exception) {
             // 读不到元数据不算失败，按文件名兜底
         } finally {
-            runCatching { retriever.release() }
+            quietly { retriever.release() }
         }
 
         return Track(

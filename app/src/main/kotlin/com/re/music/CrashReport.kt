@@ -26,8 +26,8 @@ fun readCrashLog(context: Context): String? = runCatching {
 }.getOrNull()
 
 fun clearCrashLog(context: Context) {
-    runCatching { crashLogFile(context).delete() }
-    runCatching { context.getExternalFilesDir(null)?.let { File(it, CRASH_FILE_NAME).delete() } }
+    quietly { crashLogFile(context).delete() }
+    quietly { context.getExternalFilesDir(null)?.let { File(it, CRASH_FILE_NAME).delete() } }
 }
 
 /**
@@ -66,10 +66,10 @@ fun exportTextFile(context: Context, name: String, text: String): String? {
             } != null
         }.getOrDefault(false)
         if (!written) {
-            runCatching { context.contentResolver.delete(uri, null, null) }
+            quietly { context.contentResolver.delete(uri, null, null) }
             return null
         }
-        runCatching {
+        quietly {
             val done = ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }
             context.contentResolver.update(uri, done, null, null)
         }

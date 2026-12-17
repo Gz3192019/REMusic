@@ -63,25 +63,25 @@ class MainActivity : ComponentActivity() {
         val attempt = File(filesDir, BOOT_ATTEMPT_FILE)
         if (healthy.exists()) {
             healthy.delete()
-            runCatching { attempt.writeText("0") }
+            quietly { attempt.writeText("0") }
             return
         }
         val strikes = runCatching {
             if (attempt.exists()) attempt.readText().trim().toIntOrNull() ?: 0 else 0
         }.getOrDefault(0)
         if (strikes < BAD_BOOT_STRIKES) {
-            runCatching { attempt.writeText((strikes + 1).toString()) }
+            quietly { attempt.writeText((strikes + 1).toString()) }
             return
         }
-        runCatching {
+        quietly {
             val store = SettingsStore(this)
             val path = store.wallpaperPath
             if (path.isNotBlank()) {
                 store.wallpaperPath = ""
-                runCatching { File(path).delete() }
+                quietly { File(path).delete() }
             }
         }
-        runCatching { attempt.delete() }
+        quietly { attempt.delete() }
     }
 
     companion object {

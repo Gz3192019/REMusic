@@ -17,6 +17,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -260,7 +263,9 @@ internal fun BandValueDialog(
     onConfirm: (Float) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    var text by remember(band.index) { mutableStateOf(formatDbForInput(band.db)) }
+    // v-1.0.56：改用 TextFieldState（value/onValueChange 重载已弃用）
+    val field = remember(band.index) { TextFieldState(formatDbForInput(band.db)) }
+    val text = field.text.toString()
     val parsed = text.toFloatOrNull()
 
     Dialog(onDismissRequest = onDismiss) {
@@ -292,13 +297,10 @@ internal fun BandValueDialog(
                     .padding(horizontal = 14.dp, vertical = 12.dp),
             ) {
                 BasicTextField(
-                    value = text,
-                    onValueChange = { input ->
-                        if (input.length <= 6 && input.all { it.isDigit() || it == '-' || it == '.' }) {
-                            text = input
-                        }
-                    },
-                    singleLine = true,
+                    state = field,
+                    // 只收数字、负号、小数点，最多 6 个字符；不符合就整次撤掉，和旧 onValueChange 的「忽略本次输入」一致
+                    inputTransformation = DbValueInputTransformation,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = TextStyle(fontSize = 16.sp, color = colors.onBackground),
                     cursorBrush = SolidColor(colors.primary),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -319,6 +321,13 @@ internal fun BandValueDialog(
                 )
             }
         }
+    }
+}
+
+private val DbValueInputTransformation = InputTransformation {
+    val input = asCharSequence().toString()
+    if (input.length > 6 || input.any { !(it.isDigit() || it == '-' || it == '.') }) {
+        revertAllChanges()
     }
 }
 

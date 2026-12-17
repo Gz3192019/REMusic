@@ -6,6 +6,7 @@ import android.os.Process
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.re.music.quietly
 
 /**
  * 诊断日志：给「出问题了但说不清」的场景留一条取证通道。
@@ -40,7 +41,7 @@ object DiagLog {
      * 这里刻意吞掉所有异常：记日志本身绝不能把主流程搞挂。
      */
     fun event(tag: String, message: String) {
-        runCatching {
+        quietly {
             // SimpleDateFormat 不是线程安全的，而这里会被音频线程和主线程同时调用，
             // 格式化必须和入队放在同一把锁里。
             synchronized(events) {

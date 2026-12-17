@@ -19,6 +19,7 @@ import com.re.music.data.SettingsStore
 import com.re.music.play.dsp.DspAudioProcessor
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.R
+import com.re.music.quietly
 
 /**
  * 播放常驻服务：ExoPlayer 活在 Service 里，UI 只是遥控器。
@@ -46,7 +47,7 @@ class PlaybackService : MediaSessionService() {
 
         // 音效参数存在 SharedPreferences，Service 可能是被系统先拉起来的，
         // 这里自己恢复一次，避免「冷启动头几秒没音效、开了 App 才有」。
-        runCatching {
+        quietly {
             val settings = SettingsStore(this)
             if (settings.soundStyleId == SoundProfile.CUSTOM_ID) {
                 if (!SoundProfile.restoreTuning(settings.soundTuning)) SoundProfile.disable()

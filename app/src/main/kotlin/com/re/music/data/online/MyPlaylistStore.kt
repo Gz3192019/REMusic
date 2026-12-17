@@ -2,6 +2,7 @@ package com.re.music.data.online
 
 import android.content.Context
 import com.re.music.data.AtomicWrite
+import com.re.music.quietly
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -51,7 +52,8 @@ object MyPlaylistStore {
             if (file != null) return
             file = File(context.applicationContext.filesDir, "my_playlists.json")
         }
-        ensureLoaded()
+        // v-1.0.56：不在 init 里同步读盘（原来冷启动首帧就在主线程把 JSON 读完）；
+        // 首次访问 all() / add* 时由 ensureLoaded() 按需加载。AppShell 的条数读取已挪到 IO。
     }
 
     fun all(): List<Entry> {
@@ -155,6 +157,6 @@ object MyPlaylistStore {
                     .put("addedAt", e.addedAt),
             )
         }
-        runCatching { AtomicWrite.text(f, arr.toString()) }
+        quietly { AtomicWrite.text(f, arr.toString()) }
     }
 }

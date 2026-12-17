@@ -2,6 +2,7 @@ package com.re.music.data.report
 
 import android.content.Context
 import com.re.music.data.AtomicWrite
+import com.re.music.quietly
 import org.json.JSONArray
 import java.io.File
 
@@ -73,7 +74,7 @@ class ReportQueue(context: Context) {
     }
 
     fun clear() {
-        synchronized(lock) { runCatching { file.delete() } }
+        synchronized(lock) { quietly { file.delete() } }
     }
 
     private fun load(): List<Scrobble> {
@@ -91,7 +92,7 @@ class ReportQueue(context: Context) {
     private fun save(list: List<Scrobble>) {
         val arr = JSONArray()
         list.forEach { arr.put(it.toJson()) }
-        runCatching { AtomicWrite.text(file, arr.toString()) }
+        quietly { AtomicWrite.text(file, arr.toString()) }
     }
 
     private companion object {

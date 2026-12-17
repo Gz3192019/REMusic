@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberCoroutineScope
@@ -48,6 +50,7 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import com.re.music.quietly
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -151,7 +154,8 @@ fun AccountsPage(
     /** 网页登录成功后自动抓过一次就不再抓，避免每次页面跳转都覆盖用户手动保存的凭证。 */
     var autoGrab by remember { mutableStateOf(false) }
     var pasteMode by remember { mutableStateOf(false) }
-    var text by remember { mutableStateOf("") }
+    // v-1.0.56：Miuix 弃用了 value/onValueChange 版 TextField，改用 TextFieldState
+    val pasteField = rememberTextFieldState()
     var message by remember { mutableStateOf("") }
     // 保存/清除后自增，触发状态文字重算
     var tick by remember { mutableStateOf(0) }
@@ -189,7 +193,7 @@ fun AccountsPage(
      */
     fun grabCookie(source: Source) {
         val manager = CookieManager.getInstance()
-        runCatching { manager.flush() }
+        quietly { manager.flush() }
         val urls = when (source) {
             Source.QQ -> listOf(
                 "https://y.qq.com/portal/profile.html",
@@ -354,7 +358,7 @@ fun AccountsPage(
                                 webMode = false
                                 benefitMode = false
                                 pasteMode = false
-                                text = ""
+                                pasteField.setTextAndPlaceCursorAtEnd("")
                                 message = ""
                             }
                             .padding(horizontal = 14.dp, vertical = 13.dp),
@@ -742,8 +746,7 @@ fun AccountsPage(
         if (pasteMode) {
             Spacer(Modifier.height(10.dp))
             TextField(
-                value = text,
-                onValueChange = { text = it },
+                state = pasteField,
                 label = "粘贴整串 Cookie（QQ 要 y.qq.com 域下那份，含 qm_keyst）",
                 useLabelAsPlaceholder = true,
                 modifier = Modifier
@@ -761,7 +764,7 @@ fun AccountsPage(
                 Button(
                     onClick = {
                         // 从浏览器 DevTools 复制过来的常带 `Cookie:` 前缀或折行，先洗一遍
-                        val cleaned = text.trim()
+                        val cleaned = pasteField.text.toString().trim()
                             .removePrefix("Cookie:").removePrefix("cookie:")
                             .replace("\r", "").replace("\n", " ")
                             .replace(Regex("\\s{2,}"), " ")
@@ -783,7 +786,7 @@ fun AccountsPage(
                                         }
                                     } else ""
                                 pasteMode = false
-                                text = ""
+                                pasteField.setTextAndPlaceCursorAtEnd("")
                             }
                         }
                     },

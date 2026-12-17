@@ -26,12 +26,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.InputTransformation
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,7 +51,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.ThemePrefs
@@ -259,6 +264,13 @@ private fun CoverShapeCard(current: Int, onPick: (Int) -> Unit) {
     }
 }
 
+/** HEX 输入过滤：只留十六进制字符、最多 6 位（对齐旧 onValueChange 的 filter + take(6)）。 */
+private val HexColorInputTransformation = InputTransformation {
+    val raw = asCharSequence().toString()
+    val filtered = raw.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.take(6)
+    if (filtered != raw) replace(0, length, filtered)
+}
+
 /** 自定义 HSV 选色卡：色相横条 + 饱和度/明度面板 + HEX 输入 + 预设色板。 */
 @Composable
 private fun ColorPickerCard(
@@ -279,14 +291,15 @@ private fun ColorPickerCard(
     var hue by remember { mutableStateOf(initialHue) }
     var sat by remember { mutableStateOf(initial[1]) }
     var light by remember { mutableStateOf(initial[2]) }
-    var hexText by remember { mutableStateOf(TextFieldValue(hexOf(seed))) }
+    // v-1.0.56：HEX 输入改用 TextFieldState（TextFieldValue 版 BasicTextField 已弃用）
+    val hexField = rememberTextFieldState(hexOf(seed))
 
     fun commit(h: Float, s: Float, l: Float) {
         hue = h
         sat = s
         light = l
         val argb = Accent.hslToColor(h, s, l).toArgb()
-        hexText = TextFieldValue(hexOf(Color(argb)))
+        hexField.setTextAndPlaceCursorAtEnd(hexOf(Color(argb)))
         onPick(argb)
     }
 
@@ -299,6 +312,13 @@ private fun ColorPickerCard(
         sat = hsl[1]
         light = hsl[2]
         onPick(parsed.toArgb())
+    }
+
+    // 输入满 6 位且与当前色不同 → 提交；由滑杆/色板写回的 6 位 HEX 与当前色相同，不会重复提交
+    LaunchedEffect(hexField) {
+        snapshotFlow { hexField.text.toString() }.collect { raw ->
+            if (raw.length == 6 && raw != hexOf(Accent.hslToColor(hue, sat, light))) commitHex(raw)
+        }
     }
 
     SectionCard(title = "调色板", subtitle = "拖色相条或在色板里点，也能直接输 HEX") {
@@ -335,13 +355,9 @@ private fun ColorPickerCard(
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             ) {
                 BasicTextField(
-                    value = hexText,
-                    onValueChange = { v ->
-                        val raw = v.text.filter { it.isDigit() || it in 'a'..'f' || it in 'A'..'F' }.take(6)
-                        hexText = TextFieldValue(raw)
-                        if (raw.length == 6) commitHex(raw)
-                    },
-                    singleLine = true,
+                    state = hexField,
+                    inputTransformation = HexColorInputTransformation,
+                    lineLimits = TextFieldLineLimits.SingleLine,
                     textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
                     cursorBrush = SolidColor(colors.primary),
                     modifier = Modifier.fillMaxWidth(),

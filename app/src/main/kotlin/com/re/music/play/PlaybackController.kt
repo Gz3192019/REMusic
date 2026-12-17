@@ -16,6 +16,7 @@ import androidx.media3.session.SessionToken
 import com.re.music.data.Track
 import com.re.music.data.report.Scrobble
 import com.re.music.data.report.ScrobbleReporter
+import com.re.music.quietly
 import java.util.concurrent.Executor
 
 /**
@@ -388,7 +389,7 @@ class PlaybackController(private val context: Context) {
             from > currentIndex && to <= currentIndex -> currentIndex + 1
             else -> currentIndex
         }
-        runCatching { controller?.moveMediaItem(from, to) }
+        quietly { controller?.moveMediaItem(from, to) }
     }
 
     fun togglePlay() {
@@ -594,7 +595,7 @@ class PlaybackController(private val context: Context) {
         // MediaController.release() 是异步的：service 连接已经被系统回收时，
         // 它内部的 unbindService 会抛 IllegalArgumentException，且抛在主线程 Handler 上，
         // 应用层 try/catch 直接失效。这里包一层，不让它把进程带走。
-        runCatching { controller?.release() }
+        quietly { controller?.release() }
         controller = null
         connected = false
     }

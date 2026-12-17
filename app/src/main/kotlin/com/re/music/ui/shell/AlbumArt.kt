@@ -26,6 +26,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import com.re.music.quietly
 
 /**
  * 专辑封面加载。
@@ -77,7 +78,7 @@ object AlbumArtCache {
         val app = context.applicationContext
         if (appContext === app) return
         appContext = app
-        ioScope.launch { runCatching { trimDisk(File(app.filesDir, DISK_DIR)) } }
+        ioScope.launch { quietly { trimDisk(File(app.filesDir, DISK_DIR)) } }
     }
 
     fun cached(albumId: Long): Bitmap? = cache.get(albumId)
@@ -158,7 +159,7 @@ object AlbumArtCache {
             retriever.setDataSource(path)
             raw = retriever.embeddedPicture
         } finally {
-            runCatching { retriever.release() }
+            quietly { retriever.release() }
         }
         if (raw == null || raw.isEmpty()) return null
         decodeSampled(raw)
@@ -190,7 +191,7 @@ object AlbumArtCache {
     }.getOrNull()?.takeIf { it.width > 0 }
 
     private fun writeDisk(context: Context, name: String, bitmap: Bitmap) {
-        runCatching {
+        quietly {
             val dir = diskDir(context)
             val target = File(dir, "$name.img")
             val tmp = File(dir, "$name.img.tmp")

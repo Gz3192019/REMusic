@@ -5,6 +5,7 @@ import app.cash.quickjs.QuickJs
 import com.re.music.data.net.Http
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Source
+import com.re.music.quietly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -115,7 +116,7 @@ object ScriptEngine {
             js.evaluate(plugin.code, "${plugin.id}.js")
             block(js)
         } finally {
-            runCatching { js.close() }
+            quietly { js.close() }
         }
     }
 

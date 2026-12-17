@@ -17,6 +17,7 @@ import kotlinx.coroutines.withContext
 import com.re.music.ui.design.Accent
 import com.re.music.ui.shell.AlbumArtCache
 import com.re.music.ui.shell.RemoteArtCache
+import com.re.music.quietly
 
 /**
  * 主题取色的三个入口，集中放这里避免 AppShell 膨胀。
@@ -52,7 +53,7 @@ fun rememberWallpaperColorPicker(): () -> Unit {
     return remember(context) {
         {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                runCatching {
+                quietly {
                     val colors = WallpaperManager.getInstance(context).getWallpaperColors(
                         WallpaperManager.FLAG_SYSTEM,
                     )
