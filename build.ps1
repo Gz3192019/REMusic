@@ -50,8 +50,13 @@ function Invoke-VerifyRelease {
 
 switch ($Task) {
     'release' {
+        # 发布闸门第一步：Lint（带 lint-baseline.xml 基线，新增 Error 直接失败，不产出发布包）
+        Invoke-Gradle 'lintDebug'
         Invoke-Gradle 'assembleRelease'
         Invoke-VerifyRelease
+    }
+    'lint' {
+        Invoke-Gradle 'lintDebug'
     }
     'verify' {
         Invoke-VerifyRelease

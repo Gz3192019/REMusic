@@ -111,6 +111,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_FADE_MS, 200).coerceIn(100, 800)
         set(value) = prefs.edit().putInt(KEY_FADE_MS, value.coerceIn(100, 800)).apply()
 
+    /** 跳过静音：开启后连续静音段（>0.5s）会直接跳过，只对支持的音源生效。 */
+    var skipSilence: Boolean
+        get() = prefs.getBoolean(KEY_SKIP_SILENCE, false)
+        set(value) = prefs.edit().putBoolean(KEY_SKIP_SILENCE, value).apply()
+
     /**
      * 精调快照（`bass|clarity|width|10 段增益`）。
      *
@@ -390,6 +395,23 @@ class SettingsStore(context: Context) {
         return trackId in next
     }
 
+    /**
+     * 批量并入收藏（M3U8 导入用），返回新加的条数。
+     *
+     * 只收本地曲目 id（> 0）；已经在收藏里的不重复计数。
+     */
+    fun addFavorites(ids: Collection<Long>): Int {
+        val current = favorites()
+        val add = ids.filter { it > 0L && it !in current }.toSet()
+        if (add.isEmpty()) return 0
+        val next = current + add
+        favoriteCache = next
+        prefs.edit()
+            .putStringSet(KEY_FAVORITES, next.map { it.toString() }.toSet())
+            .apply()
+        return add.size
+    }
+
     // ---------- 最近在听 ----------
 
     /** 最近播放的本地曲目 id，最新的在前，最多 [RECENTS_LIMIT] 条。 */
@@ -437,6 +459,7 @@ class SettingsStore(context: Context) {
         const val KEY_SPEED = "playback_speed"
         const val KEY_FADE = "fade_enabled"
         const val KEY_FADE_MS = "fade_ms"
+        const val KEY_SKIP_SILENCE = "skip_silence"
         const val KEY_SOUND_TUNING = "sound_tuning"
         const val KEY_HIRES_PASSTHROUGH = "hires_passthrough"
         const val KEY_THEME_MODE = "theme_mode"

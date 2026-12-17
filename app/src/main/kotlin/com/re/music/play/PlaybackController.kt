@@ -2,6 +2,7 @@ package com.re.music.play
 
 import android.content.ComponentName
 import android.content.Context
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import androidx.compose.runtime.getValue
@@ -12,6 +13,7 @@ import androidx.media3.common.MediaMetadata
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
+import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.re.music.data.Track
 import com.re.music.data.report.Scrobble
@@ -256,6 +258,17 @@ class PlaybackController(private val context: Context) {
     /** 播放倍速，跨曲目保持。 */
     var speed: Float = 1.0f
         private set
+
+    /** 跳过静音：通过 Session 自定义命令实时改写服务里的 ExoPlayer（Player 接口没暴露该开关）。 */
+    fun setSkipSilence(enabled: Boolean) {
+        val c = controller ?: return
+        quietly {
+            c.sendCustomCommand(
+                SessionCommand(PlaybackService.ACTION_SET_SKIP_SILENCE, Bundle.EMPTY),
+                Bundle().apply { putBoolean(PlaybackService.KEY_SKIP_SILENCE, enabled) },
+            )
+        }
+    }
 
     fun setSpeed(value: Float) {
         speed = value

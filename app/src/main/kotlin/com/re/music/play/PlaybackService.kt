@@ -3,6 +3,7 @@ package com.re.music.play
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -14,6 +15,9 @@ import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionResult
+import com.google.common.util.concurrent.Futures
 import com.re.music.MainActivity
 import com.re.music.data.SettingsStore
 import com.re.music.play.dsp.DspAudioProcessor
@@ -102,7 +106,27 @@ class PlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .build()
 
+        // 跳过静音（v1.0.57）：Player 接口没暴露这个开关，只能建好 ExoPlayer 后设；
+        // 之后用户在设置里切换时由下方 onCustomCommand 实时改写。
+        player.skipSilenceEnabled = SettingsStore(this).skipSilence
+
+        val callback = object : MediaSession.Callback {
+            override fun onCustomCommand(
+                session: MediaSession,
+                controller: MediaSession.ControllerInfo,
+                customCommand: SessionCommand,
+                args: Bundle,
+            ): com.google.common.util.concurrent.ListenableFuture<SessionResult> {
+                if (customCommand.customAction == ACTION_SET_SKIP_SILENCE) {
+                    player.skipSilenceEnabled = args.getBoolean(KEY_SKIP_SILENCE, false)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                return super.onCustomCommand(session, controller, customCommand, args)
+            }
+        }
+
         mediaSession = MediaSession.Builder(this, player)
+            .setCallback(callback)
             .setBitmapLoader(RemusicBitmapLoader(this))
             // 点通知栏的封面/标题 → 回到 App 并直接进播放页。
             // 不设的话 media3 用的是启动意图，只会把 App 拉到前台，
@@ -162,8 +186,12 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
-    private companion object {
+    companion object {
         /** 固定频道 id：换名字等于新建频道，用户之前设过的通知偏好会丢。 */
         const val CHANNEL_ID = "remusic_playback"
+
+        /** 设置页切换「跳过静音」时发给 Session 的自定义命令。 */
+        const val ACTION_SET_SKIP_SILENCE = "com.re.music.SET_SKIP_SILENCE"
+        const val KEY_SKIP_SILENCE = "enabled"
     }
 }

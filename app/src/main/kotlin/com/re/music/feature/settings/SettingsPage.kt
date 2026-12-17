@@ -6,6 +6,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -68,6 +71,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Glasses
 import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.Theme
@@ -149,6 +153,12 @@ fun SettingsPage(
     onOpenSoundEffects: () -> Unit = {},
     reportSummary: String = "默认关闭 · 只上报在线曲目",
     onOpenReport: () -> Unit = {},
+    /** 跳过静音开关（v1.0.57）。 */
+    skipSilence: Boolean = false,
+    onToggleSkipSilence: () -> Unit = {},
+    /** 收藏 M3U8 导出 / 导入（v1.0.57），文件读写由 AppShell 在 IO 线程完成。 */
+    onExportM3u8: (Uri) -> Unit = {},
+    onImportM3u8: (Uri) -> Unit = {},
     /** 玻璃材质：和迷你播放器同一块 backdrop，取不到就退成半透明 surface。 */
     backdrop: Backdrop? = null,
 ) {
@@ -157,6 +167,13 @@ fun SettingsPage(
     var showSpeed by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
     var showUiStyle by remember { mutableStateOf(false) }
+
+    val exportM3u8Launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
+    ) { uri -> if (uri != null) onExportM3u8(uri) }
+    val importM3u8Launcher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> if (uri != null) onImportM3u8(uri) }
 
     val sections = listOf(
         Section("音乐库", listOf(
@@ -180,6 +197,20 @@ fun SettingsPage(
                 title = "扫描规则",
                 subtitle = scanRuleSummary,
                 onClick = onOpenScanRules,
+            ),
+            Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                title = "导出收藏为 M3U8",
+                subtitle = "把收藏写成通用歌单文件，便于备份或迁移",
+                showChevron = false,
+                onClick = { exportM3u8Launcher.launch("remusic-favorites.m3u8") },
+            ),
+            Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                title = "导入 M3U8 到收藏",
+                subtitle = "按文件路径或「歌手 - 歌名」匹配本地曲目",
+                showChevron = false,
+                onClick = { importM3u8Launcher.launch(arrayOf("*/*")) },
             ),
         )),
         Section("播放", listOf(
@@ -205,6 +236,14 @@ fun SettingsPage(
                 trailingText = sleepLabel,
                 expandable = true,
                 onClick = { showSleep = true },
+            ),
+            Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
+                title = "跳过静音",
+                subtitle = "自动跳过歌曲头尾与间奏的静音段",
+                trailingText = if (skipSilence) "开" else "关",
+                showChevron = false,
+                onClick = onToggleSkipSilence,
             ),
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),

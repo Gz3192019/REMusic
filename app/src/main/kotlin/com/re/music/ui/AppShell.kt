@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.dp
 import com.re.music.PlayerOpenRequest
 import com.re.music.data.LyricLine
 import com.re.music.data.LyricsLoader
+import com.re.music.data.M3u8Codec
 import com.re.music.data.MediaStoreScanner
 import com.re.music.data.MusicFolder
 import com.re.music.data.SampleLibrary
@@ -553,6 +554,8 @@ private fun AppShell() {
     // 选同一个档位也要重置倒计时：sleepMinutes 值没变，光靠它做 key 的
     // LaunchedEffect 不会重启，用户「再点一次 30 分钟想重新计时」会毫无反应。
     var sleepRestart by remember { mutableIntStateOf(0) }
+    // 跳过静音（v1.0.57）：设置落盘，服务启动时按 SettingsStore 恢复，切换时走 Session 命令实时生效
+    var skipSilenceOn by remember { mutableStateOf(settings.skipSilence) }
 
     // 播放页封面形状：0 默认 / 1 圆角矩形 / 2 圆形（落盘，重启保留）
     var coverShape by remember { mutableIntStateOf(settings.coverShape) }
@@ -1217,6 +1220,72 @@ private fun AppShell() {
                                     "默认关闭 · 只上报在线曲目"
                                 },
                                 onOpenReport = { openPush(PushRoute.Report) },
+                                skipSilence = skipSilenceOn,
+                                onToggleSkipSilence = {
+                                    val next = !skipSilenceOn
+                                    skipSilenceOn = next
+                                    settings.skipSilence = next
+                                    player.setSkipSilence(next)
+                                },
+                                onExportM3u8 = { uri ->
+                                    scope.launch {
+                                        val msg = withContext(Dispatchers.IO) {
+                                            try {
+                                                val favs = settings.favorites()
+                                                val picked = tracks.filter { it.id in favs }
+                                                if (picked.isEmpty()) {
+                                                    "收藏为空，没有可导出的曲目"
+                                                } else {
+                                                    val text = M3u8Codec.encode(picked)
+                                                    val out = context.contentResolver.openOutputStream(uri)
+                                                    if (out == null) {
+                                                        "无法打开导出文件"
+                                                    } else {
+                                                        out.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                                                        "已导出 ${picked.size} 首到 M3U8"
+                                                    }
+                                                }
+                                            } catch (e: Exception) {
+                                                "导出失败：${e.message ?: "未知错误"}"
+                                            }
+                                        }
+                                        android.widget.Toast.makeText(
+                                            context, msg, android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                },
+                                onImportM3u8 = { uri ->
+                                    scope.launch {
+                                        val msg = withContext(Dispatchers.IO) {
+                                            try {
+                                                val text = context.contentResolver.openInputStream(uri)
+                                                    ?.bufferedReader(Charsets.UTF_8)?.use { it.readText() }
+                                                if (text == null) {
+                                                    "无法读取所选文件"
+                                                } else {
+                                                    val entries = M3u8Codec.parse(text)
+                                                    if (entries.isEmpty()) {
+                                                        "文件里没有可识别的曲目"
+                                                    } else {
+                                                        val ids = M3u8Codec.matchIds(entries, tracks)
+                                                        val added = settings.addFavorites(ids)
+                                                        when {
+                                                            ids.isEmpty() -> "没有匹配到本地曲目（共 ${entries.size} 条）"
+                                                            added == 0 -> "匹配到 ${ids.size} 首，均已在收藏中"
+                                                            else -> "已把匹配到的 $added 首加入收藏（共匹配 ${ids.size} 首）"
+                                                        }
+                                                    }
+                                                }
+                                            } catch (e: Exception) {
+                                                "导入失败：${e.message ?: "未知错误"}"
+                                            }
+                                        }
+                                        favoriteTick++
+                                        android.widget.Toast.makeText(
+                                            context, msg, android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    }
+                                },
                                 onOpenUnlock = {
                                     openPush(PushRoute.Unlock)
                                 },

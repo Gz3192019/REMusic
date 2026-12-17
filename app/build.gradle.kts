@@ -52,8 +52,18 @@ android {
         // 主色淡染指示块（12dp 圆角）；Melox 保持 25dp 乳白磨砂胶囊 + 细描边 + 中性指示块。
         // 205 / v-1.0.55.MIUI：底栏形状改回全圆角胶囊（与 Melox 完全一致），只保留材质差异——
         // Miuix 清透水透镜折射 vs Melox 乳白磨砂；指示块也恢复全胶囊。
-        versionCode = 206
-        versionName = "v-1.0.56.MIUI"
+        // 207 / v-1.0.57.MIUI：第九轮优化——SourcesPage 子组件拆到 SourceWidgets.kt；新增 M3U8 收藏导入导出
+    // 与「跳过静音」开关；Android Lint 接入发布闸门（存量问题进 lint-baseline.xml，新增 Error 直接拦构建）。
+    versionCode = 207
+        versionName = "v-1.0.57.MIUI"
+    }
+
+    lint {
+        // 存量 67 条 Error 全部记在基线里，只拦之后新引入的问题。
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
+        // 警告不拦构建，但每次都出报告方便回看。
+        warningsAsErrors = false
     }
 
     buildFeatures {
