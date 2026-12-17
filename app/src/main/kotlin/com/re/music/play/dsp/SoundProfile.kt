@@ -201,6 +201,25 @@ object SoundProfile {
     var space: Float = 0f
         private set
 
+    /**
+     * ReplayGain 响度均衡增益（dB，v1.0.58）。
+     *
+     * 与音效风格相互独立：风格是「原声」时这项仍可单独生效（DSP 会跑一条只有增益与
+     * 限制器的直通路径）。0 = 不施加。由 PlaybackService 在切歌 / 用户切换开关时写入。
+     */
+    @Volatile
+    var replayGainDb: Float = 0f
+        private set
+
+    /** 设置当前曲目的 ReplayGain 增益；带 3ms 淡入避免切歌瞬间电平跳变。 */
+    fun setReplayGain(db: Float) {
+        val next = if (db.isFinite()) db.coerceIn(-24f, 24f) else 0f
+        if (next == replayGainDb) return
+        replayGainDb = next
+        tuningOnly = false
+        revision++
+    }
+
     /** 精调过任意一项之后落这个 id，界面上不再高亮任何预设。 */
     const val CUSTOM_ID = "custom"
 

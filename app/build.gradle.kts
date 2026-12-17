@@ -54,8 +54,11 @@ android {
         // Miuix 清透水透镜折射 vs Melox 乳白磨砂；指示块也恢复全胶囊。
         // 207 / v-1.0.57.MIUI：第九轮优化——SourcesPage 子组件拆到 SourceWidgets.kt；新增 M3U8 收藏导入导出
     // 与「跳过静音」开关；Android Lint 接入发布闸门（存量问题进 lint-baseline.xml，新增 Error 直接拦构建）。
-    versionCode = 207
-        versionName = "v-1.0.57.MIUI"
+    // 208 / v-1.0.58.MIUI：第十轮——ReplayGain 响度均衡：扫库时读 ID3v2(TXXX/RVA2)/FLAC/Ogg/MP4 的
+    // 响度标签写入曲库缓存；播放时随 MediaItem extras 下发，DSP 在「原声」下也能单独施加增益并让
+    // 限制器兜底；设置页新增「ReplayGain 响度均衡」开关；曲库缓存版本 3→4，旧缓存增量补读一次标签。
+    versionCode = 208
+        versionName = "v-1.0.58.MIUI"
     }
 
     lint {

@@ -556,6 +556,8 @@ private fun AppShell() {
     var sleepRestart by remember { mutableIntStateOf(0) }
     // 跳过静音（v1.0.57）：设置落盘，服务启动时按 SettingsStore 恢复，切换时走 Session 命令实时生效
     var skipSilenceOn by remember { mutableStateOf(settings.skipSilence) }
+        // ReplayGain 响度均衡（v1.0.58）：开关落盘，服务冷启动时自己恢复
+        var replayGainOn by remember { mutableStateOf(settings.replayGain) }
 
     // 播放页封面形状：0 默认 / 1 圆角矩形 / 2 圆形（落盘，重启保留）
     var coverShape by remember { mutableIntStateOf(settings.coverShape) }
@@ -1226,6 +1228,13 @@ private fun AppShell() {
                                     skipSilenceOn = next
                                     settings.skipSilence = next
                                     player.setSkipSilence(next)
+                                },
+                                replayGain = replayGainOn,
+                                onToggleReplayGain = {
+                                    val next = !replayGainOn
+                                    replayGainOn = next
+                                    settings.replayGain = next
+                                    player.setReplayGain(next)
                                 },
                                 onExportM3u8 = { uri ->
                                     scope.launch {

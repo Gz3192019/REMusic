@@ -117,6 +117,14 @@ class SettingsStore(context: Context) {
         set(value) = prefs.edit().putBoolean(KEY_SKIP_SILENCE, value).apply()
 
     /**
+     * ReplayGain 响度均衡（v1.0.58）：开启后按文件里的曲目/专辑增益标签拉平音量，
+     * 没有标签的曲目原样播放。扫描时读标签写进曲库缓存，默认关。
+     */
+    var replayGain: Boolean
+        get() = prefs.getBoolean(KEY_REPLAY_GAIN, false)
+        set(value) = prefs.edit().putBoolean(KEY_REPLAY_GAIN, value).apply()
+
+    /**
      * 精调快照（`bass|clarity|width|10 段增益`）。
      *
      * 只在 [soundStyleId] 为 `custom` 时有效。存它是因为 PlaybackService 可能先于 UI
@@ -460,6 +468,7 @@ class SettingsStore(context: Context) {
         const val KEY_FADE = "fade_enabled"
         const val KEY_FADE_MS = "fade_ms"
         const val KEY_SKIP_SILENCE = "skip_silence"
+    const val KEY_REPLAY_GAIN = "replay_gain"
         const val KEY_SOUND_TUNING = "sound_tuning"
         const val KEY_HIRES_PASSTHROUGH = "hires_passthrough"
         const val KEY_THEME_MODE = "theme_mode"

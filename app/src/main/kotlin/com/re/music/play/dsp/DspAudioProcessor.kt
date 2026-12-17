@@ -195,8 +195,8 @@ class DspAudioProcessor : AudioProcessor {
         out.put(inputBuffer)
         out.flip()
 
-        // supported 为 false（没经过 configure / 格式不支持）或用户选了「原声」时透传
-        if (supported && channelCount > 0 && SoundProfile.enabled && !failed) {
+        // supported 为 false（没经过 configure / 格式不支持）或用户选了「原声」且没开 ReplayGain 时透传
+        if (supported && channelCount > 0 && dspActive() && !failed) {
             // process() 只改 samples 数组、最后一步才写回 out，所以中途抛异常时
             // out 里还是原始 PCM —— 直接跳过写回就是干净的透传，不会出爆音。
             try {
@@ -439,7 +439,7 @@ class DspAudioProcessor : AudioProcessor {
 
     /** 原地处理一段浮点 PCM（32-bit float，-1..1）。用绝对索引读写，不动 position。 */
     fun processFloat(buffer: ByteBuffer) {
-        if (!supported || failed || !SoundProfile.enabled) return
+        if (!supported || failed || !dspActive()) return
         val ch = channelCount
         if (ch <= 0) return
         try {
@@ -460,7 +460,7 @@ class DspAudioProcessor : AudioProcessor {
 
     /** 原地处理 24-bit packed PCM（每样本 3 字节小端，符号扩展后按 2^23 归一化）。 */
     fun processPacked24(buffer: ByteBuffer) {
-        if (!supported || failed || !SoundProfile.enabled) return
+        if (!supported || failed || !dspActive()) return
         val ch = channelCount
         if (ch <= 0) return
         try {
@@ -501,6 +501,13 @@ class DspAudioProcessor : AudioProcessor {
             "直通处理异常已退回原声：${t.javaClass.simpleName} ${t.message.orEmpty()}",
         )
     }
+
+    /**
+     * 有没有任何理由跑 DSP：选了音效风格，或单开了 ReplayGain 响度均衡。
+     *
+     * ReplayGain 在「原声」下也要跑——此时 EQ 系数全是单位增益，只施加增益与限制器。
+     */
+    private fun dspActive(): Boolean = SoundProfile.enabled || SoundProfile.replayGainDb != 0f
 
     /** 按当前声道数与参数决定要不要跑空间处理。 */
     private fun updateSpatialFlags() {
@@ -612,7 +619,8 @@ class DspAudioProcessor : AudioProcessor {
         val maxBand = (gains.maxOrNull() ?: 0f).toDouble()
         val maxBoost = max(0.0, max(maxBand, SoundProfile.bassDb.toDouble())) +
             max(0.0, min(maxBand, SoundProfile.bassDb.toDouble())) * 0.5
-        preGain = Math.pow(10.0, -maxBoost * 0.5 / 20.0)
+        preGain = Math.pow(10.0, -maxBoost * 0.5 / 20.0) *
+            Math.pow(10.0, SoundProfile.replayGainDb.toDouble() / 20.0)
 
         // 换风格：清滤波器状态，再淡入 3ms。
         // 不清的话新系数配旧状态会冲出非常大的第一下 —— 切风格「炸一下」就是这么来的。

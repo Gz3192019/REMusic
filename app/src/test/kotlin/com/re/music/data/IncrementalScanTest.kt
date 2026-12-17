@@ -28,6 +28,8 @@ class IncrementalScanTest {
         format = "FLAC",
         path = path,
         dateModified = dateModified,
+        // v1.0.58 起缓存带 ReplayGain 字段；已读过的记录才允许复用
+        replayGainScanned = true,
     )
 
     private val open = MediaStoreScanner.Rules()
@@ -35,6 +37,12 @@ class IncrementalScanTest {
     @Test
     fun `上一轮没有这条记录必须重查`() {
         assertEquals(Reuse.REQUERY, MediaStoreScanner.reuseVerdict(null, 1_762_000_000L, open))
+    }
+
+    @Test
+    fun `旧缓存没读过 ReplayGain 时必须重查一次`() {
+        val old = track().copy(replayGainScanned = false)
+        assertEquals(Reuse.REQUERY, MediaStoreScanner.reuseVerdict(old, 1_762_000_000L, open))
     }
 
     @Test

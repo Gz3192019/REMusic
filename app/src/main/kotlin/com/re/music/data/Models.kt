@@ -43,6 +43,13 @@ data class Track(
      * 不再重查 9 个列、也不再为加密后缀的文件重读 4 字节文件头。
      */
     val dateModified: Long = 0L,
+    /**
+     * ReplayGain 响度均衡采用的增益（dB，曲目增益优先、没有则取专辑增益）；0 = 无标签。
+     * 扫库时从文件标签里读一次并写入曲库缓存，播放时随 MediaItem extras 下发。
+     */
+    val replayGainDb: Float = 0f,
+    /** 是否已经读过这个文件的 ReplayGain 标签（区分「无标签」和「旧缓存还没读过」）。 */
+    val replayGainScanned: Boolean = false,
 )
 
 /** 文件夹条目。 */

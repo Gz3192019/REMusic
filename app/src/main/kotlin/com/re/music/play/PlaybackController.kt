@@ -270,6 +270,17 @@ class PlaybackController(private val context: Context) {
         }
     }
 
+    /** ReplayGain 响度均衡开关：通过 Session 自定义命令实时启用/停用服务里的 DSP 增益。 */
+    fun setReplayGain(enabled: Boolean) {
+        val c = controller ?: return
+        quietly {
+            c.sendCustomCommand(
+                SessionCommand(PlaybackService.ACTION_SET_REPLAY_GAIN, Bundle.EMPTY),
+                Bundle().apply { putBoolean(PlaybackService.KEY_REPLAY_GAIN_ENABLED, enabled) },
+            )
+        }
+    }
+
     fun setSpeed(value: Float) {
         speed = value
         // setPlaybackSpeed 会把 pitch 重置成 1，所以倍速与音调必须一起写。
@@ -697,6 +708,13 @@ class PlaybackController(private val context: Context) {
                     .setAlbumTitle(track.album)
                     // 通知栏/锁屏封面：不带这个字段，media3 就画一块白底
                     .setArtworkUri(NotificationArtwork.uriOf(track))
+                    // ReplayGain：曲目增益随 MediaItem 带到 PlaybackService，切歌时直接生效
+                    .setExtras(
+                        Bundle().apply {
+                            val db = if (track.replayGainDb.isFinite()) track.replayGainDb else 0f
+                            putFloat(PlaybackService.KEY_REPLAY_GAIN_DB, db)
+                        },
+                    )
                     .build(),
             )
             .build()

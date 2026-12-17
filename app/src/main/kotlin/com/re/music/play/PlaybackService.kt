@@ -7,6 +7,8 @@ import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -110,6 +112,24 @@ class PlaybackService : MediaSessionService() {
         // 之后用户在设置里切换时由下方 onCustomCommand 实时改写。
         player.skipSilenceEnabled = SettingsStore(this).skipSilence
 
+        // ReplayGain 响度均衡（v1.0.58）：每条 MediaItem 的 extras 里带着扫库时读到的
+        // 曲目/专辑增益（dB），切歌时取出来写进 SoundProfile；开关关闭或没有标签就是 0。
+        var replayGainOn = SettingsStore(this).replayGain
+        var trackGainDb = 0f
+        fun syncReplayGain() {
+            SoundProfile.setReplayGain(if (replayGainOn) trackGainDb else 0f)
+        }
+        trackGainDb = player.currentMediaItem?.mediaMetadata?.extras
+            ?.getFloat(KEY_REPLAY_GAIN_DB, 0f) ?: 0f
+        player.addListener(object : Player.Listener {
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                trackGainDb = mediaItem?.mediaMetadata?.extras
+                    ?.getFloat(KEY_REPLAY_GAIN_DB, 0f) ?: 0f
+                syncReplayGain()
+            }
+        })
+        syncReplayGain()
+
         val callback = object : MediaSession.Callback {
             override fun onCustomCommand(
                 session: MediaSession,
@@ -119,6 +139,11 @@ class PlaybackService : MediaSessionService() {
             ): com.google.common.util.concurrent.ListenableFuture<SessionResult> {
                 if (customCommand.customAction == ACTION_SET_SKIP_SILENCE) {
                     player.skipSilenceEnabled = args.getBoolean(KEY_SKIP_SILENCE, false)
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                if (customCommand.customAction == ACTION_SET_REPLAY_GAIN) {
+                    replayGainOn = args.getBoolean(KEY_REPLAY_GAIN_ENABLED, false)
+                    syncReplayGain()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 return super.onCustomCommand(session, controller, customCommand, args)
@@ -193,5 +218,12 @@ class PlaybackService : MediaSessionService() {
         /** 设置页切换「跳过静音」时发给 Session 的自定义命令。 */
         const val ACTION_SET_SKIP_SILENCE = "com.re.music.SET_SKIP_SILENCE"
         const val KEY_SKIP_SILENCE = "enabled"
+
+        /** 设置页切换 ReplayGain 响度均衡时发给 Session 的自定义命令。 */
+        const val ACTION_SET_REPLAY_GAIN = "com.re.music.SET_REPLAY_GAIN"
+        const val KEY_REPLAY_GAIN_ENABLED = "enabled"
+
+        /** MediaItem extras 里携带的曲目 ReplayGain 增益（dB）。 */
+        const val KEY_REPLAY_GAIN_DB = "com.re.music.RG_DB"
     }
 }

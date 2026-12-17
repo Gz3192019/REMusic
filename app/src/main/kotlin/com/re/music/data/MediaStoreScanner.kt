@@ -167,6 +167,8 @@ object MediaStoreScanner {
         .put("matchedAlbum", t.matchedAlbum)
         .put("metaMatched", t.metaMatched)
         .put("dateModified", t.dateModified)
+        .put("replayGainDb", t.replayGainDb.toDouble())
+        .put("replayGainScanned", t.replayGainScanned)
 
     /**
      * @param legacy 旧格式（裸数组、无 matchedAlbum）。这类缓存里的 `metaMatched`
@@ -191,12 +193,14 @@ object MediaStoreScanner {
         matchedAlbum = o.optString("matchedAlbum"),
         metaMatched = if (legacy) false else o.optBoolean("metaMatched"),
         dateModified = o.optLong("dateModified"),
+        replayGainDb = o.optDouble("replayGainDb", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f,
+        replayGainScanned = if (legacy) false else o.optBoolean("replayGainScanned", false),
     )
 
     private const val CACHE_FILE = "library_cache.json"
 
     /** 缓存结构版本：字段有增删时 +1，旧文件按 legacy 路径读。 */
-    private const val CACHE_VERSION = 3
+    private const val CACHE_VERSION = 4
 
     /**
      * 扫描曲库。
@@ -289,7 +293,7 @@ object MediaStoreScanner {
 
         val title = cursor.getString(cols.title)?.takeIf { it.isNotBlank() }
             ?: displayName.substringBeforeLast('.')
-        return Track(
+        val track = Track(
             id = id,
             title = title,
             artist = cursor.getString(cols.artist)?.let(::cleanUnknown) ?: "未知艺术家",
@@ -301,7 +305,17 @@ object MediaStoreScanner {
             path = path,
             dateModified = cursor.getLong(cols.dateModified),
         )
+        // ReplayGain 标签只在（重）查这一行时读一次：有真实路径才读，读不到/无标签都记成 0，
+        // 并把 scanned 标上，之后增量扫描靠 dateModified 复用，不会每次开机重读几千个文件。
+        val gainDb = if (path.isNotBlank()) readReplayGainDb(path) else 0f
+        return track.copy(replayGainDb = gainDb, replayGainScanned = true)
     }
+
+    /** 读文件的 ReplayGain 增益（dB）；限幅到 [-24, +24] 防止标签写坏把音量推飞。 */
+    private fun readReplayGainDb(path: String): Float =
+        ReplayGainTags.read(File(path))?.preferredDb?.let { db ->
+            if (db.isFinite()) db.coerceIn(-24f, 24f) else 0f
+        } ?: 0f
 
     /** 列下标缓存：每条查询取一次，不在行循环里反复 `getColumnIndexOrThrow`。 */
     private class Cols(cursor: android.database.Cursor) {
@@ -357,8 +371,10 @@ object MediaStoreScanner {
         prev.dateModified == 0L -> Reuse.REQUERY
         prev.dateModified != currentModified -> Reuse.REQUERY
         // 文件没动过，但规则可能刚改（排除目录 / 最短时长），必须重判
-        rules.allows(prev) -> Reuse.KEEP
-        else -> Reuse.DROP
+        !rules.allows(prev) -> Reuse.DROP
+        // 旧缓存（CACHE_VERSION < 4）没有 ReplayGain 字段：补读一次标签，之后走正常复用
+        !prev.replayGainScanned -> Reuse.REQUERY
+        else -> Reuse.KEEP
     }
 
     /**

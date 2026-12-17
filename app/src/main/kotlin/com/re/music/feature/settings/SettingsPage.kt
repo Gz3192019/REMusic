@@ -156,6 +156,9 @@ fun SettingsPage(
     /** 跳过静音开关（v1.0.57）。 */
     skipSilence: Boolean = false,
     onToggleSkipSilence: () -> Unit = {},
+    /** ReplayGain 响度均衡开关（v1.0.58）。 */
+    replayGain: Boolean = false,
+    onToggleReplayGain: () -> Unit = {},
     /** 收藏 M3U8 导出 / 导入（v1.0.57），文件读写由 AppShell 在 IO 线程完成。 */
     onExportM3u8: (Uri) -> Unit = {},
     onImportM3u8: (Uri) -> Unit = {},
@@ -244,6 +247,14 @@ fun SettingsPage(
                 trailingText = if (skipSilence) "开" else "关",
                 showChevron = false,
                 onClick = onToggleSkipSilence,
+            ),
+            Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
+                title = "ReplayGain 响度均衡",
+                subtitle = "按曲目 / 专辑响度标签自动拉平音量",
+                trailingText = if (replayGain) "开" else "关",
+                showChevron = false,
+                onClick = onToggleReplayGain,
             ),
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
