@@ -79,6 +79,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Widget
 import top.yukonga.miuix.kmp.basic.NumberPicker
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -111,6 +112,11 @@ private data class Entry(
     val showChevron: Boolean = true,
     /** 就地动作正在跑：行尾画转圈图标，代替原本就没有的箭头。 */
     val busy: Boolean = false,
+    /**
+     * 非空时行尾画一个真实的 Miuix [Switch] 开关（v1.0.59），取代文字尾缀；
+     * 点开关或整行都会走 [onClick]（状态由调用方翻转）。
+     */
+    val switchState: Boolean? = null,
 )
 
 @Composable
@@ -244,7 +250,7 @@ fun SettingsPage(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
                 title = "跳过静音",
                 subtitle = "自动跳过歌曲头尾与间奏的静音段",
-                trailingText = if (skipSilence) "开" else "关",
+                switchState = skipSilence,
                 showChevron = false,
                 onClick = onToggleSkipSilence,
             ),
@@ -252,7 +258,7 @@ fun SettingsPage(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
                 title = "ReplayGain 响度均衡",
                 subtitle = "按曲目 / 专辑响度标签自动拉平音量",
-                trailingText = if (replayGain) "开" else "关",
+                switchState = replayGain,
                 showChevron = false,
                 onClick = onToggleReplayGain,
             ),
@@ -586,7 +592,13 @@ private fun MiuixSettingRow(entry: Entry) {
             )
         },
         endActions = {
-            if (entry.trailingText != null) {
+            if (entry.switchState != null) {
+                // 行尾真实开关；点开关本身时由 Switch 消费事件，不会连带触发整行 clickable
+                Switch(
+                    checked = entry.switchState,
+                    onCheckedChange = { entry.onClick?.invoke() },
+                )
+            } else if (entry.trailingText != null) {
                 Text(
                     text = entry.trailingText,
                     fontSize = 12.sp,
@@ -747,7 +759,13 @@ private fun SettingRow(entry: Entry) {
                 )
             }
         }
-        if (entry.trailingText != null) {
+        if (entry.switchState != null) {
+            Spacer(Modifier.width(8.dp))
+            Switch(
+                checked = entry.switchState,
+                onCheckedChange = { entry.onClick?.invoke() },
+            )
+        } else if (entry.trailingText != null) {
             Spacer(Modifier.width(8.dp))
             Text(
                 text = entry.trailingText,

@@ -57,8 +57,11 @@ android {
     // 208 / v-1.0.58.MIUI：第十轮——ReplayGain 响度均衡：扫库时读 ID3v2(TXXX/RVA2)/FLAC/Ogg/MP4 的
     // 响度标签写入曲库缓存；播放时随 MediaItem extras 下发，DSP 在「原声」下也能单独施加增益并让
     // 限制器兜底；设置页新增「ReplayGain 响度均衡」开关；曲库缓存版本 3→4，旧缓存增量补读一次标签。
-    versionCode = 208
-        versionName = "v-1.0.58.MIUI"
+    // 209 / v-1.0.59.MIUI：设置页「跳过静音」「ReplayGain 响度均衡」两行由右侧「开/关」文字改为
+    // Miuix 官方 Switch 真实开关（Miuix 原生与 Melox 两种界面风格的渲染分支都支持 switchState）；
+    // 点开关或整行均可切换，状态仍由 AppShell 翻转并落盘 / 通过 Session 命令实时生效。
+    versionCode = 209
+        versionName = "v-1.0.59.MIUI"
     }
 
     lint {
