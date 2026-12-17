@@ -25,6 +25,9 @@ docs/发布规则.md
 # 本地临时备份（补丁回滚用，不入库）
 .bak-*/
 
+# 本地归档：历史版本 APK 备份 / 旧补丁与审查记录，不入库
+archive/
+
 # 本机环境相关
 local.properties
 .idea/
