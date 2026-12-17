@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -49,7 +50,17 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.roundToInt
 
@@ -78,8 +89,19 @@ fun SegmentedTabs(
 ) {
     if (items.isEmpty()) return
     val colors = MiuixTheme.colorScheme
-    val density = LocalDensity.current
     val index = selectedIndex.coerceIn(0, items.lastIndex)
+    // Miuix 原生风格：直接用官方 TabRow（squircle 指示块、官方高度与文字样式）。
+    if (UiStylePrefs.isMiuix()) {
+        TabRow(
+            tabs = items,
+            selectedTabIndex = index,
+            onTabSelected = onSelect,
+            modifier = modifier,
+            height = height.coerceAtLeast(40.dp),
+        )
+        return
+    }
+    val density = LocalDensity.current
     BoxWithConstraints(
         modifier
             .fillMaxWidth()
@@ -158,6 +180,60 @@ fun ExpandableSection(
         animationSpec = if (expanded) GlassMotion.barExpand() else GlassMotion.barCollapse(),
         label = "expandChevron",
     )
+    // Miuix 原生风格：小标题用官方 subtitle 样式 + 官方箭头图标，行内节奏对齐设置页分组。
+    if (UiStylePrefs.isMiuix()) {
+        Column(modifier.fillMaxWidth()) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = title,
+                        style = MiuixTheme.textStyles.subtitle,
+                        color = colors.onBackground,
+                    )
+                    if (!subtitle.isNullOrBlank()) {
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = subtitle,
+                            style = MiuixTheme.textStyles.body2,
+                            color = colors.onBackgroundVariant,
+                        )
+                    }
+                }
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
+                    contentDescription = if (expanded) "收起" else "展开",
+                    modifier = Modifier
+                        .size(20.dp)
+                        .rotate(rotation),
+                    tint = colors.onBackgroundVariant,
+                )
+            }
+            AnimatedVisibility(
+                visible = expanded,
+                enter = expandVertically(
+                    animationSpec = androidx.compose.animation.core.tween(
+                        durationMillis = 300,
+                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                    ),
+                ),
+                exit = shrinkVertically(
+                    animationSpec = androidx.compose.animation.core.tween(
+                        durationMillis = 160,
+                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
+                    ),
+                ),
+            ) {
+                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), content = content)
+            }
+        }
+        return
+    }
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
@@ -242,14 +318,26 @@ fun PopupSurface(
             modifier = Modifier.align(Alignment.Center),
         ) {
             MiuixTheme.colorScheme.let { colors ->
-                Box(
-                    Modifier
-                        .width(280.dp)
-                        .clip(RoundedCornerShape(Radii.xl))
-                        .background(colors.surface)
-                        .border(BorderStroke(1.dp, colors.onBackground.copy(alpha = 0.06f)), RoundedCornerShape(Radii.xl))
-                        .padding(18.dp),
-                ) { content() }
+                if (UiStylePrefs.isMiuix()) {
+                    // Miuix 原生：官方 Card 材质（surfaceContainer + squircle 24dp），不加描边
+                    Card(
+                        modifier = Modifier.width(300.dp),
+                        cornerRadius = 24.dp,
+                        colors = CardDefaults.defaultColors(color = colors.surface),
+                        insideMargin = PaddingValues(18.dp),
+                    ) {
+                        Box(Modifier.fillMaxWidth()) { content() }
+                    }
+                } else {
+                    Box(
+                        Modifier
+                            .width(280.dp)
+                            .clip(RoundedCornerShape(Radii.xl))
+                            .background(colors.surface)
+                            .border(BorderStroke(1.dp, colors.onBackground.copy(alpha = 0.06f)), RoundedCornerShape(Radii.xl))
+                            .padding(18.dp),
+                    ) { content() }
+                }
             }
         }
     }
@@ -263,7 +351,17 @@ fun MeloxCard(
     backdrop: top.yukonga.miuix.kmp.blur.Backdrop? = GlassBackdropHolder.current,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
+    // Miuix 原生风格：直接用官方 Card（squircle 16dp、surfaceContainer 底、按压态走官方反馈）。
+    if (UiStylePrefs.isMiuix()) {
+        Card(
+            modifier = modifier.fillMaxWidth(),
+            cornerRadius = CardDefaults.CornerRadius,
+            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+            colors = CardDefaults.defaultColors(),
+            content = content,
+        )
+        return
+    }
     Column(
         modifier
             .fillMaxWidth()

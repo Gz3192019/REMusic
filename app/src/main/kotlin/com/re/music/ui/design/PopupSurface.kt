@@ -3,6 +3,7 @@ package com.re.music.ui.design
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -18,6 +19,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -55,18 +58,35 @@ fun MeloxDialog(
             animationSpec = tween(140),
             label = "popupAlpha",
         )
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                    alpha = panelAlpha
-                }
-                .meloxGlass(cornerRadius = cornerRadius, fallbackColor = MiuixTheme.colorScheme.surface)
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            content = content,
-        )
+        val panelModifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+                alpha = panelAlpha
+            }
+        if (UiStylePrefs.isMiuix()) {
+            // Miuix 原生风格：官方 Card 材质 + 24dp 圆角，与官方弹窗一致。
+            Card(
+                modifier = panelModifier,
+                cornerRadius = 24.dp,
+                colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surface),
+                insideMargin = PaddingValues(horizontal = 20.dp, vertical = 18.dp),
+            ) {
+                Column(
+                    Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    content = content,
+                )
+            }
+        } else {
+            Column(
+                panelModifier
+                    .meloxGlass(cornerRadius = cornerRadius, fallbackColor = MiuixTheme.colorScheme.surface)
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                content = content,
+            )
+        }
     }
 }

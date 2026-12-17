@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -25,9 +26,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -54,6 +59,29 @@ fun SubPageHeader(
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
+    // Miuix 原生风格：直接用官方 SmallTopAppBar（自带状态栏留白、标题/副标题官方排版）。
+    if (UiStylePrefs.isMiuix()) {
+        SmallTopAppBar(
+            title = title,
+            subtitle = subtitle.orEmpty(),
+            modifier = modifier,
+            color = colors.background,
+            titleColor = colors.onBackground,
+            subtitleColor = colors.onBackgroundVariant,
+            navigationIcon = {
+                IconButton(onClick = onBack) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
+                        contentDescription = "返回",
+                        modifier = Modifier.size(24.dp),
+                        tint = colors.onBackground,
+                    )
+                }
+            },
+            actions = actions,
+        )
+        return
+    }
     Row(
         modifier
             .fillMaxWidth()
@@ -117,6 +145,42 @@ fun SoftButton(
     small: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
+    // Miuix 原生风格：主操作走官方 Button（主色 squircle 实心），次操作走官方 TextButton（主色文字）。
+    if (UiStylePrefs.isMiuix()) {
+        val heightDp = if (small) 32.dp else ButtonDefaults.MinHeight
+        val margin = PaddingValues(
+            horizontal = if (small) 14.dp else 18.dp,
+            vertical = if (small) 6.dp else 10.dp,
+        )
+        if (filled) {
+            Button(
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled,
+                minHeight = heightDp,
+                minWidth = 0.dp,
+                insideMargin = margin,
+            ) {
+                Text(
+                    text = text,
+                    style = MiuixTheme.textStyles.button,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        } else {
+            TextButton(
+                text = text,
+                onClick = onClick,
+                modifier = modifier,
+                enabled = enabled,
+                minHeight = heightDp,
+                minWidth = 0.dp,
+                insideMargin = margin,
+            )
+        }
+        return
+    }
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val bg = when {
         !enabled -> colors.primary.copy(alpha = 0.10f)

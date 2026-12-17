@@ -51,7 +51,12 @@ import com.re.music.ui.design.meloxGlass
 import com.re.music.ui.isInDarkTheme
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.blur.Backdrop
+import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.CardDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -60,12 +65,13 @@ import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.Folder
-import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.Glasses
 import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
+import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Widget
@@ -151,6 +157,7 @@ fun SettingsPage(
 
     var showSpeed by remember { mutableStateOf(false) }
     var showSleep by remember { mutableStateOf(false) }
+    var showUiStyle by remember { mutableStateOf(false) }
 
     val sections = listOf(
         Section("音乐库", listOf(
@@ -210,6 +217,14 @@ fun SettingsPage(
         )),
         Section("外观", listOf(
             Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Theme),
+                title = "界面风格",
+                subtitle = "Miuix 原生 / Melox 玻璃 · 切换即时生效",
+                trailingText = com.re.music.ui.design.UiStylePrefs.label(),
+                expandable = true,
+                onClick = { showUiStyle = true },
+            ),
+            Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.SystemPersonalization),
                 title = "个性化",
                 subtitle = "颜色 · 字体 · 壁纸 · 封面形状",
@@ -217,10 +232,14 @@ fun SettingsPage(
                 onClick = onOpenPersonalize,
             ),
             Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Glasses),
                 title = "玻璃实验室",
-                subtitle = "玻璃材质开关 · 液态玻璃效果对照",
-                trailingText = "玻璃",
+                subtitle = "全局玻璃开关 · 模糊度 / 透明度",
+                trailingText = when {
+                    !com.re.music.ui.design.UiStylePrefs.isMelox() -> "仅 Melox"
+                    com.re.music.ui.design.GlassPrefs.enabledValue -> "开"
+                    else -> "关"
+                },
                 onClick = onOpenGlassLab,
             ),
         )),
@@ -269,12 +288,15 @@ fun SettingsPage(
             onDismiss = { showSleep = false },
         )
     }
+    if (showUiStyle) {
+        UiStyleDialog(onDismiss = { showUiStyle = false })
+    }
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(sections) { section ->
+        items(sections, key = { it.title }) { section ->
             SectionCard(section, backdrop)
             Spacer(Modifier.height(14.dp))
         }
@@ -430,6 +452,35 @@ private fun SleepDialog(currentMinutes: Int, onConfirm: (Int) -> Unit, onDismiss
 @Composable
 private fun SectionCard(section: Section, backdrop: Backdrop? = null) {
     val colors = MiuixTheme.colorScheme
+    // Miuix 原生风格：SmallTitle 小标题 + 官方 Card（squircle 16dp）+ BasicComponent 行，
+    // 分隔线用官方 Divider 并在起点留出图标缩进。
+    if (com.re.music.ui.design.UiStylePrefs.isMiuix()) {
+        Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            SmallTitle(
+                text = section.title,
+                modifier = Modifier.padding(start = 12.dp),
+                textColor = colors.onBackgroundVariant,
+            )
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp),
+                cornerRadius = 16.dp,
+            ) {
+                section.rows.forEachIndexed { index, entry ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 46.dp),
+                            thickness = 0.5.dp,
+                            color = colors.dividerLine,
+                        )
+                    }
+                    MiuixSettingRow(entry)
+                }
+            }
+        }
+        return
+    }
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
     val dark = isInDarkTheme()
     val shape = RoundedCornerShape(22.dp)
@@ -458,6 +509,149 @@ private fun SectionCard(section: Section, backdrop: Backdrop? = null) {
                     )
                 }
                 SettingRow(entry)
+            }
+        }
+    }
+}
+
+/** Miuix 原生风格的设置行：官方 BasicComponent + 18dp 图标 + 尾缀文字 / 箭头。 */
+@Composable
+private fun MiuixSettingRow(entry: Entry) {
+    val colors = MiuixTheme.colorScheme
+    val iconTint = colors.onBackgroundVariant
+    BasicComponent(
+        modifier = Modifier.fillMaxWidth(),
+        title = entry.title,
+        titleColor = top.yukonga.miuix.kmp.basic.BasicComponentDefaults.titleColor(
+            color = if (entry.onClick != null) colors.onBackground else colors.onBackgroundVariant,
+        ),
+        summary = entry.subtitle,
+        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+        onClick = entry.onClick,
+        startAction = {
+            Icon(
+                painter = entry.icon,
+                contentDescription = null,
+                modifier = Modifier.size(22.dp),
+                tint = iconTint,
+            )
+        },
+        endActions = {
+            if (entry.trailingText != null) {
+                Text(
+                    text = entry.trailingText,
+                    fontSize = 12.sp,
+                    color = if (entry.trailingText == "使用中") colors.primary else colors.onBackgroundVariant,
+                    maxLines = 1,
+                )
+            }
+            if (entry.busy) {
+                Spacer(Modifier.width(6.dp))
+                RowProgressSpinner(colors.primary)
+            } else if (entry.onClick != null && entry.showChevron) {
+                Spacer(Modifier.width(4.dp))
+                Icon(
+                    painter = rememberSymbolPainter(
+                        if (entry.expandable) MiuixIcons.Symbol.ExpandMore1 else MiuixIcons.Symbol.ChevronForward,
+                    ),
+                    contentDescription = if (entry.expandable) "展开" else "进入",
+                    modifier = Modifier.size(18.dp),
+                    tint = colors.onBackgroundVariant.copy(alpha = 0.7f),
+                )
+            }
+        },
+    )
+}
+
+/** 界面风格切换弹窗：Miuix 原生（官方色板与组件） / Melox 玻璃（原玻璃风格）。 */
+@Composable
+private fun UiStyleDialog(onDismiss: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val current = com.re.music.ui.design.UiStylePrefs.styleValue
+    Dialog(onDismissRequest = onDismiss) {
+        val body: @Composable () -> Unit = {
+            Column(Modifier.fillMaxWidth()) {
+                Text(
+                    text = "界面风格",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onBackground,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "切换后全站立即生效；配色、壁纸与自定义取色只在 Melox 玻璃风格下显示。",
+                    fontSize = 11.sp,
+                    color = tertiary,
+                )
+                Spacer(Modifier.height(12.dp))
+                listOf(
+                    com.re.music.ui.design.UiStyle.MIUIX,
+                    com.re.music.ui.design.UiStyle.MELOX,
+                ).forEach { style ->
+                    val selected = current == style
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (selected) colors.surfaceVariant else Color.Transparent)
+                            .clickable {
+                                com.re.music.ui.design.UiStylePrefs.setStyle(style)
+                                onDismiss()
+                            }
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = com.re.music.ui.design.UiStyle.label(style),
+                                fontSize = 15.sp,
+                                color = colors.onBackground,
+                            )
+                            Spacer(Modifier.height(2.dp))
+                            Text(
+                                text = com.re.music.ui.design.UiStyle.summary(style),
+                                fontSize = 11.5.sp,
+                                color = tertiary,
+                            )
+                        }
+                        if (selected) {
+                            Text("使用中", fontSize = 11.5.sp, color = colors.primary)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(colors.surfaceVariant)
+                        .clickable { onDismiss() }
+                        .padding(vertical = 12.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text("取消", fontSize = 14.sp, color = colors.onBackground)
+                }
+            }
+        }
+        if (com.re.music.ui.design.UiStylePrefs.isMiuix()) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 24.dp,
+                colors = CardDefaults.defaultColors(color = colors.surface),
+                insideMargin = PaddingValues(18.dp),
+            ) {
+                body()
+            }
+        } else {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(colors.surface)
+                    .padding(18.dp),
+            ) {
+                body()
             }
         }
     }

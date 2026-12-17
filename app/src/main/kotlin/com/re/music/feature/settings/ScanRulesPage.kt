@@ -84,14 +84,25 @@ fun ScanRulesPage(
     val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
 
-    // 当前规则下被挡掉的曲目数，直接给个数让用户知道自己排掉了多少
-    val excludedTracks = folders.filter { it.path in excludedFolders }.sumOf { it.trackCount }
+    // 当前规则下被挡掉的曲目数，直接给个数让用户知道自己排掉了多少。
+    // 带 key 缓存：否则每次重组（播放进度回填等触发的父级刷新）都要遍历一遍 folders。
+    val excludedTracks = remember(folders, excludedFolders) {
+        folders.filter { it.path in excludedFolders }.sumOf { it.trackCount }
+    }
 
     // 排除后重新扫描，被排除的目录会因为「一首都没进来」从 folders 里消失，列表里就再也点不回来。
     // 这里把「只存在于排除集」的路径补进展示列表（trackCount 记 0），排除才始终可逆。
     val visibleFolders = remember(folders, excludedFolders) {
         val known = folders.map { it.path }.toSet()
         folders + excludedFolders.filter { it !in known }.map { MusicFolder(path = it, trackCount = 0) }
+    }
+    // 排序也提到组合体外、按 (visibleFolders, excludedFolders) 缓存：
+    // 原来写在 item 的 Card lambda 里，列表项每次重组都会重新 sortedWith 一遍。
+    val sortedFolders = remember(visibleFolders, excludedFolders) {
+        visibleFolders.sortedWith(
+            compareByDescending<MusicFolder> { it.path in excludedFolders }
+                .thenByDescending { it.trackCount },
+        )
     }
 
     var sheetOpen by remember { mutableStateOf(false) }
@@ -182,11 +193,7 @@ fun ScanRulesPage(
                 } else {
                     item(key = "folder-list") {
                         Card {
-                            val sorted = visibleFolders.sortedWith(
-                                compareByDescending<MusicFolder> { it.path in excludedFolders }
-                                    .thenByDescending { it.trackCount },
-                            )
-                            sorted.forEachIndexed { index, folder ->
+                            sortedFolders.forEachIndexed { index, folder ->
                                 if (index > 0) {
                                     Spacer(
                                         Modifier

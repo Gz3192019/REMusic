@@ -131,6 +131,8 @@ import com.re.music.ui.shell.GlassLabPage
 import com.re.music.ui.shell.GlassTopBar
 import com.re.music.ui.shell.MiniPlayer
 import com.re.music.ui.shell.MiniPlayerHeight
+import com.re.music.ui.shell.PlaybackCapsule
+import com.re.music.ui.shell.formatSpeed
 import com.re.music.ui.shell.NavItem
 import com.re.music.ui.shell.HomeWallpaper
 import com.re.music.ui.shell.RemoteArtCache
@@ -160,155 +162,35 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 翻页弹簧：临界阻尼、刚度偏硬 —— 点一下立刻到位，不飘。 */
-private val pageSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 420f)
-
-/** push 页进场弹簧：参考系统的侧滑手感，略带回弹但不拖沓。 */
-private val pushSpring = spring<Float>(dampingRatio = 0.9f, stiffness = 380f)
-
-/** 播放页 sheet 的位移缓动：起手快、落地稳，避免和弹簧叠加后过冲（lab18）。 */
-private val sheetEase = androidx.compose.animation.core.FastOutSlowInEasing
-
-/** sheet 收口的弹簧：临界阻尼、响应 0.2s（照 Melox 的 folmeSpring(1f, 0.2f)）。 */
-private val sheetSpring = spring<Float>(dampingRatio = 1f, stiffness = 700f)
-
-// ---------------------------------------------------------------- 预返回动画参数
-// 算法照抄 StegoTank（SetGo）的 AospSuiteTransition / CrossActivityPredictive:
-// 卡片跟着手势缩放 + 沿手势方向推开，松手后滑行到站、尾部才淡出。
-
 /**
- * 官方 FastOutExtraSlowIn：快启动、极慢收尾（分段三次贝塞尔，节点在 (1/6, 0.4)）。
- * 松手后页面是“滑行到站”而不是“嗖”一下到位。
- */
-private val FastOutExtraSlowIn: Easing = run {
-    val knotX = 0.166666f
-    val knotY = 0.4f
-    val first = CubicBezierEasing(0.05f / knotX, 0f, 0.133333f / knotX, 0.06f / knotY)
-    val second = CubicBezierEasing(
-        (0.208333f - knotX) / (1f - knotX),
-        (0.82f - knotY) / (1f - knotY),
-        (0.25f - knotX) / (1f - knotX),
-        (1f - knotY) / (1f - knotY),
-    )
-    Easing { fraction ->
-        if (fraction < knotX) knotY * first.transform(fraction / knotX)
-        else knotY + (1f - knotY) * second.transform((fraction - knotX) / (1f - knotX))
-    }
-}
-
-/**
- * 系统手势进度（0..1）→ 卡片「被推开」的程度（0..1）。线性，拉多少走多少。
+ * 后台元数据匹配攒够多少首提交一次。
  *
- * **方向别搞反**：SetGo 里的 progress 是「顶层页剩余可见度」（1=全屏，0=完全退出），
- * 而 Android 的 `BackEvent.progress` 是「返回进度」（0=刚摸到边缘，1=拉到底），两者互补。
- * 直接把返回进度喂进 `MIN + (1-MIN)*x` 就会变成「越拉越大、拉到头回到全屏」，
- * 表现正是「拉到卡片回原位」「卡在半空」。
- *
- * 这里也不做 SetGo 的 BackGestureEasing 整形：那条曲线会让卡片明显落后手指，
- * 而这里要的是严格跟手。
+ * 每次提交都要 `tracks.map{}` 重建整张列表 + 触发三个派生列表重算。
+ * 8 首一批：5000 首的库把 40 次全表拷贝降到 5 次，而两次匹配之间本来就隔 150ms，
+ * 用户看不出「一次出 1 张」和「一次出 8 张」的区别。
  */
-private fun backSpread(progress: Float): Float = progress.coerceIn(0f, 1f)
-
-/** 跟手到底时卡片的最小缩放。 */
-private const val BACK_MIN_SCALE = 0.68f
-
-/** 跟手到底时卡片沿手势方向的推开量（占屏宽比例）。 */
-private const val BACK_FOLLOW_WIDTH_RATIO = 0.26f
-
-/** 松手提交的滑出时长（毫秒），与 [FastOutExtraSlowIn] 配合。 */
-private const val BACK_COMMIT_MS = 380
-
-/** 松手提交时二次加速滑出的终点（占屏宽比例）。 */
-private const val BACK_SLIDE_WIDTH_RATIO = 0.8f
-
-/** 垂直跟手时卡片与屏幕边缘至少留出的空隙。 */
-private val BACK_EDGE_MARGIN = 8.dp
-
-/** scale 吸附到整像素，防子像素模糊。 */
-private fun snapScaleToPixel(scale: Float, extent: Float): Float =
-    if (extent <= 0f) scale else round(scale * extent) / extent
-
-/** 左边缘吸附到整像素（translation 相应微调）。 */
-private fun snapTranslationToPixel(translation: Float, scale: Float, extent: Float): Float {
-    if (extent <= 0f) return translation
-    val edge = extent * (1f - scale) / 2f + translation
-    return round(edge) - extent * (1f - scale) / 2f
-}
-
-/**
- * 垂直跟手：页面跟随手指上下轻微漂移。
- * 位移量受「缩小后多出来的空隙」限制，所以不会飘出屏幕，也不会跟着手指抖。
- */
-private fun backVerticalShift(rawDelta: Float, height: Float, scale: Float, marginPx: Float): Float {
-    if (height <= 0f) return 0f
-    val half = height / 2f
-    val ratio = min(half, abs(rawDelta)) / half
-    // 1 - (1-r)² 缓入：小位移时几乎不动，越远越明显
-    val damped = 1f - (1f - ratio) * (1f - ratio)
-    val maxShift = ((height - height * scale) / 2f - marginPx).coerceAtLeast(0f)
-    return maxShift * damped * (if (rawDelta < 0f) -1f else 1f)
-}
-
-/** push 页：播放页、文件夹内容页、解锁页、在线搜索页。 */
-private sealed interface PushRoute {
-    data class TrackPage(val track: Track) : PushRoute
-    data class FolderPage(val folder: MusicFolder) : PushRoute
-    /** 解锁加密音乐页。 */
-    data object Unlock : PushRoute
-    /** 在线搜索页。 */
-    data object Search : PushRoute
-    /** 账号登录页（D5）。 */
-    data object Accounts : PushRoute
-    /** 我喜欢的（收藏）。 */
-    data object Favorites : PushRoute
-    /** 脚本插件。 */
-    data object Plugins : PushRoute
-    /** 网络歌单（网易云账号）。 */
-    data object Playlists : PushRoute
-    /** 我的歌单：账号同步 + 发现页导入的合集（v0.15.47）。 */
-    data object MyPlaylists : PushRoute
-    /** 下载队列。 */
-    data object Downloads : PushRoute
-    /** 排行榜。 */
-    data object Charts : PushRoute
-    /** 发现页：每日推荐 / 推荐歌单 / 歌单导入（v0.15.6）。 */
-    data object Discover : PushRoute
-    /** 全部歌曲（含专辑筛选，v0.15.11）。 */
-    data object AllSongs : PushRoute
-    /** 网络歌单详情（从曲库首页的「网络歌单」卡片进，v0.15.12）。 */
-    data class OnlinePlaylist(val source: Source, val id: String) : PushRoute
-    /** 源中心：洛雪社区源的检测与安装（v0.15.7）。 */
-    data object Sources : PushRoute
-    /** 音效页（从播放页右上角调音图标进，v0.15.18）。 */
-    data object Eq : PushRoute
-    /** 音效中心：风格预设 + 设备杜比/DTS 探测（v0.15.57）。 */
-    data object SoundEffects : PushRoute
-    /** 个性化调色台（自选颜色 / 染色强度 / 明暗 / 取色来源，v0.15.29）。 */
-    data object Personalize : PushRoute
-    /** 扫描规则：忽略短音频 + 排除目录（v0.15.50）。 */
-    data object ScanRules : PushRoute
-
-    /** 播放记录回传（v0.15.76）。 */
-    data object Report : PushRoute
-    /** 关于页（设置顶栏右上角进，v0.15.62）。 */
-    data object About : PushRoute
-    /** 玻璃实验室：玻璃材质开关与液态玻璃效果对照（正式功能）。 */
-    data object GlassLab : PushRoute
-}
+private const val META_COMMIT_BATCH = 8
 
 @Composable
 fun RemusicApp() {
     // 载入持久化的主题偏好（明暗 + 强调色）；改偏好走 ThemePrefs 的 Compose State，自动重组。
     ThemePrefs.load(LocalContext.current)
+    // 全局玻璃偏好（开关 / 模糊度 / 透明度）与主题偏好同一次启动载入
+    com.re.music.ui.design.GlassPrefs.load(LocalContext.current)
+    // 界面风格偏好（Miuix 原生 / Melox 玻璃）同样在启动时载入
+    com.re.music.ui.design.UiStylePrefs.load(LocalContext.current)
     // 启动稳定标记：能撑到这一帧之后就算这次起完整了，下次启动不再清壁纸
     val bootContext = LocalContext.current
     LaunchedEffect(Unit) {
         delay(2500)
-        runCatching {
-            java.io.File(bootContext.filesDir, com.re.music.MainActivity.BOOT_OK_FILE).createNewFile()
-            // 归零「连续没起完整」的计数，否则几次正常的快进快出会攒到阈值，把壁纸误删
-            java.io.File(bootContext.filesDir, com.re.music.MainActivity.BOOT_ATTEMPT_FILE)
-                .takeIf { it.exists() }?.writeText("0")
+        // 启动存活标记的磁盘读写放 IO：只是两个小文件，没必要占主线程。
+        withContext(Dispatchers.IO) {
+            runCatching {
+                java.io.File(bootContext.filesDir, com.re.music.MainActivity.BOOT_OK_FILE).createNewFile()
+                // 归零「连续没起完整」的计数，否则几次正常的快进快出会攒到阈值，把壁纸误删
+                java.io.File(bootContext.filesDir, com.re.music.MainActivity.BOOT_ATTEMPT_FILE)
+                    .takeIf { it.exists() }?.writeText("0")
+            }
         }
     }
     RemusicTheme {
@@ -567,8 +449,13 @@ private fun AppShell() {
 
     // 壁纸判据（路径非空 + 文件真实存在）。Theme 那边放透明底色用的是同一条判据，
     // 两边必须一致：只判非空会出现「壁纸文件已被自愈删掉、底色却已经透明」的黑屏观感。
-    val wallpaperOn = ThemePrefs.wallpaperPathValue.let {
-        it.isNotBlank() && java.io.File(it).exists()
+    //
+    // v-1.0.44：`File.exists()` 是一次主线程 stat，原来直接写在组合体里，
+    // 这页每 500ms 跟着播放进度重组一次就 stat 一次。改成按路径 key 缓存，
+    // 路径换了才重查（换壁纸时路径一定变，自愈删文件也会把路径置空）。
+    val wallpaperPath = ThemePrefs.wallpaperPathValue
+    val wallpaperOn = remember(wallpaperPath) {
+        wallpaperPath.isNotBlank() && java.io.File(wallpaperPath).exists()
     }
 
     // 顶栏背后要采样的内容层：先画页面底色，再画内容。
@@ -580,7 +467,11 @@ private fun AppShell() {
     // RuntimeShader + RenderEffect，部分机型（含本机澎湃OS）在这一步直接把进程带走，
     // 而且崩在重绘/启动阶段，连崩溃兜底都写不出栈。
     // 退回实色兜底不影响可读性，只是少了毛玻璃——稳定性优先。
-    val backdrop: LayerBackdrop? = if (wallpaperOn) null else backdropRaw
+    // 全局「玻璃模式」关闭时同样整条链路停用：采样层不录、backdrop 为 null，
+    // 顶栏 / 底栏 / 胶囊 / 卡片全部自动退回实色兜底。开关状态读 Compose state，切换即重组。
+    // 注意：界面风格只管内容卡片的材质；顶栏 / 底栏 / 迷你播放器在两种风格下都保留液态玻璃，
+    // 所以这里仍按全局玻璃开关与壁纸模式决定采样层，不按界面风格停用。
+    val backdrop: LayerBackdrop? = if (wallpaperOn || !com.re.music.ui.design.GlassPrefs.enabledValue) null else backdropRaw
     // 玻璃材质统一入口（lab12）：算完就写进 holder，全站卡片/工具栏默认从这里取，
     // 不用逐页加参数；壁纸模式下这里就是 null，所有玻璃表面自动退实色。
     // 只在真的换了实例时才写：在组合里反复写 snapshot state 会把自己标脏。
@@ -894,8 +785,13 @@ private fun AppShell() {
         val argb = coverSeedFor(context, track.albumId, track.path, track.coverUrl)
         if (argb != null) ThemePrefs.setCoverSeed(argb)
     }
+    // 最近播放：原来对每条最近 id 都 `tracks.firstOrNull{}` 线性扫一遍 —— R 条最近 × N 首曲目。
+    // 5000 首的库就是 10 万次比较，而且元数据每次回填都会让 tracks 换引用、重跑一次。
+    // 先建一次 id→Track 索引再查，降到 O(N + R)。
     val recentTracks = remember(tracks, recentsTick) {
-        settings.recents().mapNotNull { id -> tracks.firstOrNull { it.id == id } }
+        val index = HashMap<Long, Track>(tracks.size)
+        for (t in tracks) index[t.id] = t
+        settings.recents().mapNotNull { index[it] }
     }
     DisposableEffect(player) {
         player.connect()
@@ -918,12 +814,21 @@ private fun AppShell() {
     // 歌词：只在播放页加载，切换曲目时重新读同名 .lrc
     var lyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
 
+    // 专辑数：设置页与副标题都要，且原来在 Composable 体内联 `tracks.map{}.distinct().size`
+    // —— 那是不带 key 的普通表达式，**每次重组都重算一遍**（N 元列表分配 + 去重）。
+    // 现在提成一个带 key 的派生值，曲目列表引用不变时零开销。
+    val albumCount = remember(tracks) {
+        val seen = HashSet<String>(tracks.size)
+        for (t in tracks) seen.add(t.album)
+        seen.size
+    }
+
     // 副标题跟着真实库走：曲目数、专辑数、目录数
-    val subtitles = remember(tracks, folders) {
+    val subtitles = remember(tracks, folders, albumCount) {
         listOf(
-            "共 ${tracks.size} 首 · 本地 ${tracks.map { it.album }.distinct().size} 张专辑",
+            "共 ${tracks.size} 首 · 本地 $albumCount 张专辑",
             "已扫描 ${folders.size} 个目录",
-            "本地曲库 · ${tracks.size} 首 · ${tracks.map { it.album }.distinct().size} 张专辑",
+            "本地曲库 · ${tracks.size} 首 · $albumCount 张专辑",
         )
     }
 
@@ -948,7 +853,11 @@ private fun AppShell() {
             }
         }
         scanning = true
-        val scanned = MediaStoreScanner.scan(context, rules)
+        // 增量扫描：把当前曲库当「上一轮」传进去，没动过的文件整条复用，
+        // 只有 DATE_MODIFIED 变了的才重查 9 个列 + 重读加密后缀的文件头。
+        // 传进来的列表里混着解锁产物（负数 id、不在 MediaStore 里），
+        // 它们在增量里查不到对应行、自然不会进结果，后面再原样拼回去。
+        val scanned = MediaStoreScanner.scan(context, rules, previous = tracks)
         skippedEncrypted = MediaStoreScanner.lastSkippedEncrypted
         val unlockedTracks = UnlockRepository.listUnlocked(context)
         tracks = scanned + unlockedTracks
@@ -968,14 +877,21 @@ private fun AppShell() {
 
     // ---- 本地曲目联网元数据匹配（封面 + 歌词）----
     // 匹配结果只改展示字段，通过这个函数把最新 Track 同步到曲库列表、播放队列和当前播放页。
-    fun applyMeta(updated: com.re.music.data.Track) {
-        tracks = tracks.map { if (it.id == updated.id) updated else it }
-        player.applyTrackMeta(updated)
+    //
+    // 批量版是主路径：一次 `tracks.map{}` 重建就能吃下整批补丁。
+    // 逐首版只是它的单元素特例，留给「歌词页现匹配现取」那种确实只有一首的场景。
+    fun applyMetaBatch(patch: Map<Long, com.re.music.data.Track>) {
+        if (patch.isEmpty()) return
+        tracks = tracks.map { patch[it.id] ?: it }
+        patch.values.forEach { player.applyTrackMeta(it) }
         val route = pushRoute
-        if (route is PushRoute.TrackPage && route.track.id == updated.id) {
-            pushRoute = route.copy(track = updated)
+        if (route is PushRoute.TrackPage) {
+            val now = patch[route.track.id]
+            if (now != null) pushRoute = route.copy(track = now)
         }
     }
+    fun applyMeta(updated: com.re.music.data.Track) = applyMetaBatch(mapOf(updated.id to updated))
+
     fun merged(track: com.re.music.data.Track, m: LocalMatcher.Match): com.re.music.data.Track = track.copy(
         onlineId = m.onlineId,
         onlineSource = m.onlineSource,
@@ -993,31 +909,47 @@ private fun AppShell() {
         // 这里刻意**先攒后写**：原来在循环里逐首调 applyMeta，而 applyMeta 每次都会
         // `tracks.map{}` 重建整张列表 —— 5000 首的库、上千首待回填时就是上千次全表拷贝，
         // 全在组合线程上做，冷启动会明显卡住。
-        val patch = HashMap<Long, com.re.music.data.Track>()
-        for (t in tracks) {
-            if (t.onlineId.isNotBlank()) continue
-            val cached = LocalMatcher.cached(context, t)
-            if (cached != null) patch[t.id] = merged(t, cached)
+        // 整批在 IO 里查：LocalMatcher.cachedAll 一次性读盘并完成整批 key 归一化/查表，
+        // 避免逐首 cached() 的主线程↔IO 往返（5000 首库冷启动能省下数千次切换）。
+        val patch = withContext(Dispatchers.IO) {
+            val pending = tracks.filter { it.onlineId.isBlank() }
+            val cached = LocalMatcher.cachedAll(context, pending)
+            if (cached.isEmpty()) {
+                emptyMap<Long, com.re.music.data.Track>()
+            } else {
+                val out = HashMap<Long, com.re.music.data.Track>(cached.size)
+                for (t in pending) {
+                    val m = cached[t.id] ?: continue
+                    out[t.id] = merged(t, m)
+                }
+                out
+            }
         }
-        if (patch.isNotEmpty()) {
-            tracks = tracks.map { patch[it.id] ?: it }
-            patch.values.forEach { player.applyTrackMeta(it) }
-            val route = pushRoute
-            val now = (route as? PushRoute.TrackPage)?.track?.let { patch[it.id] }
-            if (route is PushRoute.TrackPage && now != null) pushRoute = route.copy(track = now)
-        }
+        if (patch.isNotEmpty()) applyMetaBatch(patch)
         // 2) 未匹配的后台串行补齐：限总量 + 间隔，避免冷启动对整库狂发请求
         withContext(Dispatchers.IO) {
             var done = 0
+            val pending = HashMap<Long, com.re.music.data.Track>()
             for (t in tracks.filter { it.onlineId.isBlank() && !it.metaMatched }) {
                 if (!isActive || done >= 40) break
                 val m = LocalMatcher.match(context, t)
                 if (m != null) {
-                    withContext(Dispatchers.Main) { applyMeta(merged(t, m)) }
+                    pending[t.id] = merged(t, m)
                     done++
+                    // 攒够一批再提交：逐首 applyMeta 就是 40 次全表拷贝 + 40 次派生列表重算，
+                    // 而每两次匹配之间只隔 150ms —— 用户根本看不出「一次出 1 张」和
+                    // 「一次出 8 张」的区别，卡顿却是实打实的。
+                    if (pending.size >= META_COMMIT_BATCH) {
+                        val batch = pending.toMap()
+                        pending.clear()
+                        withContext(Dispatchers.Main) { applyMetaBatch(batch) }
+                    }
                 }
                 yield()
                 kotlinx.coroutines.delay(150)
+            }
+            if (pending.isNotEmpty()) {
+                withContext(Dispatchers.Main) { applyMetaBatch(pending.toMap()) }
             }
             // 批量匹配结束：把 debounce 挂着的匹配结果立即落盘，再回写曲库缓存
             LocalMatcher.flush(context)
@@ -1255,7 +1187,7 @@ private fun AppShell() {
                                 contentPadding = pagePadding,
                                 backdrop = backdrop,
                                 trackCount = tracks.size,
-                                albumCount = tracks.map { it.album }.distinct().size,
+                                albumCount = albumCount,
                                 folderCount = folders.size,
                                 versionName = versionName,
                                 onRescan = { rescanRequested = true; scanTick++ },
@@ -1381,22 +1313,23 @@ private fun AppShell() {
                             // 之前那层"淡出 + 下移"正是"一大块慢慢透明挪走"的观感来源。
                             .padding(horizontal = 12.dp),
                     ) {
-                        // 滑动切歌时的目标预览：从队列里取当前曲目前后各一首
+                        // 滑动切歌时的目标预览：从队列里取当前曲目前后各一首。
+                        // v-1.0.44：这段原来是组合体内的裸表达式——播放进度每 500ms 回填一次、
+                        // 这页就重组一次，每次都对整条队列做一次 indexOfFirst。改成带 key 的派生。
                         val queueList = player.queue
-                        val currentIndexInQueue = player.current?.let { now ->
-                            queueList.indexOfFirst { it.id == now.id }
-                        } ?: -1
-                        val nextTrack = if (queueList.isNotEmpty() && currentIndexInQueue >= 0) {
-                            queueList.getOrNull(currentIndexInQueue + 1)
-                                ?: if (queueList.size > 1) queueList.first() else null
-                        } else {
-                            null
+                        val currentInQueue = player.current?.id
+                        val neighbors = remember(queueList, currentInQueue) {
+                            val at = if (currentInQueue == null) -1
+                            else queueList.indexOfFirst { it.id == currentInQueue }
+                            if (at < 0) null else at
                         }
-                        val previousTrack = if (queueList.isNotEmpty() && currentIndexInQueue >= 0) {
-                            queueList.getOrNull(currentIndexInQueue - 1)
+                        val nextTrack = neighbors?.let { at ->
+                            queueList.getOrNull(at + 1)
+                                ?: if (queueList.size > 1) queueList.first() else null
+                        }
+                        val previousTrack = neighbors?.let { at ->
+                            queueList.getOrNull(at - 1)
                                 ?: if (queueList.size > 1) queueList.last() else null
-                        } else {
-                            null
                         }
                         MiniPlayer(
                             track = player.current ?: tracks.firstOrNull() ?: SampleLibrary.nowPlaying,
@@ -1667,7 +1600,11 @@ private fun AppShell() {
                         hasPrevious = player.hasPrevious,
                         lyrics = lyrics,
                         currentIndex = if (player.queue.isEmpty()) {
-                            tracks.indexOfFirst { it.id == route.track.id }.let { if (it < 0) 0 else it }
+                            // 组合期求值的参数：原来每次重组都对整库 O(N) 扫一遍 indexOfFirst。
+                            // 队列为空只在没播放时出现；tracks / 曲目 id 变了才需要重查。
+                            remember(tracks, route.track.id) {
+                                tracks.indexOfFirst { it.id == route.track.id }.coerceAtLeast(0)
+                            }
                         } else {
                             player.currentIndex
                         },
@@ -2078,7 +2015,7 @@ private fun AppShell() {
                             openPush(PushRoute.TrackPage(track))
                         },
                         onPlayOnline = { song, url ->
-                            val track = onlineTrack(song, url)
+                            val track = OnlineTracks.of(song, url)
                             // 在线单曲独立成队：本地曲库不掺进在线队列，避免下一首跳回本地
                             player.playAll(listOf(track), 0)
                             openPush(PushRoute.TrackPage(track))
@@ -2120,8 +2057,10 @@ private fun AppShell() {
                     )
 
                     is PushRoute.FolderPage -> {
-                        val folderTracks = tracks.filter {
-                            it.path.substringBeforeLast('/') == route.folder.path
+                        // 目录页的曲目：带 key 缓存。原来是不带 key 的内联 filter，
+                        // 每次重组（包括播放进度 500ms 一次）都要重扫整库做字符串切分。
+                        val folderTracks = remember(tracks, route.folder.path) {
+                            tracks.filter { it.path.substringBeforeLast('/') == route.folder.path }
                         }
                         FolderTracksPage(
                             folderName = route.folder.path.substringAfterLast('/')
@@ -2243,81 +2182,3 @@ private fun AppShell() {
         }
     }
 }
-
-/** 在线搜索结果 → 可播 Track。id 用「源 + 源内 id」派生并取负，和本地/解锁的 id 都错开。 */
-/** 倍速标签统一成 1 位小数 + ×（0.75 这种两小时的保留两位）。 */
-private fun formatSpeed(index: Int): String {
-    val value = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)[index]
-    val text = if (value == 0.75f || value == 1.25f) "%.2f".format(value) else "%.1f".format(value)
-    return text + "×"
-}
-
-/** 在线曲目 → Track 的统一入口（实现挪到 data 层，页面侧也能直接用）。 */
-private fun onlineTrack(song: OnlineSong, url: String): Track = OnlineTracks.of(song, url)
-
-/**
- * push 页里的音乐胶囊（v0.15.56）。
- *
- * 以前胶囊只挂在下层 Tab 壳里，一旦压上 push 页（在线歌单详情 / 榜单 / 发现）就被整块盖住，
- * 用户在列表里点完歌，看不到在播什么、也按不到上下一首。这里把同一个胶囊叠在 push 页底部。
- * 页面本体改用 `Modifier.fillMaxSize()`，列表底部留白由各页自己加，免得最后一行被压住。
- */
-@Composable
-private fun PlaybackCapsule(
-    player: PlaybackController,
-    settings: SettingsStore,
-    backdrop: LayerBackdrop?,
-    favoriteTick: Int,
-    onFavoriteChanged: () -> Unit,
-    onOpen: () -> Unit,
-    onQueue: () -> Unit = {},
-    modifier: Modifier = Modifier,
-) {
-    val current = player.current ?: return
-    val favorite = remember(favoriteTick, current.id) {
-        current.id > 0L && settings.isFavorite(current.id)
-    }
-    MiniPlayer(
-        track = current,
-        isPlaying = player.isPlaying,
-        progress = {
-            if (player.durationMs > 0) {
-                (player.positionMs.toFloat() / player.durationMs.toFloat()).coerceIn(0f, 1f)
-            } else {
-                0f
-            }
-        },
-        favorite = favorite,
-        onTogglePlay = { player.togglePlay() },
-        onPrevious = { player.previous() },
-        onNext = { player.next() },
-        onToggleFavorite = {
-            if (current.id > 0L) {
-                settings.toggleFavorite(current.id)
-                onFavoriteChanged()
-            }
-        },
-        onOpen = onOpen,
-        onOpenQueue = onQueue,
-        backdrop = backdrop,
-        modifier = modifier,
-    )
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-

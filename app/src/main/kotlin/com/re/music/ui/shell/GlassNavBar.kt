@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,7 +33,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -55,6 +58,7 @@ import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.blur.textureBlur
+import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -89,6 +93,8 @@ fun GlassNavBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val miuixStyle = com.re.music.ui.design.UiStylePrefs.isMiuix()
+
     val dark = isInDarkTheme()
     val density = LocalDensity.current
 
@@ -155,41 +161,107 @@ fun GlassNavBar(
         }
     }
 
-    val restingColor = if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
-    val pressedColor = if (dark) Color.White.copy(alpha = 0.26f) else Color.Black.copy(alpha = 0.16f)
+    // 两种风格的指示块区分：Melox 中性玻璃白/黑，Miuix 水透镜用主色淡染（更醒目）
+    val restingColor = if (miuixStyle) {
+        colors.primary.copy(alpha = if (dark) 0.32f else 0.18f)
+    } else {
+        if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
+    }
+    val pressedColor = if (miuixStyle) {
+        colors.primary.copy(alpha = if (dark) 0.48f else 0.30f)
+    } else {
+        if (dark) Color.White.copy(alpha = 0.26f) else Color.Black.copy(alpha = 0.16f)
+    }
     val indicatorFill by androidx.compose.animation.animateColorAsState(
         targetValue = if (pressedIndex >= 0) pressedColor else restingColor,
         animationSpec = if (pressedIndex >= 0) folmeSpring(1f, 0.2f) else folmeSpring(0.95f, 0.35f),
         label = "navIndicatorFill",
     )
 
+    // 全局玻璃开关 + 模糊度/透明度：关闭时直接走实色兜底；开启时半径与染色按全局参数换算。
+    // Miuix 水透镜刻意用更低模糊（清透水感、边缘折射才看得出来），Melox 保持 25dp 乳白磨砂。
+    val glassOn = com.re.music.ui.design.GlassPrefs.enabledValue
+    val navBlurRadius = if (miuixStyle) {
+        com.re.music.ui.design.GlassPrefs.radius(9f).coerceIn(0f, 16f)
+    } else {
+        com.re.music.ui.design.GlassPrefs.radius(25f)
+    }
+    val navBlendAlpha = com.re.music.ui.design.GlassPrefs.alpha(0.44f)
     // 胶囊本体的实色兜底；blur 可用时染色直接进 BlurColors，不再额外叠 background
     val fill = if (dark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.5f)
     val stroke = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
-    val blurColors = remember(colors.surface) {
-        // 0.44：再透一点，玻璃感更接近澎湃OS 底栏（原来是 0.55，偏实心）
-        BlurColors(blendColors = listOf(BlendColorEntry(color = colors.surface.copy(alpha = 0.44f))))
+    val blurColors = remember(colors.surface, navBlendAlpha) {
+        // 基准 0.44：再透一点，玻璃感更接近澎湃OS 底栏（原来是 0.55，偏实心）
+        BlurColors(blendColors = listOf(BlendColorEntry(color = colors.surface.copy(alpha = navBlendAlpha))))
+    }
+
+    // 两种风格共用全圆角胶囊（形状完全一致）与悬浮定位 / 手势，只区分材质：
+    // - Melox：25dp 乳白磨砂（textureBlur）；
+    // - Miuix：低模糊清透水透镜（liquidLensGlass 边缘折射 + 色散 + 深度感 + 高光边）。
+    // 水透镜也要圆角形状才能取到 CornerBasedShape 的圆角半径；半径取半高即全圆角胶囊。
+    val lensShape = if (miuixStyle) GlassShape(GlassBarMetrics.height / 2) else null
+    val shape: Shape = lensShape ?: CircleShape
+    val activeBackdrop = if (glassOn) backdrop else null
+    // 折射带更宽、位移更大：边缘能明显看到背后内容被掰弯（之前 18/22dp 太弱，几乎看不出）
+    val lensHeight = com.re.music.ui.design.GlassPrefs.radius(26f).coerceIn(8f, 44f).dp
+    val lensAmount = com.re.music.ui.design.GlassPrefs.radius(32f).coerceIn(10f, 64f).dp
+    // 全局「透明度」仍作用于水透镜表面蒙版：全透明时只剩纯折射，实心档接近厚水层
+    val miuixMaskScale =
+        (com.re.music.ui.design.GlassPrefs.alpha(0.16f) / 0.16f).coerceIn(0f, 1.2f)
+    val surfaceModifier = when {
+        activeBackdrop == null -> Modifier.background(fill, shape)
+        miuixStyle && lensShape != null -> Modifier
+            .liquidLensGlass(
+                backdrop = activeBackdrop,
+                shape = lensShape,
+                blurRadius = navBlurRadius.dp,
+                refractionHeight = lensHeight,
+                refractionAmount = lensAmount,
+                chromaticAberration = 0.26f,
+                depthEffect = true,
+            )
+            // 水透镜不掺 surface 白：只叠顶部亮高光、中段一点主色水感、底部一圈反光。
+            // 背后内容透得越清楚，和 Melox「乳白磨砂」的差别越一眼可分。
+            .background(
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = ((if (dark) 0.20f else 0.34f) * miuixMaskScale).coerceIn(0f, 1f)),
+                    0.42f to colors.primary.copy(alpha = ((if (dark) 0.09f else 0.05f) * miuixMaskScale).coerceIn(0f, 1f)),
+                    0.78f to Color.White.copy(alpha = ((if (dark) 0.03f else 0.09f) * miuixMaskScale).coerceIn(0f, 1f)),
+                    1f to Color.White.copy(alpha = ((if (dark) 0.16f else 0.24f) * miuixMaskScale).coerceIn(0f, 1f)),
+                ),
+                shape,
+            )
+        else -> Modifier.textureBlur(
+            backdrop = activeBackdrop,
+            shape = shape,
+            blurRadius = navBlurRadius,
+            colors = blurColors,
+        )
+    }
+    // 水透镜用更粗的高光边（上缘强白、下缘反光白），Melox 保持细柔描边
+    val edgeModifier = if (miuixStyle) {
+        Modifier.border(
+            1.5.dp,
+            Brush.verticalGradient(
+                listOf(
+                    Color.White.copy(alpha = if (dark) 0.44f else 0.94f),
+                    Color.White.copy(alpha = if (dark) 0.10f else 0.24f),
+                    Color.White.copy(alpha = if (dark) 0.20f else 0.36f),
+                ),
+            ),
+            shape,
+        )
+    } else {
+        Modifier.border(0.5.dp, stroke, shape)
     }
 
     Box(
         modifier
             .fillMaxWidth()
             .height(GlassBarMetrics.height)
-            .clip(CircleShape)
-            .then(
-                if (backdrop != null) {
-                    Modifier.textureBlur(
-                        backdrop = backdrop,
-                        shape = CircleShape,
-                        blurRadius = 25f,
-                        colors = blurColors,
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .then(if (backdrop != null) Modifier else Modifier.background(fill))
-            .border(0.5.dp, stroke, CircleShape)
+            .clip(shape)
+            .then(surfaceModifier)
+            .then(edgeModifier)
             .onSizeChanged { barWidth = it.width }
             .pointerInput(count, contentStart, overhang) {
                 if (!hasSlots) return@pointerInput
@@ -302,7 +374,34 @@ fun GlassNavBar(
                     scaleY = s
                 },
         ) {
-            Box(Modifier.fillMaxSize().clip(CircleShape).background(indicatorFill))
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .clip(CircleShape)
+                    .background(indicatorFill),
+            )
+        }
+
+        // 水透镜的顶部内高光：一条亮白细线（中段最亮、两端淡出），
+        // 纯色页面底上也能一眼看出「厚水层」而不是普通半透明胶囊。
+        if (miuixStyle) {
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(start = 22.dp, end = 22.dp, top = 2.dp)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .clip(RoundedCornerShape(0.5.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (dark) 0.46f else 0.92f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
         }
 
         Row(

@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -1047,7 +1048,6 @@ private fun LyricsPanel(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val positionMs = positionProvider()
     // 进度回填只有 ~500ms 一次（PlaybackController.syncProgress），逐字点亮要帧级时钟：
     // 以最近的 positionMs 为锚、播放中用帧时间补齐，暂停就停在锚点，不虚推。
     //
@@ -1055,12 +1055,16 @@ private fun LyricsPanel(
     // 硬覆盖回去，逐字点亮在两句之间一顿一顿。
     // 正确做法：锚只在「开始播放 / 切歌 / 歌词重载」时重建；positionMs 刷新时只做
     // 漂移校准——用粗进度减掉播放中已推的增量，收敛累计误差，但不产生跳变。
-    var smoothPosition by remember { mutableLongStateOf(positionMs) }
+    //
+    // 初值不在组合期读 positionProvider()：那会让整个歌词面板订阅 500ms 一次的粗进度，
+    // 即使一句都没换也每 500ms 重组一遍。先给 0，由下面的 LaunchedEffect 立刻对齐。
+    var smoothPosition by remember { mutableLongStateOf(0L) }
     // 用「歌词身份」而不是 positionMs 作 key：切歌（lyrics 变化）才重建锚，
     // positionMs 每 500ms 刷新只做漂移校准，不再把帧级时钟硬跳回去。
     LaunchedEffect(lyrics, isPlaying) {
         if (!isPlaying) {
-            smoothPosition = positionProvider()
+            // 暂停时没有帧时钟：粗进度就是全部，seek 改位置后高亮也要跟着走。
+            snapshotFlow { positionProvider() }.collect { smoothPosition = it }
             return@LaunchedEffect
         }
         var anchorMs = positionProvider()
@@ -1084,10 +1088,13 @@ private fun LyricsPanel(
             }
         }
     }
-    val currentIndex = if (lyrics.isEmpty()) {
-        0
-    } else {
-        lyrics.indexOfLast { it.timeMs <= smoothPosition }.coerceAtLeast(0)
+    // 当前句只在「跨过某句的 timeMs」时才会变：derivedStateOf 把每帧写入的 smoothPosition
+    // 收敛成每句一次状态变化。否则播放时整个面板连同可见歌词行每秒重组约 60 次。
+    val currentIndex by remember(lyrics) {
+        derivedStateOf {
+            if (lyrics.isEmpty()) 0
+            else lyrics.indexOfLast { it.timeMs <= smoothPosition }.coerceAtLeast(0)
+        }
     }
     val listState = rememberLazyListState()
 
@@ -1264,15 +1271,6 @@ private fun LyricsPanel(
                     val textAlpha by animateFloatAsState(targetAlpha, tween(240), label = "lyricAlpha")
                     // lab15：整段距离模糊全删。用户两轮都说「糊、丑」，且 blurEffect 是 RenderEffect，
                     // 和这套机器上的着色器崩是同一类风险；层次改由字号 + 透明度承担。
-                    // 本句演唱进度（0→1）：译文行只跟着它整体提亮，绝不参与逐字扫动。
-                    val lineProgress = when {
-                        isPlayingLine -> {
-                            val span = line.spanMs.coerceAtLeast(1L)
-                            ((smoothPosition - line.timeMs).toFloat() / span).coerceIn(0f, 1f)
-                        }
-                        line.timeMs < smoothPosition -> 1f
-                        else -> 0f
-                    }
                     val barHeight by animateDpAsState(
                         when {
                             isPlayingLine -> 30.dp
@@ -1339,19 +1337,37 @@ private fun LyricsPanel(
                             // lab15：译文只做「整句」透明度联动（本句唱到几成就亮几分），
                             // 不再跟着原文逐字扫——否则看起来是上下两排一起走。
                             line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
-                                val transAlpha = when {
-                                    isPlayingLine -> 0.52f + 0.33f * lineProgress
-                                    lineProgress >= 1f -> 0.85f
-                                    else -> 0.48f
+                                // 本句演唱进度（0→1）只在 layer 阶段读 smoothPosition：
+                                // 放在组合期读的话，每写一帧都会让每句可见歌词重组一次。
+                                // 非当前句按「在当前句之前 / 之后」给固定档，不读 smoothPosition。
+                                if (isPlayingLine) {
+                                    Text(
+                                        text = translation,
+                                        fontSize = 16.sp,
+                                        lineHeight = 22.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = colors.onBackgroundVariant.copy(alpha = textAlpha),
+                                        modifier = Modifier
+                                            .padding(top = 2.dp)
+                                            .graphicsLayer {
+                                                val span = line.spanMs.coerceAtLeast(1L)
+                                                val progress =
+                                                    ((smoothPosition - line.timeMs).toFloat() / span)
+                                                        .coerceIn(0f, 1f)
+                                                alpha = 0.52f + 0.33f * progress
+                                            },
+                                    )
+                                } else {
+                                    val transAlpha = if (index < currentIndex) 0.85f else 0.48f
+                                    Text(
+                                        text = translation,
+                                        fontSize = 16.sp,
+                                        lineHeight = 22.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = colors.onBackgroundVariant.copy(alpha = transAlpha * textAlpha),
+                                        modifier = Modifier.padding(top = 2.dp),
+                                    )
                                 }
-                                Text(
-                                    text = translation,
-                                    fontSize = 16.sp,
-                                    lineHeight = 22.sp,
-                                    fontWeight = FontWeight.Normal,
-                                    color = colors.onBackgroundVariant.copy(alpha = transAlpha * textAlpha),
-                                    modifier = Modifier.padding(top = 2.dp),
-                                )
                             }
                         }
                     }
@@ -1378,9 +1394,11 @@ private fun LyricsPanel(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp),
             ) {
-                Text(text = "回到当前", fontSize = 12.sp, color = colors.primary)
                 Text(
-                    text = trackDuration(positionMs),
+                    text = "回到当前", fontSize = 12.sp, color = colors.primary,
+                )
+                Text(
+                    text = trackDuration(positionProvider()),
                     fontSize = 12.sp,
                     color = colors.onBackgroundVariant,
                 )
@@ -1397,6 +1415,9 @@ private fun LyricsPanel(
     }
 }
 
+/** 曲目信息页后台读出来的文件属性：体积（已格式化）与音质位深。 */
+private data class TrackFileInfo(val size: String, val quality: AudioQuality?)
+
 /** 第三页：歌曲信息（本地看文件与格式，在线看来源与 id）。 */
 @Composable
 private fun TrackInfoPage(
@@ -1407,23 +1428,25 @@ private fun TrackInfoPage(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val fileSize = remember(track.path) {
-        if (track.path.isBlank()) "" else {
-            runCatching {
-                val bytes = java.io.File(track.path).length()
-                if (bytes <= 0) "" else String.format("%.1f MB", bytes / 1024f / 1024f)
-            }.getOrDefault("")
-        }
-    }
+    // 文件体积与位深都要碰磁盘，合并进同一个后台 produceState 一起读：
+    // 原来体积的 File.length() 写在 remember 里，首次进入这页等于在主线程做了一次 stat。
     // 位深只有读文件头才知道：`Track.format` 只有扩展名，FLAC 的 16/24 位共用同一个后缀。
-    // 放后台线程读，读不到就是 null（界面不显示这一行）。
-    val quality by produceState<AudioQuality?>(initialValue = null, track.path) {
+    // 读不到就是 null（界面不显示这一行）。
+    val fileInfo by produceState<TrackFileInfo?>(initialValue = null, track.path) {
         value = if (track.path.isBlank()) {
-            null
+            TrackFileInfo("", null)
         } else {
-            withContext(Dispatchers.IO) { AudioQualityReader.read(track.path) }
+            withContext(Dispatchers.IO) {
+                val size = runCatching {
+                    val bytes = java.io.File(track.path).length()
+                    if (bytes <= 0) "" else String.format("%.1f MB", bytes / 1024f / 1024f)
+                }.getOrDefault("")
+                TrackFileInfo(size, AudioQualityReader.read(track.path))
+            }
         }
     }
+    val fileSize = fileInfo?.size.orEmpty()
+    val quality = fileInfo?.quality
 
     Column(
         modifier.padding(horizontal = Insets.page),

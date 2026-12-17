@@ -1,5 +1,6 @@
 package com.re.music.data.online
 
+import com.re.music.data.net.Http
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -8,7 +9,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * 统一取流入口（v0.15.7 → v0.15.50 重做 → v0.15.52 换序）。
@@ -143,9 +143,35 @@ object Resolve {
         }
     }
 
-    /** 只要某个源自己的解析结果（手动换源用），同样过探测。 */
-    suspend fun urlFrom(song: OnlineSong): String? = withContext(Dispatchers.IO) {
-        pickPlayable(runCatching { OnlineSearch.resolve(song) }.getOrNull()?.url)
+    /** 单候选取流探测的结果：把「平台业务拒绝」和「链路故障」分开。 */
+    sealed interface ProbeOutcome {
+        data class Playable(val url: String) : ProbeOutcome
+        /** 平台明确答复这首歌不可播（VIP / 付费 / 版权 / 下架 / 需登录）：源本身是通的。 */
+        data class Rejected(val reason: String) : ProbeOutcome
+        /** 请求 / 解析 / 地址探测失败：这条取流链路可能有问题。 */
+        data class Broken(val reason: String) : ProbeOutcome
+    }
+
+    /**
+     * 只要某个源自己的解析结果（源中心自测用），同样过探测。
+     *
+     * 与返回 String? 的区别：业务拒绝单独标记成 [ProbeOutcome.Rejected]，
+     * 自测据此知道「样本曲是 VIP / 版权曲，不能据此判源死」。
+     */
+    suspend fun urlFrom(song: OnlineSong): ProbeOutcome = withContext(Dispatchers.IO) {
+        val attempt = runCatching { OnlineSearch.resolve(song) }.getOrElse { t ->
+            return@withContext ProbeOutcome.Broken(t.message?.ifBlank { null } ?: t.javaClass.simpleName)
+        }
+        if (!attempt.url.isNullOrBlank()) {
+            val url = pickPlayable(attempt.url)
+            return@withContext if (url != null) {
+                ProbeOutcome.Playable(url)
+            } else {
+                ProbeOutcome.Broken("返回的地址打不开（探测失败）")
+            }
+        }
+        val reason = attempt.reason.ifBlank { "没有返回播放地址" }
+        if (attempt.business) ProbeOutcome.Rejected(reason) else ProbeOutcome.Broken(reason)
     }
 
     // ---------------- 内部 ----------------
@@ -166,14 +192,11 @@ object Resolve {
     private fun probe(url: String): Boolean {
         var opened: HttpURLConnection? = null
         return try {
-            val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "GET"
-                connectTimeout = 5_000
-                readTimeout = 5_000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", OnlineSearch.DESKTOP_UA)
-                setRequestProperty("Range", "bytes=0-2047")
-            }
+            val connection = Http.open(
+                url = url,
+                tier = Http.Tier.PROBE,
+                headers = mapOf("Range" to "bytes=0-2047"),
+            )
             opened = connection
             val code = connection.responseCode
             val type = connection.contentType.orEmpty().lowercase()

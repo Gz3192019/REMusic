@@ -9,6 +9,7 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,10 +29,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,6 +46,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -70,6 +74,7 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageBackdrop
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
+import com.re.music.ui.design.TopBarMetrics
 import com.re.music.ui.shell.FloatingNavBar
 import com.re.music.ui.shell.NavItem
 import kotlinx.coroutines.CancellationException
@@ -82,9 +87,12 @@ import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Widget
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -155,6 +163,28 @@ fun SourcesPage(
     var progress by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
 
+    // 脚本源统计卡折叠（v1.0.50）：记录列表滚动状态与统计卡实测高度，
+    // 滚过卡片高度后 collapse 到 1，顶栏下沿浮出紧凑统计条（数字 + 两个次要操作）。
+    val scriptListState = rememberLazyListState()
+    var scriptHeaderPx by remember { mutableIntStateOf(0) }
+    val scriptCollapse = remember(scriptListState, scriptHeaderPx) {
+        derivedStateOf {
+            if (scriptHeaderPx <= 0) {
+                0f
+            } else {
+                val offset = if (scriptListState.firstVisibleItemIndex > 0) {
+                    scriptHeaderPx
+                } else {
+                    scriptListState.firstVisibleItemScrollOffset
+                }
+                (offset.toFloat() / scriptHeaderPx).coerceIn(0f, 1f)
+            }
+        }
+    }
+    val compactVisible by remember(scriptCollapse) {
+        derivedStateOf { scriptCollapse.value > 0.6f }
+    }
+
     LaunchedEffect(Unit) {
         runCatching { OnlineSearch.search(Source.NETEASE, "晴天", 1).firstOrNull() }
             .onSuccess { sample = it }
@@ -168,9 +198,62 @@ fun SourcesPage(
     }
 
     val all = remember(entries, repoEntries) { (entries + repoEntries).distinctBy { it.id } }
+    // 分组只切一次：原来在 LazyColumn scope 里每个 group 都全量 filter 一遍 all，
+    // 4 组 × 每次重组。这里 groupBy 的结果与 all 同生命周期。
+    val groupedCandidates = remember(all) { all.groupBy { it.group } }
     val okCount = results.values.count { it.level == LxProbe.Level.OK }
     val initCount = results.values.count { it.level == LxProbe.Level.INIT }
     val badCount = results.values.count { it.level == LxProbe.Level.BAD }
+
+    /** 「安装通过的」：统计卡与折叠条共用，避免两处各写一遍逻辑。 */
+    fun installPassed() {
+        val passed = all.filter { c ->
+            results[c.id]?.level == LxProbe.Level.OK && installed.none { it.id == c.id }
+        }
+        if (passed.isEmpty()) {
+            message = if (installed.isNotEmpty() && results.values.any { it.level == LxProbe.Level.OK }) {
+                "可解析的都已经装过了"
+            } else {
+                "先在右上角点「检测」；一条「可解析」都没有时不建议装"
+            }
+        } else {
+            scope.launch {
+                installingMany = true
+                var ok = 0
+                passed.forEachIndexed { index, candidate ->
+                    progress = "安装 ${index + 1}/${passed.size}：${candidate.name}"
+                    val code = codes[candidate.id].orEmpty()
+                    val body = code.ifBlank {
+                        runCatching { LxCatalog.download(candidate.url) }.getOrDefault("")
+                    }
+                    if (body.isNotBlank() && runCatching { store.install(candidate, body) }.isSuccess) ok++
+                }
+                installed = store.list()
+                progress = ""
+                installingMany = false
+                message = "已安装 $ok 个可解析的源"
+            }
+        }
+    }
+
+    /** 「GitHub 搜源」：统计卡与折叠条共用。 */
+    fun searchGitHub() {
+        scope.launch {
+            discovering = true
+            progress = "搜索 GitHub（近 ${LxCatalog.ACTIVE_DAYS} 天内活跃）…"
+            val more = runCatching { LxDiscovery.find() }.getOrDefault(emptyList())
+            val merged = (repoEntries + more).distinctBy { it.id }
+            val added = merged.size - repoEntries.size
+            repoEntries = merged
+            progress = ""
+            discovering = false
+            message = if (added > 0) {
+                "新发现 $added 个源（共 ${merged.size} 条）"
+            } else {
+                "没搜到新源（匿名接口有频率限制，或近期活跃仓库就这几家）"
+            }
+        }
+    }
 
     fun install(candidate: LxCandidate, code: String) {
         if (installingId != null || installingMany) return
@@ -308,14 +391,15 @@ fun SourcesPage(
         scope.launch {
             healthRunning = healthRunning + source
             message = "自测：${source.label}…"
-            SourceProbe.probe(source)
+            val r = probeCatching { SourceProbe.probe(source) }
             health = SourceHealth.snapshot()
             healthRunning = healthRunning - source
-            val st = SourceHealth.status(source)
-            message = if (st.testOk) {
-                "「${source.label}」可播，已恢复"
-            } else {
-                "「${source.label}」不可用，已暂停 ${SourceHealth.COOLDOWN_MS / 60_000} 分钟"
+            message = when {
+                r?.ok == true -> "「${source.label}」可播，已恢复"
+                r?.inconclusive == true ->
+                    "「${source.label}」样本均为 VIP/版权曲，无法判定，未改动状态"
+                r == null -> "「${source.label}」自测异常，未改动状态"
+                else -> "「${source.label}」不可用，已暂停 ${SourceHealth.COOLDOWN_MS / 60_000} 分钟"
             }
         }
     }
@@ -328,6 +412,7 @@ fun SourcesPage(
         healthJob = scope.launch {
             val builtins = listOf(Source.KUWO, Source.KUGOU, Source.NETEASE, Source.QQ, Source.MIGU)
             var done = 0
+            var inconclusive = 0
             // 五个源串行跑 = 一路失败时前面几个都要等满超时；并行两路足够，也不至于把网络打满
             val sem = Semaphore(2)
             try {
@@ -337,7 +422,8 @@ fun SourcesPage(
                             sem.withPermit {
                                 healthRunning = healthRunning + source
                                 message = "自测内置源 ${done + 1}/${builtins.size}：${source.label}"
-                                probeCatching { SourceProbe.probe(source) }
+                                val r = probeCatching { SourceProbe.probe(source) }
+                                if (r?.inconclusive == true) inconclusive += 1
                                 health = SourceHealth.snapshot()
                                 healthRunning = healthRunning - source
                                 done += 1
@@ -346,7 +432,11 @@ fun SourcesPage(
                     }
                 }
                 val ok = SourceHealth.snapshot().count { it.testOk }
-                message = "自测完成：可用 $ok / ${builtins.size}（不可用的已自动暂停取流）"
+                message = if (inconclusive > 0) {
+                    "自测完成：可用 $ok / ${builtins.size}（$inconclusive 个样本均为 VIP/版权曲，未判定、未改动状态）"
+                } else {
+                    "自测完成：可用 $ok / ${builtins.size}（不可用的已自动暂停取流）"
+                }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 message = "已停止自测（已完成 $done / ${builtins.size}）"
                 throw e
@@ -505,6 +595,7 @@ fun SourcesPage(
             } else {
                 // ---------------- 脚本源 ----------------
                 LazyColumn(
+                    state = scriptListState,
                     contentPadding = PaddingValues(top = listTop + 2.dp, bottom = navReserve),
                     modifier = Modifier.fillMaxSize(),
                 ) {
@@ -512,6 +603,7 @@ fun SourcesPage(
                         Column(
                             Modifier
                                 .fillMaxWidth()
+                                .onSizeChanged { scriptHeaderPx = it.height }
                                 .padding(horizontal = Insets.page)
                                 .clip(RoundedCornerShape(Radii.md))
                                 .background(colors.surface)
@@ -537,35 +629,7 @@ fun SourcesPage(
                                     filled = false,
                                     small = true,
                                     modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        val passed = all.filter { c ->
-                                            results[c.id]?.level == LxProbe.Level.OK && installed.none { it.id == c.id }
-                                        }
-                                        if (passed.isEmpty()) {
-                                            message = if (installed.isNotEmpty() && results.values.any { it.level == LxProbe.Level.OK }) {
-                                                "可解析的都已经装过了"
-                                            } else {
-                                                "先在右上角点「检测」；一条「可解析」都没有时不建议装"
-                                            }
-                                        } else {
-                                            scope.launch {
-                                                installingMany = true
-                                                var ok = 0
-                                                passed.forEachIndexed { index, candidate ->
-                                                    progress = "安装 ${index + 1}/${passed.size}：${candidate.name}"
-                                                    val code = codes[candidate.id].orEmpty()
-                                                    val body = code.ifBlank {
-                                                        runCatching { LxCatalog.download(candidate.url) }.getOrDefault("")
-                                                    }
-                                                    if (body.isNotBlank() && runCatching { store.install(candidate, body) }.isSuccess) ok++
-                                                }
-                                                installed = store.list()
-                                                progress = ""
-                                                installingMany = false
-                                                message = "已安装 $ok 个可解析的源"
-                                            }
-                                        }
-                                    },
+                                    onClick = { installPassed() },
                                 )
                                 PillAction(
                                     text = if (discovering) "搜索中…" else "GitHub 搜源",
@@ -573,23 +637,7 @@ fun SourcesPage(
                                     filled = false,
                                     small = true,
                                     modifier = Modifier.weight(1f),
-                                    onClick = {
-                                        scope.launch {
-                                            discovering = true
-                                            progress = "搜索 GitHub（近 ${LxCatalog.ACTIVE_DAYS} 天内活跃）…"
-                                            val more = runCatching { LxDiscovery.find() }.getOrDefault(emptyList())
-                                            val merged = (repoEntries + more).distinctBy { it.id }
-                                            val added = merged.size - repoEntries.size
-                                            repoEntries = merged
-                                            progress = ""
-                                            discovering = false
-                                            message = if (added > 0) {
-                                                "新发现 $added 个源（共 ${merged.size} 条）"
-                                            } else {
-                                                "没搜到新源（匿名接口有频率限制，或近期活跃仓库就这几家）"
-                                            }
-                                        }
-                                    },
+                                    onClick = { searchGitHub() },
                                 )
                             }
                             if (results.isEmpty()) {
@@ -607,7 +655,7 @@ fun SourcesPage(
                     }
 
                     LxGroup.entries.forEach { group ->
-                        val groupItems = all.filter { it.group == group }
+                        val groupItems = groupedCandidates[group].orEmpty()
                         if (groupItems.isEmpty()) return@forEach
                         val groupOk = groupItems.count { results[it.id]?.level == LxProbe.Level.OK }
                         item(key = "group-${group.name}") {
@@ -665,6 +713,52 @@ fun SourcesPage(
                             )
                         }
                     }
+                }
+            }
+
+            // 脚本源统计卡折叠：向上滑过统计卡后，顶栏正下方浮出一条紧凑统计条，
+            // 四项数字 + 两个次要操作压到一行；透明度/位移都在 layer 阶段读折叠进度，不逐帧重组。
+            if (tab == 1 && compactVisible) {
+                val barTop = topInset - TopBarMetrics.largeTitleArea - 8.dp
+                Row(
+                    Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .padding(horizontal = Insets.page)
+                        .padding(top = barTop)
+                        .graphicsLayer {
+                            val p = ((scriptCollapse.value - 0.6f) / 0.4f).coerceIn(0f, 1f)
+                            alpha = p
+                            translationY = (1f - p) * -10.dp.toPx()
+                        }
+                        .height(38.dp)
+                        .clip(RoundedCornerShape(19.dp))
+                        .background(colors.surface.copy(alpha = 0.92f))
+                        .border(0.5.dp, colors.onBackground.copy(alpha = 0.08f), RoundedCornerShape(19.dp))
+                        .padding(start = 12.dp, end = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CompactStat("可装", "${all.size}", colors.primary)
+                    Spacer(Modifier.width(9.dp))
+                    CompactStat("已装", "${installed.size}", colors.onBackground)
+                    Spacer(Modifier.width(9.dp))
+                    CompactStat("可解析", if (results.isEmpty()) "—" else "$okCount", colors.onBackground)
+                    Spacer(Modifier.width(9.dp))
+                    CompactStat("未过", if (results.isEmpty()) "—" else "${initCount + badCount}", colors.onBackground)
+                    Spacer(Modifier.weight(1f))
+                    CompactAction(
+                        icon = MiuixIcons.Symbol.Download,
+                        label = "安装通过的",
+                        enabled = !installingMany,
+                        onClick = { installPassed() },
+                    )
+                    Spacer(Modifier.width(2.dp))
+                    CompactAction(
+                        icon = MiuixIcons.Symbol.Search,
+                        label = "GitHub 搜源",
+                        enabled = !discovering,
+                        onClick = { searchGitHub() },
+                    )
                 }
             }
 
@@ -744,6 +838,50 @@ private fun TopProbeAction(running: Boolean, label: String, onClick: () -> Unit)
             fontWeight = FontWeight.Medium,
             color = colors.primary,
             maxLines = 1,
+        )
+    }
+}
+
+/** 折叠条里的一格：一行内「标签 + 数值」，比 StatBlock 矮一半。 */
+@Composable
+private fun CompactStat(label: String, value: String, valueColor: Color) {
+    val colors = MiuixTheme.colorScheme
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = label,
+            fontSize = 10.sp,
+            color = colors.onBackgroundVariant,
+            maxLines = 1,
+        )
+        Spacer(Modifier.width(3.dp))
+        Text(
+            text = value,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor,
+            maxLines = 1,
+        )
+    }
+}
+
+/** 折叠条右侧的图标操作：保留统计卡里的两个次要操作，滚下去也能一键触发。 */
+@Composable
+private fun CompactAction(icon: VariableSymbol, label: String, enabled: Boolean, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val tint = if (enabled) colors.primary else colors.primary.copy(alpha = 0.35f)
+    Box(
+        Modifier
+            .size(30.dp)
+            .clip(CircleShape)
+            .background(colors.primary.copy(alpha = if (enabled) 0.12f else 0.05f))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(icon),
+            contentDescription = label,
+            modifier = Modifier.size(16.dp),
+            tint = tint,
         )
     }
 }

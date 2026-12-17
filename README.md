@@ -6,10 +6,10 @@
 <p align="center">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?style=flat-square">
   <img alt="Compose" src="https://img.shields.io/badge/Compose%20Multiplatform-1.13.0-4285F4?style=flat-square">
-  <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc05-FF6900?style=flat-square">
+  <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc06-FF6900?style=flat-square">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.7.1-34A853?style=flat-square">
   <img alt="minSdk" src="https://img.shields.io/badge/minSdk-24-brightgreen?style=flat-square">
-  <img alt="version" src="https://img.shields.io/badge/version-v1.0.24.MIUI-blue?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v1.0.55.MIUI-blue?style=flat-square">
 </p>
 
 ## 预览
@@ -35,7 +35,7 @@
 ## 软件特色
 
 - **本地曲库即扫即用**：MediaStore 增量扫描，目录 / 专辑 / 收藏多视角，5000 首级别不卡首屏；自动剔除未解密的密文文件，不把播不了的歌混进曲库。
-- **澎湃 OS 观感**：Miuix 组件 + 渐进模糊顶栏 + 玻璃底栏 + 预测式返回手势，动效与系统设置同源；动态取色、深浅色、宽屏自动切侧栏。
+- **澎湃 OS 观感**：默认「Miuix 原生」内容风格（官方色板 + 官方组件、实色卡片），并保留玻璃顶栏 / 迷你播放器，悬浮底栏为水透镜折射材质（低模糊清透 / 加宽边缘弯折 / 顶部高光与主色淡染指示块）；可在设置 → 外观一键切到「Melox 玻璃」（柔焦胶囊底栏 + 自定义染色 + 壁纸透明 + 全站玻璃）；预测式返回手势、动效与系统设置同源；动态取色、深浅色、宽屏自动切侧栏。
 - **后台播放不掉线**：MediaSessionService + ExoPlayer，锁屏 / 通知栏 / 耳机键 / 拔耳机暂停 / 断点续播全部可用。
 - **音效广场（自研 DSP）**：11 种风格 + 10 段均衡器 + 空间低音 / 响度 / 淡入淡出 / 音调；真峰值限幅与 3ms 淡入，避免炸麦与切风格爆音；与系统 EQ 互斥，不会双层染色。
 - **歌词与封面**：同名 `.lrc` 自动加载、点行跳转 / 滑动浏览、四级字号；封面三级缓存 + 联网匹配。
@@ -78,10 +78,10 @@ gradlew.bat assembleDebug      # Windows
 | `applicationId` / `namespace` | `com.re.music` |
 | minSdk / targetSdk / compileSdk | 24 / 37 / 37.2 |
 | Kotlin / Compose Multiplatform | 2.5.0 / 1.13.0 |
-| Miuix | 0.9.5-rc05（含官方 miuix-glass 与 miuix-icons-symbol，无本地修补 AAR） |
+| Miuix | 0.9.5-rc06（含官方 miuix-glass 与 miuix-icons-symbol，无本地修补 AAR） |
 | 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
-| versionCode / versionName | 174 / `v-1.0.24.MIUI` |
+| versionCode / versionName | 205 / `v-1.0.55.MIUI` |
 
 ## 目录
 

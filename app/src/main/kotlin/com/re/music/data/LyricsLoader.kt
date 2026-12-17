@@ -1,11 +1,19 @@
 package com.re.music.data
 
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** 逐字时间：`<mm:ss.xx>` 增强 LRC 才有的粒度，没有就留空走整行插值。 */
+/**
+ * 逐字时间：`<mm:ss.xx>` 增强 LRC 才有的粒度，没有就留空走整行插值。
+ *
+ * `@Immutable` 是给 Compose 看的：`List` 字段默认被当成不稳定类型，
+ * 持有它的 Composable 无法跳过重组；歌词页逐字点亮时每帧都会推进进度，
+ * 不标的话未变化的行也会跟着重组一遍。
+ */
+@Immutable
 data class LyricWord(val text: String, val startMs: Long, val endMs: Long)
 
 /**
@@ -15,6 +23,7 @@ data class LyricWord(val text: String, val startMs: Long, val endMs: Long)
  * `[00:12.00]原文` 紧跟一条 `[00:12.00]译文`，以前被去重逻辑整段吞掉。
  * `endMs` 是下一行的起始时间，用来给「逐字点亮」算插值；`words` 有值时按词推进。
  */
+@Immutable
 data class LyricLine(
     val timeMs: Long,
     val text: String,

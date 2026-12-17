@@ -164,7 +164,10 @@ fun ImmersiveSubPage(
     // 而二级页这一层里没有任何壁纸——整页先铺一层不透明的 colors.background 盖住下层，
     // 层里只有底色 + 本页卡片，[rememberGlassBackdrop] 也只按 Android 13 判断可用性。
     // 所以壁纸模式下二级页的顶栏 / 底栏照样能模糊，模糊的是本页自己的内容。
-    val backdrop: LayerBackdrop? = rememberGlassBackdrop(colors.background)
+    // 两种界面风格的二级页顶栏 / 悬浮底栏都保持液态玻璃，因此仍建本页采样层。
+    val rawBackdrop: LayerBackdrop? = rememberGlassBackdrop(colors.background)
+    // 全局玻璃模式关闭：本页不挂采样层（backdrop 为 null），顶栏退回实色羽化带、底栏退回实色
+    val backdrop: LayerBackdrop? = if (com.re.music.ui.design.GlassPrefs.enabledValue) rawBackdrop else null
 
     // 折叠进度用累加的滚动位移派生，跟主页「firstVisibleItemScrollOffset / travel」等价；
     // 都 clamp 到 rampPx，保证 bandAlpha 能走到满强度。

@@ -3,13 +3,16 @@ package com.re.music.data.online
 import android.util.Base64
 import com.re.music.data.LyricLine
 import com.re.music.data.LyricsLoader
+import com.re.music.data.net.Http
 import com.re.music.data.plugin.ScriptEngine
 import com.re.music.data.plugin.ScriptPlugin
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import kotlin.random.Random
@@ -84,8 +87,7 @@ object OnlineSearch {
      * 搜索接口与 vkey 都是按 PC 网页那套给的，所以登录页也必须用同一个 UA 打开，
      * 抓到的 cookie 才和后续请求同源同形态（尤其是 QQ 的 `uin` / `qqmusic_key`）。
      */
-    const val DESKTOP_UA =
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36"
+    const val DESKTOP_UA = Http.UA_DESKTOP
 
     /** 咪咕的取流与搜索都只认移动端 UA，换成桌面 UA 会回 860002。 */
     private const val MIGU_UA =
@@ -122,13 +124,43 @@ object OnlineSearch {
     suspend fun searchAll(keyword: String, limitPerSource: Int = 12): List<OnlineSong> =
         withContext(Dispatchers.IO) {
             // 熔断中的源直接跳过：废接口每次都要等满超时，既不贡献结果又拖慢「全部」搜索。
-            val merged = SourceHealth.usable(Source.all).flatMap { source ->
-                runCatching { search(source, keyword, limitPerSource) }.getOrDefault(emptyList())
-            }
-            // 各源自己排过一次，这里再按跨源相关度归并一次：
-            // 否则「全部」会把某个源整块不合规的结果顶在最前面（实测网易云 12 条全是综艺合唱）。
-            rank(merged, keyword)
+            searchUsable(
+                keyword = keyword,
+                limitPerSource = limitPerSource,
+                sources = SourceHealth.usable(Source.all),
+                fetch = { source, kw, limit -> search(source, kw, limit) },
+            )
         }
+
+    /**
+     * 并行搜索多个源，按 [sources] 的原顺序归并后再统一 [rank]。
+     *
+     * 串行 `flatMap` 时耗时为各源之和（单源 HTTP 超时 10s，最坏要等几十秒）；
+     * 并行后降到最慢的那一路，且单源异常只丢它自己。结果顺序仍按传入源顺序拼，
+     * 不随完成先后抖动，保证 `rank` 的稳定排序口径与以前一致。
+     *
+     * 抽成带 [fetch] 的函数是为了单测能注入假源，确定性验证并发、顺序与异常隔离。
+     */
+    internal suspend fun searchUsable(
+        keyword: String,
+        limitPerSource: Int,
+        sources: List<Source>,
+        fetch: suspend (Source, String, Int) -> List<OnlineSong>,
+    ): List<OnlineSong> = coroutineScope {
+        if (sources.isEmpty() || keyword.isBlank()) return@coroutineScope emptyList()
+        val merged = sources.map { source ->
+            async {
+                runCatching { fetch(source, keyword, limitPerSource) }.getOrElse { t ->
+                    // 协程取消不能被当成「这个源没结果」吞掉
+                    if (t is CancellationException) throw t
+                    emptyList()
+                }
+            }
+        }.awaitAll().flatten()
+        // 各源自己排过一次，这里再按跨源相关度归并一次：
+        // 否则「全部」会把某个源整块不合规的结果顶在最前面（实测网易云 12 条全是综艺合唱）。
+        rank(merged, keyword)
+    }
 
     suspend fun search(source: Source, keyword: String, limit: Int = 15): List<OnlineSong> =
         withContext(Dispatchers.IO) {
@@ -176,11 +208,17 @@ object OnlineSearch {
         return songs.sortedByDescending { score(it) }
     }
 
-    /** 跑所有启用的脚本源，单个脚本炸了只丢它自己。 */
-    private suspend fun fromPlugins(keyword: String, limit: Int): List<OnlineSong> =
-        scriptProvider().flatMap { plugin ->
-            runCatching { ScriptEngine.search(plugin, keyword, limit) }.getOrDefault(emptyList())
-        }
+    /** 跑所有启用的脚本源，单个脚本炸了只丢它自己；并行跑、按启用顺序合并。 */
+    private suspend fun fromPlugins(keyword: String, limit: Int): List<OnlineSong> = coroutineScope {
+        scriptProvider().map { plugin ->
+            async {
+                runCatching { ScriptEngine.search(plugin, keyword, limit) }.getOrElse { t ->
+                    if (t is CancellationException) throw t
+                    emptyList()
+                }
+            }
+        }.awaitAll().flatten()
+    }
 
     private fun OnlineSong.toScriptJson(): String = JSONObject()
         .put("id", id.substringAfterLast('#'))
@@ -204,7 +242,38 @@ object OnlineSearch {
     suspend fun resolvePlayUrl(song: OnlineSong): String? = resolve(song).url
 
     /** 一次取流尝试：成功给 url，失败给一句可以直接展示给用户的原因。 */
-    data class Attempt(val url: String?, val reason: String = "")
+    data class Attempt(
+        val url: String?,
+        val reason: String = "",
+        /**
+         * 失败是否属于**业务性拒绝**：平台明确答复这首歌不可播（VIP / 付费 / 版权 / 下架 / 未登录）。
+         * 为 true 时说明源本身是通的，不能据此判源故障；为 false 则是请求/解析层异常或
+         * 接口回了空地址却没给解释（取流链可能断了）。
+         */
+        val business: Boolean = false,
+    )
+
+    /**
+     * 平台明确拒绝取流时抛的异常（带可读原因）。
+     *
+     * 与请求/解析层异常分开：`attemptOrReason` 只把非本类型的异常计为硬失败，
+     * 避免「连续放了几首 VIP 曲」被误判成源坏了。
+     */
+    internal class BusinessReject(message: String) : IllegalStateException(message)
+
+    /**
+     * 把取流块抛出的异常归类成 [Attempt]：业务拒绝只记原因、不熔断；
+     * 其它异常（超时 / 连接失败 / 解析崩）才计入 [SourceHealth.recordHardFail]。
+     */
+    internal fun attemptFromFailure(source: Source, defaultReason: String, t: Throwable): Attempt {
+        val msg = t.message?.ifBlank { defaultReason } ?: defaultReason
+        return if (t is BusinessReject) {
+            Attempt(null, msg, business = true)
+        } else {
+            SourceHealth.recordHardFail(source, msg)
+            Attempt(null, msg, business = false)
+        }
+    }
 
     suspend fun resolve(song: OnlineSong): Attempt = withContext(Dispatchers.IO) {
         val attempt = when (song.source) {
@@ -237,8 +306,7 @@ object OnlineSearch {
             onSuccess = { url -> if (url.isNullOrBlank()) Attempt(null, defaultReason) else Attempt(url) },
             onFailure = { t ->
                 // 请求层真异常（超时 / 连接失败 / JSON 解析崩）才计入熔断，业务拒绝不计。
-                SourceHealth.recordHardFail(source, t.message ?: defaultReason)
-                Attempt(null, t.message?.ifBlank { defaultReason } ?: defaultReason)
+                attemptFromFailure(source, defaultReason, t)
             },
         )
 
@@ -270,6 +338,7 @@ object OnlineSearch {
         if (!cookie.isNullOrBlank()) headers["Cookie"] = cookie
         var lastCode = 0
         var lastFee = -1
+        var answered = false
         // exhigh 拿 320k，退回 standard 拿 128k：有些老歌只有低码率版本
         for (level in listOf("exhigh", "standard")) {
             val raw = runCatching {
@@ -281,10 +350,15 @@ object OnlineSearch {
             }.getOrNull() ?: continue
             val data = runCatching { JSONObject(raw).optJSONArray("data")?.optJSONObject(0) }
                 .getOrNull() ?: continue
+            answered = true
             lastCode = data.optInt("code")
             lastFee = data.optInt("fee", -1)
             val url = data.optString("url")
             if (url.isNotBlank()) return Attempt(url)
+        }
+        if (!answered) {
+            // 两次请求都没拿到可解析的 data：属于请求/解析层故障，不能当作品业务拒绝
+            return Attempt(null, "网易云：取流请求失败或响应无法解析", business = false)
         }
         val reason = when {
             lastCode == -110 && lastFee == 1 ->
@@ -295,7 +369,7 @@ object OnlineSearch {
                 "网易云：接口拒绝了取流（可能需要登录）"
             else -> "网易云：接口没返回播放地址"
         }
-        return Attempt(null, reason)
+        return Attempt(null, reason, business = true)
     }
 
     /**
@@ -407,14 +481,18 @@ object OnlineSearch {
         val json = JSONObject(raw)
         val url = json.optString("url")
         if (url.isBlank()) {
-            val reason = json.optString("error").ifBlank { "没有返回播放地址" }
+            val error = json.optString("error")
+            val reason = error.ifBlank { "没有返回播放地址" }
             // 权益接口明确回过 30020（未登录 / 无 VIP 权益），说明不是版权缺失而是会员不在有效期
             val suffix = if (webHint != null && webHint.contains("30020")) {
                 "；已带上账号凭证仍被拒，会员可能已过期"
             } else {
                 ""
             }
-            throw IllegalStateException("酷狗：$reason$suffix")
+            val message = "酷狗：$reason$suffix"
+            // 服务端给了业务原因（需要付费 / 版权 / 会员过期）→ 业务拒绝；
+            // 连 error 字段都没有说明接口形态可能变了，按请求层故障算。
+            if (error.isNotBlank()) throw BusinessReject(message) else throw IllegalStateException(message)
         }
         return url.replaceFirst("http://", "https://")
     }
@@ -559,7 +637,7 @@ object OnlineSearch {
         )
         val data = JSONObject(raw).optJSONObject("data")
         val url = data?.optString("url").orEmpty()
-        if (url.isBlank()) throw IllegalStateException("咪咕：这首没有免费播放地址（VIP/版权限制）")
+        if (url.isBlank()) throw BusinessReject("咪咕：这首没有免费播放地址（VIP/版权限制）")
         return url.replaceFirst("http://", "https://")
     }
 
@@ -636,12 +714,38 @@ object OnlineSearch {
         val loggedIn = !cookie.isNullOrBlank() && uin != "0"
         val mediaMid = song.mediaMid.ifBlank { song.id }
 
+        // 有没有拿到一次「正常响应」（不管有没有地址）与最后一次技术异常分开记：
+        // 三条协议全抛请求/解析异常 = 取流链路故障，不能笼统说成「没权限」。
+        var answered = false
+        var technical: String? = null
+
         // 先不给 filename（默认码率，权限判定最宽松），空了再明确要 320k
         for (filename in listOf("", "M500$mediaMid$mediaMid.mp3")) {
-            runCatching { qqVkeyServer(song.id, filename, uin, authst) }.getOrNull()
-                ?.let { return Attempt(it) }
+            val result = runCatching { qqVkeyServer(song.id, filename, uin, authst) }
+            val url = result.getOrNull()
+            if (url != null) return Attempt(url)
+            if (result.isSuccess) {
+                answered = true
+            } else {
+                technical = result.exceptionOrNull()?.let { it.message?.ifBlank { null } ?: it.javaClass.simpleName }
+            }
         }
-        runCatching { qqUrlGetVkey(song.id, uin, authst) }.getOrNull()?.let { return Attempt(it) }
+        runCatching { qqUrlGetVkey(song.id, uin, authst) }.let { result ->
+            val url = result.getOrNull()
+            if (url != null) return Attempt(url)
+            if (result.isSuccess) {
+                answered = true
+            } else {
+                technical = result.exceptionOrNull()?.let { it.message?.ifBlank { null } ?: it.javaClass.simpleName }
+            }
+        }
+        if (!answered) {
+            return Attempt(
+                null,
+                "QQ 音乐：取流请求失败${technical?.let { "（$it）" }.orEmpty()}",
+                business = false,
+            )
+        }
 
         val reason = when {
             !loggedIn -> "QQ 音乐：这首需要登录账号才拿得到播放地址"
@@ -649,7 +753,7 @@ object OnlineSearch {
                 "QQ 音乐：Cookie 里没有 qqmusic_key，会员曲取不到流，建议重新登录（从 y.qq.com 抓整串）"
             else -> "QQ 音乐：当前账号没有这首的播放权限（会员 / 付费曲）"
         }
-        return Attempt(null, reason)
+        return Attempt(null, reason, business = true)
     }
 
     /** 网页版协议：`vkey.GetVkeyServer / CgiGetVkey`，`filename` 为空表示让服务端按默认码率挑。 */
@@ -906,10 +1010,17 @@ object OnlineSearch {
         }.filter { it.id.isNotBlank() }
     }
 
-    private fun qq(keyword: String, limit: Int): List<OnlineSong> {
-        val payload = JSONObject().apply {
+    /**
+     * QQ 搜索请求体（提取出来给 JVM 单测锁死参数，避免再次回归）。
+     *
+     * `search_type` 2026-12-15 实测：传 1 时接口回 `code=0` 但 `song.list` 恒为空，
+     * 传 0 才稳定返回单曲。综合搜索多出来的歌单/MV 落在 `body.songlist` / `body.mv`
+     * 等独立节点，本函数只解析 `body.song.list`，所以取 0 不会把非单曲条目混进来。
+     */
+    internal fun qqSearchPayload(keyword: String, limit: Int, uin: String): JSONObject =
+        JSONObject().apply {
             // ct=24 这个组合会直接回空列表，必须用 19/1859（实测）
-            put("comm", JSONObject().put("ct", 19).put("cv", 1859).put("uin", qqUin(cookieOf(Source.QQ))))
+            put("comm", JSONObject().put("ct", 19).put("cv", 1859).put("uin", uin))
             put(
                 "req",
                 JSONObject()
@@ -921,12 +1032,13 @@ object OnlineSearch {
                             .put("num_per_page", limit)
                             .put("page_num", 1)
                             .put("query", keyword)
-                            // search_type：0 = 综合（会混进歌单/MV/电台等非单曲条目），1 = 只搜单曲。
-                            // 这个搜索框只用来点歌，取 1 让结果干净。
-                            .put("search_type", 1),
+                            .put("search_type", 0),
                     ),
             )
         }
+
+    private fun qq(keyword: String, limit: Int): List<OnlineSong> {
+        val payload = qqSearchPayload(keyword, limit, qqUin(cookieOf(Source.QQ)))
         val raw = httpGet(
             "https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&data=" +
                 URLEncoder.encode(payload.toString(), "UTF-8"),
@@ -1059,19 +1171,14 @@ object OnlineSearch {
 
     /** 访问音乐站个人页收一次 Set-Cookie，与现有 cookie 合并（已有键以新值为准）。 */
     private fun refreshQqCookie(cookie: String): String {
-        val connection = (URL("https://y.qq.com/portal/profile.html").openConnection() as HttpURLConnection).apply {
-            requestMethod = "GET"
-            connectTimeout = 10_000
-            readTimeout = 10_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", DESKTOP_UA)
-            setRequestProperty("Referer", "https://y.qq.com/")
-            setRequestProperty("Cookie", cookie)
-        }
+        // 只要响应头里的 Set-Cookie，正文是整个个人页 HTML，读它白费带宽 —— 所以走 open 不走 execute。
+        val connection = Http.open(
+            url = "https://y.qq.com/portal/profile.html",
+            tier = Http.Tier.API,
+            headers = mapOf("Referer" to "https://y.qq.com/", "Cookie" to cookie),
+        )
         val code = connection.responseCode
-        val fresh = connection.headerFields
-            .filterKeys { it?.equals("Set-Cookie", ignoreCase = true) == true }
-            .values.flatten()
+        val fresh = Http.setCookiesOf(connection)
         runCatching { (if (code in 200..299) connection.inputStream else connection.errorStream)?.close() }
 
         val jar = LinkedHashMap<String, String>()
@@ -1142,23 +1249,17 @@ object OnlineSearch {
         request(url, "POST", headers)
 
     private fun request(url: String, method: String, headers: Map<String, String>): String {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 12_000
-            readTimeout = 15_000
-            setRequestProperty("User-Agent", DESKTOP_UA)
-            setRequestProperty("Accept", "application/json, text/plain, */*")
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            instanceFollowRedirects = true
-        }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            ?: throw IllegalStateException("HTTP $code")
-        // 读尽并 close 输入流，连接就会回到系统连接池复用；
-        // 这里千万不要 disconnect()——它会主动丢弃 socket，下次请求又要重新 TLS 握手，
+        // disconnect 保持 false：读尽并 close 输入流后连接会回到系统连接池复用，
+        // 主动 disconnect 会丢弃 socket，下次请求又要重新 TLS 握手 ——
         // 冷启动连续匹配几十首歌时这笔开销非常明显。
-        val text = stream.use { it.readBytes().toString(Charsets.UTF_8) }
-        if (code !in 200..299) throw IllegalStateException("HTTP $code: ${text.take(80)}")
-        return text
+        return Http.execute(
+            url = url,
+            method = method,
+            tier = Http.Tier.SLOW,
+            headers = buildMap {
+                put("Accept", "application/json, text/plain, */*")
+                putAll(headers)
+            },
+        ).requireOk().text
     }
 }

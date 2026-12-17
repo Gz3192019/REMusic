@@ -162,7 +162,10 @@ fun MiniPlayer(
     )
     // BlendColorEntry 默认 SrcOver——color.alpha 是「盖住背景的权重」，不是透明度。
     // 上一版亮 0.38/暗 0.26 盖掉大半背景，所以看着像实心；这里压到很低，让背后内容透上来。
-    val blendAlpha = if (dark) 0.12f else 0.16f
+    // 全局玻璃开关 / 模糊度 / 透明度：关闭时走下面的实色兜底
+    val glassOn = com.re.music.ui.design.GlassPrefs.enabledValue
+    val glassBlurRadius = com.re.music.ui.design.GlassPrefs.radius(28f)
+    val blendAlpha = com.re.music.ui.design.GlassPrefs.alpha(if (dark) 0.12f else 0.16f)
     // 按下整块缩进（Melox glassPress 同款），替代 ripple
     val capsuleInteraction = remember { MutableInteractionSource() }
 
@@ -330,12 +333,12 @@ fun MiniPlayer(
                 }
                 .clip(shape)
                 .then(
-                    if (backdrop != null) {
+                    if (glassOn && backdrop != null) {
                         // blur 可用：低覆盖 blend + 大半径，让列表内容从胶囊背后透上来。
                         Modifier.textureBlur(
                             backdrop = backdrop,
                             shape = shape,
-                            blurRadius = 28f,
+                            blurRadius = glassBlurRadius,
                             colors = BlurColors(
                                 blendColors = listOf(
                                     BlendColorEntry(color = glassTint.copy(alpha = blendAlpha)),

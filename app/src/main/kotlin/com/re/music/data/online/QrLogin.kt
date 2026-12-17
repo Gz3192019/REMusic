@@ -5,9 +5,9 @@ import android.graphics.Color
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
+import com.re.music.data.net.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
 import kotlin.random.Random
@@ -240,24 +240,17 @@ object QrLogin {
         referer: String?,
         follow: Boolean,
     ): Resp {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12_000
-            readTimeout = 12_000
-            instanceFollowRedirects = follow
-            setRequestProperty("User-Agent", OnlineSearch.DESKTOP_UA)
-            referer?.let { setRequestProperty("Referer", it) }
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
-        }
-        val code = conn.responseCode
-        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-        val bytes = stream?.use { it.readBytes() } ?: ByteArray(0)
-        val cookies = conn.headerFields
-            .filterKeys { it?.equals("Set-Cookie", ignoreCase = true) == true }
-            .values.flatten()
-        val location = conn.getHeaderField("Location")
+        val resp = Http.execute(
+            url = url,
+            tier = Http.Tier.HUB,
+            headers = buildMap {
+                referer?.let { put("Referer", it) }
+                putAll(headers)
+            },
+            followRedirects = follow,
+        )
         // 文本接口才需要转字符串，图片接口白转一次也无所谓（几十 KB）
-        val text = if (conn.contentType?.startsWith("image/") == true) "" else bytes.toString(Charsets.UTF_8)
-        return Resp(code, text, bytes, cookies, location)
+        return Resp(resp.code, resp.text, resp.bytes, resp.setCookies, resp.location)
     }
 
     private const val NETEASE_REFERER = "https://music.163.com/"

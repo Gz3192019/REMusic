@@ -177,7 +177,7 @@ fun SoundEffectsPage(
                 contentPadding = PaddingValues(horizontal = Insets.page),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                items(SoundStyles.all) { s ->
+                items(SoundStyles.all, key = { it.id }) { s ->
                     StyleCard(
                         style = s,
                         selected = s.id == currentStyleId,

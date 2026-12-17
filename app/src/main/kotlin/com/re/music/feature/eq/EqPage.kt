@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,6 +38,10 @@ import com.re.music.play.EqBand
 import com.re.music.play.PresetEq
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import com.re.music.ui.design.UiStylePrefs
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -63,6 +68,26 @@ internal fun SectionCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    if (UiStylePrefs.isMiuix()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            cornerRadius = 16.dp,
+            insideMargin = PaddingValues(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(text = title, style = MiuixTheme.textStyles.title4, color = colors.onBackground)
+                    Spacer(Modifier.height(2.dp))
+                    Text(text = subtitle, style = MiuixTheme.textStyles.body2, color = colors.onBackgroundVariant)
+                }
+                if (trailing != null) trailing()
+            }
+            content()
+        }
+        return
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -116,6 +141,24 @@ internal fun MiniSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
 @Composable
 internal fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
+    if (UiStylePrefs.isMiuix()) {
+        Button(
+            onClick = onClick,
+            cornerRadius = 12.dp,
+            minHeight = 32.dp,
+            minWidth = 0.dp,
+            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+        ) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1,
+            )
+        }
+        return
+    }
     Box(
         Modifier
             .clip(RoundedCornerShape(50))

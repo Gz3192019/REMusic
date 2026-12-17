@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import com.re.music.data.net.Http
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -23,8 +24,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
@@ -194,21 +193,17 @@ object RemoteArtCache {
     }
 
     private fun readBytes(url: String): ByteArray? = runCatching {
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 8_000
-            readTimeout = 10_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-            setRequestProperty("Referer", refererFor(url))
-        }
-        try {
-            val code = conn.responseCode
-            if (code !in 200..299) return@runCatching null
-            // 一次请求拿到全部字节，再本地采样两次解码；比「读 bounds + 二次下载」省一半时间
-            conn.inputStream.use { it.readBytes() }
-        } finally {
-            runCatching { conn.disconnect() }
-        }
+        // 一次请求拿到全部字节，再本地采样两次解码；比「读 bounds + 二次下载」省一半时间。
+        // disconnect=true：图片是「拿完就不再用」的一次性请求，不占连接池。
+        val resp = Http.execute(
+            url = url,
+            tier = Http.Tier.COVER,
+            ua = Http.UA_WINDOWS,
+            headers = mapOf("Referer" to refererFor(url)),
+            disconnect = true,
+        )
+        if (!resp.ok) return@runCatching null
+        resp.bytes
     }.getOrNull()?.takeIf { it.isNotEmpty() }
 
     private fun sampleFor(opts: BitmapFactory.Options): Int {

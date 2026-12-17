@@ -1,12 +1,11 @@
 package com.re.music.data.report
 
+import com.re.music.data.net.Http as NetHttp
 import com.re.music.data.online.Source
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
 import java.net.URLEncoder
 
 /**
@@ -324,25 +323,23 @@ object ReportChannels {
             headers: Map<String, String>,
             cookie: String?,
         ): Resp = runCatching {
-            val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-                requestMethod = "POST"
-                connectTimeout = 10_000
-                readTimeout = 12_000
-                doOutput = true
-                instanceFollowRedirects = false
-                setRequestProperty("Content-Type", contentType)
-                setRequestProperty("User-Agent", UA)
-                headers.forEach { (k, v) -> setRequestProperty(k, v) }
-                if (!cookie.isNullOrBlank()) setRequestProperty("Cookie", cookie)
+            val allHeaders = buildMap {
+                putAll(headers)
+                if (!cookie.isNullOrBlank()) put("Cookie", cookie)
             }
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            val text = runCatching {
-                (if (code in 200..299) conn.inputStream else conn.errorStream)
-                    ?.bufferedReader()?.use { it.readText() }
-            }.getOrNull().orEmpty()
-            conn.disconnect()
-            Resp(code, text.take(600))
+            val resp = NetHttp.execute(
+                url = url,
+                method = "POST",
+                tier = NetHttp.Tier.REPORT,
+                ua = UA,
+                headers = allHeaders,
+                body = body.toByteArray(Charsets.UTF_8),
+                contentType = contentType,
+                // 回传是「发完就算」的一次性动作，且要自己看 3xx（followRedirects=false）
+                followRedirects = false,
+                disconnect = true,
+            )
+            Resp(resp.code, resp.text.take(600))
         }.getOrElse { Resp(0, it.message ?: "网络异常") }
 
         private const val UA =

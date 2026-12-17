@@ -2,7 +2,9 @@ package com.re.music.data.online
 
 import android.content.Context
 import com.re.music.data.AtomicWrite
+import com.re.music.data.DiagLog
 import com.re.music.data.LyricLine
+import com.re.music.data.LyricWord
 import com.re.music.data.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,6 +16,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.security.MessageDigest
 import java.util.Locale
 import kotlin.math.abs
 
@@ -32,6 +35,9 @@ import kotlin.math.abs
 object LocalMatcher {
 
     private const val CACHE_FILE = "local_meta_match.json"
+
+    /** 歌词单独存这个目录，一首一个文件；主 JSON 只留一个 hasLyric 标记。 */
+    private const val LYRIC_DIR = "local_meta_lyric"
 
     /** 批量匹配后的合并落盘延迟：期间又有新结果就继续顺延。 */
     private const val SAVE_DEBOUNCE_MS = 1200L
@@ -54,12 +60,28 @@ object LocalMatcher {
 
     // ---------- 磁盘缓存：key = 归一化的 歌手|标题 ----------
 
+    /**
+     * 内存里的一条缓存。
+     *
+     * 歌词**不常驻内存**：全库几千首 × 每首几十行 `LyricLine` 长期占着堆，
+     * 而任一时刻只用到当前这一首。歌词单独落成 `local_meta_lyric/` 下的一个文件，
+     * 这里只记一个 [hasLyric]，用时按 key 读盘。
+     */
     private data class CacheEntry(
         val match: Match?,
-        val lyric: List<LyricLine>,
+        val hasLyric: Boolean = false,
     )
 
+    /**
+     * 内存缓存。只在 [lock] 里写入，读的时候走 `@Volatile` 快照：
+     * 让 [ensureLoaded] 在已加载时可以直接返回，不再每次调用都切一次 IO。
+     */
+    @Volatile
     private var cache: MutableMap<String, CacheEntry>? = null
+
+    /** 最近一次读盘的歌词（单元素缓存）：同一首反复进出播放页不必重读文件。 */
+    private var lastLyricKey: String? = null
+    private var lastLyric: List<LyricLine> = emptyList()
 
     /**
      * 缓存读写锁。落盘是 debounce 到后台协程的，与前台匹配流程不在同一个协程里，
@@ -97,8 +119,14 @@ object LocalMatcher {
         save(context)
     }
 
-    private suspend fun ensureLoaded(context: Context) = withContext(Dispatchers.IO) {
-        if (cache != null) return@withContext
+    /**
+     * 读盘一次（只在 IO 上下文调用）。已加载直接返回。
+     *
+     * 原实现无论缓存是否已加载都先 `withContext(Dispatchers.IO)` 再判断，
+     * 冷启动回填 N 首就是 N 次主线程↔IO 往返；改成先看 `@Volatile` 快照。
+     */
+    private fun ensureLoadedBlocking(context: Context) {
+        if (cache != null) return
         val loaded = HashMap<String, CacheEntry>()
         runCatching {
             val file = File(context.filesDir, CACHE_FILE)
@@ -116,18 +144,32 @@ object LocalMatcher {
                         score = m.optDouble("score", 0.0).toFloat(),
                         album = m.optString("album"),
                     )
-                    val lyricArr = o.optJSONArray("lyric")
-                    val lyric = if (lyricArr == null) emptyList() else buildList {
-                        for (j in 0 until lyricArr.length()) {
-                            val l = lyricArr.optJSONObject(j) ?: continue
-                            add(LyricLine(l.optLong("t"), l.optString("x")))
+                    val inline = o.optJSONArray("lyric")
+                    val hasLyric = if (inline != null && inline.length() > 0) {
+                        // 旧格式把歌词内联在主 JSON 里：迁到单独文件，内存只留标记。
+                        val lines = buildList {
+                            for (j in 0 until inline.length()) {
+                                val l = inline.optJSONObject(j) ?: continue
+                                add(lyricLineFromCache(l))
+                            }
                         }
+                        writeLyricFile(context, key, lines)
+                    } else {
+                        o.optBoolean("hasLyric", false)
                     }
-                    loaded[key] = CacheEntry(match, lyric)
+                    loaded[key] = CacheEntry(match, hasLyric)
                 }
             }
         }
-        synchronized(lock) { cache = loaded }
+        synchronized(lock) {
+            // 并发首次加载时只认先到的那份，不覆盖别人已经读好的缓存
+            if (cache == null) cache = loaded
+        }
+    }
+
+    private suspend fun ensureLoaded(context: Context) {
+        if (cache != null) return
+        withContext(Dispatchers.IO) { ensureLoadedBlocking(context) }
     }
 
     private suspend fun save(context: Context) = withContext(Dispatchers.IO) {
@@ -150,18 +192,130 @@ object LocalMatcher {
                             .put("album", m.album),
                     )
                 }
-                if (entry.lyric.isNotEmpty()) {
-                    val la = JSONArray()
-                    entry.lyric.forEach { l -> la.put(JSONObject().put("t", l.timeMs).put("x", l.text)) }
-                    o.put("lyric", la)
-                }
+                if (entry.hasLyric) o.put("hasLyric", true)
                 arr.put(o)
             }
             File(context.filesDir, CACHE_FILE).let { AtomicWrite.text(it, arr.toString()) }
         }
     }
 
+    // ---------- 歌词文件（按需读写，不常驻内存） ----------
+
+    /** 歌词文件按 key 的 SHA-1 命名：歌名里的非法字符与超长路径都不会落到文件名上。 */
+    private fun lyricFile(context: Context, key: String): File =
+        File(File(context.filesDir, LYRIC_DIR), sha1Hex(key).take(24) + ".json")
+
+    private fun readLyricFile(context: Context, key: String): List<LyricLine> {
+        val file = lyricFile(context, key)
+        if (!file.isFile) return emptyList()
+        return runCatching {
+            val arr = JSONArray(file.readText())
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(lyricLineFromCache(o))
+                }
+            }
+        }.getOrElse {
+            DiagLog.event("match", "歌词文件读取失败（$key）：${it.javaClass.simpleName}: ${it.message ?: "无消息"}")
+            emptyList()
+        }
+    }
+
+    private fun writeLyricFile(context: Context, key: String, lines: List<LyricLine>): Boolean {
+        if (lines.isEmpty()) return false
+        return runCatching {
+            val dir = File(context.filesDir, LYRIC_DIR)
+            if (!dir.isDirectory) dir.mkdirs()
+            val arr = JSONArray()
+            lines.forEach { arr.put(lyricLineToCache(it)) }
+            AtomicWrite.text(lyricFile(context, key), arr.toString())
+            true
+        }.onFailure {
+            DiagLog.event("match", "歌词文件写入失败（$key）：${it.javaClass.simpleName}: ${it.message ?: "无消息"}")
+        }.getOrDefault(false)
+    }
+
+    /** 单元素缓存：同一首反复进出播放页不必重读文件。 */
+    private fun lyricOf(key: String, load: () -> List<LyricLine>): List<LyricLine> {
+        synchronized(lock) { if (lastLyricKey == key) return lastLyric }
+        val lines = load()
+        synchronized(lock) {
+            lastLyricKey = key
+            lastLyric = lines
+        }
+        return lines
+    }
+
+    private fun sha1Hex(raw: String): String =
+        MessageDigest.getInstance("SHA-1").digest(raw.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }
+
+    /**
+     * 歌词行 ↔ 缓存字段。
+     *
+     * 之前只存 `t` / `x` 两个字段，翻译行、行尾时间与逐字时间全部丢失：
+     * 缓存命中时双语歌词变单语、逐字点亮退化成整行。旧缓存没有这些字段时走默认值
+     * （translation 为 null、endMs 回落到 timeMs、words 为空），不会读出错数据。
+     */
+    internal fun lyricLineToCache(l: LyricLine): JSONObject = JSONObject()
+        .put("t", l.timeMs)
+        .put("x", l.text)
+        .put("tr", l.translation ?: "")
+        .put("e", l.endMs)
+        .put(
+            "w",
+            JSONArray().apply {
+                l.words.forEach { w ->
+                    put(JSONObject().put("x", w.text).put("s", w.startMs).put("e", w.endMs))
+                }
+            },
+        )
+
+    internal fun lyricLineFromCache(o: JSONObject): LyricLine {
+        val timeMs = o.optLong("t")
+        return LyricLine(
+            timeMs = timeMs,
+            text = o.optString("x"),
+            translation = o.optString("tr").takeIf { it.isNotEmpty() },
+            endMs = o.optLong("e", timeMs),
+            words = o.optJSONArray("w")?.let { arr ->
+                buildList {
+                    for (i in 0 until arr.length()) {
+                        val w = arr.optJSONObject(i) ?: continue
+                        add(LyricWord(text = w.optString("x"), startMs = w.optLong("s"), endMs = w.optLong("e")))
+                    }
+                }
+            } ?: emptyList(),
+        )
+    }
+
     // ---------- 对外 API ----------
+
+    /**
+     * 批量读已匹配结果（冷启动回填用）：整批只进一次 IO 区块。
+     *
+     * 逐首调 [cached] 时，5000 首的库要做 5000 次 key 归一化 + 查表，
+     * 外加（未加载时）逐首切线程；这里一次性在 IO 上完成整批查询。
+     */
+    suspend fun cachedAll(context: Context, tracks: List<Track>): Map<Long, Match> =
+        withContext(Dispatchers.IO) {
+            ensureLoadedBlocking(context)
+            batchLookup(tracks) { key -> entryOf(key)?.match }
+        }
+
+    /**
+     * 纯查表逻辑：只回填还没有在线 id 的曲目，返回 `track.id → Match`。
+     * 抽成 internal 供 JVM 单测直接验证过滤与归一化口径。
+     */
+    internal fun batchLookup(tracks: List<Track>, lookup: (String) -> Match?): Map<Long, Match> =
+        buildMap {
+            for (track in tracks) {
+                if (track.onlineId.isNotBlank()) continue
+                val match = lookup(keyOf(track)) ?: continue
+                put(track.id, match)
+            }
+        }
 
     /**
      * 从缓存读已匹配结果（冷启动回填用）。返回 null 表示这条还没匹配过。
@@ -176,7 +330,9 @@ object LocalMatcher {
      */
     suspend fun cachedLyrics(context: Context, track: Track): List<LyricLine> {
         ensureLoaded(context)
-        return entryOf(keyOf(track))?.lyric.orEmpty()
+        val key = keyOf(track)
+        if (entryOf(key)?.hasLyric != true) return emptyList()
+        return withContext(Dispatchers.IO) { lyricOf(key) { readLyricFile(context, key) } }
     }
 
     /**
@@ -210,7 +366,7 @@ object LocalMatcher {
         }
         // 走到这里说明缓存里没有这条（有的话开头就返回了），
         // 「这次没匹配上」（match == null）同样要写进去，免得每轮冷启动对同一首反复重搜
-        putEntry(key, CacheEntry(match, entryOf(key)?.lyric.orEmpty()))
+        putEntry(key, CacheEntry(match, hasLyric = entryOf(key)?.hasLyric == true))
         // 只标脏、合并落盘：批量匹配是连续几十次小写入，逐首重写整个 JSON 是 O(n²)
         scheduleSave(context)
         return match
@@ -223,7 +379,10 @@ object LocalMatcher {
     suspend fun lyrics(context: Context, track: Track, match: Match?): List<LyricLine> {
         ensureLoaded(context)
         val key = keyOf(track)
-        entryOf(key)?.lyric?.let { if (it.isNotEmpty()) return it }
+        if (entryOf(key)?.hasLyric == true) {
+            val cached = withContext(Dispatchers.IO) { lyricOf(key) { readLyricFile(context, key) } }
+            if (cached.isNotEmpty()) return cached
+        }
 
         val m = match ?: entryOf(key)?.match ?: return emptyList()
         if (m.onlineId.isBlank()) return emptyList()
@@ -238,8 +397,11 @@ object LocalMatcher {
         )
         val result = OnlineSearch.lyrics(song)
         if (result.isNotEmpty()) {
-            putEntry(key, CacheEntry(entryOf(key)?.match, result))
-            scheduleSave(context)
+            val saved = withContext(Dispatchers.IO) { writeLyricFile(context, key, result) }
+            if (saved) {
+                putEntry(key, CacheEntry(entryOf(key)?.match, hasLyric = true))
+                scheduleSave(context)
+            }
         }
         return result
     }
@@ -247,7 +409,15 @@ object LocalMatcher {
     /** 清掉某首的匹配与歌词缓存，用于「重新匹配」入口。 */
     suspend fun clear(context: Context, track: Track) {
         ensureLoaded(context)
-        synchronized(lock) { cache?.remove(keyOf(track)) }
+        val key = keyOf(track)
+        synchronized(lock) {
+            cache?.remove(key)
+            if (lastLyricKey == key) {
+                lastLyricKey = null
+                lastLyric = emptyList()
+            }
+        }
+        withContext(Dispatchers.IO) { runCatching { lyricFile(context, key).delete() } }
         // 显式操作：立刻落盘，不等 debounce
         flush(context)
     }

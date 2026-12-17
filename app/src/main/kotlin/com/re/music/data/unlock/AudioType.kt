@@ -1,5 +1,7 @@
 package com.re.music.data.unlock
 
+import com.re.music.data.DiagLog
+
 /**
  * 从解密后的字节流嗅探真实音频格式。
  *
@@ -206,6 +208,7 @@ internal object AudioType {
             } catch (e: RuntimeException) {
                 needed = 0
                 ext = "bin"
+                DiagLog.event("unlock", "格式嗅探异常：${e.javaClass.simpleName}: ${e.message ?: "无消息"}")
             }
         }
         return ext
@@ -219,6 +222,9 @@ internal object AudioType {
         } catch (e: NeedMoreHeader) {
             true // 有 ID3/APE 头说明确实是音频
         } catch (e: RuntimeException) {
+            // 走到这里说明这段字节连头都认不出：换钥失败时会用它判「解出来的是不是噪声」，
+            // 留痕才能区分「密钥错了」和「这文件本身就不是音频」。
+            DiagLog.event("unlock", "音频头校验异常：${e.javaClass.simpleName}: ${e.message ?: "无消息"}")
             false
         }
     }

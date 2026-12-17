@@ -48,6 +48,7 @@ import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
 import androidx.compose.ui.platform.LocalConfiguration
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.design.responsiveCellWidth
 import com.re.music.ui.design.responsiveGridColumns
 import com.re.music.ui.shell.rememberAlbumArt
@@ -55,6 +56,8 @@ import com.re.music.ui.shell.rememberRemoteArt
 import kotlin.random.Random
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -301,7 +304,12 @@ fun LibraryPage(
         // 最近在听：两列往下排，来自本地播放历史（只记本地曲目）
         if (recent.isNotEmpty()) {
             item(key = "recent-header") { SectionHeader("最近在听") }
-            items(recent.chunked(2), key = { row -> "recent-${row.first().id}" }) { row ->
+            // v-1.0.44：chunked 前先带上下标。原来的写法是每格再 `recent.indexOf(track)`，
+            // 每次重组对每格做一次 O(N) 线性扫（最近列表 20 条，量级小，但这是纯冗余）。
+            items(
+                recent.withIndex().chunked(2),
+                key = { row -> "recent-${row.first().value.id}" },
+            ) { row ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -309,8 +317,7 @@ fun LibraryPage(
                         .padding(bottom = 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    row.forEach { track ->
-                        val index = recent.indexOf(track)
+                    row.forEach { (index, track) ->
                         RecentCell(
                             track = track,
                             modifier = Modifier.weight(1f),
@@ -494,6 +501,54 @@ private fun EntryCard(
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val row: @Composable () -> Unit = {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(colors.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                    tint = colors.primary,
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    color = colors.onBackgroundVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+    if (UiStylePrefs.isMiuix()) {
+        // Miuix 原生风格：官方 Card（squircle 16dp、按压反馈由 Card 提供）。
+        Card(
+            modifier = modifier,
+            cornerRadius = 16.dp,
+            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
+            onClick = onClick,
+        ) {
+            row()
+        }
+        return
+    }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(18.dp))
@@ -595,6 +650,35 @@ private fun SectionHeader(
     trailing: String? = null,
     onTrailingClick: (() -> Unit)? = null,
 ) {
+    if (UiStylePrefs.isMiuix()) {
+        val colors = MiuixTheme.colorScheme
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                style = MiuixTheme.textStyles.subtitle,
+                color = colors.onBackgroundVariant,
+                modifier = Modifier.weight(1f),
+            )
+            if (trailing != null) {
+                Text(
+                    text = trailing,
+                    style = MiuixTheme.textStyles.body2,
+                    color = colors.primary,
+                    modifier = if (onTrailingClick != null) {
+                        Modifier.clickable(onClick = onTrailingClick)
+                    } else {
+                        Modifier
+                    },
+                )
+            }
+        }
+        return
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -631,15 +715,8 @@ private fun EmptyLibraryCard(
     onOpenSearch: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = Insets.page)
-            .padding(top = 12.dp, bottom = 6.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(colors.surface)
-            .padding(horizontal = 16.dp, vertical = 16.dp),
-    ) {
+    val body: @Composable () -> Unit = {
+        Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(
                 modifier = Modifier
@@ -683,24 +760,57 @@ private fun EmptyLibraryCard(
                 Button(onClick = onRequestPermission, modifier = Modifier.weight(1f)) {
                     Text("扫描本地音乐")
                 }
-                // 次要动作（在线搜索）：Miuix 的 Button 默认只有主色填充，这里用一圈淡主色底自己拼一个
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(colors.primary.copy(alpha = 0.10f))
-                        .clickable(onClick = onOpenSearch),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
+                // 次要动作（在线搜索）：Miuix 原生风格走官方 TextButton，Melox 仍用淡主色胶囊
+                if (UiStylePrefs.isMiuix()) {
+                    TextButton(
                         text = "在线搜索",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.primary,
+                        onClick = onOpenSearch,
+                        modifier = Modifier.weight(1f),
                     )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(colors.primary.copy(alpha = 0.10f))
+                            .clickable(onClick = onOpenSearch),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "在线搜索",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.primary,
+                        )
+                    }
                 }
             }
+        }
+        }
+    }
+    if (UiStylePrefs.isMiuix()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp)
+                .padding(top = 12.dp, bottom = 6.dp),
+            cornerRadius = 16.dp,
+            insideMargin = PaddingValues(16.dp),
+        ) {
+            body()
+        }
+    } else {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Insets.page)
+                .padding(top = 12.dp, bottom = 6.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(colors.surface)
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+        ) {
+            body()
         }
     }
 }

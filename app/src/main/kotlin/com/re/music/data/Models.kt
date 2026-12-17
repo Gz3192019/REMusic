@@ -36,6 +36,13 @@ data class Track(
     val matchedAlbum: String = "",
     /** 本地曲目是否命中过网络匹配（命中过即使这次没结果也不反复查，避免每次冷启动狂发请求）。 */
     val metaMatched: Boolean = false,
+    /**
+     * MediaStore 的 `DATE_MODIFIED`（秒）。
+     *
+     * 只给增量扫描当判据用：这个值没变就认为文件没动过，整条 Track 直接复用上一轮的结果，
+     * 不再重查 9 个列、也不再为加密后缀的文件重读 4 字节文件头。
+     */
+    val dateModified: Long = 0L,
 )
 
 /** 文件夹条目。 */

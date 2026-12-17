@@ -61,9 +61,13 @@ import com.re.music.data.online.Source
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.UiStylePrefs
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -127,26 +131,23 @@ fun SearchPage(
         s.message = ""
         s.online = emptyList()
 
-        val localHit = if (s.selected != null) {
-            emptyList()
-        } else {
-            localTracks.filter { t ->
-                t.title.contains(q, ignoreCase = true) ||
-                    t.artist.contains(q, ignoreCase = true) ||
-                    t.album.contains(q, ignoreCase = true)
-            }
-        }
-        s.local = localHit
-
-        if (s.localOnly) {
-            s.loading = false
-            if (localHit.isEmpty()) s.message = "本地没有匹配的曲目 · 点上面的平台可以搜在线"
-            return
-        }
-
-        // 先取一次快照：协程里读可空 state 会被后续重组改掉，用 !! 有 NPE 风险
+        // 本地过滤挪进协程并切到 Default：原来在点击回调里对全库同步 filter，
+        // 5000 首 × 标题/歌手/专辑三个字段的 contains 全压在主线程序上。
+        // 先取一份命令快照：协程里读可空 state 会被后续重组改掉，用 !! 有 NPE 风险。
         val target = s.selected
+        val localOnly = s.localOnly
         scope.launch {
+            val localHit = if (target != null) {
+                emptyList()
+            } else {
+                withContext(Dispatchers.Default) { filterLocalTracks(localTracks, q) }
+            }
+            s.local = localHit
+            if (localOnly) {
+                s.loading = false
+                if (localHit.isEmpty()) s.message = "本地没有匹配的曲目 · 点上面的平台可以搜在线"
+                return@launch
+            }
             // 不能用 runCatching 包整段：它会连 CancellationException 一起吞掉，
             // 页面退出时协程被取消也会被当成「搜索失败」，而且 loading 会一直留在 true
             // （状态现在挂在 session 上，页面销毁不会重置，下次进来就再也搜不动）。
@@ -414,6 +415,25 @@ private fun ResultRow(
 @Composable
 private fun SourceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
+    if (UiStylePrefs.isMiuix()) {
+        Button(
+            onClick = onClick,
+            cornerRadius = 12.dp,
+            minHeight = 32.dp,
+            minWidth = 0.dp,
+            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+        ) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+        return
+    }
     Box(
         Modifier
             .clip(RoundedCornerShape(50))

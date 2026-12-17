@@ -10,7 +10,10 @@ import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.SettableFuture
 import com.re.music.data.Track
 import com.re.music.ui.shell.RemoteArtCache
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
 /**
@@ -100,6 +103,15 @@ class RemusicBitmapLoader(context: Context) : BitmapLoader {
         Thread(r, "notif-art").apply { isDaemon = true }
     }
 
+    /**
+     * 网络封面专用的协程域。
+     *
+     * 缓存未命中时 [RemoteArtCache.load] 要真下载，不能让它占住上面那两条线程——
+     * 原来是在池里 `runBlocking` 同步等，连续换歌时两条线程都被等网络的调用占满，
+     * 通知栏封面就一直刷不出来。
+     */
+    private val artScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     init {
         // 服务可能比 UI 先起来（后台恢复播放），这里补一次初始化：
         // 没 init 过的话 RemoteArtCache 下完图不落盘，每次换歌都要重下
@@ -115,20 +127,32 @@ class RemusicBitmapLoader(context: Context) : BitmapLoader {
                 ?: throw IllegalArgumentException("无法解码封面")
         }
 
-    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> = enqueue {
-        val bitmap = when {
-            NotificationArtwork.isLocal(uri) -> loadLocal(
-                albumId = NotificationArtwork.albumIdOf(uri),
-                path = NotificationArtwork.embeddedPath(uri),
-            )
-
-            uri.scheme == "http" || uri.scheme == "https" ->
-                // 走 App 内的三级缓存：已经显示过的封面直接命中磁盘，不重复下载
-                runBlocking { RemoteArtCache.load(uri.toString()) }
-
-            else -> loadFromResolver(uri)
+    override fun loadBitmap(uri: Uri): ListenableFuture<Bitmap> {
+        if (uri.scheme == "http" || uri.scheme == "https") {
+            // 走 App 内的三级缓存：已经显示过的封面直接命中磁盘，不重复下载。
+            // 等下载这件事放在 [artScope] 上，不占 notif-art 那两条线程。
+            val future = SettableFuture.create<Bitmap>()
+            artScope.launch {
+                val bitmap = runCatching { RemoteArtCache.load(uri.toString()) }.getOrNull()
+                if (bitmap != null) {
+                    future.set(bitmap)
+                } else {
+                    future.setException(IllegalStateException("取不到封面: $uri"))
+                }
+            }
+            return future
         }
-        bitmap ?: throw IllegalStateException("取不到封面: $uri")
+        return enqueue {
+            val bitmap = when {
+                NotificationArtwork.isLocal(uri) -> loadLocal(
+                    albumId = NotificationArtwork.albumIdOf(uri),
+                    path = NotificationArtwork.embeddedPath(uri),
+                )
+
+                else -> loadFromResolver(uri)
+            }
+            bitmap ?: throw IllegalStateException("取不到封面: $uri")
+        }
     }
 
     /**

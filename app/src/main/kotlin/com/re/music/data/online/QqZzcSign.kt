@@ -1,6 +1,5 @@
 package com.re.music.data.online
 
-import android.util.Base64
 import java.security.MessageDigest
 
 /**
@@ -40,13 +39,54 @@ object QqZzcSign {
         val scrambled = ByteArray(scramble.size) { i ->
             (scramble[i] xor hex.substring(i * 2, i * 2 + 2).toInt(16)).toByte()
         }
-        val part2 = Base64.encodeToString(scrambled, Base64.NO_WRAP)
+        val part2 = base64NoWrap(scrambled)
             .replace("+", "")
             .replace("/", "")
             .replace("=", "")
 
         return ("zzc$part1$part2$part3").lowercase()
     }
+
+    /**
+     * 标准字母表、不换行的 Base64。
+     *
+     * 不用 `android.util.Base64`：它在单元测试里是 stub，一调用就抛 "not mocked"，
+     * 签名这条链的三个向量测试因此一直跑不起来（v1.0.40 之前没人跑过 testDebugUnitTest）。
+     * 自己实现还有一个好处：签名算法从此不依赖任何 Android 运行时行为。
+     */
+    private fun base64NoWrap(bytes: ByteArray): String {
+        val sb = StringBuilder((bytes.size + 2) / 3 * 4)
+        var i = 0
+        while (i + 2 < bytes.size) {
+            val n = ((bytes[i].toInt() and 0xFF) shl 16) or
+                ((bytes[i + 1].toInt() and 0xFF) shl 8) or
+                (bytes[i + 2].toInt() and 0xFF)
+            sb.append(B64[(n shr 18) and 0x3F])
+            sb.append(B64[(n shr 12) and 0x3F])
+            sb.append(B64[(n shr 6) and 0x3F])
+            sb.append(B64[n and 0x3F])
+            i += 3
+        }
+        when (bytes.size - i) {
+            1 -> {
+                val n = (bytes[i].toInt() and 0xFF) shl 16
+                sb.append(B64[(n shr 18) and 0x3F])
+                sb.append(B64[(n shr 12) and 0x3F])
+                sb.append("==")
+            }
+            2 -> {
+                val n = ((bytes[i].toInt() and 0xFF) shl 16) or
+                    ((bytes[i + 1].toInt() and 0xFF) shl 8)
+                sb.append(B64[(n shr 18) and 0x3F])
+                sb.append(B64[(n shr 12) and 0x3F])
+                sb.append(B64[(n shr 6) and 0x3F])
+                sb.append('=')
+            }
+        }
+        return sb.toString()
+    }
+
+    private const val B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
     /** 把签名附加到 musicu.fcg 的 URL 上。 */
     fun url(payload: String): String =

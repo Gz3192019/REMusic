@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -171,9 +172,9 @@ fun DiscoverPage(
                         )
                     }
                 }
-                items(page.tracks, key = { "open-${it.source.name}-${it.id}" }) { song ->
+                itemsIndexed(page.tracks, key = { _, it -> "open-${it.source.name}-${it.id}" }) { index, song ->
                     SongRow(song, busy = busyId == song.id) {
-                        play(page.tracks, page.tracks.indexOf(song))
+                        play(page.tracks, index)
                     }
                 }
             }
@@ -254,14 +255,16 @@ fun DiscoverPage(
                         SoftButton(text = "去登录网易云", onClick = onOpenAccounts, small = true)
                     }
                 } else {
+                    // v-1.0.44：`take(20)` 原来在 items 里和点击里各算一次，每次重组都新建一张列表；
+                    // 现在提成一个带 key 的值，点击直接用现成的下标。
+                    val shown = remember(dailyTracks) { dailyTracks.take(20) }
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(dailyTracks.take(20), key = { "daily-${it.id}" }) { song ->
+                        itemsIndexed(shown, key = { _, it -> "daily-${it.id}" }) { index, song ->
                             SongCard(song, busy = busyId == song.id) {
-                                val shown = dailyTracks.take(20)
-                                play(shown, shown.indexOf(song))
+                                play(shown, index)
                             }
                         }
                     }

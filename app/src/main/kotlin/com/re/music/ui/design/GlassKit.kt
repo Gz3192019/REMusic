@@ -52,9 +52,14 @@ fun Modifier.meloxGlass(
     val dark = isInDarkTheme()
     val shape = remember(cornerRadius) { RoundedCornerShape(cornerRadius) }
     val base = fallbackColor ?: colors.surface
-    // 顶部稍亮、底部稍暗：模拟一层玻璃把上方光线带下来的感觉
-    val topAlpha = (if (dark) 0.80f else 0.92f) * alpha
-    val bottomAlpha = (if (dark) 0.66f else 0.80f) * alpha
+    // 全局「玻璃模式」关闭，或当前是 Miuix 原生风格：卡片直接退回实色 surface，
+    // 不再叠渐变、描边与浮影（Miuix 原生风格一律平铺官方卡片材质）。
+    if (!UiStylePrefs.glassActive()) {
+        return this.clip(shape).background(base)
+    }
+    // 顶部稍亮、底部稍暗：模拟一层玻璃把上方光线带下来的感觉；透明度与全局开关联动
+    val topAlpha = GlassPrefs.alpha((if (dark) 0.80f else 0.92f) * alpha)
+    val bottomAlpha = GlassPrefs.alpha((if (dark) 0.66f else 0.80f) * alpha)
     return this
         .clip(shape)
         .background(

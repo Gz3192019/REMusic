@@ -1,8 +1,7 @@
 package com.re.music.data.online
 
 import android.content.Context
-import java.net.HttpURLConnection
-import java.net.URL
+import com.re.music.data.net.Http
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -18,6 +17,11 @@ import org.json.JSONObject
  * 换不到时在「换钥日志」里能看出是 HTTP 失败、code 非 0，还是字段里没有 ekey。
  */
 object QqEkey {
+
+    /** 换钥接口只认移动端 UA，桌面 UA 会被判成平台错（req.code=70000）。 */
+    private const val QQ_MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/120.0 Mobile Safari/537.36"
 
     private const val ENDPOINT = "https://u.y.qq.com/cgi-bin/musicu.fcg"
 
@@ -161,27 +165,22 @@ object QqEkey {
     }
 
     private suspend fun post(cookie: String, body: String): String? = runCatching {
-        val conn = (URL(ENDPOINT).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 8000
-            readTimeout = 12000
-            doOutput = true
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty(
-                "User-Agent",
-                "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
-                    "Chrome/120.0 Mobile Safari/537.36",
-            )
-            setRequestProperty("Referer", "https://y.qq.com/")
-            setRequestProperty("Origin", "https://y.qq.com")
-            setRequestProperty("Cookie", cookie)
-        }
-        conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-        val code = conn.responseCode
-        val text = (if (code in 200..299) conn.inputStream else conn.errorStream)
-            ?.bufferedReader()?.use { it.readText() }
-        conn.disconnect()
-        if (code !in 200..299) null else text
+        val resp = Http.execute(
+            url = ENDPOINT,
+            method = "POST",
+            tier = Http.Tier.AUTH,
+            ua = QQ_MOBILE_UA,
+            headers = mapOf(
+                "Referer" to "https://y.qq.com/",
+                "Origin" to "https://y.qq.com",
+                "Cookie" to cookie,
+            ),
+            body = body.toByteArray(Charsets.UTF_8),
+            contentType = "application/json",
+            // 换钥是一次性动作，不复用连接
+            disconnect = true,
+        )
+        if (!resp.ok) null else resp.text
     }.getOrNull()
 
     /** 只有登录过 QQ 音乐才取得到密钥。 */

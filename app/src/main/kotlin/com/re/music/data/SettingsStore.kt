@@ -209,6 +209,30 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_WALLPAPER_SCRIM, 55) / 100f
         set(value) = prefs.edit().putInt(KEY_WALLPAPER_SCRIM, (value.coerceIn(0f, 1f) * 100).toInt()).apply()
 
+    // ---------- 玻璃材质（全局） ----------
+
+    /** 全局玻璃模式开关：false = 所有玻璃表面退回实色。 */
+    var glassEnabled: Boolean
+        get() = prefs.getBoolean(KEY_GLASS_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_GLASS_ENABLED, value).apply()
+
+    /** 全局模糊度 0..40dp（默认 25dp），存 0..400（除以 10）。 */
+    var glassBlur: Float
+        get() = prefs.getInt(KEY_GLASS_BLUR, 250) / 10f
+        set(value) = prefs.edit().putInt(KEY_GLASS_BLUR, (value.coerceIn(0f, 40f) * 10).toInt()).apply()
+
+    /** 全局玻璃底色不透明度 0..1（默认 0.44），存 0..100。 */
+    var glassOpacity: Float
+        get() = prefs.getInt(KEY_GLASS_OPACITY, 44) / 100f
+        set(value) = prefs.edit().putInt(KEY_GLASS_OPACITY, (value.coerceIn(0f, 1f) * 100).toInt()).apply()
+
+    // ---------- 界面风格（全局） ----------
+
+    /** 界面风格：0 = Miuix 原生（默认），1 = Melox 玻璃。 */
+    var uiStyle: Int
+        get() = prefs.getInt(KEY_UI_STYLE, 0).coerceIn(0, 1)
+        set(value) = prefs.edit().putInt(KEY_UI_STYLE, value.coerceIn(0, 1)).apply()
+
     // ---------- 扫描规则 ----------
 
     /**
@@ -429,6 +453,10 @@ class SettingsStore(context: Context) {
         const val KEY_WALLPAPER_PATH = "home_wallpaper_path"
         const val KEY_WALLPAPER_BLUR = "home_wallpaper_blur"
         const val KEY_WALLPAPER_SCRIM = "home_wallpaper_scrim"
+        const val KEY_GLASS_ENABLED = "glass_enabled"
+        const val KEY_GLASS_BLUR = "glass_blur"
+        const val KEY_GLASS_OPACITY = "glass_opacity"
+        const val KEY_UI_STYLE = "ui_style"
         const val KEY_FAVORITES = "favorites"
         const val KEY_RECENTS = "recents"
         const val KEY_MIN_DURATION = "scan_min_duration"

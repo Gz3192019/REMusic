@@ -1,12 +1,10 @@
 package com.re.music.data.online
 
+import com.re.music.data.net.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.net.HttpURLConnection
-import java.net.URL
 
 /**
  * 发现页的数据层（v0.15.6）：推荐歌单 + 每日推荐 + 歌单导入。
@@ -52,7 +50,10 @@ object PlaylistHub {
     // ---------------- 推荐 ----------------
 
     suspend fun recommend(source: Source, limit: Int = 12): List<ListRef> = withContext(Dispatchers.IO) {
-        runCatching {
+        val cacheKey = "${source.name}:$limit"
+        val now = System.currentTimeMillis()
+        recommendCache[cacheKey]?.takeIf { now - it.first < RECOMMEND_TTL_MS }?.let { return@withContext it.second }
+        val result = runCatching {
             when (source) {
                 Source.NETEASE -> recommendNetease(limit)
                 Source.QQ -> recommendQq(limit)
@@ -60,7 +61,14 @@ object PlaylistHub {
                 else -> emptyList()
             }
         }.getOrDefault(emptyList())
+        // 空结果不写缓存：一次网络抖动会让「整块不显示」持续整整一个 TTL。
+        if (result.isNotEmpty()) recommendCache[cacheKey] = now to result
+        result
     }
+
+    /** 推荐歌单缓存：切 tab、页面重建都不必重拉三平台接口。 */
+    private const val RECOMMEND_TTL_MS = 10 * 60 * 1000L
+    private val recommendCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, List<ListRef>>>()
 
     private fun recommendNetease(limit: Int): List<ListRef> {
         val raw = get(
@@ -468,17 +476,13 @@ object PlaylistHub {
         runCatching { OnlineSearch.cookieProvider(source) }.getOrNull()?.takeIf { it.isNotBlank() }
 
     private fun get(url: String, source: Source, headers: Map<String, String>): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12_000
-            readTimeout = 12_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", OnlineSearch.DESKTOP_UA)
-            headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            cookieOf(source)?.let { setRequestProperty("Cookie", it) }
+        val all = buildMap {
+            putAll(headers)
+            cookieOf(source)?.let { put("Cookie", it) }
         }
-        val code = connection.responseCode
-        if (code !in 200..299) throw IllegalStateException("$source 接口返回 HTTP $code")
-        return connection.inputStream.bufferedReader().use(BufferedReader::readText)
+        return Http.execute(url, tier = Http.Tier.HUB, headers = all)
+            .requireOk("$source 接口返回")
+            .text
     }
 
     private fun playCount(count: Long): String = when {

@@ -1,6 +1,7 @@
 package com.re.music.data.plugin
 
 import android.content.Context
+import com.re.music.data.net.Http
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Source
 import kotlinx.coroutines.CoroutineScope
@@ -13,10 +14,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.URL
 
 /** 一个 LX 社区源：文件落在 `filesDir/lx-sources`，和搜索脚本（plugins）分开放。 */
 data class LxSource(
@@ -174,14 +172,9 @@ object LxCatalog {
     }
 
     private fun fetch(url: String): String = runCatching {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12_000
-            readTimeout = 12_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0")
-        }
-        if (connection.responseCode !in 200..299) return ""
-        connection.inputStream.bufferedReader().use(BufferedReader::readText).take(2 * 1024 * 1024)
+        val resp = Http.execute(url, tier = Http.Tier.HUB, ua = Http.UA_BARE)
+        if (!resp.ok) return ""
+        resp.text.take(2 * 1024 * 1024)
     }.getOrDefault("")
 }
 
@@ -243,6 +236,9 @@ object LxProbe {
 object LxDiscovery {
 
     private const val API = "https://api.github.com"
+
+    /** GitHub API 认这个 UA（带版本号），裸 Mozilla 会被限流得更狠。 */
+    private const val GITHUB_UA = "Remusic/0.15.8"
 
     /**
      * 搜「lx-music-source / 洛雪音源」相关仓库 → 读根目录 → 挑 .js。
@@ -339,15 +335,14 @@ object LxDiscovery {
     }
 
     private fun get(url: String): String = runCatching {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 12_000
-            readTimeout = 12_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Remusic/0.15.8")
-            setRequestProperty("Accept", "application/vnd.github+json")
-        }
-        if (connection.responseCode !in 200..299) return ""
-        connection.inputStream.bufferedReader().use(BufferedReader::readText)
+        val resp = Http.execute(
+            url = url,
+            tier = Http.Tier.HUB,
+            ua = GITHUB_UA,
+            headers = mapOf("Accept" to "application/vnd.github+json"),
+        )
+        if (!resp.ok) return ""
+        resp.text
     }.getOrDefault("")
 }
 

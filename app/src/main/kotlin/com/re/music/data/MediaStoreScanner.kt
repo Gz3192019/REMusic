@@ -60,7 +60,9 @@ object MediaStoreScanner {
         val read: Int = try {
             resolver.openInputStream(uri)?.use { input: InputStream -> input.read(head) } ?: return true
         } catch (e: Exception) {
-            // 读不到就没法证明是明文；带加密段又读不出头，按密文处理，避免点了播不了
+            // 读不到就没法证明是明文；带加密段又读不出头，按密文处理，避免点了播不了。
+            // 这条会被当成「密文」从曲库里剔掉，用户看到的是「歌不见了」，必须留痕。
+            DiagLog.event("scan", "读文件头失败（$uri）：${e.javaClass.simpleName}: ${e.message ?: "无消息"}")
             return true
         }
         if (read < 4) return true
@@ -107,152 +109,322 @@ object MediaStoreScanner {
         val file = File(context.filesDir, CACHE_FILE)
         if (!file.isFile) return@withContext emptyList()
         runCatching {
-            val arr = JSONArray(file.readText())
+            val text = file.readText()
+            // 新格式是 {"version":N,"tracks":[...]}；旧格式是裸数组。
+            // 旧缓存一律按「匹配结果不可信」处理（见 trackFromCache 的 legacy 分支）。
+            val tracksArr = runCatching { JSONObject(text) }.getOrNull()?.optJSONArray("tracks")
+            val legacy = tracksArr == null
+            val arr = tracksArr ?: JSONArray(text)
             buildList {
                 for (i in 0 until arr.length()) {
                     val o = arr.optJSONObject(i) ?: continue
-                    add(
-                        Track(
-                            id = o.optLong("id"),
-                            title = o.optString("title"),
-                            artist = o.optString("artist"),
-                            album = o.optString("album"),
-                            durationMs = o.optLong("duration"),
-                            format = o.optString("format"),
-                            albumId = o.optLong("albumId"),
-                            uri = o.optString("uri"),
-                            path = o.optString("path"),
-                            coverUrl = o.optString("coverUrl"),
-                            onlineId = o.optString("onlineId"),
-                            onlineSource = o.optString("onlineSource"),
-                            onlineExtra = o.optString("onlineExtra"),
-                            matchedCoverUrl = o.optString("matchedCoverUrl"),
-                            metaMatched = o.optBoolean("metaMatched"),
-                        ),
-                    )
+                    add(trackFromCache(o, legacy))
                 }
             }.filter(rules::allows)
-        }.getOrDefault(emptyList())
+        }.getOrElse {
+            // 缓存读失败的表现是「曲库空了」，用户只会说「歌不见了」；
+            // 不留痕的话只能靠猜是文件损坏、JSON 结构变了还是权限问题。
+            DiagLog.event("scan", "曲库缓存读取失败：${it.javaClass.simpleName}: ${it.message ?: "无消息"}")
+            emptyList()
+        }
     }
 
     suspend fun saveCache(context: Context, tracks: List<Track>) = withContext(Dispatchers.IO) {
         runCatching {
             val arr = JSONArray()
-            tracks.forEach { t ->
-                arr.put(
-                    JSONObject()
-                        .put("id", t.id)
-                        .put("title", t.title)
-                        .put("artist", t.artist)
-                        .put("album", t.album)
-                        .put("duration", t.durationMs)
-                        .put("format", t.format)
-                        .put("albumId", t.albumId)
-                        .put("uri", t.uri)
-                        .put("path", t.path)
-                        .put("coverUrl", t.coverUrl)
-                        .put("onlineId", t.onlineId)
-                        .put("onlineSource", t.onlineSource)
-                        .put("onlineExtra", t.onlineExtra)
-                        .put("matchedCoverUrl", t.matchedCoverUrl)
-                        .put("metaMatched", t.metaMatched),
-                )
-            }
-            File(context.filesDir, CACHE_FILE).let { AtomicWrite.text(it, arr.toString()) }
+            tracks.forEach { arr.put(trackToCache(it)) }
+            val root = JSONObject()
+                .put("version", CACHE_VERSION)
+                .put("tracks", arr)
+            File(context.filesDir, CACHE_FILE).let { AtomicWrite.text(it, root.toString()) }
+        }.onFailure {
+            DiagLog.event("scan", "曲库缓存写入失败：${it.javaClass.simpleName}: ${it.message ?: "无消息"}")
         }
     }
 
+    /**
+     * 缓存字段映射：读写共用同一处，字段只在这里加。
+     *
+     * 之前 `saveCache` / `loadCache` 各手写一份 15 字段列表，`Track` 后来加的
+     * `matchedAlbum` 两边都没跟上——冷启动走缓存时它被丢掉，而 `metaMatched`
+     * 还在、又阻止重新联网匹配，于是写坏的 ID3 专辑标签永久留在界面上。
+     */
+    internal fun trackToCache(t: Track): JSONObject = JSONObject()
+        .put("id", t.id)
+        .put("title", t.title)
+        .put("artist", t.artist)
+        .put("album", t.album)
+        .put("duration", t.durationMs)
+        .put("format", t.format)
+        .put("albumId", t.albumId)
+        .put("uri", t.uri)
+        .put("path", t.path)
+        .put("coverUrl", t.coverUrl)
+        .put("onlineId", t.onlineId)
+        .put("onlineSource", t.onlineSource)
+        .put("onlineExtra", t.onlineExtra)
+        .put("matchedCoverUrl", t.matchedCoverUrl)
+        .put("matchedAlbum", t.matchedAlbum)
+        .put("metaMatched", t.metaMatched)
+        .put("dateModified", t.dateModified)
+
+    /**
+     * @param legacy 旧格式（裸数组、无 matchedAlbum）。这类缓存里的 `metaMatched`
+     *   不能当真：它为 true 会挡住重新匹配，而 `matchedAlbum` 恰好是缺的，
+     *   所以一律降级成 false，让这批曲目重新匹配一次（一次性代价）。
+     */
+    internal fun trackFromCache(o: JSONObject, legacy: Boolean = false): Track = Track(
+        id = o.optLong("id"),
+        title = o.optString("title"),
+        artist = o.optString("artist"),
+        album = o.optString("album"),
+        durationMs = o.optLong("duration"),
+        format = o.optString("format"),
+        albumId = o.optLong("albumId"),
+        uri = o.optString("uri"),
+        path = o.optString("path"),
+        coverUrl = o.optString("coverUrl"),
+        onlineId = o.optString("onlineId"),
+        onlineSource = o.optString("onlineSource"),
+        onlineExtra = o.optString("onlineExtra"),
+        matchedCoverUrl = o.optString("matchedCoverUrl"),
+        matchedAlbum = o.optString("matchedAlbum"),
+        metaMatched = if (legacy) false else o.optBoolean("metaMatched"),
+        dateModified = o.optLong("dateModified"),
+    )
+
     private const val CACHE_FILE = "library_cache.json"
 
-    suspend fun scan(context: Context, rules: Rules = Rules()): List<Track> = withContext(Dispatchers.IO) {
-        val collection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+    /** 缓存结构版本：字段有增删时 +1，旧文件按 legacy 路径读。 */
+    private const val CACHE_VERSION = 3
+
+    /**
+     * 扫描曲库。
+     *
+     * @param previous 上一轮的结果。给了就走**增量**：只查 `DATE_MODIFIED` 变化的行，
+     *   没变的整条 Track 直接复用 —— 省掉的是「每首重查 9 列 + 加密后缀文件重读 4 字节头」。
+     *   不给（或增量中途任何一步出错）就退回全量，行为与以前完全一致。
+     *
+     * 增量为什么安全：MediaStore 是系统维护的索引，文件改了 `DATE_MODIFIED` 一定变，
+     * 文件删了行就没了。所以「id 还在 + 时间没变」= 这条记录一个字节都没动过。
+     * 唯一不能省的是**规则**：`minDurationMs` / `excludedFolders` 变了要整库重判，
+     * 所以规则与上次不同时直接走全量（见 [Rules]）。
+     */
+    suspend fun scan(
+        context: Context,
+        rules: Rules = Rules(),
+        previous: List<Track> = emptyList(),
+    ): List<Track> = withContext(Dispatchers.IO) {
+        if (previous.isEmpty()) return@withContext scanFull(context, rules)
+        runCatching { scanIncremental(context, rules, previous) }
+            .getOrElse {
+                // 增量路径任何异常都退回全量：宁可多花几百毫秒，也不能让曲库缺一块。
+                DiagLog.event("scan", "增量扫描失败，退回全量：${it.javaClass.simpleName}: ${it.message ?: "无消息"}")
+                scanFull(context, rules)
+            }
+    }
+
+    private fun collection(): android.net.Uri =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL)
         } else {
             MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
         }
 
-        val projection = buildList {
-            add(MediaStore.Audio.Media._ID)
-            add(MediaStore.Audio.Media.TITLE)
-            add(MediaStore.Audio.Media.ARTIST)
-            add(MediaStore.Audio.Media.ALBUM)
-            add(MediaStore.Audio.Media.ALBUM_ID)
-            add(MediaStore.Audio.Media.DURATION)
-            add(MediaStore.Audio.Media.DISPLAY_NAME)
-            add(MediaStore.Audio.Media.MIME_TYPE)
-            // DATA 在 Q 起标 deprecated，但读路径仍可用；RELATIVE_PATH 拿不到完整绝对路径
-            add(MediaStore.Audio.Media.DATA)
-        }.toTypedArray()
-
+    private fun selectionOf(rules: Rules): String =
         // 时长条件直接压进 SQL：几千首的库能少返一半行，比全查回来再丢快得多。
         // 目录没法压 SQL（DATA 列在部分 ROM 上是空的），留到内存里筛。
-        val selection = if (rules.minDurationMs > 0L) {
+        if (rules.minDurationMs > 0L) {
             "${MediaStore.Audio.Media.IS_MUSIC} != 0 AND ${MediaStore.Audio.Media.DURATION} >= ${rules.minDurationMs}"
         } else {
             "${MediaStore.Audio.Media.IS_MUSIC} != 0"
         }
 
+    private val PROJECTION = arrayOf(
+        MediaStore.Audio.Media._ID,
+        MediaStore.Audio.Media.TITLE,
+        MediaStore.Audio.Media.ARTIST,
+        MediaStore.Audio.Media.ALBUM,
+        MediaStore.Audio.Media.ALBUM_ID,
+        MediaStore.Audio.Media.DURATION,
+        MediaStore.Audio.Media.DISPLAY_NAME,
+        MediaStore.Audio.Media.MIME_TYPE,
+        // DATA 在 Q 起标 deprecated，但读路径仍可用；RELATIVE_PATH 拿不到完整绝对路径
+        MediaStore.Audio.Media.DATA,
+        MediaStore.Audio.Media.DATE_MODIFIED,
+    )
+
+    /**
+     * 从游标当前行读一条 Track；返回 null 表示这条要剔掉（目录被排除 / 仍是密文）。
+     *
+     * @param skipped 长度为 1 的计数器，`[0]` 累加「仍是密文」的条数。
+     *   刻意不用对象级字段：扫描跑在 IO 协程上，两次扫描并发时共享字段会串数。
+     */
+    private fun readRow(
+        cursor: android.database.Cursor,
+        cols: Cols,
+        rules: Rules,
+        resolver: android.content.ContentResolver,
+        collection: android.net.Uri,
+        skipped: IntArray,
+    ): Track? {
+        val id = cursor.getLong(cols.id)
+        val displayName = cursor.getString(cols.name).orEmpty()
+        val path = cursor.getString(cols.data).orEmpty()
+
+        // 排除目录在这里生效：规则里存的是完整目录路径
+        if (!rules.allowsPath(path)) return null
+
+        // 未解密的加密文件（如 xxx.mflac0.flac）文件名以 .flac 结尾，
+        // MediaStore 只看扩展名就把它收进 Audio 表并给个假时长，
+        // 但内容是密文、播放器打不开（时长 0:00）。这里读头确认后剔掉，
+        // 让它们只出现在「解锁加密音乐」页，不再污染正常曲库。
+        if (encryptedTokenOf(displayName) != null) {
+            val uri = ContentUris.withAppendedId(collection, id)
+            if (isStillEncrypted(resolver, uri)) {
+                skipped[0]++
+                return null
+            }
+        }
+
+        val title = cursor.getString(cols.title)?.takeIf { it.isNotBlank() }
+            ?: displayName.substringBeforeLast('.')
+        return Track(
+            id = id,
+            title = title,
+            artist = cursor.getString(cols.artist)?.let(::cleanUnknown) ?: "未知艺术家",
+            album = cursor.getString(cols.album)?.let(::cleanUnknown) ?: "未知专辑",
+            durationMs = cursor.getLong(cols.duration),
+            format = formatOf(displayName, cursor.getString(cols.mime).orEmpty()),
+            albumId = cursor.getLong(cols.albumId),
+            uri = ContentUris.withAppendedId(collection, id).toString(),
+            path = path,
+            dateModified = cursor.getLong(cols.dateModified),
+        )
+    }
+
+    /** 列下标缓存：每条查询取一次，不在行循环里反复 `getColumnIndexOrThrow`。 */
+    private class Cols(cursor: android.database.Cursor) {
+        val id = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+        val title = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+        val artist = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
+        val album = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
+        val albumId = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
+        val duration = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
+        val name = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+        val mime = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
+        val data = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
+        val dateModified = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+    }
+
+    private fun scanFull(context: Context, rules: Rules): List<Track> {
+        val collection = collection()
         val result = ArrayList<Track>(512)
-        var skippedEncrypted = 0
+        val skipped = intArrayOf(0)
         val resolver = context.contentResolver
         resolver.query(
             collection,
-            projection,
-            selection,
+            PROJECTION,
+            selectionOf(rules),
             null,
             "${MediaStore.Audio.Media.TITLE} ASC",
         )?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            val artistCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ARTIST)
-            val albumCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM)
-            val albumIdCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.ALBUM_ID)
-            val durationCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DURATION)
-            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
-            val mimeCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
-            val dataCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
-
+            val cols = Cols(cursor)
             while (cursor.moveToNext()) {
-                val id = cursor.getLong(idCol)
-                val displayName = cursor.getString(nameCol).orEmpty()
-                val mime = cursor.getString(mimeCol).orEmpty()
-
-                val title = cursor.getString(titleCol)?.takeIf { it.isNotBlank() }
-                    ?: displayName.substringBeforeLast('.')
-                val artist = cursor.getString(artistCol)?.let(::cleanUnknown) ?: "未知艺术家"
-                val album = cursor.getString(albumCol)?.let(::cleanUnknown) ?: "未知专辑"
-                val path = cursor.getString(dataCol).orEmpty()
-
-                // 排除目录在这里生效：规则里存的是完整目录路径
-                if (!rules.allowsPath(path)) continue
-
-                // 未解密的加密文件（如 xxx.mflac0.flac）文件名以 .flac 结尾，
-                // MediaStore 只看扩展名就把它收进 Audio 表并给个假时长，
-                // 但内容是密文、播放器打不开（时长 0:00）。这里读头确认后剔掉，
-                // 让它们只出现在「解锁加密音乐」页，不再污染正常曲库。
-                if (encryptedTokenOf(displayName) != null) {
-                    val uri = ContentUris.withAppendedId(collection, id)
-                    if (isStillEncrypted(resolver, uri)) {
-                        skippedEncrypted++
-                        continue
-                    }
-                }
-
-                result += Track(
-                    id = id,
-                    title = title,
-                    artist = artist,
-                    album = album,
-                    durationMs = cursor.getLong(durationCol),
-                    format = formatOf(displayName, mime),
-                    albumId = cursor.getLong(albumIdCol),
-                    uri = ContentUris.withAppendedId(collection, id).toString(),
-                    path = path,
-                )
+                readRow(cursor, cols, rules, resolver, collection, skipped)?.let { result += it }
             }
         }
-        lastSkippedEncrypted = skippedEncrypted
-        result
+        lastSkippedEncrypted = skipped[0]
+        return result
+    }
+
+    /**
+     * 增量扫描里一行「上一轮的结果」该怎么处理。
+     *
+     * 抽成纯函数是因为这是整个增量路径唯一有判断力的地方，其余都是查询与搬运。
+     * 三种结果：
+     * - [KEEP] 文件没动过、规则也还允许 → 整条复用，不重查；
+     * - [DROP] 文件没动过，但新规则把它排除了 → 直接不要，也不重查；
+     * - [REQUERY] 新文件 / 文件动过 / 上一轮记录不可信 → 进第二趟查全列。
+     *
+     * `prev.dateModified == 0` 一律 REQUERY：老缓存（v2 之前）没有这个字段，
+     * 拿 0 去比会误判成「没动过」，把过期数据当成新鲜数据一直用下去。
+     */
+    internal enum class Reuse { KEEP, DROP, REQUERY }
+
+    internal fun reuseVerdict(prev: Track?, currentModified: Long, rules: Rules): Reuse = when {
+        prev == null -> Reuse.REQUERY
+        prev.dateModified == 0L -> Reuse.REQUERY
+        prev.dateModified != currentModified -> Reuse.REQUERY
+        // 文件没动过，但规则可能刚改（排除目录 / 最短时长），必须重判
+        rules.allows(prev) -> Reuse.KEEP
+        else -> Reuse.DROP
+    }
+
+    /**
+     * 增量：先只查 `(id, dateModified)` 两列定出「哪些变了」，再只对变化的那批查全列。
+     *
+     * 两趟查询的收益在于第一趟极轻（两列、无字符串处理、不读文件头），
+     * 而绝大多数行在第二趟里根本不出现。5000 首的库日常重扫只动几行。
+     */
+    private fun scanIncremental(context: Context, rules: Rules, previous: List<Track>): List<Track> {
+        val collection = collection()
+        val resolver = context.contentResolver
+        val selection = selectionOf(rules)
+
+        // 第一趟：现在的 (id → dateModified) 全貌。
+        val current = HashMap<Long, Long>(previous.size * 2)
+        resolver.query(
+            collection,
+            arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DATE_MODIFIED),
+            selection,
+            null,
+            null,
+        )?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val modCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+            while (cursor.moveToNext()) current[cursor.getLong(idCol)] = cursor.getLong(modCol)
+        }
+
+        // 上一轮按 id 索引。`dateModified` 为 0 的老记录一律当「变了」，让它们重查一次。
+        val old = HashMap<Long, Track>(previous.size * 2)
+        for (t in previous) old[t.id] = t
+
+        val stale = ArrayList<Long>()
+        val result = ArrayList<Track>(current.size)
+        for ((id, modified) in current) {
+            val prev = old[id]
+            val verdict = reuseVerdict(prev, modified, rules)
+            when (verdict) {
+                Reuse.KEEP -> result += prev!!
+                Reuse.DROP -> Unit // 文件没动但被新规则排除了：直接不要，也不用重查
+                Reuse.REQUERY -> stale += id
+            }
+        }
+
+        // 第二趟：只查变化的那批。分片是因为 SQLite 的绑定参数有上限（999）。
+        val skipped = intArrayOf(0)
+        if (stale.isNotEmpty()) {
+            for (chunk in stale.chunked(500)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                resolver.query(
+                    collection,
+                    PROJECTION,
+                    "${MediaStore.Audio.Media._ID} IN ($placeholders)",
+                    chunk.map(Long::toString).toTypedArray(),
+                    null,
+                )?.use { cursor ->
+                    val cols = Cols(cursor)
+                    while (cursor.moveToNext()) {
+                        readRow(cursor, cols, rules, resolver, collection, skipped)?.let { result += it }
+                    }
+                }
+            }
+        }
+        lastSkippedEncrypted = skipped[0]
+
+        // 排序：全量路径靠 SQL 的 TITLE ASC，增量路径两趟分开查所以得自己排。
+        return result.sortedBy { it.title }
     }
 
     /**

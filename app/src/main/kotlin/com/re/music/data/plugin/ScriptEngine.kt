@@ -2,15 +2,13 @@ package com.re.music.data.plugin
 
 import android.util.Log
 import app.cash.quickjs.QuickJs
+import com.re.music.data.net.Http
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Source
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.net.HttpURLConnection
-import java.net.URL
 import java.security.MessageDigest
 import java.util.Base64
 
@@ -122,28 +120,21 @@ object ScriptEngine {
     }
 
     private fun request(method: String, url: String, headersJson: String, body: String?): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 10_000
-            readTimeout = 10_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-            runCatching { JSONObject(headersJson.ifBlank { "{}" }) }.getOrNull()?.let { headers ->
-                headers.keys().forEach { key -> setRequestProperty(key, headers.optString(key)) }
-            }
-            if (body != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            }
+        val headers = runCatching { JSONObject(headersJson.ifBlank { "{}" }) }.getOrNull()?.let { json ->
+            buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
+        }.orEmpty()
+        val resp = Http.execute(
+            url = url,
+            method = method,
+            tier = Http.Tier.API,
+            ua = Http.UA_WINDOWS,
+            headers = headers,
+            body = body?.toByteArray(),
+            contentType = "application/x-www-form-urlencoded",
+        )
+        if (!resp.ok) {
+            Log.d("RemusicScript", "http ${resp.code} $url")
         }
-        if (body != null) connection.outputStream.use { it.write(body.toByteArray()) }
-
-        val code = connection.responseCode
-        val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-        val text = stream?.bufferedReader()?.use(BufferedReader::readText).orEmpty()
-        if (code !in 200..299) {
-            Log.d("RemusicScript", "http $code $url")
-        }
-        return text.take(MAX_BODY_BYTES)
+        return resp.text.take(MAX_BODY_BYTES)
     }
 }

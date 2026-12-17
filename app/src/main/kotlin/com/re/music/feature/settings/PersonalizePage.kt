@@ -13,6 +13,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -54,8 +55,13 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import com.re.music.ui.design.SoftButton
+import com.re.music.ui.design.UiStyle
+import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.shell.clearHomeWallpaper
-import java.io.File
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -112,6 +118,12 @@ fun PersonalizePage(
             // 顶部留白跟着顶栏高度走：内容往上滚时才会进到玻璃带后面
             Spacer(Modifier.fillMaxWidth().height(LocalSubPageTopInset.current))
 
+            // Miuix 原生风格下，配色 / 染色 / 壁纸一律不生效：只显示风格说明与仍生效的字体、封面。
+            if (UiStylePrefs.isMiuix()) {
+                MiuixStyleNoticeCard(onSwitch = { UiStylePrefs.setStyle(UiStyle.MELOX) })
+                GroupLabel("字体")
+                FontCard()
+            } else {
             // 0) 顶部摘要：一行看完当前主题（种子色 + 派生四色）
             ThemeSummaryCard(seed = seedColor, accent = accent)
 
@@ -188,11 +200,38 @@ fun PersonalizePage(
             // 5) 主页壁纸：曲库 / 文件夹 / 设置三页共用
             GroupLabel("背景")
             WallpaperCard(onPickHomeWallpaper)
+            }
 
             // 6) 播放页大封面形状：从设置页「播放」组并进来，同属外观个性化
             GroupLabel("封面")
             CoverShapeCard(current = coverShape, onPick = onSelectCoverShape)
         }
+    }
+}
+
+/** Miuix 原生风格下的个性化提示卡：说明当前不生效的偏好，并给一键切回 Melox 玻璃的入口。 */
+@Composable
+private fun MiuixStyleNoticeCard(onSwitch: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    SectionCard(
+        title = "界面风格：Miuix 原生",
+        subtitle = "官方色板与组件 · 实色表面",
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Text(
+            text = "当前使用 Miuix 官方亮/暗色板、官方卡片 / 选项卡 / 按钮 / 顶栏与底栏，" +
+                "不再叠加染色、壁纸与玻璃材质。这些偏好都会保留，切回 Melox 玻璃风格后继续生效。",
+            fontSize = 12.sp,
+            color = tertiary,
+            lineHeight = 18.sp,
+        )
+        Spacer(Modifier.height(12.dp))
+        SoftButton(
+            text = "切换到 Melox 玻璃风格",
+            onClick = onSwitch,
+            filled = true,
+        )
     }
 }
 
@@ -401,8 +440,13 @@ private fun FontCard() {
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
     val shadowOn = ThemePrefs.fontShadowValue
 
-    SectionCard(title = "字体", subtitle = "阴影给壁纸底垫一层影子；字号全站按百分比缩放") {
+    val miuix = UiStylePrefs.isMiuix()
+    SectionCard(
+        title = "字体",
+        subtitle = if (miuix) "字号全站按百分比缩放" else "阴影给壁纸底垫一层影子；字号全站按百分比缩放",
+    ) {
         Spacer(Modifier.height(12.dp))
+        if (!miuix) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("字体阴影", fontSize = 13.sp, color = colors.onBackground)
@@ -445,6 +489,7 @@ private fun FontCard() {
             )
         }
         Spacer(Modifier.height(14.dp))
+        }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("字号", fontSize = 11.5.sp, color = colors.onBackgroundVariant, modifier = Modifier.width(34.dp))
@@ -502,7 +547,7 @@ private fun WallpaperCard(onPick: () -> Unit) {
         }
         Spacer(Modifier.height(10.dp))
         Text(
-            text = if (hasWallpaper) "当前：已设置（${File(path).name}）" else "当前：未设置，仍用主题底色",
+            text = if (hasWallpaper) "当前：已设置（${path.substringAfterLast('/')}）" else "当前：未设置，仍用主题底色",
             fontSize = 11.5.sp,
             color = if (hasWallpaper) colors.primary else tertiary,
         )
@@ -732,6 +777,21 @@ private fun SectionCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    if (UiStylePrefs.isMiuix()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            cornerRadius = 16.dp,
+            insideMargin = PaddingValues(16.dp),
+        ) {
+            Text(text = title, style = MiuixTheme.textStyles.title4, color = colors.onBackground)
+            Spacer(Modifier.height(2.dp))
+            Text(text = subtitle, style = MiuixTheme.textStyles.body2, color = colors.onBackgroundVariant)
+            content()
+        }
+        return
+    }
     Column(
         Modifier
             .fillMaxWidth()
@@ -751,6 +811,24 @@ private fun SectionCard(
 @Composable
 private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
+    if (UiStylePrefs.isMiuix()) {
+        Button(
+            onClick = onClick,
+            cornerRadius = 12.dp,
+            minHeight = 32.dp,
+            minWidth = 0.dp,
+            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+        ) {
+            Text(
+                text = label,
+                fontSize = 12.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1,
+            )
+        }
+        return
+    }
     Box(
         Modifier
             .clip(RoundedCornerShape(50))

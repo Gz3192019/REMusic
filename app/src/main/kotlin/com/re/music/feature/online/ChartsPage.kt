@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -182,14 +183,15 @@ fun ChartsPage(
         }
 
         if (tracks.isNotEmpty()) {
-                items(tracks, key = { "ch-${it.id}" }) { song ->
+                // v-1.0.44：改 itemsIndexed，点击时直接用现成的下标，不再 indexOf 整表。
+                itemsIndexed(tracks, key = { _, it -> "ch-${it.id}" }) { index, song ->
                     val art = rememberRemoteArt(song.coverUrl)
                     val busy = busyId == song.id
                     Row(
                         Modifier
                             .fillMaxWidth()
                             .clickable(enabled = busyId == null) {
-                                play(tracks, tracks.indexOf(song))
+                                play(tracks, index)
                             }
                             .padding(horizontal = Insets.page, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,

@@ -64,8 +64,13 @@ fun GlassTopBar(
     val colors = MiuixTheme.colorScheme
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val barHeight = statusTop + TopBarMetrics.collapsedHeight
+
     val bandHeight = barHeight + TopBarMetrics.bandOverhang
     val bandColor = colors.surface
+    // 全局玻璃开关 + 模糊度/透明度：关闭时走实色羽化带，开启时按全局参数缩放半径与底色覆盖
+    val glassOn = com.re.music.ui.design.GlassPrefs.enabledValue
+    val blurRadius = com.re.music.ui.design.GlassPrefs.radius(TopBarMetrics.progressiveBlurRadius)
+    val blendAlpha = com.re.music.ui.design.GlassPrefs.alpha(0.3f)
 
     Box(modifier.fillMaxWidth().height(barHeight + TopBarMetrics.largeTitleArea)) {
         // 玻璃带
@@ -75,15 +80,15 @@ fun GlassTopBar(
                 .height(bandHeight)
                 .graphicsLayer { alpha = bandAlpha() }
                 .then(
-                    if (backdrop != null) {
+                    if (glassOn && backdrop != null) {
                         Modifier.progressiveTextureBlur(
                             backdrop = backdrop,
                             shape = RectangleShape,
-                            blurRadius = TopBarMetrics.progressiveBlurRadius,
+                            blurRadius = blurRadius,
                             gradient = ProgressiveBlur.Top.copy(curve = 0.5f),
                             colors = BlurDefaults.blurColors(
                                 blendColors = listOf(
-                                    BlendColorEntry(color = bandColor.copy(alpha = 0.3f)),
+                                    BlendColorEntry(color = bandColor.copy(alpha = blendAlpha)),
                                 ),
                             ),
                         )

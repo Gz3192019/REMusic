@@ -2,6 +2,7 @@ package com.re.music.data.plugin
 
 import android.util.Log
 import app.cash.quickjs.QuickJs
+import com.re.music.data.net.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
@@ -9,7 +10,6 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.math.BigInteger
 import java.net.HttpURLConnection
-import java.net.URL
 import java.security.KeyFactory
 import java.security.MessageDigest
 import java.security.PublicKey
@@ -672,23 +672,24 @@ object LxRuntime {
         body: String?,
         guard: CallGuard,
     ): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = method
-            connectTimeout = 10_000
-            readTimeout = 10_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 13)")
-            runCatching { JSONObject(headersJson.ifBlank { "{}" }) }.getOrNull()?.let { headers ->
-                headers.keys().forEach { key -> setRequestProperty(key, headers.optString(key)) }
-            }
-            if (body != null) {
-                doOutput = true
-                setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
-            }
-        }
+        // 走 open 而不是 execute：连接要在读写之间挂进 guard，取消时才能从别的线程 disconnect。
+        val connection = Http.open(
+            url = url,
+            method = method,
+            tier = Http.Tier.API,
+            ua = Http.UA_ANDROID,
+            headers = runCatching { JSONObject(headersJson.ifBlank { "{}" }) }.getOrNull()?.let { json ->
+                buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
+            }.orEmpty(),
+        )
         guard.register(connection)
         try {
-            if (body != null) connection.outputStream.use { it.write(body.toByteArray()) }
+            if (body != null) {
+                // doOutput 必须在写之前置位；Http.open 只在自带 body 时才置，这里是脚本侧传来的。
+                connection.doOutput = true
+                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                connection.outputStream.use { it.write(body.toByteArray()) }
+            }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
             val text = stream?.bufferedReader()?.use(BufferedReader::readText).orEmpty()

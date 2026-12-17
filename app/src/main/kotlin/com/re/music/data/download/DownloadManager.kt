@@ -6,6 +6,8 @@ import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import com.re.music.data.DiagLog
+import com.re.music.data.net.Http
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -21,7 +23,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
@@ -126,17 +127,16 @@ object DownloadManager {
             update(id) { it.copy(state = State.CANCELED, detail = "已取消") }
             throw c
         } catch (e: Exception) {
+            // detail 只给用户看一句原因；完整异常（含类名）留给诊断日志，
+            // 否则「下载失败」到底是 HTTP 403、写入被拒还是磁盘满，永远查不出来。
+            DiagLog.event("download", "下载失败（$name）：${e.javaClass.simpleName}: ${e.message ?: "无消息"}")
             update(id) { it.copy(state = State.FAILED, detail = e.message ?: "下载失败") }
         }
     }
 
     private suspend fun download(context: Context, id: Long, url: String, name: String) {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 20_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-        }
+        // 走 open 不走 execute：整首下载要边读边写、还要按 1% 一跳报进度，不能先读进内存。
+        val connection = Http.open(url, tier = Http.Tier.DOWNLOAD, ua = Http.UA_WINDOWS)
         require(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {

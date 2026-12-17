@@ -1,12 +1,10 @@
 package com.re.music.data.online
 
+import com.re.music.data.net.Http
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.net.HttpURLConnection
 import java.net.URLEncoder
-import java.net.URL
 
 /**
  * 网易云账号相关的「网络歌单」（D4）。
@@ -204,18 +202,12 @@ object NeteaseApi {
     private const val BATCH = 50
 
     private fun get(url: String): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 10_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", OnlineSearch.DESKTOP_UA)
-            setRequestProperty("Referer", "https://music.163.com/")
-            OnlineSearch.cookieProvider(Source.NETEASE)?.let {
-                setRequestProperty("Cookie", it)
-            }
+        val headers = buildMap {
+            put("Referer", "https://music.163.com/")
+            OnlineSearch.cookieProvider(Source.NETEASE)?.let { put("Cookie", it) }
         }
-        val code = connection.responseCode
-        require(code in 200..299) { "网易云接口返回 HTTP $code" }
-        return connection.inputStream.bufferedReader().use(BufferedReader::readText)
+        return Http.execute(url, tier = Http.Tier.API, headers = headers)
+            .requireOk("网易云接口返回")
+            .text
     }
 }

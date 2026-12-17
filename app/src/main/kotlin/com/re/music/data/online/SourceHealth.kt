@@ -1,5 +1,11 @@
 package com.re.music.data.online
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
@@ -65,6 +71,16 @@ object SourceHealth {
     /** 熔断时长。10 分钟后半开，失败再熔断、成功即恢复。 */
     const val COOLDOWN_MS = 10 * 60 * 1000L
 
+    /** 落盘防抖窗口：一次兜底解析会连续记十几条业务原因，合并成一次全量写盘。 */
+    const val SAVE_DEBOUNCE_MS = 400L
+
+    /** 防抖落盘用；独立于调用方协程，调用方被取消也要把结果写完。 */
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private var saveJob: Job? = null
+
+    /** 有未落盘的改动（只在持有本对象锁时读写）。 */
+    private var dirty = false
+
     /** 从持久化恢复。启动时调一次，读不到就保持全默认（都可用）。 */
     @Synchronized
     fun init() {
@@ -104,7 +120,7 @@ object SourceHealth {
             total = s.total + 1,
             cooledUntil = 0L,
         )
-        persist()
+        schedulePersist()
     }
 
     /** 请求层真异常才调这里；VIP / 下架这类业务原因不要调。 */
@@ -123,7 +139,7 @@ object SourceHealth {
             cooledUntil = until,
             lastReason = reason.take(160),
         )
-        persist()
+        schedulePersist()
     }
 
     /** 记一条业务性拒绝的原因（不熔断，只为了让失败汇总有解释力）。 */
@@ -131,7 +147,7 @@ object SourceHealth {
     fun recordBusinessReason(source: Source, reason: String) {
         val s = statuses[source] ?: Status(source)
         statuses[source] = s.copy(lastReason = reason.take(160))
-        persist()
+        schedulePersist()
     }
 
     /** 源中心自测结果：通过则清熔断，失败则直接熔断一轮。 */
@@ -157,20 +173,20 @@ object SourceHealth {
             )
         }
         statuses[source] = updated
-        persist()
+        schedulePersist()
     }
 
     /** 手动恢复单个源（清熔断与失败计数）。 */
     @Synchronized
     fun reset(source: Source) {
         statuses[source] = Status(source)
-        persist()
+        schedulePersist()
     }
 
     @Synchronized
     fun resetAll() {
         statuses.clear()
-        persist()
+        schedulePersist()
     }
 
     @Synchronized
@@ -179,7 +195,37 @@ object SourceHealth {
     @Synchronized
     fun snapshot(): List<Status> = Source.entries.map { statuses[it] ?: Status(it) }
 
-    private fun persist() {
+    /**
+     * 合并落盘：只标记有改动、重置 400ms 防抖计时。
+     * 原来每次 record* 都整表编码 JSON + 写 SharedPreferences，跨源兜底一首歌
+     * 会触发十几次全量写盘。与 LocalMatcher.scheduleSave 同一套做法。
+     */
+    private fun schedulePersist() {
+        dirty = true
+        saveJob?.cancel()
+        saveJob = saveScope.launch {
+            delay(SAVE_DEBOUNCE_MS)
+            synchronized(this@SourceHealth) {
+                if (dirty) {
+                    dirty = false
+                    persistNow()
+                }
+            }
+        }
+    }
+
+    /** 立即落盘待写状态（测试收尾 / 需要立刻持久化的场景）。没有待写内容时什么都不做。 */
+    @Synchronized
+    fun flush() {
+        saveJob?.cancel()
+        saveJob = null
+        if (!dirty) return
+        dirty = false
+        persistNow()
+    }
+
+    /** 把当前内存表整表写成持久化快照。调用方须持有本对象锁或处于同步方法内。 */
+    private fun persistNow() {
         val records = statuses.map { (source, s) ->
             source.name to Record(
                 failures = s.failures,
@@ -191,7 +237,7 @@ object SourceHealth {
                 testOk = s.testOk,
             )
         }.toMap()
-        runCatching { store?.save(records) }.getOrNull()
+        runCatching { store?.save(records) }
     }
 
     /** 给 SharedPreferences 适配器用的 JSON 编解码，避免数据层到处拼字符串。 */

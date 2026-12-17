@@ -19,10 +19,9 @@ const val BLUR_MIN_SDK = 33
 @Composable
 fun rememberGlassBackdrop(baseColor: Color): LayerBackdrop? {
     if (Build.VERSION.SDK_INT < BLUR_MIN_SDK) return null
-    return rememberLayerBackdrop {
-        drawRect(baseColor)
-        drawContent()
-    }
+    // rc06 起 rememberLayerBackdrop 移除了 onDraw 参数：底色直接通过 backgroundColor 传入，
+    // 内容采集交给 Modifier.layerBackdrop 完成（此前是手写 drawRect(baseColor) + drawContent()）。
+    return rememberLayerBackdrop(backgroundColor = baseColor)
 }
 
 /**

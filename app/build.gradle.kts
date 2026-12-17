@@ -22,8 +22,38 @@ android {
         // 自己边界内 → 卡片永远滚不到顶栏后面，采样层顶栏那块只剩空白底色，糊出来就是纯色带。
         // 现在列表从屏幕顶（y=0）开始、顶部留白只走 contentPadding，状态/进度改成浮层，
         // 由 contentPadding 按实测高度预留，第一项不会被压住。
-        versionCode = 190
-        versionName = "v-1.0.40.MIUI"
+        // 194 / v-1.0.44.MIUI：第四轮优化落地——曲库列表排序/分组只算一次分组键、
+        // 点击路径改 id 索引、组合体里不再每次重组做主线程 stat、LazyColumn 补稳定 key。
+        // 195 / v-1.0.45.MIUI：修复 QQ 内置音源搜索永远 0 条的回归——
+        // search_type=1 时接口回 code=0 但 song.list 恒空，改 0 恢复。
+        // 196 / v-1.0.46.MIUI：优化 2/3/8——searchAll 多源并行按原序归并；冷启动缓存回填批量查表、
+        // 不再逐首跨线程；取流业务拒绝与链路故障分开，源中心自测不再把 VIP/版权样本误判为源死亡。
+        // 197 / v-1.0.47.MIUI：优化 5/6——主题层壁纸判据加 remember；ScanRulesPage / SourcesPage
+        // 组合体内的重复计算收敛；AppShell 组合期线性扫与曲目信息页主线程 stat 消除；
+        // 搜索页本地过滤挪到后台线程并抽纯函数加测。
+        // 198 / v-1.0.48.MIUI：优化 1/4/7——歌词面板改 derivedStateOf + layer 阶段读进度，
+        // 逐帧重组降为每句一次，暂停 seek 高亮跟随；SourceHealth 落盘防抖合并；
+        // 启动标记文件 IO 挪到 IO 线程，主线程 stat 清尾。
+        // 199 / v-1.0.49.MIUI：同步 Miuix 0.9.5-rc06——五件套依赖统一升级；
+        // rememberLayerBackdrop 移除 onDraw，改用 backgroundColor，Glass/GlassLab 调用同步迁移。
+        // 200 / v-1.0.50.MIUI：玻璃实验室重构为全局玻璃控制台（开关 / 模糊度 / 透明度持久化全站生效），
+        // 源中心脚本源统计卡上滑折叠成顶栏下沿的紧凑统计条。
+        // 201 / v-1.0.51.MIUI：新增全局「界面风格」切换（设置 → 外观）：
+        // Miuix 原生 = 官方色板 + 官方组件（Card/NavigationBar/TopAppBar/Button/BasicComponent 等）、
+        // 实色表面、停用玻璃采样与染色；Melox 玻璃 = 保留原玻璃材质与自定义染色。即时生效并持久化。
+        // 202 / v-1.0.52.MIUI：Miuix 原生风格保留液态玻璃 chrome——顶栏 / 底栏 / 迷你播放器与 Melox 一致
+        // （恢复 GlassTopBar / 悬浮 GlassNavBar / 玻璃胶囊迷你播放器 + 采样层），内容卡片仍走官方实色组件。
+        // 203 / v-1.0.53.MIUI：区分两种悬浮底栏材质——Miuix 改用圆角矩形水透镜（边缘折射 + 轻微色散 +
+        // 深度感 + 高光描边 + 主色淡染指示块），Melox 保持全圆角柔焦玻璃；修复切换界面风格时
+        // MiuixTheme 分支切换导致 AppShell 子树被销毁重建（播放控制器 / 页面状态重置、歌曲名异常）的问题。
+        // 204 / v-1.0.54.MIUI：强化 Miuix 水透镜底栏与 Melox 乳白磨砂胶囊的可辨差异——
+        // 水透镜改用 16dp 圆角矩形 + 低模糊清透水感（9dp 基准）+ 加宽折射带（26dp/32dp）与色散 0.26 +
+        // 去 surface 白蒙版改顶部亮高光/主色水感/底部反光 + 1.5dp 高光边 + 顶部内高光线 +
+        // 主色淡染指示块（12dp 圆角）；Melox 保持 25dp 乳白磨砂胶囊 + 细描边 + 中性指示块。
+        // 205 / v-1.0.55.MIUI：底栏形状改回全圆角胶囊（与 Melox 完全一致），只保留材质差异——
+        // Miuix 清透水透镜折射 vs Melox 乳白磨砂；指示块也恢复全胶囊。
+        versionCode = 205
+        versionName = "v-1.0.55.MIUI"
     }
 
     buildFeatures {
@@ -67,21 +97,23 @@ dependencies {
     implementation("androidx.media3:media3-session:1.7.1")
 
     // Compose Multiplatform（Android 目标）
-    // 1.13.0 正式版：Miuix 0.9.5-rc05 的 pom 要求 foundation 1.13.0 + kotlin-stdlib 2.5.0
+    // 1.13.0 正式版：Miuix 0.9.5-rc06 的 pom 要求 foundation 1.13.0 + kotlin-stdlib 2.5.0
     implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
     implementation("org.jetbrains.compose.ui:ui:1.13.0")
     implementation("org.jetbrains.compose.animation:animation:1.13.0")
 
-    // Miuix 0.9.5-rc05（Maven Central 当前最新）：四件套 + 官方 glass，不再需要本地修补 AAR。
+    // Miuix 0.9.5-rc06（Maven Central 当前最新）：四件套 + 官方 glass，不再需要本地修补 AAR。
     // 上游 ec9c4773（MTK 着色器重建）与 ff58eff4（Vogel 预计算）已进入发布版。
+    // rc06 破坏性变更：rememberLayerBackdrop 移除 onDraw 参数，纯底色改用 backgroundColor = Color，
+    // 因此 Glass.kt / GlassLab.kt 的调用已同步迁移到新签名。
     // 注意 miuix-icons 停在 rc02：从 rc03 起内置图标迁到 miuix-icons-symbol，
     // 由 miuix-ui/glass 传递依赖，代码里 MiuixIcons.X 改 MiuixIcons.Symbol.X。
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc05")
-    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc05")
-    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc05")
-    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc05")
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc06")
     // icons-symbol：内置图标与 rememberSymbolPainter 的宿主模块，必须显式依赖
-    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc05")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc06")
 
     // 随机 / 循环 / 上下一首：Miuix extended 图标集（0.9.4、0.9.5-beta01 都核过，共 156 枚，
     // 没有 Shuffle/Repeat/Skip 这一类），改用 Google Material Rounded 图标的原始路径数据，
@@ -96,6 +128,10 @@ dependencies {
 
     // 解密核心的单元测试（纯 JVM，不需要真机/模拟器）
     testImplementation("junit:junit:4.13.2")
+
+    // 真实 org.json：android.jar 里的那套是 stub，单元测试里一调用就抛 "not mocked"，
+    // 缓存映射这类要构造 JSONObject 的测试全跑不起来。
+    testImplementation("org.json:json:20231013")
 }
 
 

@@ -1,9 +1,8 @@
 package com.re.music.data.plugin
 
+import com.re.music.data.net.Http
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
 
@@ -113,16 +112,11 @@ object PluginMarket {
         MessageDigest.getInstance("SHA-256").digest(text.toByteArray())
             .joinToString("") { "%02x".format(it) }
 
-    private fun httpGet(url: String): String {
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = 10_000
-            readTimeout = 10_000
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)")
-            setRequestProperty("Accept", "application/json, text/plain, */*")
-        }
-        val code = connection.responseCode
-        require(code in 200..299) { "请求失败 HTTP $code" }
-        return connection.inputStream.bufferedReader().use(BufferedReader::readText).take(512 * 1024)
-    }
+    private fun httpGet(url: String): String =
+        Http.execute(
+            url = url,
+            tier = Http.Tier.API,
+            ua = Http.UA_WINDOWS,
+            headers = mapOf("Accept" to "application/json, text/plain, */*"),
+        ).requireOk("请求失败").text.take(512 * 1024)
 }

@@ -38,7 +38,10 @@ import com.re.music.ui.design.AlphabetSideBar
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.UiStylePrefs
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -69,25 +72,23 @@ fun AllSongsPage(
     val filtered = albumId?.let { id -> albums.firstOrNull { it.id == id }?.tracks } ?: tracks
     val currentName = albumId?.let { id -> albums.firstOrNull { it.id == id }?.name }
 
-    // lab27：按首字母分组（Melox 的曲库分组逻辑），并在右侧挂字母索引条
-    val ordered = remember(filtered) {
-        filtered.sortedWith(
-            compareBy(
-                {
-                    val index = SectionKeys.order.indexOf(SectionKeys.of(it.title))
-                    if (index < 0) SectionKeys.order.size else index
-                },
-                { it.title },
-            ),
+    // lab27：按首字母分组（Melox 的曲库分组逻辑），并在右侧挂字母索引条。
+    //
+    // v-1.0.44：原来分三步走——排序比较器里对**两个操作数**都调一次 `SectionKeys.of`，
+    // 排完再对每首调一次做分组。N=5000 时比较次数约 N·log2N ≈ 6 万，每次比较 2 次 of，
+    // 就是 12 万次「首字 → 拼音首字母」查找（每次最多 24 次 ICU Collator 比较）。
+    // 现在改成「先算一次键 → 按键排序 → 顺手分组」，of 只跑 N 次。
+    val grouped = remember(filtered) {
+        val keyed = filtered.map { it to SectionKeys.of(it.title) }
+        val sorted = keyed.sortedWith(
+            compareBy({ SectionKeys.rank(it.second) }, { it.first.title }),
         )
-    }
-    val sections = remember(ordered) {
         val map = LinkedHashMap<String, MutableList<Track>>()
-        ordered.forEach { track ->
-            map.getOrPut(SectionKeys.of(track.title)) { mutableListOf() }.add(track)
-        }
-        map.entries.toList()
+        sorted.forEach { (track, key) -> map.getOrPut(key) { mutableListOf() }.add(track) }
+        sorted.map { it.first } to map.entries.toList()
     }
+    val ordered = grouped.first
+    val sections = grouped.second
     // 每个分组标题在 LazyColumn 里的起始下标（标题占 1 个 item）
     val sectionStarts = remember(sections) {
         var running = 0
@@ -96,6 +97,16 @@ fun AllSongsPage(
             running += 1 + list.size
             start
         }
+    }
+    // Track → 在 ordered 里的下标。点击时原来用 `ordered.indexOf(track)`，是 O(N) 线性扫。
+    // 量级说明：data class 的 equals 按字段顺序比较、id 在第一个字段，所以绝大多数比较在第一个
+    // Long 上就短路了，5000 首实际只是 5000 次 Long 比较——这不是卡顿源，改成 O(1) 只是顺手。
+    // 键用整个 Track 而不是 id：解锁曲目的 id 是 `-(abs(path.hashCode())+1)`，理论上会撞号，
+    // 按 id 查会点到另一首去；整对象做键与 indexOf 的语义完全一致（取首处下标）。
+    val indexOfTrack = remember(ordered) {
+        val map = HashMap<Track, Int>(ordered.size)
+        ordered.forEachIndexed { index, track -> map.putIfAbsent(track, index) }
+        map
     }
     val listState = rememberLazyListState()
     val sectionScope = rememberCoroutineScope()
@@ -224,7 +235,7 @@ fun AllSongsPage(
                                     selectedIds + track.id
                                 }
                             } else {
-                                val index = ordered.indexOf(track)
+                                val index = indexOfTrack[track] ?: -1
                                 onPlay(ordered, if (index >= 0) index else 0)
                             }
                         },
@@ -279,7 +290,11 @@ fun AllSongsPage(
 
         // 选择模式底部操作条：播放所选 / 加入队列
         if (selectionMode) {
-            val picked = ordered.filter { it.id in selectedIds }
+            // 选中集合变一次才重算：原来每次重组都 filter 一遍全表，
+            // 而播放进度 500ms 回填一次会让这页跟着重组。
+            val picked = remember(ordered, selectedIds) {
+                ordered.filter { it.id in selectedIds }
+            }
             Row(
                 Modifier
                     .align(Alignment.BottomCenter)
@@ -354,6 +369,24 @@ private fun SelectionAction(
 @Composable
 private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
+    if (UiStylePrefs.isMiuix()) {
+        Button(
+            onClick = onClick,
+            cornerRadius = 12.dp,
+            minHeight = 32.dp,
+            minWidth = 0.dp,
+            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+        ) {
+            Text(
+                text = label,
+                fontSize = 12.5.sp,
+                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                maxLines = 1,
+            )
+        }
+        return
+    }
     Text(
         text = label,
         fontSize = 12.5.sp,
