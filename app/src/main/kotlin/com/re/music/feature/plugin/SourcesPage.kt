@@ -100,7 +100,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 源中心（v1.0.19 重做）。
  *
  * 之前把两套完全不同的东西塞在同一列里，才显得乱：
- * - **内置音源**：App 自带的 6 个平台（网易 / QQ / 酷狗 / 酷我 / 咪咕 / GD 音乐台），关心的是「接口还活着吗」；
+ * - **内置音源**：App 自带的平台（网易 / QQ / 酷狗 / 酷我 / 咪咕 / GD 音乐台及 JOOX / TIDAL / 网易云 / 酷我 / Embeat / Apple / B站 子源），关心的是「接口还活着吗」；
  * - **脚本源**：用户从洛雪社区装的 .js 源，关心的是「能不能装、能不能解析」。
  *
  * 两者的统计口径、操作、失败原因都不是一回事，混排时概览卡的数字对不上下面的列表。
@@ -410,10 +410,10 @@ fun SourcesPage(
             return
         }
         healthJob = scope.launch {
-            val builtins = listOf(Source.KUWO, Source.KUGOU, Source.NETEASE, Source.QQ, Source.MIGU, Source.GD)
+            // 所有内置源（含 GD 音乐台及 7 个独立子源）并行两路：不把网络打满，也不串行等满所有超时
+            val builtins = Source.entries.filter { it != Source.PLUGIN }
             var done = 0
             var inconclusive = 0
-            // 六个源并行两路：一路失败时不至于把网络打满，也不至于串行等满所有超时
             val sem = Semaphore(2)
             try {
                 coroutineScope {

@@ -27,7 +27,12 @@ data class OnlineSong(
     val mediaMid: String = "",
 )
 
-enum class Source(val label: String, val playable: Boolean) {
+enum class Source(
+    val label: String,
+    val playable: Boolean,
+    /** GD 音乐台独立子源对应的 root id；聚合源 [GD] 与其它平台为 null。 */
+    val gdRoot: String? = null,
+) {
     NETEASE("网易云", true),
     /** 免费曲目可播（`m.kugou.com/app/i/getSongInfo.php`），付费曲目接口直接回"需要付费"。 */
     KUGOU("酷狗", true),
@@ -36,10 +41,21 @@ enum class Source(val label: String, val playable: Boolean) {
     QQ("QQ 音乐", true),
     /** 免费曲目可播（`MIGUM3.0/strategy/pc/listen`），VIP/版权曲目回空地址。 */
     MIGU("咪咕", true),
-    /** GD 音乐台聚合音源（JOOX / TIDAL / 网易云），搜索 / 取流 / 歌词均走 `music.gdstudio.org` 签名接口。 */
+    /** GD 音乐台聚合音源：一次并行走 JOOX / TIDAL / 网易云（见 [GdMusic]）。 */
     GD("GD 音乐台", true),
+    /** 以下为 GD 音乐台独立子源：每次搜索只打 1 个上游，避开聚合请求的 429 限流。 */
+    GD_JOOX("GD·JOOX", true, "joox"),
+    GD_TIDAL("GD·TIDAL", true, "tidal"),
+    GD_NETEASE("GD·网易云", true, "netease"),
+    GD_KUWO("GD·酷我", true, "kuwo"),
+    GD_EMBEAT("GD·Embeat", true, "embeat"),
+    GD_APPLE("GD·Apple", true, "apple"),
+    GD_BILIBILI("GD·B站", true, "bilibili"),
     /** 用户装的脚本源（D3）：search/getUrl 由脚本实现，可播与否取决于脚本。 */
     PLUGIN("脚本", true);
+
+    /** 是否属于 GD 音乐台体系（聚合源或任一独立子源）。 */
+    val isGd: Boolean get() = this == GD || gdRoot != null
 
     companion object {
         val all: List<Source> = entries

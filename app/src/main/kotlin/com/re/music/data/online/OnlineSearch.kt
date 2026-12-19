@@ -175,6 +175,9 @@ object OnlineSearch {
                 Source.QQ -> qq(keyword, limit)
                 Source.MIGU -> migu(q, limit)
                 Source.GD -> GdMusic.search(keyword, limit)
+                Source.GD_JOOX, Source.GD_TIDAL, Source.GD_NETEASE, Source.GD_KUWO,
+                Source.GD_EMBEAT, Source.GD_APPLE, Source.GD_BILIBILI ->
+                    GdMusic.searchSingle(source, keyword, limit)
                 Source.PLUGIN -> fromPlugins(keyword, limit)
             }
             // 网易云会多取几倍再重排，这里必须截回 limit，否则单源结果会翻好几倍
@@ -285,7 +288,9 @@ object OnlineSearch {
             Source.QQ -> qqAttempt(song)
             Source.KUGOU -> attemptOrReason(song.source, "酷狗：没有返回播放地址") { kugouPlayUrl(song) }
             Source.MIGU -> attemptOrReason(song.source, "咪咕：这首没有免费播放地址（VIP/版权限制）") { miguPlayUrl(song) }
-            Source.GD -> attemptOrReason(song.source, "GD 音乐台：没有返回播放地址") { GdMusic.playUrl(song) }
+            Source.GD, Source.GD_JOOX, Source.GD_TIDAL, Source.GD_NETEASE, Source.GD_KUWO,
+            Source.GD_EMBEAT, Source.GD_APPLE, Source.GD_BILIBILI ->
+                attemptOrReason(song.source, "${song.source.label}：没有返回播放地址") { GdMusic.playUrl(song) }
             Source.PLUGIN -> attemptOrReason(song.source, "脚本源：脚本没给直链（可能只做了搜索）") {
                 val plugin = scriptProvider().firstOrNull { it.id == song.extra } ?: return@attemptOrReason null
                 ScriptEngine.resolveUrl(plugin, song.toScriptJson())
@@ -389,7 +394,8 @@ object OnlineSearch {
                 Source.MIGU -> miguLyrics(song)
                 Source.KUWO -> kuwoLyrics(song.id)
                 Source.QQ -> qqLyrics(song.id)
-                Source.GD -> GdMusic.lyrics(song)
+                Source.GD, Source.GD_JOOX, Source.GD_TIDAL, Source.GD_NETEASE, Source.GD_KUWO,
+                Source.GD_EMBEAT, Source.GD_APPLE, Source.GD_BILIBILI -> GdMusic.lyrics(song)
                 else -> emptyList()
             }
         }.getOrDefault(emptyList())

@@ -47,7 +47,7 @@ class ScrobbleReporter(
     fun record(track: Track, playedMs: Long, completed: Boolean, startedAtMs: Long) {
         if (!settings.reportEnabled) return
         val source = runCatching { Source.valueOf(track.onlineSource) }.getOrNull() ?: return
-        if (source == Source.PLUGIN || source == Source.GD) return
+        if (source == Source.PLUGIN || source.isGd) return
         if (track.onlineId.isBlank()) return
         if (accounts.cookie(source).isNullOrBlank()) return
         val item = Scrobble(

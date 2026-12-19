@@ -14,14 +14,20 @@ import org.json.JSONObject
 import java.util.Locale
 
 /**
- * GD 音乐台（`music.gdstudio.org`）聚合音源（v-1.0.60）。
+ * GD 音乐台（`music.gdstudio.org`）音源（v-1.0.60 → v-1.0.61）。
  *
  * 参考 musicdl 的 gdstudio 适配层移植：站点前端 2026-11 升级后仍走「服务器时间戳前 9 位 + host +
  * 规范化版本号 + payload」的签名，只是 MD5 被改了一个轮常量（K[59]），标准 MD5 会直接 401。
  *
  * 站点没有把 10 个子源合并成一个搜索接口，每个子源都要独立发一次签名请求；而且接口有限流
- * （短时间二十来次就 429），所以这里只精选 3 个互补子源（JOOX / TIDAL / 网易云），而不是把 10 个
- * 全打一遍。顺序同时当作同分结果的稳定顺序：JOOX / TIDAL 的元数据通常更接近原版，网易云补中文库。
+ * （短时间二十来次就 429）。所以：
+ * - [Source.GD] 聚合源仍只精选 3 个互补子源（JOOX / TIDAL / 网易云），一次搜索并发 3 个请求；
+ * - 其余 4 个实网实测可取流的子源（酷我 / Embeat / Apple / B站）连同精选 3 个一起作为独立
+ *   [Source] 暴露（[Source.GD_JOOX] … [Source.GD_BILIBILI]），每次搜索只打 1 个上游；
+ * - 所有 GD 请求统一经过 [GdGate] 限速（最小间隔 300ms），避免「一键自测」连续打十几发触发 429。
+ *
+ * ytmusic（取流 403 / 返回空地址）、tencent（取流 url 为空）、qobuz（搜索为空）以及 migu（站点不支持）
+ * 当前实网不可用，不暴露为独立音源。
  *
  * 所有对外方法都只在 [OnlineSearch] 里调用；错误用 [OnlineSearch.BusinessReject] 表达
  * 「这首歌/这次请求本身不可用」（例如 429 限流、站点改签名），避免被健康度熔断误判成源已死。
@@ -49,13 +55,24 @@ internal object GdMusic {
     internal data class Root(val id: String, val label: String)
 
     /**
-     * 精选子源。网易云 / 酷我 / QQ 这些国内平台 App 本身已有原生音源，这里优先补 JOOX / TIDAL，
-     * 再用网易云兜中文曲库；同时把每次搜索的请求数压到 3 个，避开站点限流。
+     * 聚合源 [Source.GD] 使用的精选子源。网易云 / 酷我 / QQ 这些国内平台 App 本身已有原生音源，
+     * 这里优先补 JOOX / TIDAL，再用网易云兜中文曲库；同时把每次搜索的请求数压到 3 个，避开站点限流。
      */
     internal val ROOTS = listOf(
         Root("joox", "JOOX"),
         Root("tidal", "TIDAL"),
         Root("netease", "网易云"),
+    )
+
+    /** 2026-12-20 实网验证可搜索且能取到可播直链的全部 7 个 GD 子源。 */
+    internal val ALL_ROOTS = listOf(
+        Root("joox", "JOOX"),
+        Root("tidal", "TIDAL"),
+        Root("netease", "网易云"),
+        Root("kuwo", "酷我"),
+        Root("embeat", "Embeat"),
+        Root("apple", "Apple"),
+        Root("bilibili", "B站"),
     )
 
     /** 一首 GD 曲目后续取流 / 取词需要的元数据，序列化进 [OnlineSong.extra]。 */
@@ -106,7 +123,7 @@ internal object GdMusic {
             ROOTS.map { root ->
                 async {
                     try {
-                        Result.success(searchRoot(root, q, perSource))
+                        Result.success(searchRoot(root, q, perSource, Source.GD))
                     } catch (c: CancellationException) {
                         throw c
                     } catch (t: Throwable) {
@@ -122,6 +139,20 @@ internal object GdMusic {
         }
         songs.distinctBy { it.id }
     }
+
+    /**
+     * 独立子源搜索：只打该子源的一个上游请求，结果带着对应的 [Source] 标记。
+     * 这样点 `GD·JOOX` / `GD·B站` 等标签时不会再被另外几个子源的延迟和 429 连累。
+     */
+    suspend fun searchSingle(source: Source, keyword: String, limit: Int): List<OnlineSong> =
+        withContext(Dispatchers.IO) {
+            val rootId = source.gdRoot ?: return@withContext emptyList()
+            val root = ALL_ROOTS.firstOrNull { it.id == rootId } ?: return@withContext emptyList()
+            val q = keyword.trim()
+            if (q.isEmpty()) return@withContext emptyList()
+            val count = limit.coerceIn(4, 20)
+            searchRoot(root, q, count, source).distinctBy { it.id }
+        }
 
     /** 取流：先 320k，失败再退 192 / 128；返回地址统一转成绝对 https。 */
     fun playUrl(song: OnlineSong): String {
@@ -166,15 +197,15 @@ internal object GdMusic {
         return LyricsLoader.parseText(lrc)
     }
 
-    /** 搜索结果里展示的子源名（如 `GD·JOOX`）；解析不出就返回空串。 */
+    /** 搜索结果里展示的子源名（如 `JOOX`）；解析不出就返回空串。 */
     fun subLabel(song: OnlineSong): String {
         val root = Meta.decode(song)?.root ?: return ""
-        return ROOTS.firstOrNull { it.id == root }?.label ?: root
+        return ALL_ROOTS.firstOrNull { it.id == root }?.label ?: root
     }
 
     // ---------------- 内部 ----------------
 
-    private fun searchRoot(root: Root, keyword: String, count: Int): List<OnlineSong> {
+    private fun searchRoot(root: Root, keyword: String, count: Int, source: Source): List<OnlineSong> {
         val text = requestText(
             params = listOf(
                 "types" to "search",
@@ -185,21 +216,21 @@ internal object GdMusic {
             ),
             payload = GdSign.jsEncode(keyword),
         )
-        return parseHits(root, text).take(count)
+        return parseHits(root, text, source).take(count)
     }
 
     /** 解析搜索 JSON 数组；坏数据跳过，不让一首脏数据拖垮整次搜索。 */
-    internal fun parseHits(root: Root, raw: String): List<OnlineSong> {
+    internal fun parseHits(root: Root, raw: String, source: Source = Source.GD): List<OnlineSong> {
         val arr = runCatching { JSONArray(raw) }.getOrNull() ?: return emptyList()
         val out = ArrayList<OnlineSong>(arr.length())
         for (i in 0 until arr.length()) {
             val item = arr.optJSONObject(i) ?: continue
-            parseHit(root, item)?.let(out::add)
+            parseHit(root, item, source)?.let(out::add)
         }
         return out
     }
 
-    private fun parseHit(root: Root, item: JSONObject): OnlineSong? {
+    private fun parseHit(root: Root, item: JSONObject, source: Source): OnlineSong? {
         val urlId = item.optString("url_id").ifBlank { item.optString("id") }.trim()
         val title = item.optString("name").trim()
         if (urlId.isBlank() || title.isBlank()) return null
@@ -225,7 +256,7 @@ internal object GdMusic {
             lyricId = lyricId,
         )
         return OnlineSong(
-            source = Source.GD,
+            source = source,
             // id 带子源前缀：GD 聚合多个子源，不同子源的数字 id 可能撞车，不加前缀会让 LazyColumn key 冲突
             id = "${root.id}:$urlId",
             title = title,
@@ -233,8 +264,20 @@ internal object GdMusic {
             album = album,
             durationMs = durationMs,
             extra = meta.encode(),
-            coverUrl = "",
+            // B 站结果自带图床地址（协议相对 / https），直接拿来用；其余子源的 pic_id 需要再调 GD 取图接口，
+            // 为省一次限流请求暂不抓取，继续回落字母封面。
+            coverUrl = coverFor(root, item.optString("pic_id")),
         )
+    }
+
+    private fun coverFor(root: Root, picId: String): String {
+        if (root.id != "bilibili") return ""
+        val raw = picId.trim()
+        return when {
+            raw.startsWith("//") -> "https:$raw"
+            raw.startsWith("http://", ignoreCase = true) || raw.startsWith("https://", ignoreCase = true) -> raw
+            else -> ""
+        }
     }
 
     /** 统一拼签名请求；遇到 401（10 秒时间窗过期 / 站点换版本）刷新服务器时间重试一次。 */
@@ -268,6 +311,7 @@ internal object GdMusic {
             }
             append("&s=").append(GdSign.jsEncode(sign))
         }
+        GdGate.pace()
         return Http.execute(
             url = "$API?$query",
             method = "GET",
@@ -311,6 +355,7 @@ internal object GdMusic {
         }
 
         private fun fetch(): String? = runCatching {
+            GdGate.pace()
             val resp = Http.execute(
                 url = TIME_URL,
                 method = "GET",
@@ -321,6 +366,35 @@ internal object GdMusic {
             if (!resp.ok) return@runCatching null
             Regex("""\d{9,12}""").find(resp.text)?.value
         }.getOrNull()
+    }
+}
+
+/**
+ * GD 全局请求节流（v-1.0.61）。
+ *
+ * 站点短时间内二十来次请求就会 429；聚合搜索、独立子源搜索、源中心一键自测可能几乎同时发起，
+ * 这里统一把请求起始时间拉开 300ms（只占位、不包住网络等待，所以不会把并发彻底串行化）。
+ */
+private object GdGate {
+    private const val MIN_INTERVAL_MS = 300L
+    private val lock = Any()
+    private var nextAt = 0L
+
+    fun pace() {
+        val waitMs: Long
+        synchronized(lock) {
+            val now = System.currentTimeMillis()
+            val startAt = maxOf(now, nextAt)
+            nextAt = startAt + MIN_INTERVAL_MS
+            waitMs = startAt - now
+        }
+        if (waitMs > 0) {
+            try {
+                Thread.sleep(waitMs)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+            }
+        }
     }
 }
 

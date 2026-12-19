@@ -62,8 +62,10 @@ android {
     // 点开关或整行均可切换，状态仍由 AppShell 翻转并落盘 / 通过 Session 命令实时生效。
     // 210 / v-1.0.60.MIUI：新增内置音源「GD 音乐台」——签名聚合 3 个精选子源（JOOX / TIDAL / 网易云），
     // 支持搜索、320k 取流（代理/相对地址归一化）、LRC 歌词与源中心自测；自定义 K[59] 轮常量 MD5 + 10 秒时间窗 401 自动刷新。
-    versionCode = 210
-        versionName = "v-1.0.60.MIUI"
+    // 211 / v-1.0.61.MIUI：GD 音乐台扩容——实网可用的 7 个子源全部作为独立音源（JOOX / TIDAL / 网易云 / 酷我 /
+    // Embeat / Apple / B站），单源搜索只发 1 次请求并支持播放/下载/歌词；GD 全局请求 300ms 节流；B站结果直取封面。
+    versionCode = 211
+        versionName = "v-1.0.61.MIUI"
     }
 
     lint {

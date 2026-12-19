@@ -1,6 +1,7 @@
 package com.re.music.data.online
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -113,5 +114,49 @@ class GdMusicTest {
     fun 精选子源顺序固定且包含三个互补源() {
         assertEquals(listOf("joox", "tidal", "netease"), GdMusic.ROOTS.map { it.id })
         assertTrue(GdMusic.ROOTS.all { it.label.isNotBlank() })
+    }
+
+    @Test
+    fun 全部可用子源保持固定顺序() {
+        assertEquals(
+            listOf("joox", "tidal", "netease", "kuwo", "embeat", "apple", "bilibili"),
+            GdMusic.ALL_ROOTS.map { it.id },
+        )
+        assertEquals(GdMusic.ROOTS, GdMusic.ALL_ROOTS.take(3))
+        assertTrue(GdMusic.ALL_ROOTS.all { it.label.isNotBlank() })
+    }
+
+    @Test
+    fun GD独立子源枚举与全部子源一一对应() {
+        val dedicated = Source.entries.filter { it.gdRoot != null }
+        assertEquals(
+            listOf("joox", "tidal", "netease", "kuwo", "embeat", "apple", "bilibili"),
+            dedicated.map { it.gdRoot },
+        )
+        assertEquals(GdMusic.ALL_ROOTS.map { it.id }, dedicated.map { it.gdRoot })
+        assertTrue(Source.GD.isGd)
+        assertTrue(dedicated.all { it.isGd && it.playable })
+        assertFalse(Source.PLUGIN.isGd)
+        assertFalse(Source.NETEASE.isGd)
+    }
+
+    @Test
+    fun 独立子源解析保留来源并取B站封面() {
+        val root = GdMusic.Root("bilibili", "B站")
+        val raw = """
+            [
+              {"id":"BV1xx","name":"晴天","artist":["VV音乐局"],"pic_id":"//i0.hdslb.com/a.jpg",
+               "url_id":"BV1xx","lyric_id":"BV1xx","source":"bilibili","extra_data":null}
+            ]
+        """.trimIndent()
+        val hits = GdMusic.parseHits(root, raw, Source.GD_BILIBILI)
+        assertEquals(1, hits.size)
+        assertEquals(Source.GD_BILIBILI, hits[0].source)
+        assertEquals("bilibili:BV1xx", hits[0].id)
+        assertEquals("https://i0.hdslb.com/a.jpg", hits[0].coverUrl)
+        assertEquals("B站", GdMusic.subLabel(hits[0]))
+        // 非 B 站子源不直接使用 pic_id（避免误把其它平台的图床参数当图片地址）
+        val otherRaw = """[{"url_id":"123","name":"晴天","artist":["周杰伦"],"pic_id":"//i0.hdslb.com/a.jpg"}]"""
+        assertEquals("", GdMusic.parseHits(GdMusic.Root("kuwo", "酷我"), otherRaw, Source.GD_KUWO).single().coverUrl)
     }
 }
