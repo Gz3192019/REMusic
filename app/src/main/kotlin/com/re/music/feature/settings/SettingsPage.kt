@@ -51,6 +51,8 @@ import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.meloxGlass
 import com.re.music.ui.isInDarkTheme
+import com.re.music.ui.shell.SpeedLevels
+import com.re.music.ui.shell.formatSpeedLabel
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -359,15 +361,10 @@ fun SettingsPage(
     }
 }
 
-/** 倍速档位：与老版一致，0.75 / 1.0 / 1.25 / 1.5 / 2.0。 */
-private val SpeedPresets = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
-
-private fun formatSpeed(v: Float): String =
-    if (v % 1f == 0f) "${v.toInt()}.0×" else "${v}×"
-
-/** 倍速选择弹窗：一次列全五档，点谁是谁，不再循环切。 */
+/** 倍速选择弹窗：一次列全 7 档（与 AppShell / 播放页共用 [SpeedLevels]），点谁是谁。 */
 @Composable
-private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {    val colors = MiuixTheme.colorScheme
+private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -381,7 +378,7 @@ private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -
             Spacer(Modifier.height(4.dp))
             Text("点一下直接换，长按曲目弹窗里也能改。", fontSize = 11.sp, color = tertiary)
             Spacer(Modifier.height(12.dp))
-            SpeedPresets.forEach { value ->
+            SpeedLevels.forEach { value ->
                 val selected = kotlin.math.abs(value - current) < 0.001f
                 Row(
                     Modifier
@@ -393,7 +390,7 @@ private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = formatSpeed(value),
+                        text = formatSpeedLabel(value),
                         fontSize = 15.sp,
                         color = colors.onBackground,
                         modifier = Modifier.weight(1f),

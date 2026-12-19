@@ -8,14 +8,33 @@ import com.re.music.play.PlaybackController
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
 /**
- * 倍速标签统一成 1 位小数 + ×（0.75 / 1.25 这种保留两位）。
+ * 倍速档位唯一数据源（v1.0.61 修复）。
  *
- * 抽出来是为了能单测：这条纯粹是格式化，早年「0.75× 显示成 0.8×」就是这里没测。
+ * 设置页、播放页倍速弹层、默认值回填都必须共用这一份——之前设置页弹窗仍是旧的 5 档，
+ * `formatSpeed(index)` 也按 5 档取下标，而实际 `speedLevels` 已是 7 档（含 0.5× / 1.75×），
+ * 结果设置页把 0.5× 显示成 0.75×、把 1.75× 显示成 2.0×，选 2.0× 还会下标越界。
  */
+internal val SpeedLevels: List<Float> = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f)
+
+/**
+ * 倍速标签统一格式：一位小数 + ×，需要两位小数的档位（0.75 / 1.25 / 1.75）保留两位。
+ *
+ * 抽出来是为了能单测：早年「0.75× 显示成 0.8×」就是这里没测。
+ */
+internal fun formatSpeedLabel(value: Float): String {
+    val hundredths = kotlin.math.round(value * 100f).toInt()
+    val text = if (hundredths % 10 == 0) {
+        String.format(java.util.Locale.ROOT, "%.1f", value)
+    } else {
+        String.format(java.util.Locale.ROOT, "%.2f", value)
+    }
+    return "$text×"
+}
+
+/** 按档位下标格式化；越界时回落 1.0×，避免脏下标把设置页弄崩。 */
 internal fun formatSpeed(index: Int): String {
-    val value = listOf(0.75f, 1.0f, 1.25f, 1.5f, 2.0f)[index]
-    val text = if (value == 0.75f || value == 1.25f) "%.2f".format(value) else "%.1f".format(value)
-    return text + "×"
+    val value = SpeedLevels.getOrNull(index) ?: 1.0f
+    return formatSpeedLabel(value)
 }
 
 /**

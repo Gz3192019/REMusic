@@ -126,7 +126,8 @@ import com.re.music.ui.shell.GlassLabPage
 import com.re.music.ui.shell.GlassTopBar
 import com.re.music.ui.shell.MiniPlayerHeight
 import com.re.music.ui.shell.PlaybackCapsule
-import com.re.music.ui.shell.formatSpeed
+import com.re.music.ui.shell.SpeedLevels
+import com.re.music.ui.shell.formatSpeedLabel
 import com.re.music.ui.shell.NavItem
 import com.re.music.ui.shell.HomeWallpaper
 import com.re.music.ui.shell.RemoteArtCache
@@ -541,12 +542,14 @@ private fun AppShell() {
     var scanRuleTick by remember { mutableIntStateOf(0) }
     // 曲库就绪后触发一轮封面/歌词联网匹配（冷启动回填 + 扫描完成后各一次）
     var metaMatchTick by remember { mutableIntStateOf(0) }
-    // 倍速与睡眠定时的档位表：设置页点一下切一档，不弹二级面板
-    val speedLevels = remember { listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f) }
+    // 倍速与睡眠定时的档位表：统一从 SpeedLevels 取，避免设置页 / 播放页 / 标签出现两套档位
+    val speedLevels = SpeedLevels
     var speedIndex by remember {
         val saved = settings.playbackSpeed
-        val idx = speedLevels.indexOfFirst { kotlin.math.abs(it - saved) < 0.001f }
-        mutableIntStateOf(if (idx >= 0) idx else 2)
+        val exact = speedLevels.indexOfFirst { kotlin.math.abs(it - saved) < 0.001f }
+        // 旧版本可能存过非预设值（如 0.8）：落回最接近的档位，保证显示与实际倍速一致
+        val nearest = if (exact >= 0) exact else speedLevels.indices.minByOrNull { kotlin.math.abs(speedLevels[it] - saved) } ?: 2
+        mutableIntStateOf(nearest)
     }
     val sleepLevels = remember { listOf(0, 15, 30, 45, 60, 90, 120) }
     var sleepIndex by remember { mutableIntStateOf(0) }
@@ -721,7 +724,8 @@ private fun AppShell() {
     // 倍速要在 connect 之前写进字段 —— 连接完成时 connect() 会用 speed 组装 PlaybackParameters；
     // 就算晚于连接写也没问题，setSpeed 会立刻再写一次控制器。
     LaunchedEffect(player) {
-        player.setSpeed(settings.playbackSpeed)
+        // 与设置页显示保持同一套档位（旧数据里的非预设值已在 speedIndex 初始化时落到最近档）
+        player.setSpeed(speedLevels[speedIndex])
         player.updateFadeEnabled(settings.fadeEnabled)
         player.setFadeDuration(settings.fadeDurationMs)
     }
@@ -1324,13 +1328,15 @@ private fun AppShell() {
                                 onOpenScanRules = { openPush(PushRoute.ScanRules) },
                                 onPickImage = pickImageColor,
                                 onPickWallpaper = pickWallpaperColor,
-                                speedLabel = formatSpeed(speedIndex),
+                                speedLabel = formatSpeedLabel(speedLevels[speedIndex]),
                                 speedValue = speedLevels[speedIndex],
                                 onSelectSpeed = { v ->
                                     val idx = speedLevels.indexOfFirst { kotlin.math.abs(it - v) < 0.001f }
                                     if (idx >= 0) {
                                         speedIndex = idx
                                         player.setSpeed(v)
+                                        // 设置页选倍速也要落盘（之前只在播放页写了），否则重启回 1.0×
+                                        settings.playbackSpeed = v
                                     }
                                 },
                                 sleepLabel = if (sleepMinutes == 0) "关闭" else "$sleepMinutes 分钟",

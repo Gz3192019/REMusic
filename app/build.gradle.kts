@@ -64,8 +64,10 @@ android {
     // 支持搜索、320k 取流（代理/相对地址归一化）、LRC 歌词与源中心自测；自定义 K[59] 轮常量 MD5 + 10 秒时间窗 401 自动刷新。
     // 211 / v-1.0.61.MIUI：GD 音乐台扩容——实网可用的 7 个子源全部作为独立音源（JOOX / TIDAL / 网易云 / 酷我 /
     // Embeat / Apple / B站），单源搜索只发 1 次请求并支持播放/下载/歌词；GD 全局请求 300ms 节流；B站结果直取封面。
-    versionCode = 211
-        versionName = "v-1.0.61.MIUI"
+    // 212 / v-1.0.62.MIUI：修复设置页播放倍速显示错位——统一 SpeedLevels 7 档（0.5~2.0）与 formatSpeedLabel；
+    // 设置页倍速弹窗补齐 0.5× / 1.75×；设置页选倍速补落盘并在启动时按最近档位对齐播放器。
+    versionCode = 212
+        versionName = "v-1.0.62.MIUI"
     }
 
     lint {
