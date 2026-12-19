@@ -65,12 +65,27 @@ object SourceProbe {
         val outcomes = ArrayList<SampleOutcome>(SAMPLES.size)
         var searched = 0
         for ((title, artist) in SAMPLES) {
-            val hits = runCatching { OnlineSearch.search(source, "$title $artist", 3) }
-                .getOrDefault(emptyList())
-                .ifEmpty { runCatching { OnlineSearch.search(source, title, 3) }.getOrDefault(emptyList()) }
+            var business: String? = null
+            suspend fun fetch(keyword: String): List<OnlineSong> = try {
+                OnlineSearch.search(source, keyword, 3)
+            } catch (t: kotlinx.coroutines.CancellationException) {
+                throw t
+            } catch (t: Throwable) {
+                // 429 限流 / 签名失效这类 BusinessReject 不代表源已经死，判「无法判定」而不是熔断
+                if (t is OnlineSearch.BusinessReject) business = t.message?.ifBlank { "接口暂时拒绝" }
+                emptyList()
+            }
+            var hits = fetch("$title $artist")
+            if (hits.isEmpty() && business == null) hits = fetch(title)
             if (hits.isEmpty()) {
-                reasons += "「$title」搜不到"
-                outcomes += SampleOutcome.NoHits
+                if (business != null) {
+                    val why = business!!
+                    reasons += "「$title」暂时不可用：$why"
+                    outcomes += SampleOutcome.Rejected(why)
+                } else {
+                    reasons += "「$title」搜不到"
+                    outcomes += SampleOutcome.NoHits
+                }
                 continue
             }
             searched += hits.size

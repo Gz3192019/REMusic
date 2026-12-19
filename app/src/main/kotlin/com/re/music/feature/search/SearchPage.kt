@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.data.TrackText
+import com.re.music.data.online.GdMusic
 import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Resolve
@@ -81,7 +82,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 搜索页（push 页）。
  *
- * 一个输入框同时覆盖「本地曲库 + 五个在线平台」：本地命中排在前面，在线结果按源打标签。
+ * 一个输入框同时覆盖「本地曲库 + 六个在线来源」：本地命中排在前面，在线结果按源打标签。
  * 点在线结果会先解析直链再交给播放层 —— 解不出来（QQ 未登录、酷狗需签名）就在页面上直说，
  * 不做"点了没反应"这种假动作。
  */
@@ -244,7 +245,7 @@ fun SearchPage(
 
         Spacer(Modifier.height(10.dp))
 
-        // 来源：本地（默认）+ 五平台。
+        // 来源：本地（默认）+ 在线平台（含 GD 音乐台）。
         // 去掉原来的「全部」：它等于「一次打五个平台的接口」，搜索结果里还混着本地命中的副本，
         // 弱网下既慢又难分辨。现在进来就是本地，要在线就明确点一个平台。
         LazyRow(
@@ -328,6 +329,10 @@ fun SearchPage(
                         append(song.artist)
                         if (song.album.isNotBlank()) append(" · ").append(song.album)
                         if (song.durationMs > 0) append(" · ").append(mmss(song.durationMs))
+                        if (song.source == Source.GD) {
+                            val sub = GdMusic.subLabel(song)
+                            if (sub.isNotBlank()) append(" · GD·").append(sub)
+                        }
                         if (!song.source.playable) append(" · 仅搜索")
                     },
                     badge = song.source.label,

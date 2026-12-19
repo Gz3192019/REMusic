@@ -60,8 +60,10 @@ android {
     // 209 / v-1.0.59.MIUI：设置页「跳过静音」「ReplayGain 响度均衡」两行由右侧「开/关」文字改为
     // Miuix 官方 Switch 真实开关（Miuix 原生与 Melox 两种界面风格的渲染分支都支持 switchState）；
     // 点开关或整行均可切换，状态仍由 AppShell 翻转并落盘 / 通过 Session 命令实时生效。
-    versionCode = 209
-        versionName = "v-1.0.59.MIUI"
+    // 210 / v-1.0.60.MIUI：新增内置音源「GD 音乐台」——签名聚合 3 个精选子源（JOOX / TIDAL / 网易云），
+    // 支持搜索、320k 取流（代理/相对地址归一化）、LRC 歌词与源中心自测；自定义 K[59] 轮常量 MD5 + 10 秒时间窗 401 自动刷新。
+    versionCode = 210
+        versionName = "v-1.0.60.MIUI"
     }
 
     lint {

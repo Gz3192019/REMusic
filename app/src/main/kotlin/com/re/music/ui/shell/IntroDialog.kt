@@ -117,7 +117,7 @@ fun IntroDialog(onConfirm: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Point("本地曲库", "授权后自动扫手机里的歌曲，按目录聚合，短音频可以过滤掉。")
-                Point("在线搜索", "网易云 / QQ 音乐 / 酷狗 / 酷我 / 咪咕五个平台一起搜，可直接播放。")
+                Point("在线搜索", "网易云 / QQ 音乐 / 酷狗 / 酷我 / 咪咕 / GD 音乐台六个来源一起搜，可直接播放。")
                 Point("多源解析", "某一首取不到直链时会自动换平台找同名曲，尽量让它能播。")
                 Point("加密音乐解锁", "支持 mflac / mgg / kgm 等加密格式原地替换成 flac，覆盖前默认备份。")
                 Point("歌单与账号", "登录账号后同步我的歌单，也能粘链接导入别人的歌单。")

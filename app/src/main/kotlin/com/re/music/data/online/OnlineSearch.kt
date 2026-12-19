@@ -19,7 +19,7 @@ import java.util.Locale
 import kotlin.random.Random
 
 /**
- * 五平台搜索聚合（D1）。
+ * 多平台搜索聚合（D1）。
  *
  * 全部走各源自己的公开搜索接口，不依赖任何 SDK、不需要登录：
  * - 网易云 `music.163.com/api/search/get`
@@ -27,6 +27,7 @@ import kotlin.random.Random
  * - 酷我 `search.kuwo.cn/r.s`
  * - QQ   `u.y.qq.com/cgi-bin/musicu.fcg`（DoSearchForQQMusicDesktop）
  * - 咪咕 `app.c.nf.migu.cn/MIGUM2.0/v1.0/content/search_all.do`
+ * - GD 音乐台 `music.gdstudio.org/api.php`（签名聚合，见 [GdMusic]）
  *
  * 这些接口都不是官方开放 API，说改就改，所以每个解析都写得比较宽容：
  * 字段缺失就跳过，不让一首坏数据拖垮整次搜索。
@@ -173,6 +174,7 @@ object OnlineSearch {
                 Source.KUWO -> kuwo(q, limit)
                 Source.QQ -> qq(keyword, limit)
                 Source.MIGU -> migu(q, limit)
+                Source.GD -> GdMusic.search(keyword, limit)
                 Source.PLUGIN -> fromPlugins(keyword, limit)
             }
             // 网易云会多取几倍再重排，这里必须截回 limit，否则单源结果会翻好几倍
@@ -283,6 +285,7 @@ object OnlineSearch {
             Source.QQ -> qqAttempt(song)
             Source.KUGOU -> attemptOrReason(song.source, "酷狗：没有返回播放地址") { kugouPlayUrl(song) }
             Source.MIGU -> attemptOrReason(song.source, "咪咕：这首没有免费播放地址（VIP/版权限制）") { miguPlayUrl(song) }
+            Source.GD -> attemptOrReason(song.source, "GD 音乐台：没有返回播放地址") { GdMusic.playUrl(song) }
             Source.PLUGIN -> attemptOrReason(song.source, "脚本源：脚本没给直链（可能只做了搜索）") {
                 val plugin = scriptProvider().firstOrNull { it.id == song.extra } ?: return@attemptOrReason null
                 ScriptEngine.resolveUrl(plugin, song.toScriptJson())
@@ -386,6 +389,7 @@ object OnlineSearch {
                 Source.MIGU -> miguLyrics(song)
                 Source.KUWO -> kuwoLyrics(song.id)
                 Source.QQ -> qqLyrics(song.id)
+                Source.GD -> GdMusic.lyrics(song)
                 else -> emptyList()
             }
         }.getOrDefault(emptyList())

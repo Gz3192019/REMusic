@@ -36,6 +36,8 @@ enum class Source(val label: String, val playable: Boolean) {
     QQ("QQ 音乐", true),
     /** 免费曲目可播（`MIGUM3.0/strategy/pc/listen`），VIP/版权曲目回空地址。 */
     MIGU("咪咕", true),
+    /** GD 音乐台聚合音源（JOOX / TIDAL / 网易云），搜索 / 取流 / 歌词均走 `music.gdstudio.org` 签名接口。 */
+    GD("GD 音乐台", true),
     /** 用户装的脚本源（D3）：search/getUrl 由脚本实现，可播与否取决于脚本。 */
     PLUGIN("脚本", true);
 
