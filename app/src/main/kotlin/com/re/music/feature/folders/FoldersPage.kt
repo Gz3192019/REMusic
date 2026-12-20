@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -27,7 +28,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.MusicFolder
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalSubPageTopInset
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -35,14 +38,40 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-/** 文件夹页：按曲目所在目录聚合，标题在顶栏。 */
+/** 文件夹列表二级页：从「我的」进入，带返回顶栏。 */
 @Composable
-fun FoldersPage(
+fun FoldersListPage(
+    folders: List<MusicFolder>,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    onOpen: (MusicFolder) -> Unit = {},
+    onOpenSearch: () -> Unit = {},
+) {
+    val listState = rememberLazyListState()
+    ImmersiveSubPage(
+        title = "文件夹",
+        subtitle = if (folders.isEmpty()) "还没有本地目录" else "已扫描 ${folders.size} 个目录",
+        onBack = onBack,
+        modifier = modifier,
+    ) {
+        val topInset = LocalSubPageTopInset.current
+        FoldersContent(
+            folders = folders,
+            listState = listState,
+            contentPadding = PaddingValues(top = topInset + 4.dp, bottom = 28.dp),
+            onOpen = onOpen,
+            onOpenSearch = onOpenSearch,
+        )
+    }
+}
+
+@Composable
+private fun FoldersContent(
     folders: List<MusicFolder>,
     listState: LazyListState,
     contentPadding: PaddingValues,
-    onOpen: (MusicFolder) -> Unit = {},
-    onOpenSearch: () -> Unit = {},
+    onOpen: (MusicFolder) -> Unit,
+    onOpenSearch: () -> Unit,
 ) {
     LazyColumn(
         state = listState,

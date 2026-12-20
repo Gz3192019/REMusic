@@ -41,11 +41,11 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 我喜欢的（收藏页，v1.0.64 支持在线收藏与分类）。
+ * 收藏页（v1.0.66 合并入口，页内分本地 / 网络两页签）。
  *
  * - 本地收藏沿用原来的正 id 集合；
- * - 在线收藏按 [OnlineFavorite] 快照保存（opening 时重新解析直链）；
- * - 顶部按「全部 / 本地 / 在线」分类，本地页的两个收藏入口可分别进入对应分类。
+ * - 网络收藏按 [OnlineFavorite] 快照保存（打开时重新解析直链）；
+ * - 顶部只有「本地 / 网络」两个分类，默认进入本地。
  */
 @Composable
 fun FavoritesPage(
@@ -59,11 +59,11 @@ fun FavoritesPage(
     onRemoveOnline: (OnlineFavorite) -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
-    var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     val total = tracks.size + online.size
     ImmersiveSubPage(
-        title = "我喜欢的音乐",
-        subtitle = if (total == 0) "0 首" else "$total 首 · 本地 ${tracks.size} · 在线 ${online.size}",
+        title = "收藏",
+        subtitle = if (total == 0) "0 首" else "$total 首 · 本地 ${tracks.size} · 网络 ${online.size}",
         onBack = onBack,
         modifier = modifier,
     ) {
@@ -78,9 +78,8 @@ fun FavoritesPage(
                         .padding(horizontal = Insets.page, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    FavTab("全部 ${total}", tab == 0, { tab = 0 }, Modifier.weight(1f))
-                    FavTab("本地 ${tracks.size}", tab == 1, { tab = 1 }, Modifier.weight(1f))
-                    FavTab("在线 ${online.size}", tab == 2, { tab = 2 }, Modifier.weight(1f))
+                    FavTab("本地 ${tracks.size}", tab == 0, { tab = 0 }, Modifier.weight(1f))
+                    FavTab("网络 ${online.size}", tab == 1, { tab = 1 }, Modifier.weight(1f))
                 }
             }
             if (total == 0) {
@@ -98,43 +97,49 @@ fun FavoritesPage(
                         )
                     }
                 }
-            } else if ((tab == 0 || tab == 1) && tracks.isNotEmpty()) {
-                items(tracks, key = { "fav-${it.id}" }) { track ->
-                    FavoriteRow(track = track, onClick = { onOpen(track) })
-                }
-            }
-            if ((tab == 0 || tab == 2) && online.isNotEmpty()) {
-                if (tab == 0 && tracks.isNotEmpty()) {
-                    item(key = "online-header") {
-                        Text(
-                            text = "在线收藏",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.onBackgroundVariant,
-                            modifier = Modifier.padding(horizontal = Insets.page + 4.dp, vertical = 8.dp),
-                        )
+            } else if (tab == 0) {
+                if (tracks.isEmpty()) {
+                    item(key = "fav-local-empty") {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp, vertical = 56.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "还没有本地收藏",
+                                fontSize = 13.sp,
+                                color = colors.onBackgroundVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(tracks, key = { "fav-${it.id}" }) { track ->
+                        FavoriteRow(track = track, onClick = { onOpen(track) })
                     }
                 }
-                items(online, key = { "fav-online-${it.key}" }) { fav ->
-                    OnlineFavoriteRow(
-                        fav = fav,
-                        onClick = { onOpenOnline(fav) },
-                        onRemove = { onRemoveOnline(fav) },
-                    )
-                }
-            }
-            if (total > 0 && ((tab == 1 && tracks.isEmpty()) || (tab == 2 && online.isEmpty()))) {
-                item(key = "fav-tab-empty") {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 32.dp, vertical = 56.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (tab == 1) "还没有本地收藏" else "还没有在线收藏，去搜索页打开一首在线歌曲点♥",
-                            fontSize = 13.sp,
-                            color = colors.onBackgroundVariant,
+            } else {
+                if (online.isEmpty()) {
+                    item(key = "fav-online-empty") {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 32.dp, vertical = 56.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "还没有网络收藏，去搜索页打开一首在线歌曲点♥",
+                                fontSize = 13.sp,
+                                color = colors.onBackgroundVariant,
+                            )
+                        }
+                    }
+                } else {
+                    items(online, key = { "fav-online-${it.key}" }) { fav ->
+                        OnlineFavoriteRow(
+                            fav = fav,
+                            onClick = { onOpenOnline(fav) },
+                            onRemove = { onRemoveOnline(fav) },
                         )
                     }
                 }
@@ -261,7 +266,7 @@ private fun OnlineFavoriteRow(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${fav.artist} · 在线收藏",
+                text = "${fav.artist} · 网络收藏",
                 fontSize = 11.5.sp,
                 color = colors.onBackgroundVariant,
                 maxLines = 1,

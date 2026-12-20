@@ -93,10 +93,11 @@ import com.re.music.data.unlock.UnlockRepository
 import com.re.music.clearCrashLog
 import com.re.music.readCrashLog
 import com.re.music.feature.account.AccountsPage
-import com.re.music.feature.folders.FoldersPage
+import com.re.music.feature.folders.FoldersListPage
 import com.re.music.feature.library.AllSongsPage
 import com.re.music.feature.library.FolderTracksPage
 import com.re.music.feature.library.LibraryPage
+import com.re.music.feature.library.MyPage
 import com.re.music.feature.download.DownloadsPage
 import com.re.music.feature.library.FavoritesPage
 import com.re.music.feature.library.QueuePage
@@ -154,9 +155,9 @@ import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Profile
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Settings
@@ -220,7 +221,7 @@ private fun AppShell() {
     // NavItem 存 symbol（非 composable），Painter / ImageVector 在渲染处按需转换。
     val items = listOf(
         NavItem("曲库", MiuixIcons.Symbol.Music1),
-        NavItem("文件夹", MiuixIcons.Symbol.Folder),
+        NavItem("我的", MiuixIcons.Symbol.Profile),
         NavItem("设置", MiuixIcons.Symbol.Settings),
     )
     val pagerState = rememberPagerState(pageCount = { items.size })
@@ -896,11 +897,14 @@ private fun AppShell() {
         seen.size
     }
 
-    // 副标题跟着真实库走：曲目数、专辑数、目录数
-    val subtitles = remember(tracks, folders, albumCount) {
+    // 副标题跟着真实库走：曲目数、专辑数、我的页计数
+    val subtitles = remember(
+        tracks, folders, albumCount, myPlaylistCount,
+        favoriteTracks.size, onlineFavorites.size,
+    ) {
         listOf(
             "共 ${tracks.size} 首 · 本地 $albumCount 张专辑",
-            "已扫描 ${folders.size} 个目录",
+            "文件夹 ${folders.size} · 歌单 $myPlaylistCount · 收藏 ${favoriteTracks.size + onlineFavorites.size}",
             "本地曲库 · ${tracks.size} 首 · $albumCount 张专辑",
         )
     }
@@ -1228,11 +1232,6 @@ private fun AppShell() {
                                 onOpenAllSongs = {
                                     openPush(PushRoute.AllSongs)
                                 },
-                                // v0.15.47：原来的「文件夹」入口点了没反应 —— 它只改了
-                                // selected（底部导航高亮），没切 pager，画面根本没动。现在换成
-                                // 「我的歌单」并走 push，不再经手 tab 索引。
-                                onOpenMyPlaylists = { openPush(PushRoute.MyPlaylists) },
-                                myPlaylistCount = myPlaylistCount,
                                 onOpenDiscover = {
                                     openPush(PushRoute.Discover)
                                 },
@@ -1247,8 +1246,6 @@ private fun AppShell() {
                                 },
                                 localFavoriteCount = favoriteTracks.size,
                                 onlineFavoriteCount = onlineFavorites.size,
-                                onOpenLocalFavorites = { openPush(PushRoute.Favorites(1)) },
-                                onOpenOnlineFavorites = { openPush(PushRoute.Favorites(2)) },
                                 onOpenPlaylist = { source, id ->
                                     openPush(PushRoute.OnlinePlaylist(source, id))
                                 },
@@ -1267,14 +1264,16 @@ private fun AppShell() {
                                     openPush(PushRoute.TrackPage(it))
                                 },
                             )
-                            1 -> FoldersPage(
-                                folders = folders,
+                            1 -> MyPage(
                                 listState = listStates[1],
                                 contentPadding = pagePadding,
-                                onOpen = { folder ->
-                                    openPush(PushRoute.FolderPage(folder))
-                                },
-                                onOpenSearch = { openPush(PushRoute.Search) },
+                                folderCount = folders.size,
+                                playlistCount = myPlaylistCount,
+                                localFavoriteCount = favoriteTracks.size,
+                                onlineFavoriteCount = onlineFavorites.size,
+                                onOpenFolders = { openPush(PushRoute.Folders) },
+                                onOpenMyPlaylists = { openPush(PushRoute.MyPlaylists) },
+                                onOpenFavorites = { openPush(PushRoute.Favorites(0)) },
                             )
                             else -> SettingsPage(
                                 listState = listStates[2],
@@ -1442,7 +1441,7 @@ private fun AppShell() {
                         modifier = Modifier.align(Alignment.TopCenter),
                         actions = {
                             // 搜索只在「曲库」这一页收进顶栏：搜索条随上滑折叠成图标。
-                            // 其它页（文件夹 / 设置）不显示搜索；设置页右上角换成「关于」。
+                            // 其它页（我的 / 设置）不显示搜索；设置页右上角换成「关于」。
                             when (selected) {
                                 0 -> IconButton(
                                     onClick = { openPush(PushRoute.Search) },
@@ -1780,7 +1779,7 @@ private fun AppShell() {
                         onOpenOnline = { fav ->
                             val song = fav.toSong()
                             if (song == null) {
-                                android.widget.Toast.makeText(context, "无法打开这条在线收藏", android.widget.Toast.LENGTH_SHORT).show()
+                                android.widget.Toast.makeText(context, "无法打开这条网络收藏", android.widget.Toast.LENGTH_SHORT).show()
                             } else {
                                 scope.launch {
                                     android.widget.Toast.makeText(
@@ -2188,6 +2187,14 @@ private fun AppShell() {
                         onRememberOnlineSource = { source ->
                             settings.lastSearchSource = source.name
                         },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Folders -> FoldersListPage(
+                        folders = folders,
+                        onBack = { closePush() },
+                        onOpen = { folder -> openPush(PushRoute.FolderPage(folder)) },
+                        onOpenSearch = { openPush(PushRoute.Search) },
                         modifier = pageModifier,
                     )
 

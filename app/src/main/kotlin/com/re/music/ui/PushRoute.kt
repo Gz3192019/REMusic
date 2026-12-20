@@ -5,7 +5,7 @@ import com.re.music.data.Track
 import com.re.music.data.online.Source
 
 /**
- * push 页路由：播放页、文件夹内容页、解锁页、在线搜索页……共 22 个。
+ * push 页路由：播放页、文件夹内容页、解锁页、在线搜索页……共 23 个。
  *
  * 抽出来只是为了给 AppShell 减负：路由表本身不含任何状态，
  * 而 AppShell 里对它的引用有 100 多处，分出去以后读路由定义不必再翻两千行。
@@ -16,13 +16,15 @@ import com.re.music.data.online.Source
 internal sealed interface PushRoute {
     data class TrackPage(val track: Track) : PushRoute
     data class FolderPage(val folder: MusicFolder) : PushRoute
+    /** 文件夹列表（从「我的」进入）。 */
+    data object Folders : PushRoute
     /** 解锁加密音乐页。 */
     data object Unlock : PushRoute
     /** 在线搜索页。 */
     data object Search : PushRoute
     /** 账号登录页（D5）。 */
     data object Accounts : PushRoute
-    /** 我喜欢的（收藏）；tab：0 全部 / 1 本地 / 2 在线（v1.0.64 收藏分类）。 */
+    /** 收藏；tab：0 本地 / 1 网络（v1.0.66 合并收藏）。 */
     data class Favorites(val tab: Int = 0) : PushRoute
     /** 脚本插件。 */
     data object Plugins : PushRoute

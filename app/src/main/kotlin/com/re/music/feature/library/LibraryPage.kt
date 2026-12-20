@@ -63,7 +63,6 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Music1
-import top.yukonga.miuix.kmp.icon.symbol.NotesFill
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.TopDownloads
@@ -73,7 +72,8 @@ import top.yukonga.miuix.kmp.utils.scrollEndHaptic
 /**
  * 曲库首页（v0.15.11，仿参考稿 home 结构，顶栏/底栏仍用 Miuix 外壳）。
  *
- * 结构：折叠搜索条 → 猜你喜欢横向卡 → 发现入口（每日 30 首 / 全部歌曲 / 我喜欢 / 文件夹）。
+ * 结构：折叠搜索条 → 猜你喜欢横向卡 → 网络歌单 → 发现入口（每日 30 首 / 全部歌曲 / 排行榜 / 网络歌单）。
+ * 文件夹、我的歌单、收藏统一收进底栏「我的」页（v1.0.66）。
  * 全部歌曲与全部专辑都移进二级页（[AllSongsPage]），首页只留推荐与入口。
  * 搜索条跟着大标题一起折：上滑 28dp 内高度与透明度收到 0，顶栏右侧搜索图标同时淡入。
  */
@@ -89,20 +89,14 @@ fun LibraryPage(
     onTrackOpen: (Track) -> Unit = {},
     onOpenSearch: () -> Unit = {},
     onOpenAllSongs: () -> Unit = {},
-    /** 「我的歌单」入口（v0.15.47）：账号同步 + 导入的歌单都收在这里。 */
-    onOpenMyPlaylists: () -> Unit = {},
-    /** 入口卡副标题用；0 表示还没有，文案改成提示去登录/导入。 */
-    myPlaylistCount: Int = 0,
     onOpenDiscover: () -> Unit = {},
     /** 排行榜 / 网络歌单：从设置页挪到首页（设置里放这些入口不合直觉，v1.0.9）。 */
     onOpenCharts: () -> Unit = {},
     onOpenPlaylists: () -> Unit = {},
+    /** 收藏入口（曲库空库时引导用）；本地 / 网络在收藏二级页里再分页签。 */
     onOpenFavorites: () -> Unit = {},
-    /** 本地收藏入口（v1.0.64：本地/在线收藏分开两个入口）。 */
     localFavoriteCount: Int = 0,
     onlineFavoriteCount: Int = 0,
-    onOpenLocalFavorites: () -> Unit = onOpenFavorites,
-    onOpenOnlineFavorites: () -> Unit = onOpenFavorites,
     onOpenPlaylist: (Source, String) -> Unit = { _, _ -> },
     onPlayTracks: (List<Track>, Int) -> Unit = { _, _ -> },
     recent: List<Track> = emptyList(),
@@ -241,11 +235,11 @@ fun LibraryPage(
                             onClick = onOpenSearch,
                         )
                         EntryCard(
-                            title = "本地收藏",
-                            subtitle = "本地 $localFavoriteCount 首",
+                            title = "收藏",
+                            subtitle = "本地 $localFavoriteCount · 网络 $onlineFavoriteCount",
                             icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
                             modifier = Modifier.weight(1f),
-                            onClick = onOpenLocalFavorites,
+                            onClick = onOpenFavorites,
                         )
                     } else {
                         EntryCard(
@@ -263,29 +257,6 @@ fun LibraryPage(
                             onClick = onOpenAllSongs,
                         )
                     }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    EntryCard(
-                        title = "本地收藏",
-                        subtitle = "$localFavoriteCount 首",
-                        icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenLocalFavorites,
-                    )
-                    EntryCard(
-                        title = "在线收藏",
-                        subtitle = "$onlineFavoriteCount 首",
-                        icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenOnlineFavorites,
-                    )
-                    EntryCard(
-                        title = "我的歌单",
-                        subtitle = if (myPlaylistCount > 0) "$myPlaylistCount 个" else "登录 / 导入",
-                        icon = rememberSymbolPainter(MiuixIcons.Symbol.NotesFill),
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenMyPlaylists,
-                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     EntryCard(

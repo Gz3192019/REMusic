@@ -553,7 +553,7 @@ private fun WallpaperCard(onPick: () -> Unit) {
     val path = ThemePrefs.wallpaperPathValue
     val hasWallpaper = path.isNotBlank()
 
-    SectionCard(title = "主页壁纸", subtitle = "一张图铺在曲库 / 文件夹 / 设置三页后面") {
+    SectionCard(title = "主页壁纸", subtitle = "一张图铺在曲库 / 我的 / 设置三页后面") {
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ChoiceChip(if (hasWallpaper) "更换图片" else "选择图片", false, onPick)
