@@ -2,11 +2,14 @@ package com.re.music.data.online
 
 import com.re.music.data.net.Http
 import com.re.music.quietly
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
@@ -312,33 +315,60 @@ object Resolve {
         // 原因：放宽匹配很容易命中别的版本——实测酷狗把《Dawn of us》的「网友改编」
         // 当成命中，而咪咕有原版能播，一轮到底就会为了"能播"播出改编版。
         // v1.0.63：原生五源两轮都失败后，再按同样严格度走第二阶段 GD 子源兜底。
+        // v1.0.65（O-09）：同一轮内各源并行，谁先返回可播地址就立刻采用并取消其余任务，
+        // 不再按源顺序等待，避免前面的慢源拖住已经成功的快速源。
         val groups = listOf(fallbackOrder(song.source), gdFallbackOrder(song.source))
             .filter { it.isNotEmpty() }
         for (sources in groups) {
             for (loose in listOf(false, true)) {
-                val jobs = sources.map { source ->
-                    async {
+                val tasks: List<suspend () -> String?> = sources.map { source ->
+                    {
                         // 第一轮每个平台最多 3 条同名；第二轮只留 1 条，别把网络打满
                         val limit = if (loose) 1 else MAX_CANDIDATES
+                        var foundHere: String? = null
                         for (hit in searchCandidates(song, source, loose, limit)) {
-                            resolveCandidate(hit, lx, notes)?.let { return@async it }
+                            foundHere = resolveCandidate(hit, lx, notes)
+                            if (foundHere != null) break
                         }
-                        null
+                        foundHere
                     }
                 }
-                var found: String? = null
-                for (job in jobs) {
-                    val url = runCatching { job.await() }.getOrNull()
-                    if (url != null) {
-                        found = url
-                        break
-                    }
-                }
-                jobs.forEach { it.cancel() }
+                val found = firstWinningUrl(tasks)
                 if (found != null) return@coroutineScope Cross(found, notes.toList())
             }
         }
         Cross(null, notes.toList())
+    }
+
+    /**
+     * O-09：并发执行 [tasks]，取最先返回的非空地址；拿到第一个就取消其余任务。
+     * 全部失败或任务抛异常时返回 null；不保证结果优先级，只保证最快可用。
+     */
+    internal suspend fun firstWinningUrl(tasks: List<suspend () -> String?>): String? = coroutineScope {
+        if (tasks.isEmpty()) return@coroutineScope null
+        val results = Channel<String?>(Channel.UNLIMITED)
+        val jobs = tasks.map { task ->
+            launch {
+                val url = try {
+                    task()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+                results.trySend(url?.takeIf { it.isNotBlank() })
+            }
+        }
+        var winner: String? = null
+        for (i in jobs.indices) {
+            val url = results.receive()
+            if (url != null) {
+                winner = url
+                break
+            }
+        }
+        jobs.forEach { it.cancel() }
+        winner
     }
 
     /** 单条候选：先交给洛雪源解，解不出再走内置解析。两条路都失败时把原因记进 [notes]。 */
