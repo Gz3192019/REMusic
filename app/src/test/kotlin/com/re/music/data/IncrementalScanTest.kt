@@ -27,6 +27,7 @@ class IncrementalScanTest {
         durationMs = durationMs,
         format = "FLAC",
         path = path,
+        addedAt = 1_762_000_000L,
         dateModified = dateModified,
         // v1.0.58 起缓存带 ReplayGain 字段；已读过的记录才允许复用
         replayGainScanned = true,

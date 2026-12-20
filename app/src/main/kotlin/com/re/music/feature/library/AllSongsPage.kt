@@ -17,8 +17,10 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,6 +34,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import com.re.music.data.stat.ListeningStatsStore
 import com.re.music.ui.design.AlphabetSideBar
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
@@ -41,13 +44,14 @@ import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 全部歌曲二级页（v0.15.11）。
+ * 全部音乐二级页（v1.0.67 升级，参考 Melox 曲库页）。
  *
- * 全部专辑不再是首页的独立网格，而是这页顶部的一排筛选胶囊：全部 / 各专辑。
- * 选中专辑后列表只显示该专辑曲目，播放队列也跟着变成筛选后的这一摞。
+ * 从「我的」顶部大卡片进入：页内搜索、排序（标题/歌手/专辑/时长/最近添加/播放次数）、
+ * 专辑筛选胶囊、A-Z 分组与右侧字母索引、多选。
  */
 @Composable
 fun AllSongsPage(
@@ -61,38 +65,67 @@ fun AllSongsPage(
 ) {
     val colors = MiuixTheme.colorScheme
     var albumId by remember { mutableStateOf<Long?>(null) }
+    val searchField = rememberTextFieldState()
+    val query = searchField.text.toString().trim()
+    var sortMode by remember { mutableIntStateOf(0) }
 
     val albums = remember(tracks) {
         tracks.groupBy { it.albumId }
             .map { (id, list) -> AlbumFilter(id, list.first().album.ifBlank { "未知专辑" }, list) }
             .sortedByDescending { it.tracks.size }
     }
-    val filtered = albumId?.let { id -> albums.firstOrNull { it.id == id }?.tracks } ?: tracks
+    val filteredBase = albumId?.let { id -> albums.firstOrNull { it.id == id }?.tracks } ?: tracks
+    val filtered = remember(filteredBase, query) {
+        if (query.isBlank()) filteredBase
+        else filteredBase.filter {
+            it.title.contains(query, ignoreCase = true) ||
+                it.artist.contains(query, ignoreCase = true) ||
+                it.album.contains(query, ignoreCase = true)
+        }
+    }
     val currentName = albumId?.let { id -> albums.firstOrNull { it.id == id }?.name }
+    val playCounts = remember(tracks) {
+        ListeningStatsStore.allTimeTopTracks(5000).associateBy { it.key }
+    }
 
-    // lab27：按首字母分组（Melox 的曲库分组逻辑），并在右侧挂字母索引条。
-    //
-    // v-1.0.44：原来分三步走——排序比较器里对**两个操作数**都调一次 `SectionKeys.of`，
-    // 排完再对每首调一次做分组。N=5000 时比较次数约 N·log2N ≈ 6 万，每次比较 2 次 of，
-    // 就是 12 万次「首字 → 拼音首字母」查找（每次最多 24 次 ICU Collator 比较）。
-    // 现在改成「先算一次键 → 按键排序 → 顺手分组」，of 只跑 N 次。
-    val grouped = remember(filtered) {
-        val keyed = filtered.map { it to SectionKeys.of(it.title) }
-        val sorted = keyed.sortedWith(
-            compareBy({ SectionKeys.rank(it.second) }, { it.first.title }),
-        )
-        val map = LinkedHashMap<String, MutableList<Track>>()
-        sorted.forEach { (track, key) -> map.getOrPut(key) { mutableListOf() }.add(track) }
-        sorted.map { it.first } to map.entries.toList()
+    // lab27：按首字母分组；排序非「标题」时退化为平铺列表，不显示分组标题与字母索引。
+    val grouped: Pair<List<Track>, List<Pair<String, List<Track>>>> = remember(filtered, sortMode, playCounts) {
+        fun playsOf(t: Track): Int {
+            val direct = playCounts["local:${t.id}"]
+            if (direct != null) return direct.plays
+            return playCounts.values.firstOrNull {
+                it.localTrackId == t.id || (it.title == t.title && it.artist == t.artist)
+            }?.plays ?: 0
+        }
+        val sorted = when (sortMode) {
+            1 -> filtered.sortedBy { it.artist.lowercase() }
+            2 -> filtered.sortedBy { it.album.lowercase() }
+            3 -> filtered.sortedByDescending { it.durationMs }
+            4 -> filtered.sortedByDescending { it.addedAt }
+            5 -> filtered.sortedByDescending { playsOf(it) }
+            else -> filtered
+        }
+        if (sortMode == 0) {
+            val keyed = sorted.map { it to SectionKeys.of(it.title) }
+            val alphaSorted = keyed.sortedWith(
+                compareBy({ SectionKeys.rank(it.second) }, { it.first.title }),
+            )
+            val map = LinkedHashMap<String, MutableList<Track>>()
+            alphaSorted.forEach { (track, key) -> map.getOrPut(key) { mutableListOf() }.add(track) }
+            alphaSorted.map { it.first } to map.entries.map { it.key to it.value }
+        } else {
+            sorted to listOf("" to sorted)
+        }
     }
     val ordered = grouped.first
     val sections = grouped.second
-    // 每个分组标题在 LazyColumn 里的起始下标（标题占 1 个 item）
-    val sectionStarts = remember(sections) {
+    val isAlpha = sortMode == 0
+    // 每个分组在 LazyColumn 里的起始下标；非字母分组不渲染标题，不占 item
+    val sectionStarts = remember(sections, isAlpha) {
         var running = 0
         sections.map { (_, list) ->
             val start = running
-            running += 1 + list.size
+            if (isAlpha) running += 1 + list.size else running += list.size
             start
         }
     }
@@ -116,11 +149,12 @@ fun AllSongsPage(
     val allSelected = selectionMode && selectedIds.size == ordered.size && ordered.isNotEmpty()
 
     ImmersiveSubPage(
-        title = if (selectionMode) "已选 ${selectedIds.size} 项" else "全部歌曲",
+        title = if (selectionMode) "已选 ${selectedIds.size} 项" else "全部音乐",
         subtitle = if (selectionMode) {
             "点歌名勾选，长按不弹操作表"
         } else {
-            (currentName?.let { "$it · " } ?: "") + "${filtered.size} 首"
+            (currentName?.let { "$it · " } ?: "") + "${filtered.size} 首" +
+                if (query.isNotBlank()) " · 搜索「$query」" else ""
         },
         onBack = { if (selectionMode) { selectionMode = false; selectedIds = emptySet() } else onBack() },
         modifier = modifier,
@@ -149,6 +183,18 @@ fun AllSongsPage(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             } else {
+                if (ordered.isNotEmpty()) {
+                    Text(
+                        text = "播放",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.primary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .clickable { onPlay(ordered, 0) }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                    )
+                }
                 Text(
                     text = "选择",
                     fontSize = 13.sp,
@@ -172,6 +218,33 @@ fun AllSongsPage(
             ),
             modifier = Modifier.fillMaxSize(),
         ) {
+            // 搜索 + 排序也放进列表：跟着一起滚走，顶栏后面才有内容可模糊
+            item(key = "all-music-search") {
+                TextField(
+                    state = searchField,
+                    label = "搜索歌名 / 歌手 / 专辑",
+                    useLabelAsPlaceholder = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Insets.page)
+                        .padding(top = 2.dp, bottom = 4.dp),
+                )
+            }
+            item(key = "sort-chips") {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = Insets.page, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val sorts = listOf("标题 A-Z", "歌手", "专辑", "时长", "最近添加", "播放次数")
+                    items(sorts.size, key = { "sort-$it" }) { index ->
+                        FilterChip(
+                            label = sorts[index],
+                            selected = sortMode == index,
+                            onClick = { sortMode = index },
+                        )
+                    }
+                }
+            }
             // 筛选条也放进列表：跟着一起滚走，顶栏后面才有内容可模糊
             item(key = "filter-chips") {
                 LazyRow(
@@ -205,18 +278,20 @@ fun AllSongsPage(
                 }
             }
             sections.forEach { (letter, list) ->
-                item(key = "section-$letter") {
-                    Text(
-                        text = letter,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = colors.onBackgroundVariant.copy(alpha = 0.7f),
-                        modifier = Modifier.padding(
-                            start = Insets.page,
-                            top = 10.dp,
-                            bottom = 2.dp,
-                        ),
-                    )
+                if (isAlpha && letter.isNotBlank()) {
+                    item(key = "section-$letter") {
+                        Text(
+                            text = letter,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onBackgroundVariant.copy(alpha = 0.7f),
+                            modifier = Modifier.padding(
+                                start = Insets.page,
+                                top = 10.dp,
+                                bottom = 2.dp,
+                            ),
+                        )
+                    }
                 }
                 items(list, key = { it.id }) { track ->
                     TrackRow(
@@ -243,7 +318,7 @@ fun AllSongsPage(
             if (filtered.isEmpty()) {
                 item(key = "empty") {
                     Text(
-                        text = "这个筛选下没有歌",
+                        text = if (query.isNotBlank()) "没有找到匹配「$query」的歌曲" else "这个筛选下没有歌",
                         fontSize = 13.sp,
                         color = colors.onBackgroundVariant,
                         modifier = Modifier.padding(horizontal = Insets.page, vertical = 24.dp),
@@ -251,8 +326,8 @@ fun AllSongsPage(
                 }
             }
         }
-        // 右侧字母索引：按住拖动直接跳到该分组（Melox AlphabetSideBar 的几何）
-        Column(
+        // 右侧字母索引：只在按标题 A-Z 分组时显示（按住拖动直接跳到该分组）
+        if (isAlpha) Column(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
                 .padding(end = 2.dp)
@@ -276,7 +351,7 @@ fun AllSongsPage(
                 )
             }
             AlphabetSideBar(
-                sections = sections.map { it.key },
+                sections = sections.map { it.first },
                 modifier = Modifier.weight(1f),
                 onSectionSelected = { index ->
                     val target = sectionStarts.getOrNull(index) ?: return@AlphabetSideBar

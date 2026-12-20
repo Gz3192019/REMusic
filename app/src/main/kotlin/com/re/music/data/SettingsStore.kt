@@ -255,6 +255,20 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_UI_STYLE, 0).coerceIn(0, 1)
         set(value) = prefs.edit().putInt(KEY_UI_STYLE, value.coerceIn(0, 1)).apply()
 
+    // ---------- 下载目录（v1.0.67） ----------
+
+    /** 自定义下载目录（SAF tree URI）；空串 = 默认 Music/Remusic。 */
+    @Suppress("UseKtx")
+    var downloadDirUri: String
+        get() = prefs.getString(KEY_DOWNLOAD_DIR_URI, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_DOWNLOAD_DIR_URI, value).apply()
+
+    /** 下载目录展示名（如「Download/REmusic」）；默认目录返回空串由 UI 兜底。 */
+    @Suppress("UseKtx")
+    var downloadDirLabel: String
+        get() = prefs.getString(KEY_DOWNLOAD_DIR_LABEL, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_DOWNLOAD_DIR_LABEL, value).apply()
+
     // ---------- 扫描规则 ----------
 
     /**
@@ -641,6 +655,8 @@ class SettingsStore(context: Context) {
         const val KEY_RECENTS = "recents"
         const val KEY_MIN_DURATION = "scan_min_duration"
         const val KEY_EXCLUDED_FOLDERS = "scan_excluded_folders"
+        const val KEY_DOWNLOAD_DIR_URI = "download_dir_uri"
+        const val KEY_DOWNLOAD_DIR_LABEL = "download_dir_label"
 
         /** 首次进入的说明是否已确认过。 */
         const val KEY_INTRO_ACCEPTED = "intro_accepted"

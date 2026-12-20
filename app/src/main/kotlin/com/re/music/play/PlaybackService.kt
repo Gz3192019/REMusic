@@ -24,6 +24,8 @@ import androidx.media3.session.SessionResult
 import com.google.common.util.concurrent.Futures
 import com.re.music.MainActivity
 import com.re.music.data.SettingsStore
+import com.re.music.data.Track
+import com.re.music.data.stat.ListeningStatsStore
 import com.re.music.play.dsp.DspAudioProcessor
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.R
@@ -52,6 +54,20 @@ class PlaybackService : MediaSessionService() {
     /** 睡眠定时到点暂停（v1.0.64）：倒计时放在 Service 里，Activity 重建/退出也不丢。 */
     private val sleepHandler = Handler(Looper.getMainLooper())
     private var sleepRunnable: Runnable? = null
+
+    // ---------- 本地听歌统计（v1.0.67） ----------
+    // 放在 Service 的真实播放器侧统计：App 被划掉、锁屏后台播放也能记入。
+    private val listenHandler = Handler(Looper.getMainLooper())
+    private var listenTrack: Track? = null
+    private var listenLastPos = 0L
+    private var listenAccumMs = 0L
+    private var listenCounted = false
+    private val listenTick = object : Runnable {
+        override fun run() {
+            sampleListen()
+            listenHandler.postDelayed(this, LISTEN_TICK_MS)
+        }
+    }
 
     private fun cancelSleepRunnable() {
         sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
@@ -140,6 +156,7 @@ class PlaybackService : MediaSessionService() {
             )
         }
 
+        ListeningStatsStore.init(this)
         val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(
                 AudioAttributes.Builder()
@@ -165,13 +182,34 @@ class PlaybackService : MediaSessionService() {
         trackGainDb = player.currentMediaItem?.mediaMetadata?.extras
             ?.getFloat(KEY_REPLAY_GAIN_DB, 0f) ?: 0f
         player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) {
+                    startListenTick()
+                } else {
+                    sampleListen()
+                    stopListenTick()
+                    ListeningStatsStore.maybeSave(force = true)
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) {
+                    sampleListen()
+                    finishListenSession()
+                    ListeningStatsStore.maybeSave(force = true)
+                }
+            }
+
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                finishListenSession()
                 trackGainDb = mediaItem?.mediaMetadata?.extras
                     ?.getFloat(KEY_REPLAY_GAIN_DB, 0f) ?: 0f
                 syncReplayGain()
+                beginListenSession()
             }
         })
         syncReplayGain()
+        beginListenSession()
 
         val callback = object : MediaSession.Callback {
             override fun onCustomCommand(
@@ -252,6 +290,10 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        sampleListen()
+        finishListenSession()
+        stopListenTick()
+        ListeningStatsStore.maybeSave(force = true)
         cancelSleepRunnable()
         mediaSession?.run {
             player.release()
@@ -261,7 +303,66 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 
+    // ---------- 本地听歌统计 ----------
+
+    private fun beginListenSession() {
+        val p = mediaSession?.player
+        val item = p?.currentMediaItem
+        val id = item?.mediaId?.toLongOrNull()
+        val md = item?.mediaMetadata
+        listenTrack = if (id != null && md != null) {
+            Track(
+                id = id,
+                title = md.title?.toString() ?: "",
+                artist = md.artist?.toString() ?: "",
+                album = md.albumTitle?.toString() ?: "",
+                durationMs = 0L,
+                format = "",
+                uri = item.localConfiguration?.uri?.toString() ?: "",
+            )
+        } else {
+            null
+        }
+        listenLastPos = p?.currentPosition?.coerceAtLeast(0L) ?: 0L
+        listenAccumMs = 0L
+        listenCounted = false
+    }
+
+    private fun finishListenSession() {
+        if (listenTrack != null) sampleListen()
+        listenTrack = null
+        listenLastPos = 0L
+        listenAccumMs = 0L
+        listenCounted = false
+    }
+
+    private fun sampleListen() {
+        val track = listenTrack ?: return
+        val p = mediaSession?.player ?: return
+        val pos = p.currentPosition.coerceAtLeast(0L)
+        val delta = pos - listenLastPos
+        listenLastPos = pos
+        if (delta !in 1L..(LISTEN_TICK_MS * 4)) return
+        listenAccumMs += delta
+        ListeningStatsStore.recordListen(track, delta)
+        if (!listenCounted && listenAccumMs >= ListeningStatsStore.playThresholdMs()) {
+            listenCounted = true
+            ListeningStatsStore.recordPlay(track)
+        }
+        ListeningStatsStore.maybeSave(false)
+    }
+
+    private fun startListenTick() {
+        listenHandler.removeCallbacks(listenTick)
+        listenHandler.postDelayed(listenTick, LISTEN_TICK_MS)
+    }
+
+    private fun stopListenTick() {
+        listenHandler.removeCallbacks(listenTick)
+    }
+
     companion object {
+        private const val LISTEN_TICK_MS = 5_000L
         /** 固定频道 id：换名字等于新建频道，用户之前设过的通知偏好会丢。 */
         const val CHANNEL_ID = "remusic_playback"
 

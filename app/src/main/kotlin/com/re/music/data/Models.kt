@@ -38,6 +38,8 @@ data class Track(
     val matchedAlbum: String = "",
     /** 本地曲目是否命中过网络匹配（命中过即使这次没结果也不反复查，避免每次冷启动狂发请求）。 */
     val metaMatched: Boolean = false,
+    /** 加入媒体库的时间（MediaStore DATE_ADDED，秒）；用于「最近添加」排序，0 = 未知。 */
+    val addedAt: Long = 0L,
     /**
      * MediaStore 的 `DATE_MODIFIED`（秒）。
      *

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -48,12 +49,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.data.SettingsStore
+import com.re.music.data.download.DownloadManager
+import com.re.music.quietly
+import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
-import com.re.music.ui.design.SleepTimerDialog
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.meloxGlass
 import com.re.music.ui.isInDarkTheme
 import com.re.music.ui.shell.SpeedLevels
 import com.re.music.ui.shell.formatSpeedLabel
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalContext
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.basic.BasicComponent
@@ -123,8 +130,7 @@ private data class Entry(
 
 @Composable
 fun SettingsPage(
-    listState: LazyListState,
-    contentPadding: PaddingValues,
+    onBack: () -> Unit,
     trackCount: Int,
     albumCount: Int,
     folderCount: Int,
@@ -133,25 +139,13 @@ fun SettingsPage(
     /** 设置页主动触发的曲库扫描正在进行；只在这时用转圈图标。 */
     rescanning: Boolean = false,
     onOpenUnlock: () -> Unit,
-    onOpenAccounts: () -> Unit,
     onOpenPlugins: () -> Unit = {},
-    onOpenDownloads: () -> Unit = {},
     onOpenSources: () -> Unit = {},
-    speedLabel: String = "1.0×",
-    sleepLabel: String = "关闭",
-    /** 当前倍速值（弹窗里用来标「使用中」）；不传则按 [speedLabel] 猜。 */
-    speedValue: Float = 1.0f,
-    onSelectSpeed: (Float) -> Unit = {},
-    /** 当前睡眠定时分钟数，0 = 关闭。 */
-    sleepValue: Int = 0,
-    onSelectSleep: (Int) -> Unit = {},
+    onOpenAbout: () -> Unit = {},
     personalizeSummary: String = "跟随系统 · 默认",
     onOpenPersonalize: () -> Unit = {},
     /** 玻璃实验室：玻璃材质开关与液态玻璃效果对照。 */
     onOpenGlassLab: () -> Unit = {},
-    /** v0.15.60 起不再单独成行：取色入口并回「个性化」页。保留参数以免调用方改签名。 */
-    onPickImage: () -> Unit = {},
-    onPickWallpaper: () -> Unit = {},
     scanRuleSummary: String = "不忽略短音频 · 未排除目录",
     onOpenScanRules: () -> Unit = {},
     unlockSummary: String = "NCM / KGM / XM / MFLAC 等，本地解密进私有目录后并入曲库",
@@ -167,63 +161,91 @@ fun SettingsPage(
     /** ReplayGain 响度均衡开关（v1.0.58）。 */
     replayGain: Boolean = false,
     onToggleReplayGain: () -> Unit = {},
-    /** 收藏 M3U8 导出 / 导入（v1.0.57），文件读写由 AppShell 在 IO 线程完成。 */
-    onExportM3u8: (Uri) -> Unit = {},
-    onImportM3u8: (Uri) -> Unit = {},
     /** 玻璃材质：和迷你播放器同一块 backdrop，取不到就退成半透明 surface。 */
     backdrop: Backdrop? = null,
 ) {
     val colors = MiuixTheme.colorScheme
-
-    var showSpeed by remember { mutableStateOf(false) }
-    var showSleep by remember { mutableStateOf(false) }
+    val context = LocalContext.current
+    val settings = remember(context) { SettingsStore(context) }
     var showUiStyle by remember { mutableStateOf(false) }
-
-    val exportM3u8Launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.CreateDocument("audio/x-mpegurl"),
-    ) { uri -> if (uri != null) onExportM3u8(uri) }
-    val importM3u8Launcher = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenDocument(),
-    ) { uri -> if (uri != null) onImportM3u8(uri) }
+    var dirTick by remember { mutableIntStateOf(0) }
+    var dirUri by remember(dirTick) { mutableStateOf(settings.downloadDirUri) }
+    var dirLabel by remember(dirTick) {
+        mutableStateOf(
+            if (settings.downloadDirUri.isNotBlank()) {
+                settings.downloadDirLabel.ifBlank { "自定义目录" }
+            } else {
+                DownloadManager.DEFAULT_DIR_LABEL
+            },
+        )
+    }
+    val folderPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri: Uri? ->
+        if (uri != null) {
+            quietly {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION,
+                )
+            }
+            val tree = androidx.documentfile.provider.DocumentFile.fromTreeUri(context, uri)
+            val derived = tree?.name?.takeIf { it.isNotBlank() }
+            val label = when {
+                derived == null -> "自定义目录"
+                else -> "自定义/$derived"
+            }
+            settings.downloadDirUri = uri.toString()
+            settings.downloadDirLabel = label
+            dirTick++
+        }
+    }
+    val listState = rememberLazyListState()
 
     val sections = listOf(
-        Section("音乐库", listOf(
-            Entry(
+        Section("音乐库", buildList {
+            add(Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                 title = "重新扫描曲库",
                 subtitle = "$trackCount 首 · $albumCount 张专辑 · $folderCount 个目录",
                 onClick = onRescan,
                 showChevron = false,
                 busy = rescanning,
-            ),
-            Entry(
+            ))
+            add(Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
                 title = "解锁加密音乐",
                 subtitle = unlockSummary,
                 trailingText = allFilesLabel,
                 onClick = onOpenUnlock,
-            ),
-            Entry(
+            ))
+            add(Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Filter),
                 title = "扫描规则",
                 subtitle = scanRuleSummary,
                 onClick = onOpenScanRules,
-            ),
-            Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
-                title = "导出收藏为 M3U8",
-                subtitle = "把收藏写成通用歌单文件，便于备份或迁移",
-                showChevron = false,
-                onClick = { exportM3u8Launcher.launch("remusic-favorites.m3u8") },
-            ),
-            Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
-                title = "导入 M3U8 到收藏",
-                subtitle = "按文件路径或「歌手 - 歌名」匹配本地曲目",
-                showChevron = false,
-                onClick = { importM3u8Launcher.launch(arrayOf("*/*")) },
-            ),
-        )),
+            ))
+            add(Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
+                title = "下载目录",
+                subtitle = if (dirUri.isNotBlank()) "当前：$dirLabel · 点击更改" else "当前：默认 ${DownloadManager.DEFAULT_DIR_LABEL} · 点击更改",
+                trailingText = "更改",
+                onClick = { folderPicker.launch(null) },
+            ))
+            if (dirUri.isNotBlank()) {
+                add(Entry(
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
+                    title = "恢复默认下载目录",
+                    subtitle = "改回 ${DownloadManager.DEFAULT_DIR_LABEL}",
+                    showChevron = false,
+                    onClick = {
+                        settings.downloadDirUri = ""
+                        settings.downloadDirLabel = ""
+                        dirTick++
+                    },
+                ))
+            }
+        }),
         Section("播放", listOf(
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
@@ -231,22 +253,6 @@ fun SettingsPage(
                 subtitle = "预设 · 均衡器 · 空间低音",
                 trailingText = soundStyleName,
                 onClick = onOpenSoundEffects,
-            ),
-            Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
-                title = "播放倍速",
-                subtitle = null,
-                trailingText = speedLabel,
-                expandable = true,
-                onClick = { showSpeed = true },
-            ),
-            Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Timer),
-                title = "睡眠定时",
-                subtitle = null,
-                trailingText = sleepLabel,
-                expandable = true,
-                onClick = { showSleep = true },
             ),
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
@@ -302,18 +308,6 @@ fun SettingsPage(
         )),
         Section("在线音乐", listOf(
             Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.ContactsCircle),
-                title = "账号登录",
-                subtitle = "网易云 / QQ 音乐 / 酷我 / 酷狗",
-                onClick = onOpenAccounts,
-            ),
-            Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
-                title = "下载",
-                subtitle = "Music/Remusic",
-                onClick = onOpenDownloads,
-            ),
-            Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Link),
                 title = "源中心",
                 subtitle = "洛雪源 · 检测与一键安装",
@@ -328,36 +322,42 @@ fun SettingsPage(
                 onClick = onOpenPlugins,
             ),
         )),
+        Section("关于", listOf(
+            Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                title = "关于 REmusic",
+                subtitle = "版本信息 · 开源许可",
+                trailingText = versionName,
+                onClick = onOpenAbout,
+            ),
+        )),
     )
 
-
-    if (showSpeed) {
-        SpeedDialog(
-            current = speedValue,
-            onPick = { onSelectSpeed(it); showSpeed = false },
-            onDismiss = { showSpeed = false },
-        )
-    }
-    if (showSleep) {
-        SleepTimerDialog(
-            currentMinutes = sleepValue,
-            onConfirm = { onSelectSleep(it); showSleep = false },
-            onDismiss = { showSleep = false },
-        )
-    }
     if (showUiStyle) {
         UiStyleDialog(onDismiss = { showUiStyle = false })
     }
-    LazyColumn(
-        state = listState,
-        contentPadding = contentPadding,
+    ImmersiveSubPage(
+        title = "设置",
+        subtitle = "曲库 · 播放 · 外观 · 在线 · 关于",
+        onBack = onBack,
         modifier = Modifier.fillMaxSize(),
     ) {
-        items(sections, key = { it.title }) { section ->
-            SectionCard(section, backdrop)
-            Spacer(Modifier.height(14.dp))
+        LazyColumn(
+            state = listState,
+            contentPadding = PaddingValues(
+                start = 0.dp,
+                end = 0.dp,
+                top = LocalSubPageTopInset.current + 4.dp,
+                bottom = 32.dp,
+            ),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            items(sections, key = { it.title }) { section ->
+                SectionCard(section, backdrop)
+                Spacer(Modifier.height(14.dp))
+            }
+            item { Spacer(Modifier.height(24.dp)) }
         }
-        item { Spacer(Modifier.height(24.dp)) }
     }
 }
 

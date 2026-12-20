@@ -166,6 +166,7 @@ object MediaStoreScanner {
         .put("matchedCoverUrl", t.matchedCoverUrl)
         .put("matchedAlbum", t.matchedAlbum)
         .put("metaMatched", t.metaMatched)
+        .put("addedAt", t.addedAt)
         .put("dateModified", t.dateModified)
         .put("replayGainDb", t.replayGainDb.toDouble())
         .put("replayGainScanned", t.replayGainScanned)
@@ -192,6 +193,7 @@ object MediaStoreScanner {
         matchedCoverUrl = o.optString("matchedCoverUrl"),
         matchedAlbum = o.optString("matchedAlbum"),
         metaMatched = if (legacy) false else o.optBoolean("metaMatched"),
+        addedAt = o.optLong("addedAt"),
         dateModified = o.optLong("dateModified"),
         replayGainDb = o.optDouble("replayGainDb", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f,
         replayGainScanned = if (legacy) false else o.optBoolean("replayGainScanned", false),
@@ -200,7 +202,7 @@ object MediaStoreScanner {
     private const val CACHE_FILE = "library_cache.json"
 
     /** 缓存结构版本：字段有增删时 +1，旧文件按 legacy 路径读。 */
-    private const val CACHE_VERSION = 4
+    private const val CACHE_VERSION = 5
 
     /**
      * 扫描曲库。
@@ -256,6 +258,7 @@ object MediaStoreScanner {
         // DATA 在 Q 起标 deprecated，但读路径仍可用；RELATIVE_PATH 拿不到完整绝对路径
         MediaStore.Audio.Media.DATA,
         MediaStore.Audio.Media.DATE_MODIFIED,
+        MediaStore.Audio.Media.DATE_ADDED,
     )
 
     /**
@@ -303,6 +306,7 @@ object MediaStoreScanner {
             albumId = cursor.getLong(cols.albumId),
             uri = ContentUris.withAppendedId(collection, id).toString(),
             path = path,
+            addedAt = cursor.getLong(cols.dateAdded),
             dateModified = cursor.getLong(cols.dateModified),
         )
         // ReplayGain 标签只在（重）查这一行时读一次：有真实路径才读，读不到/无标签都记成 0，
@@ -329,6 +333,7 @@ object MediaStoreScanner {
         val mime = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
         val data = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
         val dateModified = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+        val dateAdded = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
     }
 
     private fun scanFull(context: Context, rules: Rules): List<Track> {
@@ -370,6 +375,8 @@ object MediaStoreScanner {
         prev == null -> Reuse.REQUERY
         prev.dateModified == 0L -> Reuse.REQUERY
         prev.dateModified != currentModified -> Reuse.REQUERY
+        // 老缓存（v4 及之前）没有 addedAt：补查一次「最近添加」时间
+        prev.addedAt == 0L -> Reuse.REQUERY
         // 文件没动过，但规则可能刚改（排除目录 / 最短时长），必须重判
         !rules.allows(prev) -> Reuse.DROP
         // 旧缓存（CACHE_VERSION < 4）没有 ReplayGain 字段：补读一次标签，之后走正常复用

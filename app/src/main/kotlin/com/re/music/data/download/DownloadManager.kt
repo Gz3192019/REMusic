@@ -2,15 +2,17 @@ package com.re.music.data.download
 
 import android.content.ContentValues
 import android.content.Context
+import androidx.core.net.toUri
 import android.media.MediaScannerConnection
-import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.documentfile.provider.DocumentFile
 import com.re.music.data.AtomicWrite
+import com.re.music.data.SettingsStore
 import com.re.music.data.DiagLog
 import com.re.music.data.net.Http
 import com.re.music.data.online.OnlineSong
@@ -72,6 +74,8 @@ object DownloadManager {
         val fileName: String = "",
         val fileUri: String = "",
         val filePath: String = "",
+        /** 保存目录的展示名，例如 Music/Remusic 或用户选的目录。 */
+        val dirLabel: String = "",
         val createdAt: Long = 0L,
         val finishedAt: Long = 0L,
     ) {
@@ -81,6 +85,17 @@ object DownloadManager {
     }
 
     enum class State { QUEUED, RUNNING, DONE, FAILED, CANCELED }
+
+    const val DEFAULT_DIR_LABEL = "Music/Remusic"
+
+    /** 当前设置里的下载目录展示名；没设自定义目录就是默认 Music/Remusic。 */
+    fun dirLabel(context: Context): String {
+        val custom = SettingsStore(context).downloadDirLabel
+        return custom.ifBlank { DEFAULT_DIR_LABEL }
+    }
+
+    fun isUsingCustomDir(context: Context): Boolean =
+        SettingsStore(context).downloadDirUri.isNotBlank()
 
     private const val JOBS_FILE = "download_jobs.json"
     private const val MAX_PARALLEL = 2
@@ -258,7 +273,7 @@ object DownloadManager {
         if (job.state != State.DONE) return
         val app = context.applicationContext
         if (job.fileUri.isNotBlank()) {
-            quietly { app.contentResolver.delete(Uri.parse(job.fileUri), null, null) }
+            quietly { app.contentResolver.delete(job.fileUri.toUri(), null, null) }
         } else if (job.filePath.isNotBlank()) {
             val file = File(job.filePath)
             quietly {
@@ -300,10 +315,11 @@ object DownloadManager {
                 it.copy(
                     state = State.DONE,
                     progress = 1f,
-                    detail = "已保存到 Music/Remusic",
+                    detail = "已保存到 ${saved.dirLabel}",
                     fileName = saved.fileName,
                     fileUri = saved.fileUri,
                     filePath = saved.filePath,
+                    dirLabel = saved.dirLabel,
                     finishedAt = System.currentTimeMillis(),
                 )
             }
@@ -318,11 +334,52 @@ object DownloadManager {
         }
     }
 
-    private data class SavedFile(val fileName: String, val fileUri: String, val filePath: String)
+    private data class SavedFile(
+        val fileName: String,
+        val fileUri: String,
+        val filePath: String,
+        val dirLabel: String,
+    )
 
     private suspend fun download(context: Context, id: Long, url: String, name: String): SavedFile {
         val connection = Http.open(url, tier = Http.Tier.DOWNLOAD, ua = Http.UA_WINDOWS)
         require(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
+
+        // 用户选了自定义目录（SAF）：优先写这里；目录被删除/权限被回收就退回默认目录。
+        val prefs = SettingsStore(context)
+        val customUri = prefs.downloadDirUri
+        val customLabel = prefs.downloadDirLabel
+        if (customUri.isNotBlank()) {
+            val tree = runCatching { DocumentFile.fromTreeUri(context, customUri.toUri()) }.getOrNull()
+            if (tree != null && tree.exists() && tree.isDirectory && tree.canWrite()) {
+                val doc = runCatching { tree.createFile(mimeOf(name), name) }.getOrNull()
+                if (doc != null) {
+                    try {
+                        val output = context.contentResolver.openOutputStream(doc.uri, "w")
+                            ?: throw IllegalStateException("打不开输出流")
+                        output.use { copyWithProgress(connection, id, it) }
+                        val finalName = doc.name ?: name
+                        quietly {
+                            MediaScannerConnection.scanFile(context, arrayOf(doc.uri.toString()), null, null)
+                        }
+                        return SavedFile(
+                            fileName = finalName,
+                            fileUri = doc.uri.toString(),
+                            filePath = "",
+                            dirLabel = customLabel.ifBlank { DEFAULT_DIR_LABEL },
+                        )
+                    } catch (e: Exception) {
+                        quietly { doc.delete() }
+                        throw e
+                    }
+                }
+            }
+            // 权限失效时清掉自定义目录，避免每次都失败一次再回退
+            if (tree == null || !tree.exists() || !tree.canWrite()) {
+                prefs.downloadDirUri = ""
+                prefs.downloadDirLabel = ""
+            }
+        }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
@@ -349,7 +406,7 @@ object DownloadManager {
                 quietly { resolver.delete(uri, null, null) }
                 throw e
             }
-            return SavedFile(name, uri.toString(), "")
+            return SavedFile(name, uri.toString(), "", DEFAULT_DIR_LABEL)
         } else {
             @Suppress("DEPRECATION")
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Remusic")
@@ -362,7 +419,7 @@ object DownloadManager {
                 throw e
             }
             MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), null, null)
-            return SavedFile(name, "", file.absolutePath)
+            return SavedFile(name, "", file.absolutePath, DEFAULT_DIR_LABEL)
         }
     }
 
@@ -441,6 +498,7 @@ object DownloadManager {
                     .put("fileName", job.fileName)
                     .put("fileUri", job.fileUri)
                     .put("filePath", job.filePath)
+                    .put("dirLabel", job.dirLabel)
                     .put("createdAt", job.createdAt)
                     .put("finishedAt", job.finishedAt),
             )
@@ -478,6 +536,7 @@ object DownloadManager {
                         fileName = o.optString("fileName"),
                         fileUri = o.optString("fileUri"),
                         filePath = o.optString("filePath"),
+                        dirLabel = o.optString("dirLabel").ifBlank { DEFAULT_DIR_LABEL },
                         createdAt = o.optLong("createdAt"),
                         finishedAt = o.optLong("finishedAt"),
                     ),

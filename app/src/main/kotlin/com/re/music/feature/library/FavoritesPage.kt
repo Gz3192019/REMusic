@@ -18,9 +18,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.window.Dialog
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -57,15 +59,32 @@ fun FavoritesPage(
     initialTab: Int = 0,
     onOpenOnline: (OnlineFavorite) -> Unit = {},
     onRemoveOnline: (OnlineFavorite) -> Unit = {},
+    /** v1.0.67：收藏导入导出从设置页迁到收藏右上角「更多」菜单。 */
+    onExportM3u8: (() -> Unit)? = null,
+    onImportM3u8: (() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
     var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
+    var menuOpen by remember { mutableStateOf(false) }
     val total = tracks.size + online.size
     ImmersiveSubPage(
         title = "收藏",
         subtitle = if (total == 0) "0 首" else "$total 首 · 本地 ${tracks.size} · 网络 ${online.size}",
         onBack = onBack,
         modifier = modifier,
+        actions = {
+            if (onExportM3u8 != null || onImportM3u8 != null) {
+                Text(
+                    text = "更多",
+                    fontSize = 14.sp,
+                    color = colors.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { menuOpen = true }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                )
+            }
+        },
     ) {
         LazyColumn(
             contentPadding = PaddingValues(top = LocalSubPageTopInset.current + 4.dp, bottom = 28.dp),
@@ -143,6 +162,66 @@ fun FavoritesPage(
                         )
                     }
                 }
+            }
+        }
+    }
+    if (menuOpen) {
+        Dialog(onDismissRequest = { menuOpen = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(colors.surface)
+                    .padding(16.dp),
+            ) {
+                Text(
+                    text = "收藏操作",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onBackground,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+                if (onExportM3u8 != null) {
+                    Text(
+                        text = "导出收藏 M3U8",
+                        fontSize = 15.sp,
+                        color = colors.onBackground,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                menuOpen = false
+                                onExportM3u8()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                    )
+                }
+                if (onImportM3u8 != null) {
+                    Text(
+                        text = "导入 M3U8",
+                        fontSize = 15.sp,
+                        color = colors.onBackground,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable {
+                                menuOpen = false
+                                onImportM3u8()
+                            }
+                            .padding(horizontal = 10.dp, vertical = 12.dp),
+                    )
+                }
+                Text(
+                    text = "取消",
+                    fontSize = 14.sp,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable { menuOpen = false }
+                        .padding(vertical = 11.dp),
+                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                )
             }
         }
     }

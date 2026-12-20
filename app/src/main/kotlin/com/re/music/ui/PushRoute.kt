@@ -55,7 +55,11 @@ internal sealed interface PushRoute {
 
     /** 播放记录回传（v0.15.76）。 */
     data object Report : PushRoute
-    /** 关于页（设置顶栏右上角进，v0.15.62）。 */
+    /** 设置页：v1.0.67 从底栏改为「我的」右上角齿轮进入的二级页。 */
+    data object Settings : PushRoute
+    /** 听歌统计（曲库首页入口，v1.0.67）。 */
+    data object ListeningStats : PushRoute
+    /** 关于页：v1.0.67 起入口在设置页底部，不再挂顶栏。 */
     data object About : PushRoute
     /** 玻璃实验室：玻璃材质开关与液态玻璃效果对照（正式功能）。 */
     data object GlassLab : PushRoute

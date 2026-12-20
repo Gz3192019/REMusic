@@ -52,6 +52,7 @@ fun DownloadsPage(
 ) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
+    val dirLabel = DownloadManager.dirLabel(context)
     val jobs = DownloadManager.jobs
     val activeJobs = remember(jobs) {
         jobs.filter {
@@ -71,7 +72,7 @@ fun DownloadsPage(
     ImmersiveSubPage(
         title = "下载",
         subtitle = if (jobs.isEmpty()) {
-            "下完存到 Music/Remusic，任务与记录会保留"
+            "下完存到 $dirLabel，任务与记录会保留"
         } else {
             "$running 个进行中 · ${doneJobs.size} 首已下载"
         },
@@ -162,7 +163,7 @@ fun DownloadsPage(
                             if (job.state == DownloadManager.State.DONE && job.fileName.isNotBlank()) {
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "Music/Remusic/${job.fileName}",
+                                    text = "${job.dirLabel.ifBlank { dirLabel }}/${job.fileName}",
                                     fontSize = 11.sp,
                                     color = colors.onBackgroundVariant.copy(alpha = 0.75f),
                                     maxLines = 1,

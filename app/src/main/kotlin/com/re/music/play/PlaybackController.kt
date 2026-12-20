@@ -16,6 +16,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.re.music.data.Track
+import com.re.music.data.stat.ListeningStatsStore
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Resolve
 import com.re.music.data.online.Source
@@ -89,6 +90,8 @@ class PlaybackController(private val context: Context) {
     private var statLastPos = 0L
     private var statReported = false
 
+    // 本地听歌统计（v1.0.67）改由 PlaybackService 在真实播放器侧统计，
+// 这样 App 被划掉/后台待机时也能记入；这里只保留报状态回传。
     private val reportHandler = Handler(Looper.getMainLooper())
     private val reportTick = object : Runnable {
         override fun run() {
@@ -171,7 +174,9 @@ class PlaybackController(private val context: Context) {
         override fun onPlaybackStateChanged(playbackState: Int) {
             durationMs = controller?.duration?.coerceAtLeast(0L) ?: 0L
             // 自然播到结尾：补一条"完整播放"，平台侧才认作听完
-            if (playbackState == Player.STATE_ENDED) finishStat(completed = true)
+            if (playbackState == Player.STATE_ENDED) {
+                finishStat(completed = true)
+            }
             refreshBorders()
         }
 

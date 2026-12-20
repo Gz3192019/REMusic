@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.re.music.data.Track
 import com.re.music.data.online.MyPlaylistStore
 import com.re.music.data.online.OnlineSong
@@ -451,5 +453,315 @@ private fun SongRow(song: OnlineSong, busy: Boolean = false, onClick: () -> Unit
                 overflow = TextOverflow.Ellipsis,
             )
         }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// v1.0.67：发现 tab（底栏常驻页）
+// ---------------------------------------------------------------------------
+
+/**
+ * 发现 tab：顶部在线搜索入口 + 快捷入口 + 每日推荐 + 三平台推荐歌单 + 歌单导入。
+ * 对应原 push 版 DiscoverPage 的首页部分（在线播放能力保持不变）。
+ */
+@Composable
+fun DiscoverTab(
+    listState: LazyListState,
+    contentPadding: PaddingValues,
+    onOpenSearch: () -> Unit,
+    onOpenCharts: () -> Unit,
+    onOpenPlaylists: () -> Unit,
+    onOpenAccounts: () -> Unit,
+    onOpenOnlinePlaylist: (Source, String) -> Unit,
+    onPlayTracks: (List<Track>, Int) -> Unit,
+    onAppendQueue: (List<Track>) -> Unit = {},
+    onPrependQueue: (List<Track>) -> Unit = {},
+) {
+    val colors = MiuixTheme.colorScheme
+    val scope = rememberCoroutineScope()
+    val inputField = rememberTextFieldState()
+    var message by remember { mutableStateOf("") }
+    var busyId by remember { mutableStateOf<String?>(null) }
+    var showImport by remember { mutableStateOf(false) }
+    var importing by remember { mutableStateOf(false) }
+    val play = rememberOnlinePlayback(
+        onPlayTracks = onPlayTracks,
+        onAppendQueue = onAppendQueue,
+        onError = { message = it },
+        onBusy = { busyId = it },
+        onPrependQueue = onPrependQueue,
+    )
+
+    var dailyTracks by remember { mutableStateOf<List<OnlineSong>>(emptyList()) }
+    var dailyNote by remember { mutableStateOf("正在拉取每日推荐…") }
+    var sections by remember { mutableStateOf<List<RecommendSection>>(emptyList()) }
+    var recommendLoaded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        val recs = buildList {
+            listOf(Source.NETEASE, Source.KUGOU, Source.QQ).forEach { source ->
+                val lists = PlaylistHub.recommend(source, 12)
+                if (lists.isNotEmpty()) add(RecommendSection(source.label, source, lists))
+            }
+        }
+        sections = recs
+        recommendLoaded = true
+        val daily = PlaylistHub.daily()
+        dailyTracks = daily.tracks
+        dailyNote = daily.message
+    }
+
+    fun submitImport() {
+        val target = PlaylistHub.parse(inputField.text.toString())
+        if (target == null) {
+            message = "没认出歌单：粘完整链接（含 playlist / dissid / specialid / pid），或直接输数字 ID"
+            return
+        }
+        message = ""
+        importing = true
+        scope.launch {
+            runCatching { PlaylistHub.open(target) }
+                .onSuccess { page ->
+                    MyPlaylistStore.addImported(
+                        MyPlaylistStore.Entry(
+                            source = page.source,
+                            id = page.id,
+                            name = page.name,
+                            cover = page.cover,
+                            count = if (page.total > 0) page.total else page.tracks.size,
+                            origin = MyPlaylistStore.Origin.IMPORTED,
+                        ),
+                    )
+                    showImport = false
+                    onOpenOnlinePlaylist(page.source, page.id)
+                }
+                .onFailure { message = it.message ?: "打开失败" }
+            importing = false
+        }
+    }
+
+    LazyColumn(
+        state = listState,
+        contentPadding = contentPadding,
+        modifier = Modifier.fillMaxSize(),
+    ) {
+        // ---------- 在线搜索入口 ----------
+        item(key = "discover-search") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page)
+                    .padding(top = 8.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.surface)
+                    .clickable(onClick = onOpenSearch)
+                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("🔍", fontSize = 15.sp)
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = "搜索歌曲、歌手、专辑",
+                    fontSize = 14.sp,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text("搜索 ›", fontSize = 12.5.sp, color = colors.primary)
+            }
+        }
+
+        // ---------- 快捷入口 ----------
+        item(key = "discover-quick") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page)
+                    .padding(top = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                DiscoverQuickTile("排", "排行榜", Modifier.weight(1f), onOpenCharts)
+                DiscoverQuickTile("单", "网络歌单", Modifier.weight(1f), onOpenPlaylists)
+                DiscoverQuickTile("导", "歌单导入", Modifier.weight(1f)) {
+                    message = ""
+                    showImport = true
+                }
+                DiscoverQuickTile("号", "账号登录", Modifier.weight(1f), onOpenAccounts)
+            }
+        }
+
+        if (message.isNotBlank() && dailyTracks.isNotEmpty()) {
+            item(key = "discover-message") {
+                Text(
+                    text = message,
+                    fontSize = 12.5.sp,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier.padding(horizontal = Insets.page, vertical = 4.dp),
+                )
+            }
+        }
+
+        // ---------- 每日推荐 ----------
+        item(key = "discover-daily") {
+            Column {
+                SectionTitle("每日推荐")
+                if (dailyTracks.isEmpty()) {
+                    Column(Modifier.padding(horizontal = Insets.page)) {
+                        Text(
+                            text = dailyNote,
+                            fontSize = 12.5.sp,
+                            color = colors.onBackgroundVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        SoftButton(text = "去登录网易云", onClick = onOpenAccounts, small = true)
+                    }
+                } else {
+                    val shown = remember(dailyTracks) { dailyTracks.take(20) }
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        itemsIndexed(shown, key = { _, it -> "tab-daily-${it.id}" }) { index, song ->
+                            SongCard(song, busy = busyId == song.id) {
+                                play(shown, index)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---------- 推荐歌单 ----------
+        items(sections, key = { "tab-sec-${it.source.name}" }) { section ->
+            Column {
+                SectionTitle("${section.title}推荐歌单")
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    items(section.lists, key = { "tab-pl-${it.source.name}-${it.id}" }) { ref ->
+                        PlaylistCard(ref = ref) {
+                            onOpenOnlinePlaylist(ref.source, ref.id)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (recommendLoaded && sections.isEmpty()) {
+            item(key = "discover-empty-tip") {
+                Text(
+                    text = "推荐歌单没拉到，检查一下网络再重进",
+                    fontSize = 12.5.sp,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier.padding(horizontal = Insets.page, vertical = 8.dp),
+                )
+            }
+        }
+
+        item { Spacer(Modifier.height(24.dp)) }
+    }
+
+    if (showImport) {
+        Dialog(onDismissRequest = { if (!importing) showImport = false }) {
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(Radii.md))
+                    .background(colors.surface)
+                    .padding(16.dp),
+            ) {
+                Text(
+                    text = "导入歌单",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onBackground,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "粘链接或 ID：网易云 / QQ / 酷狗（前 10 首）/ 酷我（需登录）",
+                    fontSize = 12.sp,
+                    color = colors.onBackgroundVariant,
+                )
+                Spacer(Modifier.height(10.dp))
+                TextField(
+                    state = inputField,
+                    label = "https://music.163.com/playlist?id=…",
+                    useLabelAsPlaceholder = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (message.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(text = message, fontSize = 12.sp, color = colors.onBackgroundVariant)
+                }
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceVariant)
+                            .clickable(enabled = !importing) { showImport = false }
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text("取消", fontSize = 14.sp, color = colors.onBackground)
+                    }
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.primary.copy(alpha = 0.16f))
+                            .clickable(enabled = !importing) { submitImport() }
+                            .padding(vertical = 11.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = if (importing) "打开中…" else "导入",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.primary,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DiscoverQuickTile(
+    glyph: String,
+    title: String,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Column(
+        modifier
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.surface)
+            .clickable(onClick = onClick)
+            .padding(vertical = 11.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            Modifier
+                .size(32.dp)
+                .clip(RoundedCornerShape(11.dp))
+                .background(colors.primary.copy(alpha = 0.13f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = glyph,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.primary,
+            )
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(text = title, fontSize = 11.5.sp, color = colors.onBackground, maxLines = 1)
     }
 }
