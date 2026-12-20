@@ -233,7 +233,7 @@ private fun AppShell() {
     var pushRoute by remember { mutableStateOf<PushRoute?>(null) }
     // 搜索页的关键词与结果：必须挂在这么高的层上。搜索页进播放页时会整页退出组合，
     // 页面内的 remember 会被销毁，返回就只能重搜（这是之前「点完歌回去搜索结果没了」的原因）。
-    val searchSession = remember { SearchSession() }
+    // 搜索页会话在下方 settings 初始化之后创建（需要读取上次在线来源）。
     var pushVisible by remember { mutableStateOf(false) }
     // 上一级 push 页，返回时逐层回退（播放页 → 音效 → 返回仍在播放页）
     val pushStack = remember { mutableStateListOf<PushRoute>() }
@@ -529,6 +529,11 @@ private fun AppShell() {
 
     // 设置与音效：断点续播、均衡器开关都落在这里
     val settings = remember { SettingsStore(context) }
+    // 搜索页会话：状态挂在这里跨 push 页存活，并恢复上次选中的在线来源（不自动发请求）。
+    val searchSession = remember {
+        val saved = Source.all.firstOrNull { it.name == settings.lastSearchSource }
+        SearchSession(saved)
+    }
     var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
     var folders by remember { mutableStateOf<List<MusicFolder>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
@@ -2091,6 +2096,9 @@ private fun AppShell() {
                                     ).show()
                                 }
                             }
+                        },
+                        onRememberOnlineSource = { source ->
+                            settings.lastSearchSource = source.name
                         },
                         modifier = pageModifier,
                     )

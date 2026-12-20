@@ -66,8 +66,11 @@ android {
     // Embeat / Apple / B站），单源搜索只发 1 次请求并支持播放/下载/歌词；GD 全局请求 300ms 节流；B站结果直取封面。
     // 212 / v-1.0.62.MIUI：修复设置页播放倍速显示错位——统一 SpeedLevels 7 档（0.5~2.0）与 formatSpeedLabel；
     // 设置页倍速弹窗补齐 0.5× / 1.75×；设置页选倍速补落盘并在启动时按最近档位对齐播放器。
-    versionCode = 212
-        versionName = "v-1.0.62.MIUI"
+    // 213 / v-1.0.63.MIUI：搜索/取流五项优化——洛雪连续失败熔断冷却；原生五源失败后加 GD
+    // JOOX/TIDAL 第二阶段兜底；搜索页记住上次在线来源 + 本地无结果一键搜在线 + GD 子源折叠二级筛选；
+    // rank 对翻唱/伴奏/Live/营销前缀降权；searchAll 排除 GD 独立子源避免重复请求与 429。
+    versionCode = 213
+        versionName = "v-1.0.63.MIUI"
     }
 
     lint {

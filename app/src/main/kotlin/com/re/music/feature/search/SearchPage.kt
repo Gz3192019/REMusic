@@ -35,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,15 +96,18 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 状态挂在 AppShell 的 remember 上就能跨页存活。
  */
 @Stable
-class SearchSession {
+class SearchSession(initialOnlineSource: Source? = null) {
     // v-1.0.56：关键词改用 TextFieldState 承载（Miuix 的 value/onValueChange 版 TextField 已弃用）。
     // 页面销毁重进时状态照样活在 Session 里；外部只读 keyword，写入统一走 keywordField。
     val keywordField = TextFieldState()
     val keyword: String get() = keywordField.text.toString()
-    var selected by mutableStateOf<Source?>(null)
+    var selected by mutableStateOf(initialOnlineSource)
     // 默认只搜本地：进搜索页先拿本地命中（零请求、毫秒级），要在线再去点平台。
     // 以前默认是「全部」，输入一个字就把五个平台的搜索全发出去，弱网下按钮长时间灰着。
-    var localOnly by mutableStateOf(true)
+    // v1.0.63：上次选过在线来源时恢复该来源（不自动发请求），用户点搜索才联网。
+    var localOnly by mutableStateOf(initialOnlineSource == null)
+    /** 上次选中的在线来源：本地无结果时一键「搜在线」默认用它，切回本地也不丢。 */
+    var lastOnlineSource by mutableStateOf(initialOnlineSource)
     var online by mutableStateOf<List<OnlineSong>>(emptyList())
     var local by mutableStateOf<List<Track>>(emptyList())
     var loading by mutableStateOf(false)
@@ -123,11 +127,21 @@ fun SearchPage(
     onPlayLocal: (Track) -> Unit,
     onPlayOnline: (OnlineSong, String) -> Unit,
     onDownload: (OnlineSong) -> Unit = {},
+    onRememberOnlineSource: (Source) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
     val s = session
+    val mainSources = remember { Source.all.filter { it.gdRoot == null } }
+    val gdSubSources = remember { Source.all.filter { it.gdRoot != null } }
+
+    fun chooseOnline(source: Source) {
+        s.selected = source
+        s.localOnly = false
+        s.lastOnlineSource = source
+        onRememberOnlineSource(source)
+    }
 
     fun runSearch() {
         val q = s.keyword.trim()
@@ -140,18 +154,18 @@ fun SearchPage(
         // 本地过滤挪进协程并切到 Default：原来在点击回调里对全库同步 filter，
         // 5000 首 × 标题/歌手/专辑三个字段的 contains 全压在主线程序上。
         // 先取一份命令快照：协程里读可空 state 会被后续重组改掉，用 !! 有 NPE 风险。
-        val target = s.selected
         val localOnly = s.localOnly
+        val target = if (localOnly) null else s.selected
         scope.launch {
-            val localHit = if (target != null) {
-                emptyList()
-            } else {
+            val localHit = if (localOnly) {
                 withContext(Dispatchers.Default) { filterLocalTracks(localTracks, q) }
+            } else {
+                emptyList()
             }
             s.local = localHit
             if (localOnly) {
                 s.loading = false
-                if (localHit.isEmpty()) s.message = "本地没有匹配的曲目 · 点上面的平台可以搜在线"
+                if (localHit.isEmpty()) s.message = "本地没有匹配的曲目"
                 return@launch
             }
             // 不能用 runCatching 包整段：它会连 CancellationException 一起吞掉，
@@ -245,9 +259,9 @@ fun SearchPage(
 
         Spacer(Modifier.height(10.dp))
 
-        // 来源：本地（默认）+ 在线平台（含 GD 音乐台聚合源与各独立子源）。
-        // 去掉原来的「全部」：它等于「一次打所有平台的接口」，搜索结果里还混着本地命中的副本，
-        // 弱网下既慢又难分辨。现在进来就是本地，要在线就明确点一个平台。
+        // 来源：本地（默认）+ 在线平台。
+        // v1.0.63：主行把 7 个 GD 独立子源折叠进「GD 音乐台」下的二级筛选——
+        // 主行只留 5 个原生平台 + GD 音乐台 + 脚本源，不再横向挤成一长条。
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             contentPadding = PaddingValues(horizontal = Insets.page),
@@ -259,10 +273,34 @@ fun SearchPage(
                     s.localOnly = true
                 }
             }
-            items(Source.all, key = { it.name }) { source ->
-                SourceChip(label = source.label, selected = s.selected == source) {
-                    s.selected = source
-                    s.localOnly = false
+            items(mainSources, key = { it.name }) { source ->
+                val active = if (source == Source.GD) s.selected?.isGd == true else s.selected == source
+                SourceChip(label = source.label, selected = active) {
+                    chooseOnline(source)
+                }
+            }
+        }
+
+        // GD 二级筛选：精选聚合（JOOX/TIDAL/网易云）+ 7 个独立子源短名。
+        if (!s.localOnly && s.selected?.isGd == true) {
+            Spacer(Modifier.height(6.dp))
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                contentPadding = PaddingValues(horizontal = Insets.page),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    SourceChip(label = "精选聚合", selected = s.selected == Source.GD) {
+                        chooseOnline(Source.GD)
+                    }
+                }
+                items(gdSubSources, key = { "gd-${it.name}" }) { source ->
+                    SourceChip(
+                        label = source.label.removePrefix("GD·"),
+                        selected = s.selected == source,
+                    ) {
+                        chooseOnline(source)
+                    }
                 }
             }
         }
@@ -276,6 +314,20 @@ fun SearchPage(
                 color = colors.onBackgroundVariant,
                 modifier = Modifier.padding(horizontal = Insets.page),
             )
+        }
+        // 本地无结果时不用再让用户自己去找平台：一键切到上次选过的在线源（没选过用网易云）并立即搜。
+        if (!s.loading && s.localOnly && s.lastQuery.isNotBlank() &&
+            s.keyword.trim() == s.lastQuery && s.local.isEmpty()
+        ) {
+            val suggested = s.lastOnlineSource ?: Source.NETEASE
+            Box(Modifier.padding(horizontal = Insets.page, vertical = 4.dp)) {
+                Button(onClick = {
+                    chooseOnline(suggested)
+                    runSearch()
+                }) {
+                    Text("搜在线：${suggested.label}", fontSize = 13.sp)
+                }
+            }
         }
         if (s.lastQuery.isNotBlank() && (s.local.isNotEmpty() || s.online.isNotEmpty())) {
             Text(

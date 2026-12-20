@@ -106,6 +106,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_FADE, false)
         set(value) = prefs.edit().putBoolean(KEY_FADE, value).apply()
 
+    /** 搜索页上次选中的在线来源（Source.name）；空串表示还没选过。 */
+    var lastSearchSource: String
+        get() = prefs.getString(KEY_SEARCH_SOURCE, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_SEARCH_SOURCE, value).apply()
+
     /** 淡入淡出时长（毫秒），100..800。 */
     var fadeDurationMs: Int
         get() = prefs.getInt(KEY_FADE_MS, 200).coerceIn(100, 800)
@@ -408,6 +413,7 @@ class SettingsStore(context: Context) {
      *
      * 只收本地曲目 id（> 0）；已经在收藏里的不重复计数。
      */
+    @Suppress("UseKtx")
     fun addFavorites(ids: Collection<Long>): Int {
         val current = favorites()
         val add = ids.filter { it > 0L && it !in current }.toSet()
@@ -440,6 +446,7 @@ class SettingsStore(context: Context) {
      * 在线曲目 id 同样为负，但直链十几分钟就过期，记进去点开就是一条死链，所以按
      * 「有没有 path / file: / content:」判，而不是按符号判。
      */
+    @Suppress("UseKtx")
     fun recordRecent(track: Track) {
         if (track.id == 0L || track.id == NO_TRACK_ID) return
         val offline = track.path.isNotBlank() ||
@@ -465,6 +472,7 @@ class SettingsStore(context: Context) {
         const val KEY_SPATIAL_PRESET = "spatial_preset"
         const val KEY_SOUND_STYLE = "sound_style_id"
         const val KEY_SPEED = "playback_speed"
+        const val KEY_SEARCH_SOURCE = "search_last_source"
         const val KEY_FADE = "fade_enabled"
         const val KEY_FADE_MS = "fade_ms"
         const val KEY_SKIP_SILENCE = "skip_silence"

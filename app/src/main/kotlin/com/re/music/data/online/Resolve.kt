@@ -36,6 +36,15 @@ object Resolve {
     /** 是否装了至少一个启用的洛雪源：只在失败汇总时用来提示「去装源」，不影响取流。 */
     var lxAvailable: () -> Boolean = { false }
 
+    /**
+     * 洛雪源熔断（v1.0.63）：脚本拿不到服务端信息时每次点击都要白等 2.5s 优先窗口。
+     * 连续 [LxFuse.failThreshold] 次失败/超时后冷却 60s，冷却期内直接跳过洛雪，
+     * 本平台解析立即返回；冷却结束自动半开重试，成功一次就清零恢复。
+     */
+    internal val lxFuse = LxFuse()
+
+    internal fun resetLxFuse() = lxFuse.reset()
+
     /** 上一次 [url] 失败的原因（多句用「；」连接），供界面展示。 */
     @Volatile
     var lastReason: String = ""
@@ -72,11 +81,17 @@ object Resolve {
         val reasons = ArrayList<String>(4)
         val lxOn = runCatching { lxAvailable() }.getOrDefault(false)
         val provider = lxProvider
+        // GD 系与脚本源没有洛雪映射（musicInfoFor 直接返回 null），不要为它们启动洛雪、
+        // 更不要把这种「不支持」记成洛雪失败，否则听几首 GD 就会误触熔断。
+        val lxApplicable = provider != null && lxOn && song.source in LX_NATIVE_SOURCES
+        val lxSuppressed = lxApplicable && lxFuse.shouldSkip()
         var lxAnswered = false
+        var lxFailureRecorded = false
 
         // 洛雪脚本常把 HTTP 阻塞在 10s 超时里，不能让它把本平台解析一起拖住：
         // 两条路并行，先给洛雪一个短窗口抢优先，拿不到就立刻吃本平台的结果。
-        val lxJob = if (provider != null && lxOn) {
+        // 熔断冷却期内根本不发 lxJob，本平台解析立即出结果，不再白等 2.5s。
+        val lxJob = if (lxApplicable && !lxSuppressed) {
             lxScope.async { runCatching { provider(song) }.getOrNull() }
         } else null
         val directJob = async { runCatching { OnlineSearch.resolve(song) }.getOrNull() }
@@ -84,15 +99,25 @@ object Resolve {
         try {
             // 1) 洛雪源优先窗口
             val lxFast = lxJob?.let { withTimeoutOrNull(LX_PRIORITY_MS) { it.await() } }
-            if (!lxFast.isNullOrBlank() && lxFast.startsWith("http", ignoreCase = true)) {
-                lxAnswered = true
-                pickPlayable(lxFast)?.let { directJob.cancel(); return@withContext Outcome(it, "") }
-                reasons += "洛雪源：返回的地址打不开"
+            if (lxJob != null && lxFast == null) {
+                // 窗口内没回来（或脚本回了空）：先记一次失败，本平台失败后再给剩余时间；
+                // 若后面拿到可播地址会 recordSuccess 清零，不影响半开恢复。
+                lxFuse.recordFailure()
+                lxFailureRecorded = true
             } else if (lxFast != null) {
                 lxAnswered = true
-            } else if (provider != null && lxOn) {
-                // 窗口内没回来，先不判死；本平台失败后再给它剩余时间
-            } else if (lxOn) {
+                val playable = if (lxFast.startsWith("http", ignoreCase = true)) pickPlayable(lxFast) else null
+                if (playable != null) {
+                    lxFuse.recordSuccess()
+                    directJob.cancel()
+                    return@withContext Outcome(playable, "")
+                }
+                if (!lxFast.isNullOrBlank() && lxFast.startsWith("http", ignoreCase = true)) {
+                    reasons += "洛雪源：返回的地址打不开"
+                }
+                lxFuse.recordFailure()
+                lxFailureRecorded = true
+            } else if (song.source in LX_NATIVE_SOURCES && lxOn && provider == null) {
                 reasons += "洛雪源：已启用但没有接到解析器"
             }
 
@@ -109,15 +134,22 @@ object Resolve {
                 pickPlayable(attempt?.url)?.let { return@withContext Outcome(it, "") }
             }
 
-            // 2c) 本平台也没结果：把洛雪剩下的时间等完（总上限 2s + 3s）
+            // 2c) 本平台也没结果：把洛雪剩下的时间等完
             if (lxJob != null && !lxAnswered) {
                 val late = withTimeoutOrNull(LX_REMAINING_MS) { lxJob.await() }
                 if (late != null) {
                     lxAnswered = true
+                    val playable = if (late.startsWith("http", ignoreCase = true)) pickPlayable(late) else null
+                    if (playable != null) {
+                        lxFuse.recordSuccess()
+                        return@withContext Outcome(playable, "")
+                    }
                     if (!late.isNullOrBlank() && late.startsWith("http", ignoreCase = true)) {
-                        pickPlayable(late)?.let { return@withContext Outcome(it, "") }
                         reasons += "洛雪源：返回的地址打不开"
                     }
+                    if (!lxFailureRecorded) lxFuse.recordFailure()
+                } else if (!lxFailureRecorded) {
+                    lxFuse.recordFailure()
                 }
             }
 
@@ -128,7 +160,9 @@ object Resolve {
             // 这种信息对用户是有解释力的，比笼统一句「没找到」有用得多。
             cross.reasons.forEach { if (it !in reasons) reasons += it }
 
-            if (lxOn && !lxAnswered) {
+            if (lxApplicable && lxSuppressed) {
+                reasons += "洛雪源：近期多次失败，已暂时跳过（稍后自动重试）"
+            } else if (lxApplicable && !lxAnswered) {
                 reasons += "洛雪源：已启用，但没有返回可播地址（可能不支持这个平台，或脚本已失效）"
             }
             if (reasons.isEmpty()) {
@@ -222,6 +256,25 @@ object Resolve {
         SourceHealth.usable(listOf(Source.KUWO, Source.KUGOU, Source.NETEASE, Source.QQ, Source.MIGU))
             .filter { it != exclude }
 
+    /**
+     * v1.0.63：原生五源全部失败后的第二阶段兜底——GD 稳定子源。
+     *
+     * 只放实测搜索 + 取流都稳定的 JOOX / TIDAL；Apple（中文标题英文化）、B站（营销标题）、
+     * Embeat 等不参与，避免把「同名但不同歌」塞进兜底链。当前源是 GD 聚合时跳过（聚合本身已含
+     * JOOX/TIDAL），当前源是某个 GD 子源时排除它自己。
+     */
+    private fun gdFallbackOrder(exclude: Source): List<Source> {
+        if (exclude == Source.GD) return emptyList()
+        return SourceHealth.usable(GD_FALLBACK_SOURCES).filter { it != exclude }
+    }
+
+    private val GD_FALLBACK_SOURCES = listOf(Source.GD_JOOX, Source.GD_TIDAL)
+
+    /** 洛雪 musicInfoFor 目前能映射的原生平台；其余来源不启动洛雪、不计入熔断。 */
+    private val LX_NATIVE_SOURCES = setOf(
+        Source.NETEASE, Source.KUGOU, Source.KUWO, Source.QQ, Source.MIGU,
+    )
+
     /** 每个平台最多试几条同名候选。3 条足够覆盖「原版 / 重制 / 现场」这类多发行。 */
     private const val MAX_CANDIDATES = 3
 
@@ -252,33 +305,38 @@ object Resolve {
      * 解不出再走内置解析——这就是「洛雪参与搜索」落地的地方。
      */
     private suspend fun crossSourceUrl(song: OnlineSong): Cross = coroutineScope {
-        val lx = lxProvider
+        val lx = lxProvider?.takeIf { runCatching { lxAvailable() }.getOrDefault(false) }
         val notes = java.util.Collections.synchronizedList(ArrayList<String>())
 
         // 两轮：先只认「歌名完全一致」，全平台都试过之后才放宽到「互相包含」。
         // 原因：放宽匹配很容易命中别的版本——实测酷狗把《Dawn of us》的「网友改编」
         // 当成命中，而咪咕有原版能播，一轮到底就会为了"能播"播出改编版。
-        for (loose in listOf(false, true)) {
-            val jobs = fallbackOrder(song.source).map { source ->
-                async {
-                    // 第一轮每个平台最多 3 条同名；第二轮只留 1 条，别把网络打满
-                    val limit = if (loose) 1 else MAX_CANDIDATES
-                    for (hit in searchCandidates(song, source, loose, limit)) {
-                        resolveCandidate(hit, lx, notes)?.let { return@async it }
+        // v1.0.63：原生五源两轮都失败后，再按同样严格度走第二阶段 GD 子源兜底。
+        val groups = listOf(fallbackOrder(song.source), gdFallbackOrder(song.source))
+            .filter { it.isNotEmpty() }
+        for (sources in groups) {
+            for (loose in listOf(false, true)) {
+                val jobs = sources.map { source ->
+                    async {
+                        // 第一轮每个平台最多 3 条同名；第二轮只留 1 条，别把网络打满
+                        val limit = if (loose) 1 else MAX_CANDIDATES
+                        for (hit in searchCandidates(song, source, loose, limit)) {
+                            resolveCandidate(hit, lx, notes)?.let { return@async it }
+                        }
+                        null
                     }
-                    null
                 }
-            }
-            var found: String? = null
-            for (job in jobs) {
-                val url = runCatching { job.await() }.getOrNull()
-                if (url != null) {
-                    found = url
-                    break
+                var found: String? = null
+                for (job in jobs) {
+                    val url = runCatching { job.await() }.getOrNull()
+                    if (url != null) {
+                        found = url
+                        break
+                    }
                 }
+                jobs.forEach { it.cancel() }
+                if (found != null) return@coroutineScope Cross(found, notes.toList())
             }
-            jobs.forEach { it.cancel() }
-            if (found != null) return@coroutineScope Cross(found, notes.toList())
         }
         Cross(null, notes.toList())
     }
@@ -289,16 +347,22 @@ object Resolve {
         lx: (suspend (OnlineSong) -> String?)?,
         notes: MutableList<String>,
     ): String? {
-        if (lx != null) {
+        if (lx != null && hit.source in LX_NATIVE_SOURCES && !lxFuse.shouldSkip()) {
             // 跨源兜底最多试十几个候选，每一条都等脚本走完自己的 10s 超时就是几分钟。
-            // 单条给 2s；超时的这一条照样 cancel 掉（call guard 会断开它正在等的连接）。
+            // 单条给 3.5s；超时的这一条照样 cancel 掉（call guard 会断开它正在等的连接）。
+            // 熔断冷却期内直接跳过，不再为每个候选白等。
             val job = lxScope.async { runCatching { lx(hit) }.getOrNull() }
             val quick = try {
                 withTimeoutOrNull(LX_CANDIDATE_MS) { job.await() }
             } finally {
                 job.cancel()
             }
-            quick?.let { pickPlayable(it) }?.let { return it }
+            val playable = quick?.let { pickPlayable(it) }
+            if (playable != null) {
+                lxFuse.recordSuccess()
+                return playable
+            }
+            lxFuse.recordFailure()
         }
         val attempt = runCatching { OnlineSearch.resolve(hit) }.getOrNull()
         pickPlayable(attempt?.url)?.let { return it }
@@ -390,7 +454,7 @@ object Resolve {
 
     private fun splitArtists(raw: String): List<String> =
         raw.split('/', '&', ',', '，', '、', ';', '；', '·')
-            .map { it.trim().lowercase() }
+            .map { foldHan(it.trim().lowercase()) }
             .filter { it.isNotEmpty() && !it.contains("未知") && !it.contains("unknown") }
             .distinct()
 
@@ -413,7 +477,71 @@ object Resolve {
         return x.contains(y) || y.contains(x)
     }
 
-    private fun normalizeTitle(raw: String): String = raw.lowercase().replace(TITLE_NOISE, "")
+    private fun normalizeTitle(raw: String): String = foldHan(raw.lowercase()).replace(TITLE_NOISE, "")
+
+    /**
+     * 繁简折叠：JOOX 等港台源常把「周杰伦」返回成「周杰倫」、歌名返回繁体，
+     * 不做这一层时跨源兜底会因歌手对不上而把真正可播的同名原版筛掉。
+     * 只收常用歌手/歌名里的繁→简异体字，不引第三方转码库。
+     */
+    private fun foldHan(s: String): String {
+        if (s.none { it in HAN_VARIANTS }) return s
+        return buildString(s.length) {
+            for (ch in s) append(HAN_VARIANTS[ch] ?: ch)
+        }
+    }
+
+    private val HAN_VARIANTS: Map<Char, Char> = mapOf(
+        '倫' to '伦', '傑' to '杰', '陳' to '陈', '張' to '张', '劉' to '刘', '楊' to '杨',
+        '華' to '华', '鄧' to '邓', '榮' to '荣', '學' to '学', '國' to '国', '樂' to '乐',
+        '隊' to '队', '團' to '团', '麗' to '丽', '馮' to '冯', '趙' to '赵', '孫' to '孙',
+        '馬' to '马', '龍' to '龙', '鳳' to '凤', '飛' to '飞', '雲' to '云', '夢' to '梦',
+        '靜' to '静', '蕭' to '萧', '費' to '费', '齊' to '齐', '許' to '许', '謙' to '谦',
+        '譚' to '谭', '詠' to '咏', '蘇' to '苏', '漢' to '汉', '語' to '语', '愛' to '爱',
+        '聲' to '声', '線' to '线', '東' to '东', '車' to '车', '門' to '门', '陽' to '阳',
+        '風' to '风', '這' to '这', '個' to '个', '們' to '们', '時' to '时', '間' to '间',
+        '會' to '会', '過' to '过', '說' to '说', '對' to '对', '無' to '无', '與' to '与',
+        '為' to '为', '從' to '从', '來' to '来', '後' to '后', '裡' to '里', '還' to '还',
+        '開' to '开', '關' to '关', '實' to '实', '點' to '点', '電' to '电', '聽' to '听',
+        '見' to '见', '樣' to '样', '讓' to '让', '進' to '进',
+    )
 
     private val TITLE_NOISE = Regex("""[\s\-—_·・,，.。()（）\[\]【】/\\|"“”‘’]+""")
+}
+
+/**
+ * 洛雪失败熔断器：纯计数 + 冷却时钟，独立成类方便单测注入假时间。
+ * 连续 [failThreshold] 次失败后进入 [cooldownMs] 冷却；冷却结束自动允许一次重试，
+ * 失败立刻重新冷却，成功则完全清零。
+ */
+internal class LxFuse(
+    private val failThreshold: Int = 2,
+    private val cooldownMs: Long = 60_000L,
+    private val now: () -> Long = System::currentTimeMillis,
+) {
+    private var failures = 0
+    private var coolUntil = 0L
+
+    @Synchronized
+    fun shouldSkip(): Boolean = now() < coolUntil
+
+    @Synchronized
+    fun recordSuccess() {
+        failures = 0
+        coolUntil = 0L
+    }
+
+    @Synchronized
+    fun recordFailure() {
+        failures += 1
+        if (failures >= failThreshold) {
+            coolUntil = now() + cooldownMs
+        }
+    }
+
+    @Synchronized
+    fun reset() {
+        failures = 0
+        coolUntil = 0L
+    }
 }

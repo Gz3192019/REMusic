@@ -129,10 +129,16 @@ object OnlineSearch {
             searchUsable(
                 keyword = keyword,
                 limitPerSource = limitPerSource,
-                sources = SourceHealth.usable(Source.all),
+                // v1.0.63：GD 聚合源已经覆盖 JOOX/TIDAL/网易云，7 个 GD 独立子源只用于
+                // 「只搜单个子源」的场景；全部搜索里再打一遍只会重复请求并触发 GD 429。
+                sources = searchAllSources(),
                 fetch = { source, kw, limit -> search(source, kw, limit) },
             )
         }
+
+    /** 「全部在线」实际要问的源：健康检查通过，且排除 GD 独立子源（保留 GD 聚合与脚本源）。 */
+    internal fun searchAllSources(): List<Source> =
+        SourceHealth.usable(Source.all).filter { it.gdRoot == null }
 
     /**
      * 并行搜索多个源，按 [sources] 的原顺序归并后再统一 [rank]。
@@ -195,13 +201,13 @@ object OnlineSearch {
      * 歌手栏就是这个人 → 歌手栏里有这个人 → 标题里有 → 专辑里有 → 都没有的沉到最后。
      * `sortedByDescending` 是稳定排序，同分层内保持平台原序，用户往下翻仍能看到全部结果。
      */
-    private fun rank(songs: List<OnlineSong>, keyword: String): List<OnlineSong> {
+    internal fun rank(songs: List<OnlineSong>, keyword: String): List<OnlineSong> {
         val q = keyword.trim().lowercase()
         if (q.isEmpty() || songs.size < 2) return songs
         fun score(s: OnlineSong): Int {
             val artist = s.artist.lowercase()
             val title = s.title.lowercase()
-            return when {
+            val base = when {
                 artist == q -> 100
                 artist.split('/', '&', ',', '、', ' ').any { it.trim() == q } -> 90
                 artist.contains(q) -> 60
@@ -210,9 +216,36 @@ object OnlineSearch {
                 s.album.lowercase().contains(q) -> 10
                 else -> 0
             }
+            return base - noisePenalty(title, q)
         }
         return songs.sortedByDescending { score(it) }
     }
+
+    /**
+     * 翻唱 / 伴奏 / 现场 / Remix / 营销前缀降权（v1.0.63）。
+     *
+     * 只在查询词本身不含该标记时扣分：用户搜「晴天 伴奏」时伴奏版不该被埋，
+     * 搜「晴天 周杰伦」时 `晴天 (原唱 周杰伦)` 这种翻唱标题才会沉到原版后面。
+     * 只扣分不删除，同分层内 `sortedByDescending` 保持平台原序稳定。
+     */
+    private fun noisePenalty(title: String, query: String): Int {
+        val t = title.trim()
+        if (t.isEmpty()) return 0
+        var penalty = 0
+        if (t.startsWith("【") || t.startsWith("[")) penalty += 10
+        for (marker in TITLE_NOISE_MARKERS) {
+            if (marker in t && marker !in query) {
+                penalty += 35
+                break
+            }
+        }
+        return penalty
+    }
+
+    private val TITLE_NOISE_MARKERS = listOf(
+        "翻唱", "原唱", "cover", "伴奏", "钢琴版", "纯音乐", "live", "现场",
+        "remix", "dj", "女声版", "男声版", "改编", "片段", "铃声",
+    )
 
     /** 跑所有启用的脚本源，单个脚本炸了只丢它自己；并行跑、按启用顺序合并。 */
     private suspend fun fromPlugins(keyword: String, limit: Int): List<OnlineSong> = coroutineScope {

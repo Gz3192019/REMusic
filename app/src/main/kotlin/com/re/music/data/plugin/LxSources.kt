@@ -3,6 +3,7 @@ package com.re.music.data.plugin
 import android.content.Context
 import com.re.music.data.net.Http
 import com.re.music.data.online.OnlineSong
+import com.re.music.data.online.Resolve
 import com.re.music.data.online.Source
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -399,6 +400,7 @@ class LxSourceStore(context: Context) {
         File(dir, "${candidate.id}.js").writeText(code)
         prefs.edit().putString(KEY_URL + candidate.id, candidate.url).apply()
         invalidate()
+        Resolve.resetLxFuse()
         val (name, version, desc) = ScriptPlugin.parseHeader(code)
         return LxSource(candidate.id, name.ifBlank { candidate.name }, version, desc, code, true, candidate.url)
     }
@@ -408,12 +410,14 @@ class LxSourceStore(context: Context) {
         if (enabled) disabled.remove(id) else disabled.add(id)
         prefs.edit().putStringSet(KEY_DISABLED, disabled).apply()
         invalidate()
+        Resolve.resetLxFuse()
     }
 
     fun remove(id: String) {
         File(dir, "$id.js").delete()
         prefs.edit().remove(KEY_URL + id).apply()
         invalidate()
+        Resolve.resetLxFuse()
     }
 
     /**
