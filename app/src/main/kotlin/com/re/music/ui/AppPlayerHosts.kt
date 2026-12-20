@@ -51,8 +51,8 @@ internal fun PlayerDock(
         queueList.getOrNull(at - 1)
             ?: if (queueList.size > 1) queueList.last() else null
     }
-    val favorite = remember(favoriteTick, current?.id) {
-        current?.let { it.id > 0L && settings.isFavorite(it.id) } ?: false
+    val favorite = remember(favoriteTick, current?.id, current?.onlineId) {
+        current?.let { settings.isTrackFavorite(it) } ?: false
     }
 
     MiniPlayer(
@@ -72,10 +72,8 @@ internal fun PlayerDock(
         favorite = favorite,
         onToggleFavorite = {
             current?.let {
-                if (it.id > 0L) {
-                    settings.toggleFavorite(it.id)
-                    onFavoriteChanged()
-                }
+                settings.toggleTrackFavorite(it)
+                onFavoriteChanged()
             }
         },
         onOpen = onOpen,
@@ -106,7 +104,6 @@ internal fun TrackDetailHost(
     favoriteTick: Int,
     speedLevels: List<Float>,
     speedIndex: Int,
-    sleepLevels: List<Int>,
     sleepMinutes: Int,
     coverShape: Int,
     onSelectSpeed: (Float) -> Unit,
@@ -136,8 +133,8 @@ internal fun TrackDetailHost(
         } else {
             player.currentIndex
         },
-        favorite = remember(favoriteTick, track.id) {
-            track.id > 0L && settings.isFavorite(track.id)
+        favorite = remember(favoriteTick, track.id, track.onlineId) {
+            settings.isTrackFavorite(track)
         },
         shuffle = player.shuffle,
         repeatMode = player.repeatMode,
@@ -146,12 +143,11 @@ internal fun TrackDetailHost(
         speedLevels = speedLevels,
         speedValue = speedLevels[speedIndex],
         onSelectSpeed = onSelectSpeed,
-        sleepLevels = sleepLevels,
         sleepValue = sleepMinutes,
         coverShape = coverShape,
         onSelectSleep = onSelectSleep,
         onToggleFavorite = {
-            settings.toggleFavorite(track.id)
+            settings.toggleTrackFavorite(track)
             onFavoriteChanged()
         },
         onMore = onMore,

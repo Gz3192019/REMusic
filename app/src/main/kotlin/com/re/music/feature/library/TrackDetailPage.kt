@@ -1,107 +1,107 @@
 package com.re.music.feature.library
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutLinearInEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
-import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.pager.HorizontalPager
-import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import com.re.music.ui.design.glassPress
-import com.re.music.ui.playback.DynamicFlowBackground
-import com.re.music.ui.playback.rememberDynamicFlowBackgroundState
-import androidx.compose.ui.graphics.asAndroidBitmap
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.ImageBitmap
-import kotlin.math.PI
-import kotlin.math.sin
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onSizeChanged
-import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.re.music.data.AudioQuality
-import com.re.music.data.AudioQualityReader
-import com.re.music.data.LyricLine
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import kotlin.math.abs
-import com.re.music.data.Track
-import com.re.music.data.TrackText
-import com.re.music.ui.design.Insets
-import com.re.music.ui.design.GlassMotion
-import com.re.music.ui.design.PlayerGlyphs
-import com.re.music.ui.design.playerChrome
-import com.re.music.ui.design.rememberMeloxHighlight
-import com.re.music.ui.design.rememberPlayerChromeAlpha
-import com.re.music.ui.design.boostSaturation
-import com.re.music.ui.design.rememberArtworkColor
-import com.re.music.ui.isInDarkTheme
-import com.re.music.ui.shell.rememberAlbumArt
-import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
-import top.yukonga.miuix.kmp.icon.symbol.Favorites
-import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
-import top.yukonga.miuix.kmp.icon.symbol.NotesFill
-import top.yukonga.miuix.kmp.icon.symbol.Ok
-import top.yukonga.miuix.kmp.icon.symbol.Pause
-import top.yukonga.miuix.kmp.icon.symbol.Play
-import top.yukonga.miuix.kmp.icon.symbol.Playlist
-import top.yukonga.miuix.kmp.icon.symbol.Timer
-import top.yukonga.miuix.kmp.icon.symbol.Tune
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import com.re.music.ui.design.glassPress
+import com.re.music.ui.playback.DynamicFlowBackground
+import com.re.music.ui.playback.rememberDynamicFlowBackgroundState
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.ImageBitmap
+import kotlin.math.PI
+import kotlin.math.sin
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.re.music.data.AudioQuality
+import com.re.music.data.AudioQualityReader
+import com.re.music.data.LyricLine
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlin.math.abs
+import com.re.music.data.Track
+import com.re.music.data.TrackText
+import com.re.music.ui.design.Insets
+import com.re.music.ui.design.GlassMotion
+import com.re.music.ui.design.PlayerGlyphs
+import com.re.music.ui.design.playerChrome
+import com.re.music.ui.design.rememberMeloxHighlight
+import com.re.music.ui.design.rememberPlayerChromeAlpha
+import com.re.music.ui.design.boostSaturation
+import com.re.music.ui.design.rememberArtworkColor
+import com.re.music.ui.isInDarkTheme
+import com.re.music.ui.shell.rememberAlbumArt
+import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
+import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
+import top.yukonga.miuix.kmp.icon.symbol.NotesFill
+import top.yukonga.miuix.kmp.icon.symbol.Ok
+import top.yukonga.miuix.kmp.icon.symbol.Pause
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.icon.symbol.Playlist
+import top.yukonga.miuix.kmp.icon.symbol.Timer
+import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 播放页（v0.15.16 按老版 Flutter REmusic 的 player_page 结构重做，再按 Miuix 打磨）。
@@ -142,8 +142,7 @@ fun TrackDetailPage(
     speedLevels: List<Float> = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 1.75f, 2.0f),
     speedValue: Float = 1.0f,
     onSelectSpeed: (Float) -> Unit = {},
-    /** 定时可选分钟数（0 = 关闭）与当前值。 */
-    sleepLevels: List<Int> = listOf(15, 30, 45, 60, 90, 120),
+    /** 睡眠定时剩余分钟数（0 = 关闭），与设置页共用同一个选择器与状态。 */
     sleepValue: Int = 0,
     onSelectSleep: (Int) -> Unit = {},
     /** 播放页大封面形状：0 默认（原比例）/ 1 圆角矩形 / 2 圆形。 */
@@ -613,37 +612,32 @@ fun TrackDetailPage(
             }
         }
 
-        // 倍速 / 定时的选择弹层（从底部升起）
-        if (showSpeedPicker || showSleepPicker) {
+        // 倍速选择弹层（从底部升起）
+        if (showSpeedPicker) {
             OptionPickerSheet(
-                title = if (showSpeedPicker) "播放倍速" else "定时关闭",
-                options = if (showSpeedPicker) {
-                    speedLevels.distinct().sorted().map { v ->
-                        OptionEntry(
-                            label = speedOptionLabel(v),
-                            selected = kotlin.math.abs(v - speedValue) < 0.001f,
-                            onSelect = {
-                                onSelectSpeed(v)
-                                showSpeedPicker = false
-                            },
-                        )
-                    }
-                } else {
-                    (listOf(0) + sleepLevels).distinct().sorted().map { m ->
-                        OptionEntry(
-                            label = if (m == 0) "关闭" else "$m 分钟",
-                            selected = m == sleepValue,
-                            onSelect = {
-                                onSelectSleep(m)
-                                showSleepPicker = false
-                            },
-                        )
-                    }
+                title = "播放倍速",
+                options = speedLevels.distinct().sorted().map { v ->
+                    OptionEntry(
+                        label = speedOptionLabel(v),
+                        selected = kotlin.math.abs(v - speedValue) < 0.001f,
+                        onSelect = {
+                            onSelectSpeed(v)
+                            showSpeedPicker = false
+                        },
+                    )
                 },
-                onDismiss = {
-                    showSpeedPicker = false
+                onDismiss = { showSpeedPicker = false },
+            )
+        }
+        // 睡眠定时与设置页保持同一套小时+分钟选择器（v1.0.64）
+        if (showSleepPicker) {
+            com.re.music.ui.design.SleepTimerDialog(
+                currentMinutes = sleepValue,
+                onConfirm = {
+                    onSelectSleep(it)
                     showSleepPicker = false
                 },
+                onDismiss = { showSleepPicker = false },
             )
         }
     }

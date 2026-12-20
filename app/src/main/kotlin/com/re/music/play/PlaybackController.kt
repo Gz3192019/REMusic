@@ -16,9 +16,18 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.re.music.data.Track
+import com.re.music.data.online.OnlineSong
+import com.re.music.data.online.Resolve
+import com.re.music.data.online.Source
 import com.re.music.data.report.Scrobble
 import com.re.music.data.report.ScrobbleReporter
 import com.re.music.quietly
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.Executor
 
 /**
@@ -137,6 +146,14 @@ class PlaybackController(private val context: Context) {
 
     private val mainExecutor = Executor { runnable -> Handler(Looper.getMainLooper()).post(runnable) }
 
+    /** 播放失败自动重解析/跳过的工作协程（v1.0.64）。 */
+    private val recoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    /** 每首在线曲目的连续重解析次数；成功切换曲目后清零。 */
+    private val retryCounts = HashMap<Long, Int>()
+    /** 连续自动跳过的次数：防止整张歌单都失效时无限跳。 */
+    private var consecutiveFailureSkips = 0
+    private var recoveringTrackId: Long = -1L
+
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlayingNow: Boolean) {
             isPlaying = isPlayingNow
@@ -144,6 +161,8 @@ class PlaybackController(private val context: Context) {
                 // 从通知栏 / 锁屏 / 蓝牙恢复播放时，音量可能还停在淡出的 0
                 restoreVolumeIfSilent()
                 startReportTick()
+                // 正常出声了，重置连续失败跳过计数
+                consecutiveFailureSkips = 0
             } else {
                 stopReportTick()
             }
@@ -182,6 +201,7 @@ class PlaybackController(private val context: Context) {
                     "cause=${error.cause?.javaClass?.simpleName ?: "null"} " +
                     "track=${current?.title ?: "-"} src=${current?.onlineSource?.ifBlank { "本地" } ?: "-"}",
             )
+            handlePlaybackFailure(detail)
         }
 
         override fun onPositionDiscontinuity(
@@ -237,6 +257,9 @@ class PlaybackController(private val context: Context) {
         if (tracks.isEmpty()) return
         tracksById.clear()
         tracks.forEach { tracksById[it.id.toString()] = it }
+        retryCounts.clear()
+        consecutiveFailureSkips = 0
+        recoveringTrackId = -1L
 
         val active = controller
         if (active == null) {
@@ -277,6 +300,17 @@ class PlaybackController(private val context: Context) {
             c.sendCustomCommand(
                 SessionCommand(PlaybackService.ACTION_SET_REPLAY_GAIN, Bundle.EMPTY),
                 Bundle().apply { putBoolean(PlaybackService.KEY_REPLAY_GAIN_ENABLED, enabled) },
+            )
+        }
+    }
+
+    /** 睡眠定时：传入绝对截止时间戳（0 = 关闭），由 Service 到点暂停。 */
+    fun setSleepTimer(deadlineMs: Long) {
+        val c = controller ?: return
+        quietly {
+            c.sendCustomCommand(
+                SessionCommand(PlaybackService.ACTION_SET_SLEEP_TIMER, Bundle.EMPTY),
+                Bundle().apply { putLong(PlaybackService.KEY_SLEEP_DEADLINE, deadlineMs) },
             )
         }
     }
@@ -612,6 +646,7 @@ class PlaybackController(private val context: Context) {
 
     fun release() {
         cancelFade()
+        recoveryScope.cancel()
         finishStat(completed = false)
         stopReportTick()
         connecting = false
@@ -697,6 +732,85 @@ class PlaybackController(private val context: Context) {
         hasPrevious = controller?.hasPreviousMediaItem() ?: false
     }
 
+    /**
+     * 播放器出错后的自愈（v1.0.64）：
+     * - 在线曲目：最多重新解析直链 2 次，替换当前 MediaItem 并从断点继续；
+     * - 仍失败或本地曲目：还有下一首就自动跳过，连续跳 3 首后停下把原因交给 UI。
+     */
+    private fun handlePlaybackFailure(detail: String) {
+        val track = current ?: return
+        if (track.onlineId.isBlank()) return
+        if (recoveringTrackId == track.id) return
+        val tries = retryCounts[track.id] ?: 0
+        if (tries >= MAX_RECONNECT_ATTEMPTS) {
+            skipAfterFailure(detail)
+            return
+        }
+        retryCounts[track.id] = tries + 1
+        recoveringTrackId = track.id
+        val index = currentIndex
+        val resumePos = controller?.currentPosition?.coerceAtLeast(0L) ?: positionMs
+        recoveryScope.launch {
+            val song = songOf(track)
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { Resolve.attempt(song) }.getOrNull()
+            }
+            recoveringTrackId = -1L
+            if (current?.id != track.id) return@launch
+            val url = outcome?.url
+            if (!url.isNullOrBlank()) {
+                val updated = track.copy(uri = url)
+                tracksById[updated.id.toString()] = updated
+                queue = queue.toMutableList().also { list ->
+                    val at = list.indexOfFirst { it.id == updated.id }
+                    if (at >= 0) list[at] = updated
+                }
+                current = updated
+                val c = controller
+                if (c != null && index == c.currentMediaItemIndex) {
+                    val at = if (resumePos > 0L) resumePos else c.currentPosition.coerceAtLeast(0L)
+                    runCatching {
+                        c.replaceMediaItem(index, mediaItemOf(updated))
+                        c.seekTo(index, at)
+                        c.prepare()
+                        c.play()
+                    }.onFailure {
+                        lastError = detail
+                    }
+                }
+            } else {
+                skipAfterFailure(detail)
+            }
+        }
+    }
+
+    private fun skipAfterFailure(detail: String) {
+        val c = controller ?: return
+        if (consecutiveFailureSkips >= MAX_FAILURE_SKIPS || !c.hasNextMediaItem()) {
+            lastError = detail
+            return
+        }
+        consecutiveFailureSkips++
+        lastError = "播放失败，已自动跳到下一首"
+        runCatching {
+                    c.seekToNextMediaItem()
+                    c.prepare()
+                    c.play()
+                }.onFailure { lastError = detail }
+    }
+
+    private fun songOf(track: Track): OnlineSong = OnlineSong(
+        source = runCatching { Source.valueOf(track.onlineSource) }.getOrDefault(Source.NETEASE),
+        id = track.onlineId,
+        title = track.title,
+        artist = track.artist,
+        album = track.album,
+        durationMs = track.durationMs,
+        extra = track.onlineExtra,
+        coverUrl = track.coverUrl,
+        mediaMid = track.onlineMediaMid,
+    )
+
     private fun mediaItemOf(track: Track): MediaItem =
         MediaItem.Builder()
             .setMediaId(track.id.toString())
@@ -722,5 +836,11 @@ class PlaybackController(private val context: Context) {
     private companion object {
         /** 回传采样间隔：5 秒足够算准听歌时长，又不至于让主线程 Handler 太吵。 */
         const val REPORT_INTERVAL_MS = 5_000L
+
+        /** 在线曲目播放失败后最多重新解析直链的次数。 */
+        const val MAX_RECONNECT_ATTEMPTS = 2
+
+        /** 连续自动跳过最多几首，防止整张歌单失效时一直跳。 */
+        const val MAX_FAILURE_SKIPS = 3
     }
 }

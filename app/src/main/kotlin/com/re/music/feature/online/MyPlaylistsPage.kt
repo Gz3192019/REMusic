@@ -23,6 +23,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,29 +35,32 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.data.SettingsStore
 import com.re.music.data.online.AccountStore
 import com.re.music.data.online.MyPlaylistStore
 import com.re.music.data.online.NeteaseApi
 import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
 import com.re.music.ui.design.ImmersiveSubPage
-import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.shell.rememberRemoteArt
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 我的歌单（v0.15.47）：账号同步下来的歌单 + 发现页导入过的歌单，集中一处。
+ * 我的歌单（v0.15.47；v1.0.64 增加 QQ 收藏歌单主动同步开关）。
  *
  * 数据来自 [MyPlaylistStore]（本地台账，存引用不存曲目）；每次进页面在后台
  * 对已登录的平台同步一轮，一个歌单都没拉到就不覆盖本地（多半是 Cookie 过期）。
- * 什么都没有时就是一句空态 + 两个去路，不摆假卡片。
+ * QQ 音乐的「收藏歌单」默认不读取，必须用户在这里主动打开开关后才会请求。
  */
 @Composable
 fun MyPlaylistsPage(
@@ -68,12 +72,16 @@ fun MyPlaylistsPage(
 ) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
+    val settings = remember { SettingsStore(context) }
+    val scope = rememberCoroutineScope()
 
     var entries by remember { mutableStateOf(MyPlaylistStore.all()) }
     var syncing by remember { mutableStateOf(true) }
     var note by remember { mutableStateOf("") }
+    var qqFavSync by remember { mutableStateOf(settings.qqFavoritePlaylistSync) }
 
-    LaunchedEffect(Unit) {
+    suspend fun doSync() {
+        syncing = true
         // 账号歌单同步：只有真有 cookie 才去问，失败不清本地
         val store = AccountStore(context)
         val notes = mutableListOf<String>()
@@ -103,7 +111,6 @@ fun MyPlaylistsPage(
                 notes += "网易云登录态失效了，去账号页重新登录一次"
             }
         }
-        // QQ 音乐（v0.15.72）：只同步「自己建的歌单」，收藏歌单还没接
         if (runCatching { store.has(Source.QQ) }.getOrDefault(false)) {
             val lists = runCatching { PlaylistHub.mineQq() }
             val got = lists.getOrNull().orEmpty()
@@ -124,15 +131,50 @@ fun MyPlaylistsPage(
                 notes += "QQ 音乐 · ${got.size} 个自建歌单"
             } else {
                 val err = lists.exceptionOrNull()?.message
-                notes += "QQ 音乐：" + (err ?: "账号下没有自建歌单（收藏的歌单暂不支持）")
+                notes += "QQ 音乐：" + (err ?: "账号下没有自建歌单")
             }
+            // QQ 收藏歌单（v1.0.64）：默认关闭；只有用户主动打开才请求与渲染
+            if (settings.qqFavoritePlaylistSync) {
+                val favResult = runCatching { PlaylistHub.favoriteQq() }
+                if (favResult.isSuccess) {
+                    val favs = favResult.getOrThrow()
+                    MyPlaylistStore.replaceFavorites(
+                        Source.QQ,
+                        favs.map {
+                            MyPlaylistStore.Entry(
+                                source = Source.QQ,
+                                id = it.id,
+                                name = it.name,
+                                cover = it.cover,
+                                count = it.count,
+                                origin = MyPlaylistStore.Origin.FAVORITE,
+                            )
+                        },
+                    )
+                    notes += if (favs.isEmpty()) "QQ 收藏歌单：暂无" else "QQ 收藏 ${favs.size} 个"
+                } else {
+                    notes += "QQ 收藏歌单：" + (favResult.exceptionOrNull()?.message ?: "同步失败")
+                }
+            }
+        }
+        // 如果用户关闭了开关，清掉历史缓存，避免继续显示/读取收藏歌单
+        if (!settings.qqFavoritePlaylistSync) {
+            val stale = MyPlaylistStore.all().any {
+                it.source == Source.QQ && it.origin == MyPlaylistStore.Origin.FAVORITE
+            }
+            if (stale) MyPlaylistStore.clearFavorites(Source.QQ)
         }
         note = notes.joinToString(" · ")
         entries = MyPlaylistStore.all()
         syncing = false
     }
 
+    LaunchedEffect(Unit) {
+        doSync()
+    }
+
     val accountLists = entries.filter { it.origin == MyPlaylistStore.Origin.ACCOUNT }
+    val favoriteLists = entries.filter { it.origin == MyPlaylistStore.Origin.FAVORITE }
     val importedLists = entries.filter { it.origin == MyPlaylistStore.Origin.IMPORTED }
 
     ImmersiveSubPage(
@@ -145,73 +187,139 @@ fun MyPlaylistsPage(
         onBack = onBack,
         modifier = modifier,
     ) {
-        if (entries.isEmpty()) {
-            EmptyState(
-                syncing = syncing,
-                note = note,
-                onOpenAccounts = onOpenAccounts,
-                onOpenDiscover = onOpenDiscover,
-                modifier = Modifier.fillMaxSize().padding(top = LocalSubPageTopInset.current),
+        Column(Modifier.fillMaxSize()) {
+            QqFavoriteSyncRow(
+                checked = qqFavSync,
+                onCheckedChange = { on ->
+                    qqFavSync = on
+                    settings.qqFavoritePlaylistSync = on
+                    if (!on) {
+                        // 关闭后立刻清掉本地收藏歌单缓存，不保留用户未授权读取的数据
+                        MyPlaylistStore.clearFavorites(Source.QQ)
+                        entries = MyPlaylistStore.all()
+                        note = "已关闭 QQ 收藏歌单同步"
+                    } else {
+                        scope.launch { doSync() }
+                    }
+                },
             )
-            return@ImmersiveSubPage
-        }
-
-        LazyColumn(
-            // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
-            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 28.dp),
-            modifier = Modifier.fillMaxSize(),
-        ) {
-            if (note.isNotBlank()) {
-                item(key = "note") {
-                    Text(
-                        text = note,
-                        fontSize = 11.5.sp,
-                        color = colors.onBackgroundVariant,
-                        modifier = Modifier.padding(horizontal = Insets.page, vertical = 4.dp),
-                    )
-                }
+            if (entries.isEmpty()) {
+                EmptyState(
+                    syncing = syncing,
+                    note = note,
+                    onOpenAccounts = onOpenAccounts,
+                    onOpenDiscover = onOpenDiscover,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+                return@Column
             }
 
-            if (accountLists.isNotEmpty()) {
-                item(key = "h-account") { GroupTitle("账号歌单") }
-                items(accountLists, key = { "a-${it.key}" }) { entry ->
-                    PlaylistRow(entry = entry, onClick = { onOpen(entry.source, entry.id) })
+            LazyColumn(
+                // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
+                contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+            ) {
+                if (note.isNotBlank()) {
+                    item(key = "note") {
+                        Text(
+                            text = note,
+                            fontSize = 11.5.sp,
+                            color = colors.onBackgroundVariant,
+                            modifier = Modifier.padding(horizontal = Insets.page, vertical = 4.dp),
+                        )
+                    }
                 }
-            }
 
-            if (importedLists.isNotEmpty()) {
-                item(key = "h-imported") { GroupTitle("导入的歌单") }
-                items(importedLists, key = { "i-${it.key}" }) { entry ->
-                    PlaylistRow(
-                        entry = entry,
-                        onClick = { onOpen(entry.source, entry.id) },
-                        onRemove = {
-                            MyPlaylistStore.remove(entry.source, entry.id)
-                            entries = MyPlaylistStore.all()
-                        },
-                    )
+                if (accountLists.isNotEmpty()) {
+                    item(key = "h-account") { GroupTitle("账号歌单") }
+                    items(accountLists, key = { "a-${it.key}-${it.origin.name}" }) { entry ->
+                        PlaylistRow(entry = entry, onClick = { onOpen(entry.source, entry.id) })
+                    }
                 }
-            }
 
-            item(key = "more") {
-                Column(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = Insets.page)
-                        .padding(top = 14.dp),
-                ) {
-                    Text(
-                        text = "粘链接导入新歌单，导入过的都会留在上面。",
-                        fontSize = 12.sp,
-                        color = colors.onBackgroundVariant,
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    Button(onClick = onOpenDiscover) {
-                        Text("去发现页导入", fontSize = 13.sp)
+                if (favoriteLists.isNotEmpty()) {
+                    item(key = "h-favorite") { GroupTitle("收藏歌单 · QQ 音乐") }
+                    items(favoriteLists, key = { "f-${it.key}" }) { entry ->
+                        PlaylistRow(entry = entry, onClick = { onOpen(entry.source, entry.id) })
+                    }
+                }
+
+                if (importedLists.isNotEmpty()) {
+                    item(key = "h-imported") { GroupTitle("导入的歌单") }
+                    items(importedLists, key = { "i-${it.key}" }) { entry ->
+                        PlaylistRow(
+                            entry = entry,
+                            onClick = { onOpen(entry.source, entry.id) },
+                            onRemove = {
+                                MyPlaylistStore.remove(entry.source, entry.id)
+                                entries = MyPlaylistStore.all()
+                            },
+                        )
+                    }
+                }
+
+                item(key = "more") {
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = Insets.page)
+                            .padding(top = 14.dp),
+                    ) {
+                        Text(
+                            text = "粘链接导入新歌单，导入过的都会留在上面。",
+                            fontSize = 12.sp,
+                            color = colors.onBackgroundVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        Button(onClick = onOpenDiscover) {
+                            Text("去发现页导入", fontSize = 13.sp)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/** QQ 收藏歌单同步开关：默认关闭，主动开启后才读取并显示收藏歌单。 */
+@Composable
+private fun QqFavoriteSyncRow(
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Insets.page)
+            .padding(top = LocalSubPageTopInset.current + 6.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "同步 QQ 音乐收藏歌单",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onBackground,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = if (checked) {
+                    "已开启：同步时读取你的 QQ 收藏歌单并归类到「收藏歌单」"
+                } else {
+                    "默认关闭；只有主动开启后才会读取你的 QQ 收藏歌单"
+                },
+                fontSize = 11.5.sp,
+                color = colors.onBackgroundVariant,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
     }
 }
 
@@ -257,7 +365,8 @@ private fun PlaylistRow(
                 )
             } else {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Icon(rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                    Icon(
+                        rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                         tint = colors.onBackgroundVariant.copy(alpha = 0.5f),
@@ -325,7 +434,8 @@ private fun EmptyState(
                     .background(colors.surface),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                Icon(
+                    rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                     contentDescription = null,
                     modifier = Modifier.size(28.dp),
                     tint = colors.onBackgroundVariant.copy(alpha = 0.6f),
@@ -341,7 +451,7 @@ private fun EmptyState(
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "登录账号后，你创建和收藏的歌单会自动同步过来；也可以在发现页粘链接导入。",
+                text = "登录账号后，你创建的歌单会自动同步；QQ 收藏歌单需要主动打开上方开关才会读取。也可以在发现页粘链接导入。",
                 fontSize = 12.5.sp,
                 color = colors.onBackgroundVariant,
                 textAlign = TextAlign.Center,

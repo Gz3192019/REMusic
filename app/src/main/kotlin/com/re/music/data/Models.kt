@@ -22,6 +22,8 @@ data class Track(
     val onlineSource: String = "",
     /** 在线曲目解析直链/歌词要的附带参数（酷狗 album_id、咪咕 `copyrightId|contentId`）。 */
     val onlineExtra: String = "",
+    /** QQ 在线曲目的 media_mid（vkey 拼 filename 用）；其它平台/本地曲目为空。 */
+    val onlineMediaMid: String = "",
     /**
      * 本地曲目联网匹配到的封面 URL（配合 [onlineId] 由 LocalMatcher 回填）。
      * 与 [coverUrl] 分开：coverUrl 是曲目自带的封面，这里只存"匹配来的"，便于区分与清理。

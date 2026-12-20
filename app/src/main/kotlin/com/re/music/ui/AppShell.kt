@@ -14,6 +14,9 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import kotlin.math.abs
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.isActive
@@ -44,6 +47,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -139,6 +143,7 @@ import com.re.music.ui.shell.rememberHomeWallpaperPicker
 import com.re.music.quietly
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import androidx.compose.runtime.snapshotFlow
 import kotlinx.coroutines.flow.collectLatest
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -556,12 +561,11 @@ private fun AppShell() {
         val nearest = if (exact >= 0) exact else speedLevels.indices.minByOrNull { kotlin.math.abs(speedLevels[it] - saved) } ?: 2
         mutableIntStateOf(nearest)
     }
-    val sleepLevels = remember { listOf(0, 15, 30, 45, 60, 90, 120) }
-    var sleepIndex by remember { mutableIntStateOf(0) }
-    var sleepMinutes by remember { mutableIntStateOf(0) }
-    // 选同一个档位也要重置倒计时：sleepMinutes 值没变，光靠它做 key 的
-    // LaunchedEffect 不会重启，用户「再点一次 30 分钟想重新计时」会毫无反应。
-    var sleepRestart by remember { mutableIntStateOf(0) }
+    // 睡眠定时（v1.0.64）：设置页与播放页共用「截止时间戳」，不再各自维护档位/倒计时
+    var sleepDeadlineMs by remember {
+        mutableLongStateOf(settings.sleepDeadlineMs.takeIf { it > System.currentTimeMillis() } ?: 0L)
+    }
+    var sleepNowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // 跳过静音（v1.0.57）：设置落盘，服务启动时按 SettingsStore 恢复，切换时走 Session 命令实时生效
     var skipSilenceOn by remember { mutableStateOf(settings.skipSilence) }
         // ReplayGain 响度均衡（v1.0.58）：开关落盘，服务冷启动时自己恢复
@@ -656,6 +660,8 @@ private fun AppShell() {
         val ids = settings.favorites()
         tracks.filter { it.id in ids }
     }
+    // 在线收藏快照（v1.0.64）：本地收藏仍走正 id 集合，在线收藏走 SettingsStore 的 JSON 快照
+    val onlineFavorites = remember(favoriteTick) { settings.onlineFavorites() }
     LaunchedEffect(Unit) {
         // v-1.0.56：熔断状态的 JSON 恢复挪到 IO，不和首帧抢主线程
         withContext(Dispatchers.IO) { SourceHealth.init() }
@@ -717,12 +723,49 @@ private fun AppShell() {
     remember(context) {
         RemoteArtCache.init(context)
         AlbumArtCache.init(context)
+        // 在线歌词内存/磁盘缓存目录（v1.0.64）
+        OnlineSearch.initLyricsCache(context)
+        // 下载任务表（v1.0.64）：重开 App 恢复「正在下载 / 已下载」
+        com.re.music.data.download.DownloadManager.init(context)
         // 「我的歌单」台账：账号同步 / 导入都写这里，早点把文件位置定下来
         MyPlaylistStore.init(context)
         true
     }
 
     val player = remember(context) { PlaybackController(context) }
+    // 睡眠定时：统一由截止时间戳驱动；Service 负责后台到点暂停，这里只同步 UI 状态。
+    fun applySleepTimer(minutes: Int) {
+        val deadline = if (minutes <= 0) 0L else System.currentTimeMillis() + minutes * 60_000L
+        settings.sleepDeadlineMs = deadline
+        settings.sleepPresetMinutes = if (minutes > 0) minutes else 0
+        sleepDeadlineMs = deadline
+        sleepNowMs = System.currentTimeMillis()
+        player.setSleepTimer(deadline)
+    }
+    val sleepRemainingMinutes = remember(sleepDeadlineMs, sleepNowMs) {
+        com.re.music.ui.design.sleepRemainingMinutes(sleepDeadlineMs, sleepNowMs)
+    }
+    LaunchedEffect(sleepDeadlineMs) {
+        if (sleepDeadlineMs <= 0L) return@LaunchedEffect
+        while (isActive) {
+            val now = System.currentTimeMillis()
+            sleepNowMs = now
+            val stored = settings.sleepDeadlineMs
+            if (stored != sleepDeadlineMs) {
+                // Service 到点暂停后已清 0，或其它入口改了截止时间
+                sleepDeadlineMs = stored
+                break
+            }
+            if (now >= sleepDeadlineMs) {
+                settings.sleepDeadlineMs = 0L
+                settings.sleepPresetMinutes = 0
+                sleepDeadlineMs = 0L
+                player.pause()
+                break
+            }
+            kotlinx.coroutines.delay(1000L)
+        }
+    }
     // 倍速 / 淡入淡出按落盘值摆回去。
     //
     // 这两个以前只在内存里：重启后倍速回 1.0×、淡入淡出变关，而设置页上明明写着用户开过。
@@ -956,30 +999,54 @@ private fun AppShell() {
             }
         }
         if (patch.isNotEmpty()) applyMetaBatch(patch)
-        // 2) 未匹配的后台串行补齐：限总量 + 间隔，避免冷启动对整库狂发请求
+        // 2) 未匹配的后台回填（v1.0.64）：
+        //    - 跳过仍在负缓存 TTL 内/已试满 3 次的曲目，避免整库空转；
+        //    - 优先当前正在播放的曲目；
+        //    - 最多尝试 40 次（成功/失败都计数），每次间隔 150ms，并发 2 路，
+        //      成功后攒够一批再提交，减少组合线程整表拷贝次数。
         withContext(Dispatchers.IO) {
-            var done = 0
-            val pending = HashMap<Long, com.re.music.data.Track>()
-            for (t in tracks.filter { it.onlineId.isBlank() && !it.metaMatched }) {
-                if (!isActive || done >= 40) break
-                val m = LocalMatcher.match(context, t)
-                if (m != null) {
-                    pending[t.id] = merged(t, m)
-                    done++
-                    // 攒够一批再提交：逐首 applyMeta 就是 40 次全表拷贝 + 40 次派生列表重算，
-                    // 而每两次匹配之间只隔 150ms —— 用户根本看不出「一次出 1 张」和
-                    // 「一次出 8 张」的区别，卡顿却是实打实的。
-                    if (pending.size >= META_COMMIT_BATCH) {
-                        val batch = pending.toMap()
-                        pending.clear()
-                        withContext(Dispatchers.Main) { applyMetaBatch(batch) }
+            val candidates = LocalMatcher.backfillCandidates(
+                context = context,
+                tracks = tracks,
+                prioritizeId = player.current?.id,
+                limit = 60,
+            )
+            val cursor = java.util.concurrent.atomic.AtomicInteger(0)
+            val attempted = java.util.concurrent.atomic.AtomicInteger(0)
+            val results = java.util.concurrent.ConcurrentHashMap<Long, com.re.music.data.Track>()
+            val flushLock = kotlinx.coroutines.sync.Mutex()
+            suspend fun flushPending() {
+                val batch = flushLock.withLock {
+                    if (results.size < META_COMMIT_BATCH) return@withLock null
+                    val copy = results.toMap()
+                    results.clear()
+                    copy
+                } ?: return
+                withContext(Dispatchers.Main) { applyMetaBatch(batch) }
+            }
+            coroutineScope {
+                repeat(2) {
+                    launch {
+                        while (isActive) {
+                            val index = cursor.getAndIncrement()
+                            if (index >= candidates.size) break
+                            val attemptNo = attempted.getAndIncrement()
+                            if (attemptNo >= 40) break
+                            val t = candidates[index]
+                            val m = runCatching { LocalMatcher.match(context, t) }.getOrNull()
+                            if (m != null) {
+                                results[t.id] = merged(t, m)
+                                flushPending()
+                            }
+                            delay(150)
+                        }
                     }
                 }
-                yield()
-                kotlinx.coroutines.delay(150)
             }
-            if (pending.isNotEmpty()) {
-                withContext(Dispatchers.Main) { applyMetaBatch(pending.toMap()) }
+            if (results.isNotEmpty()) {
+                val batch = results.toMap()
+                results.clear()
+                withContext(Dispatchers.Main) { applyMetaBatch(batch) }
             }
             // 批量匹配结束：把 debounce 挂着的匹配结果立即落盘，再回写曲库缓存
             LocalMatcher.flush(context)
@@ -993,15 +1060,7 @@ private fun AppShell() {
         if (DownloadManager.completedCount > 0) scanTick++
     }
 
-    // 睡眠定时：改一次就重置倒计时，到点只暂停不切播放态
-    LaunchedEffect(sleepMinutes, sleepRestart) {
-        if (sleepMinutes > 0) {
-            delay(sleepMinutes * 60_000L)
-            player.pause()
-            sleepMinutes = 0
-            sleepIndex = 0
-        }
-    }
+    // 睡眠定时到点由 PlaybackService 暂停并清状态；这里只保留上面基于截止时间戳的状态同步。
 
     // 首次进入就弹授权，别让用户面对一个空页面不知道点哪
     LaunchedEffect(Unit) {
@@ -1046,6 +1105,7 @@ private fun AppShell() {
                             album = track.album,
                             durationMs = track.durationMs,
                             extra = track.onlineExtra,
+                            mediaMid = track.onlineMediaMid,
                         ),
                     )
                 }.getOrDefault(emptyList())
@@ -1183,8 +1243,12 @@ private fun AppShell() {
                                     openPush(PushRoute.Playlists)
                                 },
                                 onOpenFavorites = {
-                                    openPush(PushRoute.Favorites)
+                                    openPush(PushRoute.Favorites(0))
                                 },
+                                localFavoriteCount = favoriteTracks.size,
+                                onlineFavoriteCount = onlineFavorites.size,
+                                onOpenLocalFavorites = { openPush(PushRoute.Favorites(1)) },
+                                onOpenOnlineFavorites = { openPush(PushRoute.Favorites(2)) },
                                 onOpenPlaylist = { source, id ->
                                     openPush(PushRoute.OnlinePlaylist(source, id))
                                 },
@@ -1344,13 +1408,9 @@ private fun AppShell() {
                                         settings.playbackSpeed = v
                                     }
                                 },
-                                sleepLabel = if (sleepMinutes == 0) "关闭" else "$sleepMinutes 分钟",
-                                sleepValue = sleepMinutes,
-                                onSelectSleep = { m ->
-                                    // 同档位再点一次 = 重新计时（见 sleepRestart 的说明）
-                                    if (m == sleepMinutes && m > 0) sleepRestart++
-                                    sleepMinutes = m
-                                },
+                                sleepLabel = if (sleepRemainingMinutes == 0) "关闭" else "剩余 $sleepRemainingMinutes 分钟",
+                                sleepValue = sleepRemainingMinutes,
+                                onSelectSleep = { minutes -> applySleepTimer(minutes) },
                                 unlockSummary = remember(unlockTick, allFilesGranted, skippedEncrypted) {
                                     // 扫描时剔掉的未解密文件优先提示：它们就是「点了播不了」的那批，
                                     // 让用户一眼知道要去解锁页，而不是以为曲库少歌了。
@@ -1669,8 +1729,7 @@ private fun AppShell() {
                         favoriteTick = favoriteTick,
                         speedLevels = speedLevels,
                         speedIndex = speedIndex,
-                        sleepLevels = sleepLevels,
-                        sleepMinutes = sleepMinutes,
+                        sleepMinutes = sleepRemainingMinutes,
                         coverShape = coverShape,
                         onSelectSpeed = { v ->
                             val idx = speedLevels.indexOfFirst { kotlin.math.abs(it - v) < 0.001f }
@@ -1681,12 +1740,7 @@ private fun AppShell() {
                                 settings.playbackSpeed = v
                             }
                         },
-                        onSelectSleep = { m ->
-                            if (m == sleepMinutes && m > 0) sleepRestart++
-                            sleepMinutes = m
-                            val idx = sleepLevels.indexOfFirst { it == m }
-                            if (idx >= 0) sleepIndex = idx
-                        },
+                        onSelectSleep = { minutes -> applySleepTimer(minutes) },
                         onFavoriteChanged = { favoriteTick++ },
                         onMore = {
                             sheetTrack = route.track
@@ -1715,11 +1769,44 @@ private fun AppShell() {
 
                     is PushRoute.Favorites -> FavoritesPage(
                         tracks = favoriteTracks,
+                        online = onlineFavorites,
+                        initialTab = route.tab,
                         onBack = { closePush() },
                         onOpen = { track ->
                             val index = tracks.indexOfFirst { it.id == track.id }
                             player.playAll(tracks, if (index >= 0) index else 0)
                             openPush(PushRoute.TrackPage(track))
+                        },
+                        onOpenOnline = { fav ->
+                            val song = fav.toSong()
+                            if (song == null) {
+                                android.widget.Toast.makeText(context, "无法打开这条在线收藏", android.widget.Toast.LENGTH_SHORT).show()
+                            } else {
+                                scope.launch {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "正在解析：${fav.title}",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                    val outcome = runCatching { Resolve.attempt(song) }.getOrNull()
+                                    val url = outcome?.url
+                                    if (url.isNullOrBlank()) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "播放失败：${outcome?.reason?.ifBlank { null } ?: "没有拿到直链"}",
+                                            android.widget.Toast.LENGTH_LONG,
+                                        ).show()
+                                    } else {
+                                        val track = fav.toTrack().copy(uri = url)
+                                        player.playAll(listOf(track), 0)
+                                        openPush(PushRoute.TrackPage(track))
+                                    }
+                                }
+                            }
+                        },
+                        onRemoveOnline = { fav ->
+                            settings.removeOnlineFavorite(fav.key)
+                            favoriteTick++
                         },
                         modifier = pageModifier,
                     )
@@ -2088,10 +2175,11 @@ private fun AppShell() {
                                         title = song.title,
                                         artist = song.artist,
                                         source = song.source.label,
+                                        song = song,
                                     )
                                     android.widget.Toast.makeText(
                                         context,
-                                        "已加入下载：${song.title}",
+                                        "已加入下载队列：${song.title}",
                                         android.widget.Toast.LENGTH_SHORT,
                                     ).show()
                                 }
@@ -2204,9 +2292,9 @@ private fun AppShell() {
                         player.playAll(tracks, if (index >= 0) index else 0)
                         sheetVisible = false
                     },
-                    favorite = settings.isFavorite(current.id),
+                    favorite = settings.isTrackFavorite(current),
                     onToggleFavorite = {
-                        settings.toggleFavorite(current.id)
+                        settings.toggleTrackFavorite(current)
                         favoriteTick++
                     },
                     // v0.15.48：下面两项以前只关菜单、什么都不做
@@ -2219,6 +2307,21 @@ private fun AppShell() {
                                 title = current.title,
                                 artist = current.artist,
                                 source = current.onlineSource.ifBlank { "在线" },
+                                song = if (current.onlineId.isNotBlank() && current.onlineSource.isNotBlank()) {
+                                    OnlineSong(
+                                        source = runCatching { Source.valueOf(current.onlineSource) }.getOrDefault(Source.NETEASE),
+                                        id = current.onlineId,
+                                        title = current.title,
+                                        artist = current.artist,
+                                        album = current.album,
+                                        durationMs = current.durationMs,
+                                        extra = current.onlineExtra,
+                                        coverUrl = current.coverUrl.ifBlank { current.matchedCoverUrl },
+                                        mediaMid = current.onlineMediaMid,
+                                    )
+                                } else {
+                                    null
+                                },
                             )
                         }
                     } else {

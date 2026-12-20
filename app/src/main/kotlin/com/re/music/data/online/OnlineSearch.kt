@@ -1,6 +1,8 @@
 package com.re.music.data.online
 
+import android.content.Context
 import android.util.Base64
+import com.re.music.data.AtomicWrite
 import com.re.music.data.LyricLine
 import com.re.music.data.LyricsLoader
 import com.re.music.data.net.Http
@@ -13,8 +15,11 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.Locale
 import kotlin.random.Random
 
@@ -72,6 +77,105 @@ object OnlineSearch {
     /** 上次尝试补 QQ 票据时用的那串 cookie：同一串不重复试，换不了就一直换不了。 */
     @Volatile
     private var qqRefreshTried: String? = null
+
+    // ---------- 在线歌词缓存（v1.0.64） ----------
+    // 内存 LRU + filesDir/online_lyric_cache 磁盘缓存；命中过的词条带源信息也统一缓存，
+    // 负缓存只在内存里留 10 分钟，避免反复对同一首无歌词曲目跨源搜索。
+
+    private const val LYRIC_CACHE_DIR = "online_lyric_cache"
+    private const val LYRIC_MEM_MAX = 120
+    private const val LYRIC_CACHE_TTL_MS = 12L * 60L * 60L * 1000L
+    private const val LYRIC_NEG_TTL_MS = 10L * 60L * 1000L
+
+    @Volatile
+    private var lyricCacheDir: File? = null
+
+    private data class LyricCacheEntry(
+        val lines: List<LyricLine>,
+        val at: Long,
+        val negative: Boolean = false,
+    )
+
+    private val lyricMemory = object : LinkedHashMap<String, LyricCacheEntry>(16, 0.75f, true) {}
+
+    /** 由 AppShell 在启动时注入缓存目录；重复调用安全。 */
+    fun initLyricsCache(context: Context) {
+        if (lyricCacheDir == null) {
+            lyricCacheDir = File(context.applicationContext.filesDir, LYRIC_CACHE_DIR)
+                .apply { quietly { if (!isDirectory) mkdirs() } }
+        }
+    }
+
+    private fun lyricKey(song: OnlineSong): String =
+        "${song.source.name}:${song.id}:${song.title.lowercase(Locale.ROOT)}:${song.artist.lowercase(Locale.ROOT)}"
+
+    private fun lyricDiskFile(key: String): File? {
+        val dir = lyricCacheDir ?: return null
+        val hash = MessageDigest.getInstance("SHA-1").digest(key.toByteArray(Charsets.UTF_8))
+            .joinToString("") { "%02x".format(it) }.take(32)
+        return File(dir, "$hash.json")
+    }
+
+    private fun memoryLyric(key: String, now: Long): List<LyricLine>? = synchronized(lyricMemory) {
+        val entry = lyricMemory[key] ?: return@synchronized null
+        val ttl = if (entry.negative) LYRIC_NEG_TTL_MS else LYRIC_CACHE_TTL_MS
+        if (now - entry.at > ttl) {
+            lyricMemory.remove(key)
+            null
+        } else {
+            entry.lines
+        }
+    }
+
+    private fun putMemoryLyric(key: String, entry: LyricCacheEntry) {
+        synchronized(lyricMemory) {
+            lyricMemory[key] = entry
+            while (lyricMemory.size > LYRIC_MEM_MAX) {
+                val oldestKey = lyricMemory.keys.firstOrNull() ?: break
+                lyricMemory.remove(oldestKey)
+            }
+        }
+    }
+
+    private fun readDiskLyric(key: String, now: Long): List<LyricLine>? {
+        val file = lyricDiskFile(key) ?: return null
+        if (!file.isFile) return null
+        return runCatching {
+            val root = JSONObject(file.readText())
+            val at = root.optLong("at", 0L)
+            if (at <= 0L || now - at > LYRIC_CACHE_TTL_MS) {
+                quietly { file.delete() }
+                return@runCatching null
+            }
+            val arr = root.optJSONArray("lines") ?: return@runCatching null
+            val lines = buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    add(LocalMatcher.lyricLineFromCache(o))
+                }
+            }
+            lines.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    private fun writeDiskLyric(key: String, lines: List<LyricLine>, now: Long) {
+        val file = lyricDiskFile(key) ?: return
+        quietly {
+            val arr = JSONArray()
+            lines.forEach { arr.put(LocalMatcher.lyricLineToCache(it)) }
+            val root = JSONObject().put("at", now).put("lines", arr)
+            AtomicWrite.text(file, root.toString())
+            // 简单上限：超过 400 个歌词文件时删掉最旧的一批，避免无限增长
+            val dir = file.parentFile
+            val files = dir?.listFiles()?.sortedBy { it.lastModified() }.orEmpty()
+            if (files.size > 400) files.take(files.size - 400).forEach { it.delete() }
+        }
+    }
+
+    private fun cacheOwnLyrics(key: String, lines: List<LyricLine>, now: Long) {
+        putMemoryLyric(key, LyricCacheEntry(lines, now, negative = false))
+        writeDiskLyric(key, lines, now)
+    }
 
     private fun cookieOf(source: Source): String? =
         runCatching { cookieProvider(source) }.getOrNull()?.takeIf { it.isNotBlank() }
@@ -415,24 +519,109 @@ object OnlineSearch {
     }
 
     /**
-     * 在线歌词：网易云公开接口、酷狗 krcs+lyrics、咪咕取流接口里自带的 lrcUrl。
+     * 在线歌词（v1.0.64：跨源兜底 + 内存/磁盘缓存）。
      *
-     * QQ 与酷我目前拿不到公开歌词，返回空列表，播放页按"没有歌词"处理，不编造。
+     * 先按当前源取词；取不到非空歌词时，按「歌名 + 歌手 + 时长」到其它源匹配候选并取词
+     * （优先级：网易云 → QQ → 酷狗 → 酷我 → 咪咕 → GD 音乐台）。
+     * 之前「QQ 与酷我拿不到公开歌词」的注释已过时——两者现在都有公开歌词接口。
      */
     suspend fun lyrics(song: OnlineSong): List<LyricLine> = withContext(Dispatchers.IO) {
-        runCatching {
-            when (song.source) {
-                Source.NETEASE -> neteaseLyrics(song.id)
-                Source.KUGOU -> kugouLyrics(song)
-                Source.MIGU -> miguLyrics(song)
-                Source.KUWO -> kuwoLyrics(song.id)
-                Source.QQ -> qqLyrics(song.id)
-                Source.GD, Source.GD_JOOX, Source.GD_TIDAL, Source.GD_NETEASE, Source.GD_KUWO,
-                Source.GD_EMBEAT, Source.GD_APPLE, Source.GD_BILIBILI -> GdMusic.lyrics(song)
-                else -> emptyList()
-            }
-        }.getOrDefault(emptyList())
+        val key = lyricKey(song)
+        val now = System.currentTimeMillis()
+        memoryLyric(key, now)?.let { return@withContext it }
+        readDiskLyric(key, now)?.let {
+            putMemoryLyric(key, LyricCacheEntry(it, now, negative = false))
+            return@withContext it
+        }
+        val own = runCatching { lyricsFromSource(song) }.getOrDefault(emptyList())
+        if (own.isNotEmpty()) {
+            cacheOwnLyrics(key, own, now)
+            return@withContext own
+        }
+        val fallback = runCatching { lyricsFromOtherSource(song) }.getOrDefault(emptyList())
+        if (fallback.isNotEmpty()) {
+            cacheOwnLyrics(key, fallback, now)
+        } else {
+            putMemoryLyric(key, LyricCacheEntry(emptyList(), now, negative = true))
+        }
+        fallback
     }
+
+    /** 只按歌曲当前所属源取词（不递归、不缓存）。 */
+    private fun lyricsFromSource(song: OnlineSong): List<LyricLine> = when (song.source) {
+        Source.NETEASE -> neteaseLyrics(song.id)
+        Source.KUGOU -> kugouLyrics(song)
+        Source.MIGU -> miguLyrics(song)
+        Source.KUWO -> kuwoLyrics(song.id)
+        Source.QQ -> qqLyrics(song.id)
+        Source.GD, Source.GD_JOOX, Source.GD_TIDAL, Source.GD_NETEASE, Source.GD_KUWO,
+        Source.GD_EMBEAT, Source.GD_APPLE, Source.GD_BILIBILI -> GdMusic.lyrics(song)
+        else -> emptyList()
+    }
+
+    /**
+     * 当前源没词时的跨源兜底：按顺序搜索其它平台，选出标题/歌手/时长都对得上的候选，
+     * 取到第一份非空歌词就返回。每个源最多验证 2 个候选，避免失败时拖得过久。
+     */
+    private suspend fun lyricsFromOtherSource(song: OnlineSong): List<LyricLine> {
+        val order = listOf(
+            Source.NETEASE,
+            Source.QQ,
+            Source.KUGOU,
+            Source.KUWO,
+            Source.MIGU,
+            Source.GD,
+        )
+        val artistKnown = song.artist.isNotBlank() && song.artist !in UNKNOWN_ARTISTS
+        val keyword = if (artistKnown) "${song.title} ${song.artist}" else song.title
+        for (source in order) {
+            if (source == song.source) continue
+            val candidates = runCatching { search(source, keyword, limit = 6) }.getOrDefault(emptyList())
+            val matched = candidates
+                .filter { candidate ->
+                    candidate.title.isNotBlank() && lyricTitleMatch(song.title, candidate.title)
+                }
+                .map { it to lyricCandidateScore(song, it) }
+                .sortedByDescending { it.second }
+                .take(2)
+            for ((candidate, _) in matched) {
+                if (candidate.source == song.source && candidate.id == song.id) continue
+                val lines = runCatching { lyricsFromSource(candidate) }.getOrDefault(emptyList())
+                if (lines.isNotEmpty()) return lines
+            }
+        }
+        return emptyList()
+    }
+
+    internal fun lyricTitleMatch(a: String, b: String): Boolean {
+        val x = lyricNormalize(a)
+        val y = lyricNormalize(b)
+        if (x.isEmpty() || y.isEmpty()) return false
+        return x == y || x.contains(y) || y.contains(x)
+    }
+
+    internal fun lyricCandidateScore(origin: OnlineSong, candidate: OnlineSong): Int {
+        var score = 0
+        if (lyricNormalize(origin.title) == lyricNormalize(candidate.title)) score += 60
+        else score += 30
+        val originArtist = lyricNormalize(origin.artist)
+        val candidateArtist = lyricNormalize(candidate.artist)
+        if (originArtist.isNotEmpty() && candidateArtist.isNotEmpty()) {
+            if (originArtist == candidateArtist) score += 30
+            else if (originArtist.contains(candidateArtist) || candidateArtist.contains(originArtist)) score += 20
+        }
+        if (origin.durationMs > 0 && candidate.durationMs > 0) {
+            val diff = kotlin.math.abs(origin.durationMs - candidate.durationMs)
+            score += if (diff <= 5_000L) 20 else if (diff <= 20_000L) 10 else if (diff > 45_000L) -30 else 0
+        }
+        return score
+    }
+
+    internal fun lyricNormalize(raw: String): String = raw.lowercase(Locale.ROOT)
+        .replace(Regex("""[（(\[【][^）)\]】]*[）)\]】]"""), "")
+        .replace(Regex("""[\s\-_·'’"",.!！，。:：;；/\\&+]"""), "")
+
+    private val UNKNOWN_ARTISTS = setOf("未知", "未知歌手", "未知艺术家", "<unknown>")
 
     private fun neteaseLyrics(id: String): List<LyricLine> {
         val raw = httpGet(

@@ -1,6 +1,10 @@
 package com.re.music.data
 
 import android.content.Context
+import com.re.music.data.online.OnlineSong
+import com.re.music.data.online.Source
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 极轻量设置存储：SharedPreferences 就够，不引 DataStore。
@@ -426,6 +430,142 @@ class SettingsStore(context: Context) {
         return add.size
     }
 
+    // ---------- 睡眠定时（v1.0.64：设置页与播放页共用） ----------
+
+    /** 睡眠定时截止时间戳（毫秒）；0 = 未开启。Service 到点暂停后清 0。 */
+    @Suppress("UseKtx")
+    var sleepDeadlineMs: Long
+        get() = prefs.getLong(KEY_SLEEP_DEADLINE, 0L)
+        set(value) = prefs.edit().putLong(KEY_SLEEP_DEADLINE, value.coerceAtLeast(0L)).apply()
+
+    /** 用户最近设定的定时总分钟数（只用于展示/回填，实际以 [sleepDeadlineMs] 为准）。 */
+    @Suppress("UseKtx")
+    var sleepPresetMinutes: Int
+        get() = prefs.getInt(KEY_SLEEP_PRESET, 0).coerceAtLeast(0)
+        set(value) = prefs.edit().putInt(KEY_SLEEP_PRESET, value.coerceAtLeast(0)).apply()
+
+    // ---------- QQ 音乐收藏歌单同步（v1.0.64：默认关闭，必须用户主动开启） ----------
+
+    /**
+     * 是否同步 QQ 音乐的「收藏歌单」。
+     *
+     * 默认 false：不在用户没同意时读取他的 QQ 收藏列表；
+     * 开启后 [com.re.music.feature.online.MyPlaylistsPage] 才会拉取并缓存收藏歌单。
+     */
+    @Suppress("UseKtx")
+    var qqFavoritePlaylistSync: Boolean
+        get() = prefs.getBoolean(KEY_QQ_FAVORITE_PLAYLIST_SYNC, false)
+        set(value) = prefs.edit().putBoolean(KEY_QQ_FAVORITE_PLAYLIST_SYNC, value).apply()
+
+    // ---------- 在线收藏（v1.0.64） ----------
+
+    /**
+     * 在线收藏快照列表（最新在前）。
+     *
+     * JSON 存在 SharedPreferences 的字符串里；解析一次后缓存在 companion，
+     * 写入时同步更新缓存，避免 UI 每次重组都解析。
+     */
+    fun onlineFavorites(): List<OnlineFavorite> {
+        onlineFavoriteCache?.let { return it }
+        val parsed = runCatching {
+            val raw = prefs.getString(KEY_ONLINE_FAVORITES, "").orEmpty()
+            if (raw.isBlank()) return@runCatching emptyList()
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val source = o.optString("source")
+                    val id = o.optString("id")
+                    if (source.isBlank() || id.isBlank()) continue
+                    add(
+                        OnlineFavorite(
+                            source = source,
+                            id = id,
+                            title = o.optString("title"),
+                            artist = o.optString("artist"),
+                            album = o.optString("album"),
+                            durationMs = o.optLong("durationMs"),
+                            extra = o.optString("extra"),
+                            mediaMid = o.optString("mediaMid"),
+                            coverUrl = o.optString("coverUrl"),
+                            addedAt = o.optLong("addedAt"),
+                        ),
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+        onlineFavoriteCache = parsed
+        return parsed
+    }
+
+    @Suppress("UseKtx")
+    private fun saveOnlineFavorites(list: List<OnlineFavorite>) {
+        onlineFavoriteCache = list
+        val arr = JSONArray()
+        list.forEach { f ->
+            arr.put(
+                JSONObject()
+                    .put("source", f.source)
+                    .put("id", f.id)
+                    .put("title", f.title)
+                    .put("artist", f.artist)
+                    .put("album", f.album)
+                    .put("durationMs", f.durationMs)
+                    .put("extra", f.extra)
+                    .put("mediaMid", f.mediaMid)
+                    .put("coverUrl", f.coverUrl)
+                    .put("addedAt", f.addedAt),
+            )
+        }
+        prefs.edit().putString(KEY_ONLINE_FAVORITES, arr.toString()).apply()
+    }
+
+    fun isOnlineFavorite(track: Track): Boolean {
+        if (track.onlineId.isBlank() || track.onlineSource.isBlank()) return false
+        return onlineFavorites().any { it.source == track.onlineSource && it.id == track.onlineId }
+    }
+
+    /** 统一的收藏判定：本地曲目查正 id 集合，在线曲目查快照。 */
+    fun isTrackFavorite(track: Track): Boolean =
+        if (track.id > 0L) isFavorite(track.id) else isOnlineFavorite(track)
+
+    /** 切换在线收藏（按快照存，直链过期后可重新解析）；返回切换后是否已收藏。 */
+    fun toggleOnlineFavorite(track: Track): Boolean {
+        if (track.onlineId.isBlank() || track.onlineSource.isBlank()) return false
+        val current = onlineFavorites()
+        val existing = current.any { it.source == track.onlineSource && it.id == track.onlineId }
+        val next = if (existing) {
+            current.filterNot { it.source == track.onlineSource && it.id == track.onlineId }
+        } else {
+            val cover = track.coverUrl.ifBlank { track.matchedCoverUrl }
+            listOf(
+                OnlineFavorite(
+                    source = track.onlineSource,
+                    id = track.onlineId,
+                    title = track.title,
+                    artist = track.artist,
+                    album = track.album,
+                    durationMs = track.durationMs,
+                    extra = track.onlineExtra,
+                    mediaMid = track.onlineMediaMid,
+                    coverUrl = cover,
+                    addedAt = System.currentTimeMillis(),
+                ),
+            ) + current
+        }
+        saveOnlineFavorites(next)
+        return !existing
+    }
+
+    fun removeOnlineFavorite(key: String) {
+        val next = onlineFavorites().filterNot { it.key == key }
+        if (next.size != onlineFavorites().size) saveOnlineFavorites(next)
+    }
+
+    /** 统一切换收藏；本地走原逻辑，在线走快照。返回切换后是否已收藏。 */
+    fun toggleTrackFavorite(track: Track): Boolean =
+        if (track.id > 0L) toggleFavorite(track.id) else toggleOnlineFavorite(track)
+
     // ---------- 最近在听 ----------
 
     /** 最近播放的本地曲目 id，最新的在前，最多 [RECENTS_LIMIT] 条。 */
@@ -518,11 +658,19 @@ class SettingsStore(context: Context) {
         const val KEY_REPORT_ENABLED = "report_enabled"
         const val KEY_REPORT_LAST_RESULT = "report_last_result"
         const val KEY_REPORT_LAST_AT = "report_last_at"
+        const val KEY_SLEEP_DEADLINE = "sleep_deadline_ms"
+        const val KEY_SLEEP_PRESET = "sleep_preset_minutes"
+        const val KEY_QQ_FAVORITE_PLAYLIST_SYNC = "qq_favorite_playlist_sync"
+        const val KEY_ONLINE_FAVORITES = "online_favorites_json"
         const val RECENTS_LIMIT = 20
 
         /** 收藏集合的内存缓存；companion 里跨实例共享（全 App 有两处 new SettingsStore）。 */
         @Volatile
         private var favoriteCache: Set<Long>? = null
+
+        /** 在线收藏快照的内存缓存；写入时同步替换，避免每次判定都解析 JSON。 */
+        @Volatile
+        private var onlineFavoriteCache: List<OnlineFavorite>? = null
     }
 }
 

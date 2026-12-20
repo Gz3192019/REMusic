@@ -4,6 +4,8 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -46,6 +48,47 @@ import com.re.music.quietly
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+
+    /** 睡眠定时到点暂停（v1.0.64）：倒计时放在 Service 里，Activity 重建/退出也不丢。 */
+    private val sleepHandler = Handler(Looper.getMainLooper())
+    private var sleepRunnable: Runnable? = null
+
+    private fun cancelSleepRunnable() {
+        sleepRunnable?.let { sleepHandler.removeCallbacks(it) }
+        sleepRunnable = null
+    }
+
+    private fun scheduleSleep(deadlineMs: Long) {
+        cancelSleepRunnable()
+        if (deadlineMs <= 0L) return
+        val now = System.currentTimeMillis()
+        if (deadlineMs <= now) {
+            mediaSession?.player?.pause()
+            val settings = SettingsStore(this)
+            settings.sleepDeadlineMs = 0L
+            settings.sleepPresetMinutes = 0
+            return
+        }
+        val runnable = object : Runnable {
+            override fun run() {
+                sleepRunnable = null
+                val latest = SettingsStore(this@PlaybackService).sleepDeadlineMs
+                val t = System.currentTimeMillis()
+                when {
+                    latest <= 0L -> Unit
+                    t >= latest -> {
+                        mediaSession?.player?.pause()
+                        val settings = SettingsStore(this@PlaybackService)
+                        settings.sleepDeadlineMs = 0L
+                        settings.sleepPresetMinutes = 0
+                    }
+                    else -> scheduleSleep(latest)
+                }
+            }
+        }
+        sleepRunnable = runnable
+        sleepHandler.postDelayed(runnable, (deadlineMs - now).coerceAtLeast(0L))
+    }
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -146,6 +189,10 @@ class PlaybackService : MediaSessionService() {
                     syncReplayGain()
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
+                if (customCommand.customAction == ACTION_SET_SLEEP_TIMER) {
+                    scheduleSleep(args.getLong(KEY_SLEEP_DEADLINE, 0L))
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
                 return super.onCustomCommand(session, controller, customCommand, args)
             }
         }
@@ -166,6 +213,8 @@ class PlaybackService : MediaSessionService() {
         // 不设的话是 media3 内置的白色音符，在浅色媒体卡片上等于隐形
         provider.setSmallIcon(R.drawable.ic_stat_music)
         setMediaNotificationProvider(provider)
+        // 服务被系统重建时恢复未到期的睡眠定时
+        scheduleSleep(SettingsStore(this).sleepDeadlineMs)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
@@ -203,6 +252,7 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        cancelSleepRunnable()
         mediaSession?.run {
             player.release()
             release()
@@ -222,6 +272,10 @@ class PlaybackService : MediaSessionService() {
         /** 设置页切换 ReplayGain 响度均衡时发给 Session 的自定义命令。 */
         const val ACTION_SET_REPLAY_GAIN = "com.re.music.SET_REPLAY_GAIN"
         const val KEY_REPLAY_GAIN_ENABLED = "enabled"
+
+        /** 睡眠定时（v1.0.64）：UI 下发截止时间戳，Service 负责到点暂停并清状态。 */
+        const val ACTION_SET_SLEEP_TIMER = "com.re.music.SET_SLEEP_TIMER"
+        const val KEY_SLEEP_DEADLINE = "deadline_ms"
 
         /** MediaItem extras 里携带的曲目 ReplayGain 增益（dB）。 */
         const val KEY_REPLAY_GAIN_DB = "com.re.music.RG_DB"

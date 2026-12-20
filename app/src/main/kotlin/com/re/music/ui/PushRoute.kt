@@ -22,8 +22,8 @@ internal sealed interface PushRoute {
     data object Search : PushRoute
     /** 账号登录页（D5）。 */
     data object Accounts : PushRoute
-    /** 我喜欢的（收藏）。 */
-    data object Favorites : PushRoute
+    /** 我喜欢的（收藏）；tab：0 全部 / 1 本地 / 2 在线（v1.0.64 收藏分类）。 */
+    data class Favorites(val tab: Int = 0) : PushRoute
     /** 脚本插件。 */
     data object Plugins : PushRoute
     /** 网络歌单（网易云账号）。 */

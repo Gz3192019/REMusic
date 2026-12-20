@@ -356,7 +356,8 @@ object PlaylistHub {
      * 返回 `data.disslist[]`，每项有 `dissid / dissname / songnum / logo`，
      * 打开时再走已经打通的 `fcg_v8_playlist_cp`（私密歌单靠 cookie 也能读）。
      *
-     * 收藏的歌单是另一条链路（`musicu.fcg` + `g_tk`），这一版先不做。
+     * 收藏的歌单（v1.0.64）走 `fcg_get_profile_order_asset.fcg` 的 reqtype=3，
+     * 只在用户于「我的歌单」页主动打开同步开关后才会调用（默认不读取）。
      */
     suspend fun mineQq(): List<ListRef> = withContext(Dispatchers.IO) {
         val cookie = cookieOf(Source.QQ)
@@ -401,6 +402,66 @@ object PlaylistHub {
                         count = count,
                         // dirid=1 是「默认列表」= 我喜欢；其余是自己建的
                         subtitle = if (dirId == 1) "默认列表" else "自建歌单",
+                    ),
+                )
+            }
+        }
+    }
+
+    // ---------------- 映射 ----------------
+
+    /**
+     * QQ 音乐登录后，拉「收藏的歌单」（v1.0.64）。
+     *
+     * 走 `c.y.qq.com/fav/fcgi-bin/fcg_get_profile_order_asset.fcg` 的 reqtype=3；
+     * 返回 `data.cdlist / disslist / v_disslist`，每项可能是 camelCase 或下划线字段，
+     * 这里兼容解析。只同步引用（收藏歌单里的曲目打开时再走歌单接口拉）。
+     */
+    suspend fun favoriteQq(): List<ListRef> = withContext(Dispatchers.IO) {
+        val cookie = cookieOf(Source.QQ)
+            ?: throw IllegalStateException("还没登录 QQ 音乐，先去账号登录里扫码")
+        val uin = Regex("""(?:^|;\s*)(?:p_)?uin=o?0*(\d{5,})""")
+            .find(cookie)?.groupValues?.get(1)
+            ?: throw IllegalStateException("Cookie 里没有 uin，登录可能不完整，重新扫码一次")
+        val url = "https://c.y.qq.com/fav/fcgi-bin/fcg_get_profile_order_asset.fcg" +
+            "?ct=20&cid=205360956&userid=$uin&reqtype=3&sin=0&ein=200" +
+            "&format=json&inCharset=utf8&outCharset=utf-8&notice=0" +
+            "&platform=yqq.json&needNewCode=0"
+        val raw = get(url, Source.QQ, mapOf("Referer" to "https://y.qq.com/"))
+        val json = JSONObject(raw)
+        val data = json.optJSONObject("data")
+            ?: throw IllegalStateException(
+                "QQ 没返回收藏歌单（code=${json.optInt("code")}），Cookie 可能已过期",
+            )
+        val arr = data.optJSONArray("cdlist")
+            ?: data.optJSONArray("disslist")
+            ?: data.optJSONArray("v_disslist")
+            ?: JSONArray()
+        buildList {
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                val id = item.optString("dissid")
+                    .ifBlank { item.optString("disstid") }
+                    .ifBlank { item.optString("tid") }
+                    .ifBlank { item.optString("content_id") }
+                if (id.isBlank()) continue
+                val count = item.optInt("songnum", item.optInt("song_cnt", item.optInt("song_num")))
+                val name = item.optString("dissname")
+                    .ifBlank { item.optString("diss_name") }
+                    .ifBlank { item.optString("title") }
+                    .ifBlank { "未命名歌单" }
+                val cover = item.optString("logo")
+                    .ifBlank { item.optString("diss_cover") }
+                    .ifBlank { item.optString("cover") }
+                    .replace("http://", "https://")
+                add(
+                    ListRef(
+                        source = Source.QQ,
+                        id = id,
+                        name = name,
+                        cover = cover,
+                        count = count,
+                        subtitle = "收藏歌单",
                     ),
                 )
             }

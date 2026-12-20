@@ -49,6 +49,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.SleepTimerDialog
 import com.re.music.ui.design.meloxGlass
 import com.re.music.ui.isInDarkTheme
 import com.re.music.ui.shell.SpeedLevels
@@ -80,7 +81,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Widget
-import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -339,7 +339,7 @@ fun SettingsPage(
         )
     }
     if (showSleep) {
-        SleepDialog(
+        SleepTimerDialog(
             currentMinutes = sleepValue,
             onConfirm = { onSelectSleep(it); showSleep = false },
             onDismiss = { showSleep = false },
@@ -416,81 +416,6 @@ private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -
     }
 }
 
-/** 睡眠定时：左边小时轮、右边分钟轮，滚到 00:00 就是关闭。 */
-@Composable
-private fun SleepDialog(currentMinutes: Int, onConfirm: (Int) -> Unit, onDismiss: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    var hour by remember { mutableIntStateOf((currentMinutes / 60).coerceIn(0, 12)) }
-    var minute by remember { mutableIntStateOf((currentMinutes % 60).coerceIn(0, 59)) }
-    val total = hour * 60 + minute
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(18.dp),
-        ) {
-            Text("睡眠定时", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = if (total == 0) "当前：关闭" else "当前：${hour} 小时 ${minute} 分后暂停",
-                fontSize = 11.sp,
-                color = tertiary,
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("小时", fontSize = 11.sp, color = tertiary)
-                    NumberPicker(
-                        value = hour,
-                        onValueChange = { hour = it },
-                        range = 0..12,
-                        label = { "$it" },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-                Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text("分钟", fontSize = 11.sp, color = tertiary)
-                    NumberPicker(
-                        value = minute,
-                        onValueChange = { minute = it },
-                        range = 0..59,
-                        label = { if (it < 10) "0$it" else "$it" },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.surfaceVariant)
-                        .clickable { onConfirm(0) }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("关闭定时", fontSize = 14.sp, color = colors.onBackground)
-                }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.primary)
-                        .clickable { onConfirm(total) }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("确定", fontSize = 14.sp, color = colors.onPrimary)
-                }
-            }
-        }
-    }
-}
 
 /**
  * 小标题 + 玻璃卡（lab11 对标 Melox 的设置材质）。

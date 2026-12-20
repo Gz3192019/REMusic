@@ -98,6 +98,11 @@ fun LibraryPage(
     onOpenCharts: () -> Unit = {},
     onOpenPlaylists: () -> Unit = {},
     onOpenFavorites: () -> Unit = {},
+    /** 本地收藏入口（v1.0.64：本地/在线收藏分开两个入口）。 */
+    localFavoriteCount: Int = 0,
+    onlineFavoriteCount: Int = 0,
+    onOpenLocalFavorites: () -> Unit = onOpenFavorites,
+    onOpenOnlineFavorites: () -> Unit = onOpenFavorites,
     onOpenPlaylist: (Source, String) -> Unit = { _, _ -> },
     onPlayTracks: (List<Track>, Int) -> Unit = { _, _ -> },
     recent: List<Track> = emptyList(),
@@ -236,11 +241,11 @@ fun LibraryPage(
                             onClick = onOpenSearch,
                         )
                         EntryCard(
-                            title = "我喜欢的",
-                            subtitle = "收藏的曲目",
+                            title = "本地收藏",
+                            subtitle = "本地 $localFavoriteCount 首",
                             icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
                             modifier = Modifier.weight(1f),
-                            onClick = onOpenFavorites,
+                            onClick = onOpenLocalFavorites,
                         )
                     } else {
                         EntryCard(
@@ -260,22 +265,23 @@ fun LibraryPage(
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    if (!empty) {
-                        EntryCard(
-                            title = "我喜欢的",
-                            subtitle = "收藏的曲目",
-                            icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
-                            modifier = Modifier.weight(1f),
-                            onClick = onOpenFavorites,
-                        )
-                    }
+                    EntryCard(
+                        title = "本地收藏",
+                        subtitle = "$localFavoriteCount 首",
+                        icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenLocalFavorites,
+                    )
+                    EntryCard(
+                        title = "在线收藏",
+                        subtitle = "$onlineFavoriteCount 首",
+                        icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
+                        modifier = Modifier.weight(1f),
+                        onClick = onOpenOnlineFavorites,
+                    )
                     EntryCard(
                         title = "我的歌单",
-                        subtitle = if (myPlaylistCount > 0) {
-                            "$myPlaylistCount 个歌单"
-                        } else {
-                            "登录 / 导入后显示"
-                        },
+                        subtitle = if (myPlaylistCount > 0) "$myPlaylistCount 个" else "登录 / 导入",
                         icon = rememberSymbolPainter(MiuixIcons.Symbol.NotesFill),
                         modifier = Modifier.weight(1f),
                         onClick = onOpenMyPlaylists,

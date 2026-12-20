@@ -10,8 +10,20 @@ import com.re.music.data.online.Resolve
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
-/** 点一首之后最多往后再预热多少首：再多请求就太吵，用户也听不到那么远。 */
-const val ONLINE_QUEUE_PREFETCH = 30
+/**
+ * 点一首之后最多往后再预热多少首（v1.0.64 从 30 收紧到 8）。
+ * 30 首会在点歌瞬间串行解析几十次，耗时久又容易触发平台限流；
+ * 8 首（约 30 分钟）足够覆盖正常连续听歌，也保留失败熔断。
+ */
+const val ONLINE_QUEUE_PREFETCH = 8
+
+/** 点中位置之后，预取向后的最后一首下标（含边界，保证不超出列表）。 */
+internal fun onlineForwardLast(size: Int, start: Int): Int =
+    minOf(size - 1, start + ONLINE_QUEUE_PREFETCH)
+
+/** 向前预热的第一首下标：约一半窗口，至少 3 首。 */
+internal fun onlineBackwardFirst(start: Int): Int =
+    maxOf(0, start - maxOf(3, ONLINE_QUEUE_PREFETCH / 2))
 
 /** 往后连续几首解析失败就停：整张列表都版权受限时，没必要把剩下几十首挨个撞一遍。 */
 private const val ONLINE_FAILURE_STREAK = 3
@@ -122,8 +134,9 @@ private suspend fun playFrom(
     //    这里的失败**不标红**——预取只是猜的，超时/CDN 抖动都会失败，
     //    标红会让整片列表变红（v0.15.55 的实测问题）。
     var streak = 0
+    val forwardLast = onlineForwardLast(songs.size, start)
     var i = start + 1
-    while (i in songs.indices && i - start <= ONLINE_QUEUE_PREFETCH) {
+    while (i <= forwardLast) {
         if (streak >= ONLINE_FAILURE_STREAK) break
         val song = songs[i]
         val url = runCatching { Resolve.attempt(song) }.getOrNull()?.url
@@ -137,7 +150,8 @@ private suspend fun playFrom(
     }
 
     // 3) 往前前插：start-1、start-2 … 依次插到队首，最终顺序才和列表一致
-    val earliest = maxOf(0, start - ONLINE_QUEUE_PREFETCH / 3)
+    // 向前只预热大约一半（8 → 4 首），避免一次点歌把前面整张列表都打一遍。
+    val earliest = onlineBackwardFirst(start)
     var j = start - 1
     while (j >= earliest) {
         val song = songs[j]

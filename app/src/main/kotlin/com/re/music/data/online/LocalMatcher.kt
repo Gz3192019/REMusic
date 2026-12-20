@@ -46,6 +46,12 @@ object LocalMatcher {
     /** 相似度低于此值就当作没匹配上，宁可显示字母封面也不配错歌。 */
     private const val MIN_SCORE = 0.52f
 
+    /** 负缓存（没匹配上）的默认保留期：7 天内不再重搜同一首。 */
+    private const val NEGATIVE_TTL_MS = 7L * 24L * 60L * 60L * 1000L
+
+    /** 同一首最多尝试匹配几次；到次数后不再自动重试，等用户手动重新匹配清缓存。 */
+    private const val MAX_NEGATIVE_ATTEMPTS = 3
+
     /** 封面搜索用网易云：搜索、详情封面、歌词三个接口都公开且稳定。 */
     private val COVER_SOURCE = Source.NETEASE
 
@@ -71,7 +77,18 @@ object LocalMatcher {
     private data class CacheEntry(
         val match: Match?,
         val hasLyric: Boolean = false,
+        /** 连续未匹配上的尝试次数（命中后清零）；用于限制反复重试。 */
+        val attempts: Int = 0,
+        /** 最近一次尝试时间（毫秒）；负缓存 TTL 用。 */
+        val lastAttemptAt: Long = 0L,
     )
+
+    /** 负缓存是否仍在有效期内（或已达到最大尝试次数）。 */
+    private fun negativeFresh(entry: CacheEntry, now: Long): Boolean {
+        if (entry.match != null) return false
+        if (entry.attempts >= MAX_NEGATIVE_ATTEMPTS) return true
+        return entry.lastAttemptAt > 0L && now - entry.lastAttemptAt < NEGATIVE_TTL_MS
+    }
 
     /**
      * 内存缓存。只在 [lock] 里写入，读的时候走 `@Volatile` 快照：
@@ -158,7 +175,20 @@ object LocalMatcher {
                     } else {
                         o.optBoolean("hasLyric", false)
                     }
-                    loaded[key] = CacheEntry(match, hasLyric)
+                    val now = System.currentTimeMillis()
+                    val legacyNegative = match == null && !o.has("attempts")
+                    val attempts = if (legacyNegative) {
+                        // 旧版本把「没匹配上」也写进缓存但没记次数：当成已经试过 1 次，
+                        // 保留 7 天 TTL，避免升级后突然把整库重新搜一遍。
+                        1
+                    } else {
+                        o.optInt("attempts", if (match == null) 1 else 0)
+                    }
+                    val lastAttemptAt = o.optLong(
+                        "at",
+                        if (match == null) now else 0L,
+                    )
+                    loaded[key] = CacheEntry(match, hasLyric, attempts, lastAttemptAt)
                 }
             }
         }
@@ -194,6 +224,8 @@ object LocalMatcher {
                     )
                 }
                 if (entry.hasLyric) o.put("hasLyric", true)
+                if (entry.attempts > 0) o.put("attempts", entry.attempts)
+                if (entry.lastAttemptAt > 0L) o.put("at", entry.lastAttemptAt)
                 arr.put(o)
             }
             File(context.filesDir, CACHE_FILE).let { AtomicWrite.text(it, arr.toString()) }
@@ -343,7 +375,13 @@ object LocalMatcher {
     suspend fun match(context: Context, track: Track): Match? {
         ensureLoaded(context)
         val key = keyOf(track)
-        entryOf(key)?.let { return it.match }
+        val now = System.currentTimeMillis()
+        val existing = entryOf(key)
+        if (existing != null) {
+            if (existing.match != null) return existing.match
+            // 负缓存未到期（或已试满次数）：不再发请求，直接当作没匹配上
+            if (negativeFresh(existing, now)) return null
+        }
 
         val keyword = buildKeyword(track)
         val candidates = runCatching {
@@ -366,11 +404,49 @@ object LocalMatcher {
             )
         }
         // 走到这里说明缓存里没有这条（有的话开头就返回了），
-        // 「这次没匹配上」（match == null）同样要写进去，免得每轮冷启动对同一首反复重搜
-        putEntry(key, CacheEntry(match, hasLyric = entryOf(key)?.hasLyric == true))
+        // 「这次没匹配上」（match == null）同样要写进去，并记下尝试次数与时间，
+        // 用来限制重复请求（7 天 TTL / 最多 3 次）。
+        val nextEntry = CacheEntry(
+            match = match,
+            hasLyric = existing?.hasLyric == true,
+            attempts = if (match == null) (existing?.attempts ?: 0) + 1 else 0,
+            lastAttemptAt = now,
+        )
+        putEntry(key, nextEntry)
         // 只标脏、合并落盘：批量匹配是连续几十次小写入，逐首重写整个 JSON 是 O(n²)
         scheduleSave(context)
         return match
+    }
+
+    /**
+     * 冷启动/扫描完成后的后台回填候选（v1.0.64）：
+     * - 跳过已有在线 id、已经匹配过的本地曲目；
+     * - 跳过仍在 TTL 内的负缓存，避免整库空转；
+     * - 优先当前正在播放的曲目，其余保持原顺序，批量上限由调用方控制。
+     */
+    suspend fun backfillCandidates(
+        context: Context,
+        tracks: List<Track>,
+        prioritizeId: Long? = null,
+        limit: Int = 60,
+    ): List<Track> = withContext(Dispatchers.IO) {
+        ensureLoadedBlocking(context)
+        val now = System.currentTimeMillis()
+        val pending = tracks.filter { track ->
+            if (track.onlineId.isNotBlank() || track.metaMatched) return@filter false
+            val entry = entryOf(keyOf(track))
+            if (entry != null) {
+                if (entry.match != null) return@filter false
+                if (negativeFresh(entry, now)) return@filter false
+            }
+            true
+        }
+        val ordered = if (prioritizeId != null) {
+            pending.sortedByDescending { it.id == prioritizeId }
+        } else {
+            pending
+        }
+        ordered.take(limit)
     }
 
     /**
@@ -400,7 +476,8 @@ object LocalMatcher {
         if (result.isNotEmpty()) {
             val saved = withContext(Dispatchers.IO) { writeLyricFile(context, key, result) }
             if (saved) {
-                putEntry(key, CacheEntry(entryOf(key)?.match, hasLyric = true))
+                val cur = entryOf(key)
+                putEntry(key, (cur ?: CacheEntry(match = null)).copy(hasLyric = true))
                 scheduleSave(context)
             }
         }

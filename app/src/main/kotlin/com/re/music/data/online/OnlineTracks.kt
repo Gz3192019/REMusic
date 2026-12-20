@@ -24,5 +24,6 @@ object OnlineTracks {
         onlineId = song.id,
         onlineSource = song.source.name,
         onlineExtra = song.extra,
+        onlineMediaMid = song.mediaMid,
     )
 }

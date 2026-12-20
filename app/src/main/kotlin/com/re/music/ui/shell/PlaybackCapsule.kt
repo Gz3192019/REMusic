@@ -59,8 +59,8 @@ internal fun PlaybackCapsule(
     modifier: Modifier = Modifier,
 ) {
     val current = player.current ?: return
-    val favorite = remember(favoriteTick, current.id) {
-        current.id > 0L && settings.isFavorite(current.id)
+    val favorite = remember(favoriteTick, current.id, current.onlineId) {
+        settings.isTrackFavorite(current)
     }
     MiniPlayer(
         track = current,
@@ -77,10 +77,8 @@ internal fun PlaybackCapsule(
         onPrevious = { player.previous() },
         onNext = { player.next() },
         onToggleFavorite = {
-            if (current.id > 0L) {
-                settings.toggleFavorite(current.id)
-                onFavoriteChanged()
-            }
+            settings.toggleTrackFavorite(current)
+            onFavoriteChanged()
         },
         onOpen = onOpen,
         onOpenQueue = onQueue,

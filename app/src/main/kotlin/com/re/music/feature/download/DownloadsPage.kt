@@ -2,6 +2,7 @@ package com.re.music.feature.download
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,9 +16,14 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -32,13 +38,12 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 下载队列页。
+ * 下载管理页（v1.0.64 重做）。
  *
- * 只展示内存里的任务（App 杀掉即清空），每首一条：来源、状态、进度条。
- * 下完的文件进 `Music/Remusic`，曲库会自己扫到，不需要在这里再列一遍。
- *
- * v1.0.9 起用 [SubPageHeader] / [SubPageCard]：原来的「清理已完成」是裸 `Button`，
- * 跟页面里其它方块撞成一片；现在降级成小号淡主色胶囊，一屏里只有进度条用强调色。
+ * 任务表来自 [DownloadManager]（已持久化），页面分两个操作页签：
+ * - 「正在下载」：排队/进行中可取消，失败/已取消可重试或移除；
+ * - 「已下载」：列出已保存到 Music/Remusic 的曲目，可删除文件与记录。
+ * 下载完成仍通过 completedCount 触发曲库重新扫描。
  */
 @Composable
 fun DownloadsPage(
@@ -46,39 +51,85 @@ fun DownloadsPage(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val context = LocalContext.current
     val jobs = DownloadManager.jobs
+    val activeJobs = remember(jobs) {
+        jobs.filter {
+            it.state == DownloadManager.State.QUEUED ||
+                it.state == DownloadManager.State.RUNNING ||
+                it.state == DownloadManager.State.FAILED ||
+                it.state == DownloadManager.State.CANCELED
+        }.sortedByDescending { it.createdAt }
+    }
+    val doneJobs = remember(jobs) {
+        jobs.filter { it.state == DownloadManager.State.DONE }
+            .sortedByDescending { it.finishedAt }
+    }
     val running = jobs.count { it.state == DownloadManager.State.RUNNING }
+    var tab by remember { mutableIntStateOf(0) }
 
     ImmersiveSubPage(
         title = "下载",
         subtitle = if (jobs.isEmpty()) {
-            "下完存到 Music/Remusic，曲库会自己扫到"
+            "下完存到 Music/Remusic，任务与记录会保留"
         } else {
-            "$running 个进行中 · 共 ${jobs.size} 个任务"
+            "$running 个进行中 · ${doneJobs.size} 首已下载"
         },
         onBack = onBack,
         modifier = modifier,
         actions = {
-            if (jobs.any { it.state != DownloadManager.State.QUEUED && it.state != DownloadManager.State.RUNNING }) {
+            if (tab == 0 && jobs.any {
+                    it.state == DownloadManager.State.FAILED || it.state == DownloadManager.State.CANCELED
+                }
+            ) {
                 SoftButton(
-                    text = "清理已完成",
-                    onClick = { DownloadManager.clearFinished() },
+                    text = "清理失败记录",
+                    onClick = { DownloadManager.clearInactive() },
                     small = true,
                 )
             }
         },
     ) {
-        if (jobs.isEmpty()) {
-            SubPageEmpty(text = "还没有下载任务。\n在搜索页的在线结果右侧点下载图标即可。")
-            return@ImmersiveSubPage
-        }
-
+        val shown = if (tab == 0) activeJobs else doneJobs
         LazyColumn(
             contentPadding = PaddingValues(top = LocalSubPageTopInset.current + 6.dp, bottom = 108.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
-            items(jobs, key = { it.id }) { job ->
-                SubPageCard(Modifier.padding(bottom = 8.dp)) {
+            item(key = "tabs") {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    DownloadTab(
+                        text = "正在下载 ${activeJobs.size}",
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
+                        modifier = Modifier.weight(1f),
+                    )
+                    DownloadTab(
+                        text = "已下载 ${doneJobs.size}",
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+            if (shown.isEmpty()) {
+                item(key = "empty") {
+                    SubPageEmpty(
+                        text = if (tab == 0) {
+                            "没有正在下载或失败的任务。\n在搜索页的在线结果右侧点下载图标即可。"
+                        } else {
+                            "还没有下载完成的曲目。\n下载完成后会保留在这里，方便回看和删除。"
+                        },
+                        modifier = Modifier.padding(top = 48.dp),
+                    )
+                }
+            }
+            items(shown, key = { it.id }) { job ->
+                SubPageCard(Modifier.padding(vertical = 4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(
@@ -89,6 +140,7 @@ fun DownloadsPage(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            Spacer(Modifier.height(2.dp))
                             Text(
                                 text = buildString {
                                     append(job.artist).append(" · ").append(job.source)
@@ -96,7 +148,7 @@ fun DownloadsPage(
                                         DownloadManager.State.QUEUED -> append(" · 等待中")
                                         DownloadManager.State.RUNNING ->
                                             append(" · ").append((job.progress * 100).toInt()).append("%")
-                                        DownloadManager.State.DONE -> append(" · 已完成")
+                                        DownloadManager.State.DONE -> append(" · 已保存")
                                         DownloadManager.State.FAILED ->
                                             append(" · 失败：").append(job.detail)
                                         DownloadManager.State.CANCELED -> append(" · 已取消")
@@ -104,29 +156,39 @@ fun DownloadsPage(
                                 },
                                 fontSize = 11.5.sp,
                                 color = colors.onBackgroundVariant,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
+                            if (job.state == DownloadManager.State.DONE && job.fileName.isNotBlank()) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "Music/Remusic/${job.fileName}",
+                                    fontSize = 11.sp,
+                                    color = colors.onBackgroundVariant.copy(alpha = 0.75f),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
-                        if (job.state == DownloadManager.State.DONE) {
-                            Text(
-                                text = "已保存",
-                                fontSize = 11.sp,
-                                color = colors.primary.copy(alpha = 0.85f),
-                            )
-                        } else if (job.state == DownloadManager.State.QUEUED ||
-                            job.state == DownloadManager.State.RUNNING
-                        ) {
-                            // 排队中的也要能撤：点了几个大文件才发现选错，以前只能等它下完
-                            Text(
-                                text = "取消",
-                                fontSize = 11.sp,
-                                color = colors.onBackgroundVariant,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .clickable { DownloadManager.cancel(job.id) }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
+                        when (job.state) {
+                            DownloadManager.State.QUEUED, DownloadManager.State.RUNNING -> {
+                                JobAction("取消") { DownloadManager.cancel(job.id) }
+                            }
+                            DownloadManager.State.FAILED, DownloadManager.State.CANCELED -> {
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    JobAction("重试", accent = true) {
+                                        DownloadManager.retry(context, job.id)
+                                    }
+                                    JobAction("移除") {
+                                        DownloadManager.removeRecord(job.id)
+                                    }
+                                }
+                            }
+                            DownloadManager.State.DONE -> {
+                                JobAction("删除") {
+                                    DownloadManager.deleteDownloaded(context, job.id)
+                                }
+                            }
                         }
                     }
                     if (job.state == DownloadManager.State.RUNNING) {
@@ -140,7 +202,7 @@ fun DownloadsPage(
                         ) {
                             Box(
                                 Modifier
-                                    .fillMaxWidth(job.progress)
+                                    .fillMaxWidth(job.progress.coerceIn(0f, 1f))
                                     .height(3.dp)
                                     .background(colors.primary),
                             )
@@ -150,4 +212,43 @@ fun DownloadsPage(
             }
         }
     }
+}
+
+@Composable
+private fun DownloadTab(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    Box(
+        modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) colors.primary.copy(alpha = 0.14f) else colors.surfaceVariant.copy(alpha = 0.55f))
+            .clickable { onClick() }
+            .padding(vertical = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) colors.primary else colors.onBackgroundVariant,
+        )
+    }
+}
+
+@Composable
+private fun JobAction(text: String, accent: Boolean = false, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Text(
+        text = text,
+        fontSize = 11.5.sp,
+        color = if (accent) colors.primary else colors.onBackgroundVariant,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .clickable { onClick() }
+            .padding(horizontal = 8.dp, vertical = 5.dp),
+    )
 }

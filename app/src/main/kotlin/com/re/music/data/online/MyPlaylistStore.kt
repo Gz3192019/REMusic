@@ -25,6 +25,8 @@ object MyPlaylistStore {
     enum class Origin(val label: String) {
         ACCOUNT("账号"),
         IMPORTED("导入"),
+        /** 平台「收藏的歌单」（v1.0.64：QQ 音乐收藏歌单，需用户主动开启同步）。 */
+        FAVORITE("收藏"),
     }
 
     data class Entry(
@@ -83,14 +85,42 @@ object MyPlaylistStore {
     fun replaceAccount(source: Source, entries: List<Entry>) {
         ensureLoaded()
         synchronized(lock) {
-            val others = cache.filterNot { it.source == source && it.origin == Origin.ACCOUNT }
+            val rest = cache.filterNot { it.source == source && it.origin == Origin.ACCOUNT }
             val fresh = entries.map { it.copy(source = source, origin = Origin.ACCOUNT) }
-            val account = (fresh + others.filter { it.origin == Origin.ACCOUNT })
+            val account = (fresh + rest.filter { it.origin == Origin.ACCOUNT })
                 .distinctBy { it.key }
-            val imported = others.filter { it.origin == Origin.IMPORTED }
-            cache = account + imported
+            val favorite = rest.filter { it.origin == Origin.FAVORITE }
+            val imported = rest.filter { it.origin == Origin.IMPORTED }
+            cache = account + favorite + imported
             persist()
         }
+    }
+
+    /**
+     * 账号「收藏歌单」同步（v1.0.64）：整批替换该源的 [Origin.FAVORITE]，
+     * 自建歌单 / 导入歌单不动。传空列表可清空该源收藏歌单。
+     */
+    fun replaceFavorites(source: Source, entries: List<Entry>) {
+        ensureLoaded()
+        synchronized(lock) {
+            val rest = cache.filterNot { it.source == source && it.origin == Origin.FAVORITE }
+            val fresh = entries.map {
+                it.copy(source = source, origin = Origin.FAVORITE)
+            }
+            val account = rest.filter { it.origin == Origin.ACCOUNT }
+            val favorite = (fresh + rest.filter { it.origin == Origin.FAVORITE })
+                .distinctBy { it.key }
+            val imported = rest.filter { it.origin == Origin.IMPORTED }
+            // 同 key 可能在自建与收藏里同时出现（自己建的歌单又收藏了）：收藏条目只保留一条，
+            // 但不要干掉同名 key 的自建记录；UI 展示按 origin 分组，两边都可存在。
+            cache = account + favorite + imported
+            persist()
+        }
+    }
+
+    /** 关闭某源收藏歌单同步时，清掉本地缓存，避免仍显示/读取旧的收藏列表。 */
+    fun clearFavorites(source: Source) {
+        replaceFavorites(source, emptyList())
     }
 
     fun remove(source: Source, id: String) {
@@ -130,11 +160,8 @@ object MyPlaylistStore {
                         name = o.optString("name").ifBlank { "未命名歌单" },
                         cover = o.optString("cover"),
                         count = o.optInt("count"),
-                        origin = if (o.optString("origin") == Origin.ACCOUNT.name) {
-                            Origin.ACCOUNT
-                        } else {
-                            Origin.IMPORTED
-                        },
+                        origin = runCatching { Origin.valueOf(o.optString("origin")) }
+                                .getOrDefault(Origin.IMPORTED),
                         addedAt = o.optLong("addedAt"),
                     ),
                 )

@@ -3,15 +3,20 @@ package com.re.music.data.download
 import android.content.ContentValues
 import android.content.Context
 import android.media.MediaScannerConnection
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
-import com.re.music.data.DiagLog
-import com.re.music.data.net.Http
-import com.re.music.quietly
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.re.music.data.AtomicWrite
+import com.re.music.data.DiagLog
+import com.re.music.data.net.Http
+import com.re.music.data.online.OnlineSong
+import com.re.music.data.online.Resolve
+import com.re.music.data.online.Source
+import com.re.music.quietly
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -22,6 +27,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.util.concurrent.ConcurrentHashMap
@@ -34,12 +41,12 @@ import java.util.concurrent.atomic.AtomicLong
  * 这样下载中途不会以"半个文件"出现在别的播放器里。
  * API < 29 没有 RELATIVE_PATH，退回公共 Music 目录 + 手动触发媒体扫描。
  *
- * 队列只活在内存里：App 被杀掉就断，重进重新下 —— 比写一堆断点续传状态简单，
- * 也避免用户看到"上次没下完"的幽灵任务。
+ * v1.0.64：任务表落盘到 `filesDir/download_jobs.json`（AtomicWrite 原子写），
+ * 重开 App 后仍能区分「正在下载 / 失败可重试」与「已下载」；下载页拆成两个操作页签。
+ * 上次进程被杀时还没完成的任务会标成「上次下载中断」，由用户点重试重新解析直链。
  *
- * 并发上限 [MAX_PARALLEL] 个：以前一个 `enqueue` 一个协程，连点十几个下载就是十几个
- * 线程同时啃 CDN，蜂窝网下互相抢带宽、每个都慢得像卡住，也更容易被源站限速。
- * 限流之后剩下的在 [State.QUEUED] 里排队，进度条能看出先后。
+ * 并发上限 [MAX_PARALLEL] 个：连点十几个下载时不会十几个线程一起抢带宽，
+ * 剩下的在 [State.QUEUED] 里排队。
  */
 object DownloadManager {
 
@@ -53,40 +60,165 @@ object DownloadManager {
         val detail: String = "",
         /** 直链；同一个地址不会重复排队。 */
         val url: String = "",
-    )
+        // ---- 在线曲目身份（重试时重新解析直链；也用于同一首歌去重）----
+        val album: String = "",
+        val coverUrl: String = "",
+        val durationMs: Long = 0L,
+        val onlineSource: String = "",
+        val onlineId: String = "",
+        val onlineExtra: String = "",
+        val onlineMediaMid: String = "",
+        // ---- 下载完成后的落盘位置 ----
+        val fileName: String = "",
+        val fileUri: String = "",
+        val filePath: String = "",
+        val createdAt: Long = 0L,
+        val finishedAt: Long = 0L,
+    ) {
+        /** 同一首歌的身份：在线曲目按 源+id，其它退回直链。 */
+        val identity: String
+            get() = if (onlineId.isNotBlank()) "$onlineSource:$onlineId" else url
+    }
 
     enum class State { QUEUED, RUNNING, DONE, FAILED, CANCELED }
 
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val nextId = AtomicLong(1)
-
-    /** 同时下载的条数上限。 */
+    private const val JOBS_FILE = "download_jobs.json"
     private const val MAX_PARALLEL = 2
-
-    /** 进度落 UI 的最小步长：1% 一跳，别每 64KB 就重建一次任务列表。 */
     private const val PROGRESS_STEP = 0.01f
+    private const val PROGRESS_SAVE_STEP = 0.10f
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val nextId = AtomicLong(1)
     private val gate = Semaphore(MAX_PARALLEL)
-
-    /** 任务 id → 协程句柄，取消时用。完成即移除，避免长会话里越攒越多。 */
     private val handles = ConcurrentHashMap<Long, CoroutineJob>()
+
+    @Volatile
+    private var appContext: Context? = null
+
+    @Volatile
+    private var loaded = false
 
     var jobs by mutableStateOf<List<Job>>(emptyList())
         private set
 
-    /** 下完几首，UI 拿它来触发重新扫库。 */
+    /** 下完/删除几首，UI 拿它来触发重新扫库。 */
     var completedCount by mutableStateOf(0)
         private set
 
-    fun enqueue(context: Context, url: String, title: String, artist: String, source: String) {
+    /** 启动时读一次任务表；重复调用安全。 */
+    @Synchronized
+    fun init(context: Context) {
+        val app = context.applicationContext
+        appContext = app
+        if (loaded) return
+        loaded = true
+        val saved = runCatching { readJobs(app) }.getOrDefault(emptyList())
+        if (saved.isNotEmpty()) {
+            val maxId = saved.maxOfOrNull { it.id } ?: 0L
+            if (maxId >= nextId.get()) nextId.set(maxId + 1)
+            var changed = false
+            jobs = saved.map { job ->
+                if (job.state == State.QUEUED || job.state == State.RUNNING) {
+                    changed = true
+                    job.copy(
+                        state = State.FAILED,
+                        progress = 0f,
+                        detail = "上次下载中断，点「重试」继续",
+                    )
+                } else {
+                    job
+                }
+            }
+            if (changed) persistNow()
+        }
+    }
+
+    /**
+     * 加入下载队列。
+     * @param song 在线曲目快照（可选）；带它就支持失败重试时重新解析直链，也按歌曲身份去重。
+     */
+    fun enqueue(
+        context: Context,
+        url: String,
+        title: String,
+        artist: String,
+        source: String,
+        song: OnlineSong? = null,
+    ) {
         if (url.isBlank()) return
-        // 同一个直链已经在排队/在跑就别再插一条：一首歌点两次下载会得到两个同名任务，
-        // 下完在曲库里是两条同名记录。
-        if (jobs.any { it.url == url && (it.state == State.QUEUED || it.state == State.RUNNING) }) return
+        init(context)
+        val identity = song?.let { "${it.source.name}:${it.id}" }.orEmpty()
+        // 同一首歌（或同一个直链）已经在排队/在跑/已下好就不再重复插
+        val dup = jobs.any { job ->
+            val sameSong = if (identity.isNotBlank()) {
+                job.identity == identity &&
+                    (job.state == State.QUEUED || job.state == State.RUNNING || job.state == State.DONE)
+            } else {
+                job.url == url && job.state != State.FAILED && job.state != State.CANCELED
+            }
+            sameSong
+        }
+        if (dup) return
         val id = nextId.getAndIncrement()
-        jobs = jobs + Job(id, title, artist, source, State.QUEUED, url = url)
+        val job = Job(
+            id = id,
+            title = title,
+            artist = artist,
+            source = source,
+            state = State.QUEUED,
+            url = url,
+            album = song?.album.orEmpty(),
+            coverUrl = song?.coverUrl.orEmpty(),
+            durationMs = song?.durationMs ?: 0L,
+            onlineSource = song?.source?.name.orEmpty(),
+            onlineId = song?.id.orEmpty(),
+            onlineExtra = song?.extra.orEmpty(),
+            onlineMediaMid = song?.mediaMid.orEmpty(),
+            createdAt = System.currentTimeMillis(),
+        )
+        jobs = jobs + job
+        persistNow()
+        launchDownload(context.applicationContext, id)
+    }
+
+    /** 重试一条失败/取消的任务；在线曲目会先重新解析直链，避免旧直链过期。 */
+    fun retry(context: Context, id: Long) {
+        init(context)
+        val current = jobs.firstOrNull { it.id == id } ?: return
+        if (current.state == State.QUEUED || current.state == State.RUNNING || current.state == State.DONE) return
+        val app = context.applicationContext
+        update(id, persist = true) {
+            it.copy(state = State.QUEUED, progress = 0f, detail = "", finishedAt = 0L)
+        }
         val handle = scope.launch {
-            gate.withPermit { run(context.applicationContext, id, url, title, artist) }
+            gate.withPermit {
+                var job = jobs.firstOrNull { it.id == id } ?: return@withPermit
+                if (job.state == State.CANCELED) return@withPermit
+                var url = job.url
+                if (job.onlineId.isNotBlank()) {
+                    val outcome = runCatching { Resolve.attempt(songOf(job)) }.getOrNull()
+                    val fresh = outcome?.url
+                    if (!fresh.isNullOrBlank()) {
+                        url = fresh
+                        update(id) { it.copy(url = fresh) }
+                        job = job.copy(url = fresh)
+                    } else if (url.isBlank()) {
+                        update(id, persist = true) {
+                            it.copy(
+                                state = State.FAILED,
+                                detail = outcome?.reason?.ifBlank { null } ?: "重新解析直链失败",
+                            )
+                        }
+                        return@withPermit
+                    }
+                }
+                if (url.isBlank()) {
+                    update(id, persist = true) { it.copy(state = State.FAILED, detail = "没有可用下载地址") }
+                    return@withPermit
+                }
+                run(app, id, url, job.title, job.artist)
+            }
         }
         handles[id] = handle
         handle.invokeOnCompletion { handles.remove(id) }
@@ -94,49 +226,101 @@ object DownloadManager {
 
     /** 取消一条排队中/进行中的任务；已经完成的不动。 */
     fun cancel(id: Long) {
-        val handle = handles.remove(id) ?: return
+        val current = jobs.firstOrNull { it.id == id } ?: return
+        if (current.state != State.QUEUED && current.state != State.RUNNING) return
+        val handle = handles.remove(id)
         // 还在等闸门（没真正开始）的，协程体根本不会跑，状态得在这里落；
         // 已经在跑的交给 run() 的 CancellationException 分支去标。
-        update(id) { if (it.state == State.QUEUED) it.copy(state = State.CANCELED, detail = "已取消") else it }
-        handle.cancel()
+        update(id, persist = true) {
+            if (it.state == State.QUEUED) it.copy(state = State.CANCELED, detail = "已取消") else it
+        }
+        handle?.cancel()
     }
 
-    fun clearFinished() {
-        jobs = jobs.filter { it.state == State.QUEUED || it.state == State.RUNNING }
+    /** 清理失败/取消的任务记录（保留已下载列表）。 */
+    fun clearInactive() {
+        jobs = jobs.filter { it.state == State.QUEUED || it.state == State.RUNNING || it.state == State.DONE }
+        persistNow()
     }
 
-    private fun update(id: Long, block: (Job) -> Job) {
+    /** 删除一条失败/取消记录（不碰文件）。 */
+    fun removeRecord(id: Long) {
+        val job = jobs.firstOrNull { it.id == id } ?: return
+        if (job.state == State.QUEUED || job.state == State.RUNNING) return
+        jobs = jobs.filterNot { it.id == id }
+        persistNow()
+    }
+
+    /** 删除一首已下载的曲目：同时删掉媒体库文件与任务记录。 */
+    @Suppress("UseKtx")
+    fun deleteDownloaded(context: Context, id: Long) {
+        val job = jobs.firstOrNull { it.id == id } ?: return
+        if (job.state != State.DONE) return
+        val app = context.applicationContext
+        if (job.fileUri.isNotBlank()) {
+            quietly { app.contentResolver.delete(Uri.parse(job.fileUri), null, null) }
+        } else if (job.filePath.isNotBlank()) {
+            val file = File(job.filePath)
+            quietly {
+                if (file.delete()) {
+                    MediaScannerConnection.scanFile(app, arrayOf(file.absolutePath), null, null)
+                }
+            }
+        }
+        jobs = jobs.filterNot { it.id == id }
+        persistNow()
+        completedCount++
+    }
+
+    private fun launchDownload(app: Context, id: Long) {
+        val job = jobs.firstOrNull { it.id == id } ?: return
+        val handle = scope.launch {
+            gate.withPermit { run(app, id, job.url, job.title, job.artist) }
+        }
+        handles[id] = handle
+        handle.invokeOnCompletion { handles.remove(id) }
+    }
+
+    private fun update(id: Long, persist: Boolean = false, block: (Job) -> Job) {
         jobs = jobs.map { if (it.id == id) block(it) else it }
+        if (persist) persistNow()
     }
 
     private suspend fun run(context: Context, id: Long, url: String, title: String, artist: String) {
         // 从队列里出来时可能已经被 cancel() 标成取消了（一两毫秒的窗口），再守一次
-        if (jobs.firstOrNull { it.id == id }?.state == State.CANCELED) return
-        update(id) { it.copy(state = State.RUNNING) }
-        // 文件名必须用歌手 - 歌名，而不是 URL 最后一段。
-        //
-        // CDN 直链的文件名基本是哈希（网易云是 `C40000xxxx.m4a`，酷狗是 `xxx.kgm`），
-        // 以前直接用 URL 取名，下载完在系统音乐库里显示的就是这串乱码，
-        // 歌手/歌名全丢 —— 而 enqueue 本来就收了 title/artist，只是没用上。
+        val state = jobs.firstOrNull { it.id == id }?.state
+        if (state == State.CANCELED || state == null) return
+        update(id, persist = true) { it.copy(state = State.RUNNING, progress = 0f, detail = "") }
         val ext = extensionOf(url)
         val name = sanitize(if (title.isBlank()) deriveName(url) else "$artist - $title.$ext")
         try {
-            download(context, id, url, name)
+            val saved = download(context, id, url, name)
             completedCount++
-            update(id) { it.copy(state = State.DONE, progress = 1f, detail = name) }
+            update(id, persist = true) {
+                it.copy(
+                    state = State.DONE,
+                    progress = 1f,
+                    detail = "已保存到 Music/Remusic",
+                    fileName = saved.fileName,
+                    fileUri = saved.fileUri,
+                    filePath = saved.filePath,
+                    finishedAt = System.currentTimeMillis(),
+                )
+            }
         } catch (c: CancellationException) {
-            update(id) { it.copy(state = State.CANCELED, detail = "已取消") }
+            update(id, persist = true) { it.copy(state = State.CANCELED, progress = 0f, detail = "已取消") }
             throw c
         } catch (e: Exception) {
-            // detail 只给用户看一句原因；完整异常（含类名）留给诊断日志，
-            // 否则「下载失败」到底是 HTTP 403、写入被拒还是磁盘满，永远查不出来。
             DiagLog.event("download", "下载失败（$name）：${e.javaClass.simpleName}: ${e.message ?: "无消息"}")
-            update(id) { it.copy(state = State.FAILED, detail = e.message ?: "下载失败") }
+            update(id, persist = true) {
+                it.copy(state = State.FAILED, progress = 0f, detail = e.message ?: "下载失败")
+            }
         }
     }
 
-    private suspend fun download(context: Context, id: Long, url: String, name: String) {
-        // 走 open 不走 execute：整首下载要边读边写、还要按 1% 一跳报进度，不能先读进内存。
+    private data class SavedFile(val fileName: String, val fileUri: String, val filePath: String)
+
+    private suspend fun download(context: Context, id: Long, url: String, name: String): SavedFile {
         val connection = Http.open(url, tier = Http.Tier.DOWNLOAD, ua = Http.UA_WINDOWS)
         require(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
 
@@ -165,6 +349,7 @@ object DownloadManager {
                 quietly { resolver.delete(uri, null, null) }
                 throw e
             }
+            return SavedFile(name, uri.toString(), "")
         } else {
             @Suppress("DEPRECATION")
             val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC), "Remusic")
@@ -177,6 +362,7 @@ object DownloadManager {
                 throw e
             }
             MediaScannerConnection.scanFile(context, arrayOf(file.absolutePath), null, null)
+            return SavedFile(name, "", file.absolutePath)
         }
     }
 
@@ -184,11 +370,11 @@ object DownloadManager {
         val total = connection.contentLengthLong.takeIf { it > 0 } ?: -1L
         var written = 0L
         var lastShown = 0f
+        var lastSaved = 0f
         connection.inputStream.use { input ->
             val buffer = ByteArray(64 * 1024)
             while (true) {
-                // 每个 buffer 之间检查一次取消：HttpURLConnection 的读是阻塞的，
-                // 取消只能在读完之后生效，所以这里必须主动抛，不然要等这一块读完
+                // 每个 buffer 之间检查一次取消：HttpURLConnection 的读是阻塞的
                 currentCoroutineContext().ensureActive()
                 val read = input.read(buffer)
                 if (read <= 0) break
@@ -196,16 +382,108 @@ object DownloadManager {
                 written += read
                 if (total > 0) {
                     val p = (written.toFloat() / total).coerceIn(0f, 1f)
-                    // 1% 一跳：以前每个 64KB 都 update 一次，一首 10MB 的歌要重建 160 次任务列表，
-                    // 而这个列表是全量 map 拷贝 + Compose 快照写入，下载页会跟着抖
                     if (p - lastShown >= PROGRESS_STEP || p >= 1f) {
                         lastShown = p
-                        update(id) { it.copy(progress = p) }
+                        // 每 10% 才落一次盘，避免高频写 JSON
+                        val save = p - lastSaved >= PROGRESS_SAVE_STEP || p >= 1f
+                        if (save) lastSaved = p
+                        update(id, persist = save) { it.copy(progress = p) }
                     }
                 }
             }
         }
         if (total > 0 && lastShown < 1f) update(id) { it.copy(progress = 1f) }
+    }
+
+    private fun songOf(job: Job): OnlineSong = OnlineSong(
+        source = runCatching { Source.valueOf(job.onlineSource) }.getOrDefault(Source.NETEASE),
+        id = job.onlineId,
+        title = job.title,
+        artist = job.artist,
+        album = job.album,
+        durationMs = job.durationMs,
+        extra = job.onlineExtra,
+        coverUrl = job.coverUrl,
+        mediaMid = job.onlineMediaMid,
+    )
+
+    // ---------- 任务表持久化 ----------
+
+    private fun persistNow() {
+        val app = appContext ?: return
+        val snapshot = jobs
+        saveScope.launch {
+            runCatching { writeToDisk(app, snapshot) }
+                .onFailure { DiagLog.event("download", "任务表写入失败：${it.javaClass.simpleName}: ${it.message ?: "无消息"}") }
+        }
+    }
+
+    private fun writeToDisk(context: Context, list: List<Job>) {
+        val arr = JSONArray()
+        list.forEach { job ->
+            arr.put(
+                JSONObject()
+                    .put("id", job.id)
+                    .put("title", job.title)
+                    .put("artist", job.artist)
+                    .put("source", job.source)
+                    .put("state", job.state.name)
+                    .put("progress", job.progress.toDouble())
+                    .put("detail", job.detail)
+                    .put("url", job.url)
+                    .put("album", job.album)
+                    .put("coverUrl", job.coverUrl)
+                    .put("durationMs", job.durationMs)
+                    .put("onlineSource", job.onlineSource)
+                    .put("onlineId", job.onlineId)
+                    .put("onlineExtra", job.onlineExtra)
+                    .put("onlineMediaMid", job.onlineMediaMid)
+                    .put("fileName", job.fileName)
+                    .put("fileUri", job.fileUri)
+                    .put("filePath", job.filePath)
+                    .put("createdAt", job.createdAt)
+                    .put("finishedAt", job.finishedAt),
+            )
+        }
+        AtomicWrite.text(File(context.filesDir, JOBS_FILE), arr.toString())
+    }
+
+    private fun readJobs(context: Context): List<Job> {
+        val file = File(context.filesDir, JOBS_FILE)
+        if (!file.isFile) return emptyList()
+        val arr = JSONArray(file.readText())
+        return buildList {
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optLong("id", 0L)
+                if (id <= 0L) continue
+                val state = runCatching { State.valueOf(o.optString("state")) }.getOrDefault(State.FAILED)
+                add(
+                    Job(
+                        id = id,
+                        title = o.optString("title"),
+                        artist = o.optString("artist"),
+                        source = o.optString("source"),
+                        state = state,
+                        progress = o.optDouble("progress", 0.0).toFloat().coerceIn(0f, 1f),
+                        detail = o.optString("detail"),
+                        url = o.optString("url"),
+                        album = o.optString("album"),
+                        coverUrl = o.optString("coverUrl"),
+                        durationMs = o.optLong("durationMs"),
+                        onlineSource = o.optString("onlineSource"),
+                        onlineId = o.optString("onlineId"),
+                        onlineExtra = o.optString("onlineExtra"),
+                        onlineMediaMid = o.optString("onlineMediaMid"),
+                        fileName = o.optString("fileName"),
+                        fileUri = o.optString("fileUri"),
+                        filePath = o.optString("filePath"),
+                        createdAt = o.optLong("createdAt"),
+                        finishedAt = o.optLong("finishedAt"),
+                    ),
+                )
+            }
+        }
     }
 
     private fun deriveName(url: String): String {
@@ -214,19 +492,12 @@ object DownloadManager {
         return if (base.contains('.')) base else "$base.mp3"
     }
 
-    /**
-     * 从直链里认扩展名；认不出来按 mp3。
-     *
-     * 常见直链：网易云 `.../xxx.mp3?auth...`、QQ `.../F0M0xxxx.mflac?guid=...`、
-     * 酷狗 `.../xxx.flac`（带时间戳查询串）。先看路径后缀，再看查询串里的 `format`。
-     */
     private fun extensionOf(url: String): String {
         val lower = url.lowercase()
         val pathExt = lower.substringBefore('?').substringAfterLast('/', "")
             .substringAfterLast('.', "")
         val known = setOf("mp3", "flac", "m4a", "aac", "wav", "ogg", "opus", "wma", "ape")
         if (pathExt in known) return pathExt
-        // mflac / mgg 之类是加密容器，下载下来也无法直接播，统一按 flac 命名便于识别
         if (pathExt.startsWith("mflac")) return "flac"
         for (k in known) {
             if (lower.contains("format=$k") || lower.contains("type=$k")) return k
@@ -242,7 +513,6 @@ object DownloadManager {
         else -> "audio/mpeg"
     }
 
-    /** 文件名里不能有路径分隔符，顺手把控制字符也清掉。 */
     private fun sanitize(name: String): String =
         name.replace(Regex("""[\\/:*?"<>|\u0000-\u001F]"""), "_").take(120)
 }
