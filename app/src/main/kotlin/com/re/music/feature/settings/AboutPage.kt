@@ -71,6 +71,7 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -81,6 +82,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val GITHUB_URL = "https://github.com/Gz3192019"
 private const val MIUIX_URL = "https://github.com/compose-miuix-ui/miuix"
+private const val MEDIA3_URL = "https://github.com/androidx/media"
+private const val QUICKJS_URL = "https://bellard.org/quickjs/"
+private const val LX_MUSIC_URL = "https://github.com/lyswhut/lx-music-desktop"
+private const val KOTLIN_URL = "https://github.com/JetBrains/kotlin"
+private const val COMPOSE_MULTIPLATFORM_URL = "https://github.com/JetBrains/compose-multiplatform"
+private const val MELOX_URL = "https://github.com/Inefy-03/Melox"
 
 /**
  * 关于页（二级页，从设置进入）。
@@ -223,7 +230,7 @@ fun AboutPage(
                     }
                 }
 
-                item(key = "thanks-title") { GroupTitle("致谢") }
+                item(key = "thanks-title") { GroupTitle("开源项目") }
                 item(key = "thanks") {
                     GroupCard {
                         AboutRow(
@@ -231,6 +238,58 @@ fun AboutPage(
                             subtitle = "compose-miuix-ui/miuix · 澎湃OS 风格 Compose 组件库",
                             avatarRes = R.drawable.avatar_miuix,
                             onClick = { openUrl(context, MIUIX_URL) },
+                        )
+                        AboutDivider()
+                        AboutRow(
+                            title = "Media3",
+                            subtitle = "androidx/media · ExoPlayer 播放与媒体会话",
+                            badge = "M",
+                            onClick = { openUrl(context, MEDIA3_URL) },
+                        )
+                        AboutDivider()
+                        AboutRow(
+                            title = "QuickJS",
+                            subtitle = "quickjs-java · 音源脚本运行时",
+                            badge = "Q",
+                            onClick = { openUrl(context, QUICKJS_URL) },
+                        )
+                        AboutDivider()
+                        AboutRow(
+                            title = "洛雪音乐",
+                            subtitle = "lyswhut/lx-music-desktop · 自定义音源协议",
+                            badge = "洛",
+                            onClick = { openUrl(context, LX_MUSIC_URL) },
+                        )
+                    }
+                }
+
+                item(key = "stack-title") { GroupTitle("开发框架") }
+                item(key = "stack") {
+                    GroupCard {
+                        AboutRow(
+                            title = "Kotlin",
+                            subtitle = "JetBrains/kotlin · 开发语言",
+                            badge = "K",
+                            onClick = { openUrl(context, KOTLIN_URL) },
+                        )
+                        AboutDivider()
+                        AboutRow(
+                            title = "Compose Multiplatform",
+                            subtitle = "JetBrains/compose-multiplatform · 跨平台声明式 UI",
+                            badge = "C",
+                            onClick = { openUrl(context, COMPOSE_MULTIPLATFORM_URL) },
+                        )
+                    }
+                }
+
+                item(key = "design-ref-title") { GroupTitle("界面参考") }
+                item(key = "design-ref") {
+                    GroupCard {
+                        AboutRow(
+                            title = "Melox",
+                            subtitle = "Inefy-03/Melox · 界面与交互设计参考",
+                            badge = "M",
+                            onClick = { openUrl(context, MELOX_URL) },
                         )
                     }
                 }
@@ -585,15 +644,28 @@ private fun GroupCard(content: @Composable () -> Unit) {
     }
 }
 
+/** 卡片内的细分割线：与文字起始位置对齐，不影响圆角。 */
+@Composable
+private fun AboutDivider() {
+    val colors = MiuixTheme.colorScheme
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 68.dp),
+        thickness = 0.5.dp,
+        color = colors.dividerLine,
+    )
+}
+
 /**
  * 关于页的一行：40dp 圆形头像 + 标题 + 副标题 + 右箭头。
  * 有 onClick 才画右箭头，也才可点——非链接行看起来就不像能点。
+ * 没有现成图标时用首字母圆徽章，避免为每个项目塞一张假头像。
  */
 @Composable
 private fun AboutRow(
     title: String,
     subtitle: String,
-    @DrawableRes avatarRes: Int,
+    @DrawableRes avatarRes: Int? = null,
+    badge: String = "",
     onClick: (() -> Unit)? = null,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -604,13 +676,30 @@ private fun AboutRow(
             .padding(horizontal = 14.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Image(
-            painter = painterResource(avatarRes),
-            contentDescription = null,
-            modifier = Modifier
-                .size(40.dp)
-                .clip(CircleShape),
-        )
+        if (avatarRes != null) {
+            Image(
+                painter = painterResource(avatarRes),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(CircleShape),
+            )
+        } else {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(colors.primary.copy(alpha = 0.12f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = badge.ifBlank { title.take(1).uppercase() },
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primary,
+                )
+            }
+        }
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)

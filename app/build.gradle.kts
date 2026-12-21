@@ -129,8 +129,10 @@ android {
     // 更多抽屉新增「重新获取歌词 / 歌词换源（网易云/QQ/酷狗/酷我/咪咕）」「编辑歌曲信息」
     // （标题/歌手/专辑，按 id 持久化在 App 内，不改音频文件）；定时关闭滚轮改为自定义带阻尼版本，
     // 每滚一格触发轻震 + 系统按键轻音。
-    versionCode = 230
-    versionName = "v-1.0.80.MIUI"
+    // 231 / v-1.0.81.MIUI：关于页补充明确使用/参考的开源项目（Miuix、Media3、QuickJS、
+    // 洛雪音乐、Kotlin、Compose Multiplatform、Melox），新增首字母圆徽章与分组分割线。
+    versionCode = 231
+    versionName = "v-1.0.81.MIUI"
     }
 
     lint {

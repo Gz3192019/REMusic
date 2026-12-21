@@ -9,7 +9,7 @@
   <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc06-FF6900?style=flat-square">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.7.1-34A853?style=flat-square">
   <img alt="minSdk" src="https://img.shields.io/badge/minSdk-24-brightgreen?style=flat-square">
-  <img alt="version" src="https://img.shields.io/badge/version-v1.0.80.MIUI-blue?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v1.0.81.MIUI-blue?style=flat-square">
 </p>
 
 ## 预览
@@ -81,7 +81,7 @@ gradlew.bat assembleDebug      # Windows
 | Miuix | 0.9.5-rc06（含官方 miuix-glass 与 miuix-icons-symbol，无本地修补 AAR） |
 | 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
-| versionCode / versionName | 230 / `v-1.0.80.MIUI` |
+| versionCode / versionName | 231 / `v-1.0.81.MIUI` |
 
 ## 目录
 
@@ -119,10 +119,12 @@ app/src/main/kotlin/com/re/music/
 
 ## 致谢
 
-- [Miuix](https://github.com/miuix-kotlin-multiplatform/miuix) —— 澎湃 OS 风格的 Compose 组件库
+- [Miuix](https://github.com/compose-miuix-ui/miuix) —— 澎湃 OS 风格的 Compose 组件库
 - [Media3](https://github.com/androidx/media) —— 播放与媒体会话
-- [QuickJS](https://bellard.org/quickjs/) —— 音源脚本运行时
+- [QuickJS](https://bellard.org/quickjs/)（quickjs-java）—— 音源脚本运行时
+- [Kotlin](https://github.com/JetBrains/kotlin) / [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) —— 开发语言与跨平台声明式 UI
 - [洛雪音乐](https://github.com/lyswhut/lx-music-desktop) —— 自定义音源协议
+- [Melox](https://github.com/Inefy-03/Melox) —— 界面与交互设计参考
 
 
 
