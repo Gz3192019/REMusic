@@ -4,7 +4,10 @@ import android.content.ClipData
 import androidx.compose.ui.graphics.painter.Painter
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,12 +24,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import com.re.music.data.online.Source
 import com.re.music.quietly
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -54,6 +60,8 @@ import java.io.File
  * 什么都不做（点了必然"没反应"）。现在下一首真插队、文件信息在同一个面板里展开、
  * 下载交给 [com.re.music.data.download.DownloadManager]。
  */
+private enum class SheetPanel { Actions, Info, LyricSource, EditMeta }
+
 @Composable
 fun TrackActionSheet(
     track: Track,
@@ -64,25 +72,56 @@ fun TrackActionSheet(
     onPlayNext: () -> Unit = {},
     /** 只有在线曲目才给「下载」；为 null 时不显示这一行。 */
     onDownload: (() -> Unit)? = null,
+    /** v1.0.80：重新获取歌词（清歌词缓存后重取）。 */
+    onRefreshLyrics: (() -> Unit)? = null,
+    /** v1.0.80：按指定平台换歌词源。 */
+    onPickLyricSource: ((Source) -> Unit)? = null,
+    /** v1.0.80：编辑本地曲目元数据（标题 / 歌手 / 专辑）。 */
+    onEditMetadata: ((String, String, String) -> Unit)? = null,
 ) {
-    // 面板内切换「动作列表 / 文件信息」，不另开第二个 sheet（叠两层 overlay 会抢返回键）
-    var showInfo by remember(track.id) { mutableStateOf(false) }
+    // 面板内切换「动作列表 / 文件信息 / 歌词换源 / 编辑信息」，不另开第二个 sheet（叠两层 overlay 会抢返回键）
+    var panel by remember(track.id) { mutableStateOf(SheetPanel.Actions) }
 
-    if (showInfo) {
-        TrackInfoPanel(
+    when (panel) {
+        SheetPanel.Info -> TrackInfoPanel(
             track = track,
-            onBack = { showInfo = false },
+            onBack = { panel = SheetPanel.Actions },
             onDismiss = onDismiss,
         )
-    } else {
-        ActionList(
+        SheetPanel.LyricSource -> LyricSourcePanel(
+            track = track,
+            onBack = { panel = SheetPanel.Actions },
+            onPick = { source ->
+                onPickLyricSource?.invoke(source)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+        SheetPanel.EditMeta -> MetadataEditPanel(
+            track = track,
+            onBack = { panel = SheetPanel.Actions },
+            onSave = { title, artist, album ->
+                onEditMetadata?.invoke(title, artist, album)
+                onDismiss()
+            },
+            onDismiss = onDismiss,
+        )
+        SheetPanel.Actions -> ActionList(
             track = track,
             favorite = favorite,
             onPlay = onPlay,
             onPlayNext = onPlayNext,
             onToggleFavorite = onToggleFavorite,
             onDownload = onDownload,
-            onShowInfo = { showInfo = true },
+            onShowInfo = { panel = SheetPanel.Info },
+            hasLyricActions = onRefreshLyrics != null || onPickLyricSource != null,
+            onRefreshLyrics = {
+                onRefreshLyrics?.invoke()
+                onDismiss()
+            },
+            onShowLyricSource = { panel = SheetPanel.LyricSource },
+            onShowEditMeta = { panel = SheetPanel.EditMeta },
+            canEditMeta = onEditMetadata != null,
             onDismiss = onDismiss,
         )
     }
@@ -97,6 +136,11 @@ private fun ActionList(
     onToggleFavorite: () -> Unit,
     onDownload: (() -> Unit)?,
     onShowInfo: () -> Unit,
+    hasLyricActions: Boolean,
+    onRefreshLyrics: () -> Unit,
+    onShowLyricSource: () -> Unit,
+    onShowEditMeta: () -> Unit,
+    canEditMeta: Boolean,
     onDismiss: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -164,6 +208,25 @@ private fun ActionList(
                 },
             )
         }
+        if (hasLyricActions) {
+            SheetAction(
+                label = "重新获取歌词",
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                onClick = onRefreshLyrics,
+            )
+            SheetAction(
+                label = "歌词换源",
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                onClick = onShowLyricSource,
+            )
+        }
+        if (canEditMeta) {
+            SheetAction(
+                label = "编辑歌曲信息",
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Info),
+                onClick = onShowEditMeta,
+            )
+        }
         SheetAction(label = "查看文件信息", icon = rememberSymbolPainter(MiuixIcons.Symbol.Info), onClick = onShowInfo)
 
         Spacer(Modifier.height(8.dp))
@@ -183,6 +246,190 @@ private fun ActionList(
                 color = colors.onBackgroundVariant,
             )
         }
+    }
+}
+
+/** 可选歌词源：只列公开歌词接口稳定的五个平台。 */
+private val LYRIC_SOURCES = listOf(
+    Source.NETEASE,
+    Source.QQ,
+    Source.KUGOU,
+    Source.KUWO,
+    Source.MIGU,
+)
+
+@Composable
+private fun LyricSourcePanel(
+    track: Track,
+    onBack: () -> Unit,
+    onPick: (Source) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "歌词换源",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onBackground,
+                )
+                Text(
+                    text = "${track.title} · 选择一个平台重新搜词",
+                    fontSize = 12.5.sp,
+                    color = colors.onBackgroundVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(
+                text = "返回",
+                fontSize = 13.5.sp,
+                color = colors.primary,
+                modifier = Modifier
+                    .clickable { onBack() }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+        HorizontalDivider()
+        LYRIC_SOURCES.forEach { source ->
+            SheetAction(
+                label = source.label,
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                onClick = { onPick(source) },
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        HorizontalDivider()
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onDismiss)
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("取消", fontSize = 15.5.sp, color = colors.onBackgroundVariant)
+        }
+    }
+}
+
+@Composable
+private fun MetadataEditPanel(
+    track: Track,
+    onBack: () -> Unit,
+    onSave: (String, String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    var title by remember(track.id) { mutableStateOf(track.title) }
+    var artist by remember(track.id) { mutableStateOf(track.artist) }
+    var album by remember(track.id) { mutableStateOf(track.album) }
+    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = "编辑歌曲信息",
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.onBackground,
+                )
+                Text(
+                    text = "只改 App 内显示，不写回音频文件；留空恢复原标签",
+                    fontSize = 12.sp,
+                    color = colors.onBackgroundVariant,
+                )
+            }
+            Text(
+                text = "返回",
+                fontSize = 13.5.sp,
+                color = colors.primary,
+                modifier = Modifier
+                    .clickable { onBack() }
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            )
+        }
+        HorizontalDivider()
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(top = 14.dp),
+        ) {
+            EditField(label = "歌曲名", value = title, onValueChange = { title = it })
+            Spacer(Modifier.height(12.dp))
+            EditField(label = "歌手", value = artist, onValueChange = { artist = it })
+            Spacer(Modifier.height(12.dp))
+            EditField(label = "专辑", value = album, onValueChange = { album = it })
+        }
+        Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp),
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clickable { onDismiss() }
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            ) {
+                Text("取消", fontSize = 15.sp, color = colors.onBackgroundVariant)
+            }
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clickable {
+                        if (title.isNotBlank()) onSave(title, artist, album)
+                    }
+                    .padding(vertical = 12.dp),
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
+            ) {
+                Text(
+                    "保存",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (title.isNotBlank()) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.45f),
+                )
+            }
+        }
+    }
+}
+
+@Suppress("DEPRECATION")
+@Composable
+private fun EditField(label: String, value: String, onValueChange: (String) -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = colors.onBackgroundVariant,
+            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
+        )
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            singleLine = true,
+            textStyle = TextStyle(color = colors.onBackground, fontSize = 15.sp),
+            cursorBrush = SolidColor(colors.primary),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(colors.surfaceVariant, RoundedCornerShape(12.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+        )
     }
 }
 

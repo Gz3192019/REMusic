@@ -484,6 +484,37 @@ object LocalMatcher {
         return result
     }
 
+    /**
+     * 只清歌词缓存（保留封面/在线 id 匹配），用于「重新获取歌词」。
+     * 同时清掉对应在线歌曲在 OnlineSearch 里的内存/磁盘歌词缓存，否则会原样读回旧词。
+     */
+    suspend fun clearLyrics(context: Context, track: Track) {
+        ensureLoaded(context)
+        val key = keyOf(track)
+        val m = entryOf(key)?.match
+        if (m != null && m.onlineId.isNotBlank()) {
+            val song = OnlineSong(
+                source = runCatching { Source.valueOf(m.onlineSource) }.getOrDefault(COVER_SOURCE),
+                id = m.onlineId,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = track.durationMs,
+                extra = m.onlineExtra,
+            )
+            OnlineSearch.clearLyrics(song)
+        }
+        entryOf(key)?.let { putEntry(key, it.copy(hasLyric = false)) }
+        synchronized(lock) {
+            if (lastLyricKey == key) {
+                lastLyricKey = null
+                lastLyric = emptyList()
+            }
+        }
+        withContext(Dispatchers.IO) { runCatching { lyricFile(context, key).delete() } }
+        flush(context)
+    }
+
     /** 清掉某首的匹配与歌词缓存，用于「重新匹配」入口。 */
     suspend fun clear(context: Context, track: Track) {
         ensureLoaded(context)

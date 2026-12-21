@@ -1,7 +1,16 @@
 package com.re.music.feature.library
 
+import android.content.Context
+import android.media.AudioManager
+import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,6 +30,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.computedStateOf
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -29,14 +44,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import top.yukonga.miuix.kmp.basic.NumberPicker
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 internal fun speedOptionLabel(v: Float): String {
     val text = if (v % 1f == 0f) v.toInt().toString() else v.toString().trimEnd('0')
@@ -89,7 +115,7 @@ internal fun SleepTimerSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("小时", fontSize = 11.sp, color = tertiary)
-                    NumberPicker(
+                    DampedWheelPicker(
                         value = hour,
                         onValueChange = { hour = it },
                         range = 0..12,
@@ -99,7 +125,7 @@ internal fun SleepTimerSheet(
                 }
                 Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("分钟", fontSize = 11.sp, color = tertiary)
-                    NumberPicker(
+                    DampedWheelPicker(
                         value = minute,
                         onValueChange = { minute = it },
                         range = 0..59,
@@ -222,6 +248,164 @@ internal fun TrackAudioSheet(
                 effectsContent(Modifier.fillMaxSize())
             }
             Spacer(Modifier.height(bottomInset))
+        }
+    }
+}
+/**
+ * 带轻微阻尼与触感/声音反馈的滚轮（v1.0.80 定时关闭专用，参照 miuix NumberPicker 手势逻辑改写）。
+ *
+ * 与原生 NumberPicker 的差别：
+ * - 甩动衰减更快（frictionMultiplier 4.2）且回弹用略欠阻尼的 spring，停得稳但不生硬；
+ * - 每滚过一格触发一次 CLOCK_TICK 轻震 + 系统按键轻音；声音走 AudioManager.playSoundEffect，
+ *   遵守系统静音/触感设置，不需要额外权限。
+ */
+@Composable
+private fun DampedWheelPicker(
+    value: Int,
+    onValueChange: (Int) -> Unit,
+    range: IntRange,
+    label: (Int) -> String,
+    modifier: Modifier = Modifier,
+    itemHeight: Dp = 45.dp,
+    visibleItemCount: Int = 5,
+) {
+    val colors = MiuixTheme.colorScheme
+    val selectedColor = colors.onSurface
+    val unselectedColor = colors.onSurfaceSecondary
+    val titleStyle = MiuixTheme.textStyles.title1.copy(fontWeight = FontWeight.SemiBold)
+    val currentOnValueChange by rememberUpdatedState(onValueChange)
+    val coercedValue = value.coerceIn(range)
+    val itemCount = range.last - range.first + 1
+    val currentIndex = coercedValue - range.first
+    val halfVisibleCount = visibleItemCount / 2
+    val view = LocalView.current
+    val context = LocalContext.current
+    val audio = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    val density = LocalDensity.current
+    var itemHeightPx by remember(itemHeight, density) { mutableIntStateOf(with(density) { itemHeight.roundToPx() }) }
+
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val flingAnim = remember { Animatable(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var isUserScrolling by remember { mutableStateOf(false) }
+    val totalOffset by remember { computedStateOf { dragOffset + flingAnim.value } }
+
+    fun feedbackTick() {
+        try {
+            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+            audio?.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.18f)
+        } catch (_: Throwable) {
+        }
+    }
+
+    LaunchedEffect(coercedValue) {
+        if (!isDragging && dragOffset == 0f) flingAnim.snapTo(0f)
+    }
+
+    val effectiveIndex by remember(currentIndex, itemCount) {
+        computedStateOf {
+            (currentIndex + totalOffset.roundToInt()).coerceIn(0, itemCount - 1)
+        }
+    }
+    var lastTickIndex by remember { mutableIntStateOf(currentIndex) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { effectiveIndex }
+            .distinctUntilChanged()
+            .collect { index ->
+                if (index != lastTickIndex) {
+                    if (isUserScrolling) feedbackTick()
+                    lastTickIndex = index
+                }
+            }
+    }
+
+    val totalHeight = itemHeight * visibleItemCount
+    val draggableState = rememberDraggableState { delta ->
+        if (itemHeightPx > 0) {
+            val newOffset = dragOffset - delta / itemHeightPx
+            dragOffset = newOffset.coerceIn(
+                -(currentIndex.toFloat()),
+                (itemCount - 1 - currentIndex).toFloat(),
+            )
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(totalHeight)
+            .clipToBounds()
+            .draggable(
+                orientation = Orientation.Vertical,
+                state = draggableState,
+                onDragStarted = {
+                    flingAnim.stop()
+                    dragOffset += flingAnim.value
+                    dragOffset = dragOffset.coerceIn(
+                        -(currentIndex.toFloat()),
+                        (itemCount - 1 - currentIndex).toFloat(),
+                    )
+                    flingAnim.snapTo(0f)
+                    isDragging = true
+                    isUserScrolling = true
+                },
+                onDragStopped = { velocity ->
+                    isDragging = false
+                    if (itemHeightPx > 0) {
+                        val currentDragOffset = dragOffset
+                        dragOffset = 0f
+                        flingAnim.snapTo(currentDragOffset)
+                        val velocityInItems = -velocity / itemHeightPx
+                        // 比原生更阻尼：摩擦系数更大，冲一下就慢慢停住
+                        val decay = exponentialDecay<Float>(frictionMultiplier = 4.2f)
+                        val min = -(currentIndex.toFloat())
+                        val max = (itemCount - 1 - currentIndex).toFloat()
+                        flingAnim.updateBounds(min, max)
+                        flingAnim.animateDecay(velocityInItems, decay)
+                        flingAnim.updateBounds(Float.NEGATIVE_INFINITY, Float.POSITIVE_INFINITY)
+                        val snappedTarget = flingAnim.value.roundToInt().toFloat()
+                        flingAnim.animateTo(
+                            targetValue = snappedTarget,
+                            animationSpec = spring(dampingRatio = 0.86f, stiffness = 520f),
+                        )
+                        val offsetInt = flingAnim.value.roundToInt()
+                        val newIndex = (currentIndex + offsetInt).coerceIn(0, itemCount - 1)
+                        val newValue = range.first + newIndex
+                        if (newValue != coercedValue) currentOnValueChange(newValue)
+                        isUserScrolling = false
+                        flingAnim.snapTo(0f)
+                    }
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (itemHeightPx > 0) {
+            val roundedOffset = totalOffset.roundToInt()
+            val halfSpan = halfVisibleCount + 0.5f
+            for (i in -halfVisibleCount - 1..halfVisibleCount + 1) {
+                key(i) {
+                    val itemIndex = currentIndex + i + roundedOffset
+                    if (itemIndex in 0..<itemCount) {
+                        val distance = i.toFloat() - (totalOffset - roundedOffset)
+                        val normalized = (abs(distance) / halfSpan).coerceIn(0f, 1f)
+                        Text(
+                            text = label(range.first + itemIndex),
+                            color = lerp(selectedColor, unselectedColor, normalized),
+                            style = titleStyle,
+                            textAlign = TextAlign.Center,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.graphicsLayer {
+                                alpha = (1f - normalized) * (1f - normalized * 0.5f)
+                                val scale = 1f - 0.2f * normalized
+                                scaleX = scale
+                                scaleY = scale
+                                translationY = distance * itemHeightPx
+                            },
+                        )
+                    }
+                }
+            }
         }
     }
 }

@@ -525,13 +525,16 @@ object OnlineSearch {
      * （优先级：网易云 → QQ → 酷狗 → 酷我 → 咪咕 → GD 音乐台）。
      * 之前「QQ 与酷我拿不到公开歌词」的注释已过时——两者现在都有公开歌词接口。
      */
-    suspend fun lyrics(song: OnlineSong): List<LyricLine> = withContext(Dispatchers.IO) {
+    suspend fun lyrics(song: OnlineSong, force: Boolean = false): List<LyricLine> = withContext(Dispatchers.IO) {
         val key = lyricKey(song)
         val now = System.currentTimeMillis()
-        memoryLyric(key, now)?.let { return@withContext it }
-        readDiskLyric(key, now)?.let {
-            putMemoryLyric(key, LyricCacheEntry(it, now, negative = false))
-            return@withContext it
+        if (force) clearLyrics(song)
+        if (!force) {
+            memoryLyric(key, now)?.let { return@withContext it }
+            readDiskLyric(key, now)?.let {
+                putMemoryLyric(key, LyricCacheEntry(it, now, negative = false))
+                return@withContext it
+            }
         }
         val own = runCatching { lyricsFromSource(song) }.getOrDefault(emptyList())
         if (own.isNotEmpty()) {
@@ -545,6 +548,49 @@ object OnlineSearch {
             putMemoryLyric(key, LyricCacheEntry(emptyList(), now, negative = true))
         }
         fallback
+    }
+
+    /** 清掉一首歌的在线歌词缓存（内存 + 磁盘），用于「重新获取歌词」。 */
+    fun clearLyrics(song: OnlineSong) {
+        val key = lyricKey(song)
+        synchronized(lyricMemory) { lyricMemory.remove(key) }
+        quietly { lyricDiskFile(key)?.delete() }
+    }
+
+    /**
+     * 按指定平台搜歌并取词（v1.0.80「歌词换源」）。
+     *
+     * 用标题 + 歌手去该平台搜索，按标题匹配 + 歌手/时长打分挑前 3 个候选，
+     * 返回第一份非空歌词；不写在线歌词缓存，由调用方决定是否采用。
+     */
+    suspend fun lyricsBySource(
+        title: String,
+        artist: String,
+        durationMs: Long,
+        source: Source,
+    ): List<LyricLine> = withContext(Dispatchers.IO) {
+        if (title.isBlank()) return@withContext emptyList()
+        val artistKnown = artist.isNotBlank() && artist !in UNKNOWN_ARTISTS
+        val keyword = if (artistKnown) "$title $artist" else title
+        val candidates = runCatching { search(source, keyword, limit = 6) }.getOrDefault(emptyList())
+        val origin = OnlineSong(
+            source = source,
+            id = "",
+            title = title,
+            artist = artist,
+            album = "",
+            durationMs = durationMs,
+        )
+        val matched = candidates
+            .filter { it.title.isNotBlank() && lyricTitleMatch(title, it.title) }
+            .map { it to lyricCandidateScore(origin, it) }
+            .sortedByDescending { it.second }
+            .take(3)
+        for ((candidate, _) in matched) {
+            val lines = runCatching { lyricsFromSource(candidate) }.getOrDefault(emptyList())
+            if (lines.isNotEmpty()) return@withContext lines
+        }
+        emptyList()
     }
 
     /** 只按歌曲当前所属源取词（不递归、不缓存）。 */

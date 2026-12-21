@@ -78,6 +78,7 @@ import com.re.music.data.RecentEntry
 import com.re.music.data.SampleLibrary
 import com.re.music.data.SettingsStore
 import com.re.music.data.Track
+import com.re.music.data.TrackOverrideStore
 import com.re.music.data.online.AccountStore
 import com.re.music.data.online.LocalMatcher
 import com.re.music.data.online.MyPlaylistStore
@@ -1126,6 +1127,8 @@ private fun AppShell() {
 
     // 歌词：只在播放页加载，切换曲目时重新读同名 .lrc
     var lyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    // v1.0.80：用户手动换源得到的歌词（曲目 id → 歌词）；重新获取或切歌后自然失效
+    var manualLyric by remember { mutableStateOf<Pair<Long, List<LyricLine>>?>(null) }
 
     // 专辑数：设置页要用，且原来在 Composable 体内联 `tracks.map{}.distinct().size`
     // —— 那是不带 key 的普通表达式，**每次重组都重算一遍**（N 元列表分配 + 去重）。
@@ -1152,7 +1155,7 @@ private fun AppShell() {
         if (tracks.isEmpty()) {
             val cached = MediaStoreScanner.loadCache(context, rules)
             if (cached.isNotEmpty()) {
-                tracks = cached + UnlockRepository.listUnlocked(context)
+                tracks = TrackOverrideStore.applyAll(context, cached + UnlockRepository.listUnlocked(context))
                 folders = MediaStoreScanner.foldersOf(cached)
             }
         }
@@ -1164,7 +1167,7 @@ private fun AppShell() {
         val scanned = MediaStoreScanner.scan(context, rules, previous = tracks)
         skippedEncrypted = MediaStoreScanner.lastSkippedEncrypted
         val unlockedTracks = UnlockRepository.listUnlocked(context)
-        tracks = scanned + unlockedTracks
+        tracks = TrackOverrideStore.applyAll(context, scanned + unlockedTracks)
         folders = MediaStoreScanner.foldersOf(scanned)
         MediaStoreScanner.saveCache(context, scanned)
         scanning = false
@@ -1316,6 +1319,87 @@ private fun AppShell() {
         }
     }
 
+    /**
+     * 取某首歌的歌词（v1.0.80 抽出）：在线走源接口；本地先读同名 .lrc，
+     * 再读联网缓存，没有则匹配后现取。force=true 时先清掉缓存重新联网取词。
+     */
+    suspend fun loadLyricsFor(track: Track, force: Boolean): List<LyricLine> {
+        if (track.onlineId.isNotBlank()) {
+            val song = OnlineSong(
+                source = runCatching { Source.valueOf(track.onlineSource) }.getOrDefault(Source.NETEASE),
+                id = track.onlineId,
+                title = track.title,
+                artist = track.artist,
+                album = track.album,
+                durationMs = track.durationMs,
+                extra = track.onlineExtra,
+                mediaMid = track.onlineMediaMid,
+            )
+            return runCatching { OnlineSearch.lyrics(song, force = force) }.getOrDefault(emptyList())
+        }
+        val localLrc = if (force) emptyList() else LyricsLoader.load(context, track.path, track.title, track.artist)
+        if (localLrc.isNotEmpty()) return localLrc
+        if (force) {
+            // 强制重取时连匹配一起重来：原来匹配错歌是歌词不对的常见原因
+            LocalMatcher.clearLyrics(context, track)
+            LocalMatcher.clear(context, track)
+        }
+        if (!force) {
+            val cached = LocalMatcher.cachedLyrics(context, track)
+            if (cached.isNotEmpty()) return cached
+        }
+        val match = LocalMatcher.match(context, track)
+        if (match != null) applyMeta(merged(track, match))
+        val fetched = LocalMatcher.lyrics(context, track, match)
+        if (fetched.isNotEmpty()) return fetched
+        return LyricsLoader.load(context, track.path, track.title, track.artist)
+    }
+
+    fun refreshTrackLyrics(track: Track) {
+        scope.launch {
+            if (manualLyric?.first == track.id) manualLyric = null
+            val lines = runCatching { loadLyricsFor(track, true) }.getOrDefault(emptyList())
+            val routeId = (pushRoute as? PushRoute.TrackPage)?.track?.id
+            if (routeId == track.id) lyrics = lines
+            android.widget.Toast.makeText(
+                context,
+                if (lines.isEmpty()) "没有找到歌词" else "歌词已重新获取",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    fun changeTrackLyricSource(track: Track, source: Source) {
+        scope.launch {
+            android.widget.Toast.makeText(
+                context,
+                "正在从${source.label}获取歌词…",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+            val lines = withContext(Dispatchers.IO) {
+                runCatching {
+                    OnlineSearch.lyricsBySource(track.title, track.artist, track.durationMs, source)
+                }.getOrDefault(emptyList())
+            }
+            if (lines.isEmpty()) {
+                android.widget.Toast.makeText(
+                    context,
+                    "${source.label}未找到歌词",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+            manualLyric = track.id to lines
+            val routeId = (pushRoute as? PushRoute.TrackPage)?.track?.id
+            if (routeId == track.id) lyrics = lines
+            android.widget.Toast.makeText(
+                context,
+                "已切换到${source.label}歌词",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
     // 播放页显示的曲目变了就换歌词：
     // 在线曲目走源接口；本地曲目先读同名 .lrc，没有则用联网匹配到的歌词（缓存优先、在线兜底）。
     // key 用曲目 id（不是整个 pushRoute）：匹配回填会重建 pushRoute，但同一首不该重复取词
@@ -1325,36 +1409,11 @@ private fun AppShell() {
         lyrics = if (route is PushRoute.TrackPage) {
             // 用曲库里的最新副本：匹配回填后 onlineId/封面可能刚写入，route.track 还是旧的
             val track = tracks.firstOrNull { it.id == route.track.id } ?: route.track
-            if (track.onlineId.isNotBlank()) {
-                runCatching {
-                    OnlineSearch.lyrics(
-                        OnlineSong(
-                            source = runCatching { Source.valueOf(track.onlineSource) }.getOrDefault(Source.NETEASE),
-                            id = track.onlineId,
-                            title = track.title,
-                            artist = track.artist,
-                            album = track.album,
-                            durationMs = track.durationMs,
-                            extra = track.onlineExtra,
-                            mediaMid = track.onlineMediaMid,
-                        ),
-                    )
-                }.getOrDefault(emptyList())
+            val manual = manualLyric
+            if (manual != null && manual.first == track.id) {
+                manual.second
             } else {
-                val localLrc = LyricsLoader.load(context, track.path, track.title, track.artist)
-                if (localLrc.isNotEmpty()) {
-                    localLrc
-                } else {
-                    // 本地无同名 .lrc：读联网歌词缓存；没有则现匹配现取（匹配器内部已限流/落盘）
-                    val cached = LocalMatcher.cachedLyrics(context, track)
-                    if (cached.isNotEmpty()) {
-                        cached
-                    } else {
-                        val match = LocalMatcher.match(context, track)
-                        if (match != null) applyMeta(merged(track, match))
-                        LocalMatcher.lyrics(context, track, match)
-                    }
-                }
+                runCatching { loadLyricsFor(track, false) }.getOrDefault(emptyList())
             }
         } else {
             emptyList()
@@ -2205,7 +2264,7 @@ private fun AppShell() {
                         onUnlocked = { newTracks ->
                             // 解锁产物直接进当前曲库队列，选完就能播
                             val existing = tracks.map { it.id }.toSet()
-                            tracks = tracks + newTracks.filter { it.id !in existing }
+                            tracks = TrackOverrideStore.applyAll(context, tracks + newTracks.filter { it.id !in existing })
                             pushVisible = false
                         },
                         keepOriginal = settings.unlockKeepOriginal,
@@ -2436,6 +2495,17 @@ private fun AppShell() {
                                     null
                                 },
                             )
+                        }
+                    } else {
+                        null
+                    },
+                    onRefreshLyrics = { refreshTrackLyrics(current) },
+                    onPickLyricSource = { source -> changeTrackLyricSource(current, source) },
+                    onEditMetadata = if (current.onlineId.isBlank() && !current.uri.startsWith("http")) {
+                        { title, artist, album ->
+                            val base = tracks.firstOrNull { it.id == current.id } ?: current
+                            val updated = TrackOverrideStore.save(context, base, title, artist, album)
+                            applyMeta(updated)
                         }
                     } else {
                         null
