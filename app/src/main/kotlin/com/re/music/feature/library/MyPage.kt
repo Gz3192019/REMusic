@@ -107,6 +107,7 @@ fun MyPage(
         contentPadding = contentPadding,
         modifier = Modifier.fillMaxSize(),
     ) {
+        // 账号卡在最上，接着是文件夹 / 下载两宫格，再往下是全部音乐大卡
         item(key = "my-account") {
             Column(
                 Modifier
@@ -115,7 +116,40 @@ fun MyPage(
                     .padding(top = 8.dp),
             ) {
                 MyAccountCard(accountSummary, accountAvatarUrl, onOpenAccounts)
-                Spacer(Modifier.height(12.dp))
+            }
+        }
+        item(key = "my-grid") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page)
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                MyGridCard(
+                    title = "文件夹",
+                    subtitle = if (folderCount > 0) "$folderCount 个目录" else "按目录浏览",
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenFolders,
+                )
+                MyGridCard(
+                    title = "下载",
+                    subtitle = if (downloadActive > 0) "$downloadActive 个进行中 · $downloadDone 首已下载"
+                    else "$downloadDone 首已下载",
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenDownloads,
+                )
+            }
+        }
+        item(key = "my-allmusic") {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page)
+                    .padding(top = 12.dp),
+            ) {
                 AllMusicCard(
                     trackCount = trackCount,
                     totalDurationMs = totalDurationMs,
@@ -212,31 +246,8 @@ fun MyPage(
             }
         }
 
-        // ---------- 文件夹 / 下载 ----------
-        item(key = "my-grid") {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Insets.page)
-                    .padding(top = 18.dp, bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                MyGridCard(
-                    title = "文件夹",
-                    subtitle = if (folderCount > 0) "$folderCount 个目录" else "按目录浏览",
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenFolders,
-                )
-                MyGridCard(
-                    title = "下载",
-                    subtitle = if (downloadActive > 0) "$downloadActive 个进行中 · $downloadDone 首已下载"
-                    else "$downloadDone 首已下载",
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
-                    modifier = Modifier.weight(1f),
-                    onClick = onOpenDownloads,
-                )
-            }
+        item(key = "my-bottom-spacer") {
+            Spacer(Modifier.height(24.dp))
         }
     }
 }

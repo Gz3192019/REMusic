@@ -17,16 +17,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -37,39 +43,57 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.re.music.R
 import com.re.music.data.DiagLog
 import com.re.music.exportTextFile
-import com.re.music.ui.design.ImmersiveSubPage
-import com.re.music.ui.design.LocalSubPageTopInset
+import com.re.music.ui.design.AboutEffectBackground
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import com.re.music.ui.design.meloxEdgeStroke
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val GITHUB_URL = "https://github.com/Gz3192019"
 private const val MIUIX_URL = "https://github.com/compose-miuix-ui/miuix"
 
 /**
- * 关于页（二级页，从设置顶栏右上角进）。
+ * 关于页（二级页，从设置进入）。
  *
- * 结构照 StegoTank 的关于页：大头图 + 名字 + 标语 + 版本，然后按组排——
- * 「开发者」「开源出处」「关于本软件」，每组一张卡片，可点的行带圆形头像和右箭头。
- * 头像用本地资源（作者与 Miuix 的头像都是自己项目里的图，不联网取）。
- * 不写"重构/不缩水"这类自我评价，也不列技术栈——用户看的是版本、出处和链接。
+ * v1.0.70 参考 Melox 的关于页重做：
+ *  - 整页鎏光动态背景（[AboutEffectBackground]），随滚动进度整体淡出；
+ *  - 顶部居中大头图 + 大号「Remusic」+ 版本号，滚动时按 版本 → 名字 → 图标 的顺序
+ *    依次缩小淡出；
+ *  - 顶栏初始只有返回键，滚动后渐显玻璃带与居中「关于」小标题；
+ *  - 下方功能/开发者/致谢卡片改为半透明磨砂材质，能透出背后的鎏光。
+ *
+ * 原有内容全部保留：关于本软件、作者 GitHub、Miuix 致谢、复制版本信息、页脚版权说明，
+ * 以及连点版本号 7 次抓取诊断日志的隐藏入口。
  */
 @Composable
 fun AboutPage(
@@ -78,6 +102,7 @@ fun AboutPage(
 ) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
+    val density = LocalDensity.current
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
 
     val versionName = remember {
@@ -91,6 +116,32 @@ fun AboutPage(
             @Suppress("DEPRECATION")
             info.versionCode.toString()
         }.getOrNull().orEmpty()
+    }
+
+    val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    val listState = rememberLazyListState()
+    val scrollProgress by remember {
+        derivedStateOf {
+            when {
+                listState.firstVisibleItemIndex > 0 -> 1f
+                else -> {
+                    val spacer = listState.layoutInfo.visibleItemsInfo
+                        .firstOrNull { it.key == "aboutHeaderSpacer" }
+                    if (spacer != null && spacer.size > 0) {
+                        (listState.firstVisibleItemScrollOffset.toFloat() / spacer.size)
+                            .coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                }
+            }
+        }
+    }
+    // 版本文字淡出后不再可点，避免透明区域抢下层卡片的点击
+    val versionClickable by remember {
+        derivedStateOf { scrollProgress < 0.42f }
     }
 
     // ---- 隐藏入口：连点版本号 7 次抓诊断日志 ----
@@ -135,54 +186,29 @@ fun AboutPage(
         }
     }
 
-    ImmersiveSubPage(
-        title = "关于",
-        onBack = onBack,
-        modifier = modifier,
-    ) {
-        LazyColumn(
-                contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 28.dp),
+    // 头图区实际高度（含状态栏顶部留白），用来给下方列表留出首屏空白
+    var heroHeightDp by remember(statusTop) { mutableStateOf(statusTop + 284.dp) }
+
+    Box(modifier.fillMaxSize()) {
+        AboutEffectBackground(
+            modifier = Modifier.fillMaxSize(),
+            alpha = { 1f - scrollProgress },
+        ) {
+            LazyColumn(
+                state = listState,
+                contentPadding = PaddingValues(
+                    top = 0.dp,
+                    bottom = navBottom + 32.dp,
+                ),
                 modifier = Modifier.fillMaxSize(),
             ) {
-                // 头图：图标 + 名字 + 标语 + 版本（照 StegoTank：不套卡片，直接居中排）
-                item(key = "hero") {
-                    Column(
-                        Modifier
+                // 首屏空白：让卡片从头图下方开始，滚上去后头图淡出、卡片接管
+                item(key = "aboutHeaderSpacer") {
+                    Spacer(
+                        modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 10.dp, bottom = 4.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                    ) {
-                        Image(
-                            painter = painterResource(R.mipmap.ic_launcher),
-                            contentDescription = null,
-                            modifier = Modifier
-                                .size(68.dp)
-                                .clip(RoundedCornerShape(20.dp)),
-                        )
-                        Spacer(Modifier.height(14.dp))
-                        Text("Remusic", fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = colors.onBackground)
-                        Spacer(Modifier.height(5.dp))
-                        Text(
-                            text = "本地曲库 + 多平台在线",
-                            fontSize = 13.sp,
-                            color = colors.onBackgroundVariant,
-                        )
-                        Spacer(Modifier.height(5.dp))
-                        Text(
-                            text = if (capturing) {
-                                "正在抓取诊断日志…"
-                            } else {
-                                "版本 " + versionName.ifBlank { versionCode }
-                            },
-                            fontSize = 12.sp,
-                            color = colors.onBackgroundVariant,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
-                                .clickable { onVersionTap() }
-                                // 字号小，加一圈内边距让连点不至于点空
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                    }
+                            .height(heroHeightDp + 188.dp),
+                    )
                 }
 
                 item(key = "dev-title") { GroupTitle("开发者") }
@@ -230,7 +256,7 @@ fun AboutPage(
                         Modifier
                             .fillMaxWidth()
                             .padding(horizontal = Insets.page)
-                            .padding(top = 10.dp, bottom = 2.dp),
+                            .padding(top = 14.dp, bottom = 2.dp),
                         horizontalArrangement = Arrangement.Center,
                     ) {
                         Text(
@@ -262,11 +288,189 @@ fun AboutPage(
                             .padding(horizontal = 24.dp, vertical = 10.dp),
                     )
                 }
+            }
+
+            // 固定头图：滚动时按 版本 → 名字 → 图标 的顺序淡出缩小
+            AboutHeader(
+                statusTop = statusTop,
+                versionLabel = if (capturing) "正在抓取诊断日志…" else "版本 " + versionName.ifBlank { versionCode },
+                scrollProgress = { scrollProgress },
+                versionClickable = versionClickable,
+                onVersionTap = { onVersionTap() },
+                onHeightChanged = { px -> heroHeightDp = with(density) { px.toDp() } },
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+
+            // 顶栏：初始只有返回键，滚动后渐显玻璃带与居中标题
+            AboutTopBar(
+                statusTop = statusTop,
+                scrollProgress = { scrollProgress },
+                onBack = onBack,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
         }
     }
 
     diag?.let { result ->
         DiagDialog(result) { diag = null }
+    }
+}
+
+/**
+ * 无大标题的沉浸顶栏：返回键常驻；滚动进度过 35% 后居中「关于」小标题渐显，
+ * 同时从顶部压下一层半透明主题色羽化带（纯绘制，不建离屏层）。
+ */
+@Composable
+private fun AboutTopBar(
+    statusTop: Dp,
+    scrollProgress: () -> Float,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val barHeight = statusTop + 52.dp
+    val bandHeight = barHeight + 30.dp
+
+    Box(modifier.fillMaxWidth().height(bandHeight)) {
+        // 顶部渐隐羽化带：随滚动渐显
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(bandHeight)
+                .graphicsLayer {
+                    alpha = (scrollProgress() / 0.28f).coerceIn(0f, 1f)
+                }
+                .background(
+                    Brush.verticalGradient(
+                        0.0f to colors.surface.copy(alpha = 0.86f),
+                        0.55f to colors.surface.copy(alpha = 0.58f),
+                        0.82f to colors.surface.copy(alpha = 0.16f),
+                        1.0f to Color.Transparent,
+                    ),
+                ),
+        )
+
+        // 返回键
+        IconButton(
+            onClick = onBack,
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(top = statusTop, start = 8.dp),
+        ) {
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
+                contentDescription = "返回",
+                modifier = Modifier.size(24.dp),
+                tint = colors.onBackground,
+            )
+        }
+
+        // 居中标题：滚动后渐显
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(barHeight)
+                .padding(top = statusTop),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "关于",
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = colors.onBackground,
+                maxLines = 1,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.graphicsLayer {
+                    val a = ((scrollProgress() - 0.35f) / 0.65f).coerceIn(0f, 1f)
+                    alpha = a
+                    translationY = 8.dp.toPx() * (1f - a)
+                },
+            )
+        }
+    }
+}
+
+/**
+ * 首屏头图：108dp 应用图标 + 35sp 标题 + 版本号。
+ * 滚动时三段错峰淡出缩小：版本最早（0.05），标题其次（0.20），图标最后（0.35）。
+ */
+@Composable
+private fun AboutHeader(
+    statusTop: Dp,
+    versionLabel: String,
+    scrollProgress: () -> Float,
+    versionClickable: Boolean,
+    onVersionTap: () -> Unit,
+    onHeightChanged: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { onHeightChanged(it.height) }
+            .padding(top = statusTop + 72.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(108.dp)
+                .graphicsLayer {
+                    val p = ((scrollProgress() - 0.35f) / 0.15f).coerceIn(0f, 1f)
+                    alpha = 1f - p
+                    scaleX = 1f - p * 0.05f
+                    scaleY = 1f - p * 0.05f
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(R.mipmap.ic_launcher),
+                contentDescription = "Remusic",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clip(RoundedCornerShape(27.dp)),
+            )
+        }
+
+        Text(
+            text = "Remusic",
+            modifier = Modifier
+                .padding(top = 12.dp, bottom = 4.dp)
+                .graphicsLayer {
+                    val p = ((scrollProgress() - 0.20f) / 0.15f).coerceIn(0f, 1f)
+                    alpha = 1f - p
+                    scaleX = 1f - p * 0.05f
+                    scaleY = 1f - p * 0.05f
+                },
+            fontWeight = FontWeight.Bold,
+            fontSize = 35.sp,
+            color = colors.onBackground,
+            maxLines = 1,
+        )
+
+        Text(
+            text = versionLabel,
+            textAlign = TextAlign.Center,
+            color = colors.onBackgroundVariant,
+            fontSize = 14.sp,
+            modifier = Modifier
+                .graphicsLayer {
+                    val p = ((scrollProgress() - 0.05f) / 0.15f).coerceIn(0f, 1f)
+                    alpha = 1f - p
+                    scaleX = 1f - p * 0.05f
+                    scaleY = 1f - p * 0.05f
+                }
+                .then(
+                    if (versionClickable) {
+                        Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onVersionTap() }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 14.dp, vertical = 7.dp),
+        )
     }
 }
 
@@ -351,22 +555,34 @@ private fun GroupTitle(title: String) {
         text = title,
         fontSize = 14.sp,
         fontWeight = FontWeight.Medium,
-        color = colors.onBackgroundVariant.copy(alpha = 0.68f),
+        color = colors.onBackgroundVariant.copy(alpha = 0.72f),
         modifier = Modifier.padding(start = Insets.page + 6.dp, top = 16.dp, bottom = 8.dp),
     )
 }
 
+/** 半透明磨砂卡片：底层鎏光能透出来，边缘补一圈高光描边。 */
 @Composable
-private fun GroupCard(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+private fun GroupCard(content: @Composable () -> Unit) {
     val colors = MiuixTheme.colorScheme
+    val dark = colors.surface.luminance() < 0.5f
+    val shape = RoundedCornerShape(Radii.lg)
     Column(
         Modifier
             .fillMaxWidth()
             .padding(horizontal = Insets.page)
-            .clip(RoundedCornerShape(Radii.md))
-            .background(colors.surface),
-        content = content,
-    )
+            .clip(shape)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        colors.surface.copy(alpha = if (dark) 0.72f else 0.82f),
+                        colors.surface.copy(alpha = if (dark) 0.58f else 0.68f),
+                    ),
+                ),
+            )
+            .meloxEdgeStroke(shape = shape, isDark = dark, alpha = 0.95f),
+    ) {
+        content()
+    }
 }
 
 /**
