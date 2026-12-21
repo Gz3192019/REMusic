@@ -60,6 +60,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -280,13 +281,16 @@ fun TrackDetailPage(
         )
 
         Column(Modifier.fillMaxSize()) {
-            // 顶栏：左上标题 + 歌手/专辑，右上收藏；左右滑切歌、下拉收起
-            Row(
+            // 顶栏：左上标题 + 歌手/专辑，右上收藏；左右滑切歌、下拉收起。
+            // 封面页标题居中；滑向歌词页时标题随进度向右靠（Melox 式封面缩小上移 + 标题右移衔接）。
+            val headerProgress = {
+                (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+            }
+            Box(
                 Modifier
                     .fillMaxWidth()
                     .statusBarsPadding()
                     .padding(top = 8.dp, bottom = 4.dp)
-                    .padding(start = 20.dp, end = 10.dp)
                     .then(dismissGesture)
                     .pointerInput(hasNext, hasPrevious) {
                         val thresholdPx = 48.dp.toPx()
@@ -313,22 +317,32 @@ fun TrackDetailPage(
                             },
                         )
                     },
-                verticalAlignment = Alignment.CenterVertically,
             ) {
                 AnimatedContent(
                     targetState = track,
                     transitionSpec = {
                         fadeIn(tween(200)) togetherWith fadeOut(tween(130))
                     },
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 68.dp)
+                        .graphicsLayer {
+                            val p = headerProgress()
+                            translationX = size.width * 0.07f * p
+                        },
+                    contentAlignment = Alignment.Center,
                     label = "playerHeader",
                 ) { shown ->
-                    Column(Modifier.padding(end = 8.dp)) {
+                    Column(
+                        Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                         Text(
                             text = shown.title.ifBlank { "未知曲目" },
                             fontSize = 22.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onBackground,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -337,23 +351,26 @@ fun TrackDetailPage(
                             text = TrackText.artistAlbum(shown).ifBlank { "未知艺术家" },
                             fontSize = 13.sp,
                             color = colors.onBackgroundVariant,
+                            textAlign = TextAlign.Center,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                PlayerIconButton(
-                    onClick = onToggleFavorite,
-                    size = 46.dp,
-                ) {
-                    Icon(
-                        painter = rememberSymbolPainter(
-                            if (favorite) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
-                        ),
-                        contentDescription = if (favorite) "取消收藏" else "收藏",
-                        modifier = Modifier.size(25.dp),
-                        tint = if (favorite) colors.primary else colors.onBackgroundVariant,
-                    )
+                Box(Modifier.align(Alignment.CenterEnd).padding(end = 10.dp)) {
+                    PlayerIconButton(
+                        onClick = onToggleFavorite,
+                        size = 46.dp,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(
+                                if (favorite) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
+                            ),
+                            contentDescription = if (favorite) "取消收藏" else "收藏",
+                            modifier = Modifier.size(25.dp),
+                            tint = if (favorite) colors.primary else colors.onBackgroundVariant,
+                        )
+                    }
                 }
             }
 
@@ -365,16 +382,11 @@ fun TrackDetailPage(
                     .fillMaxWidth()
                     .weight(1f),
             ) { page ->
-                // 封面→歌词切页过渡：随横滑进度给两页做轻微缩放 + 淡入淡出（只读 pagerState 不进重组）
+                // 封面→歌词切页过渡：歌词页随进度淡入/轻缩放；封面页的缩小上移在 CoverFace 内单独做
                 val pageTransition = Modifier.graphicsLayer {
-                    val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
-                        .coerceIn(0f, 1f)
-                    if (page == 0) {
-                        val s = 1f - 0.08f * progress
-                        scaleX = s
-                        scaleY = s
-                        alpha = 1f - 0.55f * progress
-                    } else {
+                    if (page != 0) {
+                        val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                            .coerceIn(0f, 1f)
                         val enter = 1f - progress
                         val s = 1f - 0.06f * enter
                         scaleX = s
@@ -397,9 +409,12 @@ fun TrackDetailPage(
                         onPrevious = onPrevious,
                         onSeek = onSeek,
                         coverShape = coverShape,
+                        pageProgress = {
+                            (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                                .coerceIn(0f, 1f)
+                        },
                         modifier = Modifier
                             .fillMaxSize()
-                            .then(pageTransition)
                             .then(dismissGesture),
                     )
 
@@ -544,6 +559,8 @@ private fun CoverFace(
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
+    /** 0 = 封面页，1 = 歌词页；只读 pager 进度驱动缩放/上移，不触发重组。 */
+    pageProgress: () -> Float = { 0f },
     /** 0 默认（原比例）/ 1 圆角矩形 / 2 圆形。 */
     coverShape: Int = 0,
 ) {
@@ -566,16 +583,29 @@ private fun CoverFace(
     BoxWithConstraints(modifier) {
         // 封面取宽高里更小的那一档，小屏也不会把控件挤出屏幕
         val side = minOf(maxWidth * 0.86f, maxHeight * 0.60f, 360.dp)
+        val pageWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
+        val pageHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxHeight.toPx() }
 
         Column(
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.weight(0.85f))
+            // 封面→歌词：封面跟手缩小并向上移（同时抵消一部分 pager 横移，看起来像原位升起），尾段淡出
+            val riseMotion = Modifier.graphicsLayer {
+                val p = pageProgress().coerceIn(0f, 1f)
+                translationX = pageWidthPx * 0.55f * p
+                translationY = -pageHeightPx * 0.22f * p
+                val s = 1f - 0.40f * p
+                scaleX = s
+                scaleY = s
+                alpha = (1f - p * 1.35f).coerceIn(0f, 1f)
+            }
             Box(
                 Modifier
                     .size(side)
                     .aspectRatio(1f)
+                    .then(riseMotion)
                     .graphicsLayer {
                         val s = 1f - artShrink * 0.06f
                         scaleX = s
@@ -598,7 +628,10 @@ private fun CoverFace(
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp),
+                    .padding(horizontal = 22.dp)
+                    .graphicsLayer {
+                        alpha = (1f - pageProgress() * 1.25f).coerceIn(0f, 1f)
+                    },
             ) {
                 ScrubBar(
                     positionProvider = positionProvider,

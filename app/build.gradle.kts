@@ -114,8 +114,10 @@ android {
     // 225 / v-1.0.75.MIUI：修复 v1.0.74 播放页封面弹簧从 10dp 回 0dp 过冲成负 padding
     // 导致切页/切播放状态时 IllegalArgumentException: Padding must be non-negative 崩溃；
     // 封面回缩改走 graphicsLayer 缩放，并补封面→歌词横滑的轻微缩放淡入过渡。
-    versionCode = 225
-    versionName = "v-1.0.75.MIUI"
+    // 226 / v-1.0.76.MIUI：播放页封面→歌词切页按 Melox 手感重做——封面跟手缩小并向上移，
+    // 封面页标题居中，滑向歌词时标题向右靠并与歌词页衔接。
+    versionCode = 226
+    versionName = "v-1.0.76.MIUI"
     }
 
     lint {
@@ -203,3 +205,4 @@ dependencies {
     // 缓存映射这类要构造 JSONObject 的测试全跑不起来。
     testImplementation("org.json:json:20231013")
 }
+
