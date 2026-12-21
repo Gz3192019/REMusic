@@ -29,7 +29,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -49,20 +51,28 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.LyricLine
@@ -77,6 +87,7 @@ import com.re.music.ui.playback.DynamicFlowBackground
 import com.re.music.ui.playback.rememberDynamicFlowBackgroundState
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlin.math.PI
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -148,6 +159,11 @@ fun TrackDetailPage(
     val scope = rememberCoroutineScope()
     var showSleepPicker by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    // Melox 式共享封面：大封面缩成歌词页顶栏左上角的小封面（56dp / 8dp 圆角）。
+    // source 在封面页（记录静止位置，忽略 pager 滚动）；target 是顶栏左侧的 56dp 槽位。
+    var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
+    var coverSourceRect by remember { mutableStateOf(Rect.Zero) }
+    var lyricsCoverTargetRect by remember { mutableStateOf(Rect.Zero) }
 
     // 切歌方向：驱动封面翻转方向（下一首向左翻、上一首向右翻）
     val directionHolder = remember { intArrayOf(1, currentIndex) }
@@ -218,6 +234,7 @@ fun TrackDetailPage(
         modifier
             .fillMaxSize()
             .onSizeChanged { stageHeight = it.height.toFloat() }
+            .onGloballyPositioned { rootCoordinates = it }
             .graphicsLayer {
                 translationY = shownDismiss
                 val scale = 1f - dismissT * 0.055f
@@ -289,6 +306,7 @@ fun TrackDetailPage(
             Box(
                 Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 56.dp)
                     .statusBarsPadding()
                     .padding(top = 8.dp, bottom = 4.dp)
                     .then(dismissGesture)
@@ -318,6 +336,25 @@ fun TrackDetailPage(
                         )
                     },
             ) {
+                // 歌词页顶栏左上角的小封面落点（共享封面会飞到这儿停住）
+                Box(
+                    Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 20.dp)
+                        .size(56.dp)
+                        .onGloballyPositioned { coords ->
+                            val root = rootCoordinates
+                            if (root != null) {
+                                val pos = root.localPositionOf(coords, includeMotionFrameOfReference = false)
+                                lyricsCoverTargetRect = Rect(
+                                    pos.x,
+                                    pos.y,
+                                    pos.x + coords.size.width,
+                                    pos.y + coords.size.height,
+                                )
+                            }
+                        },
+                )
                 AnimatedContent(
                     targetState = track,
                     transitionSpec = {
@@ -325,10 +362,26 @@ fun TrackDetailPage(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 68.dp)
-                        .graphicsLayer {
+                        // Melox 的 lyricsCoverInset：封面页标题居中；滑向歌词页时给左侧 56+12dp
+                        // 小封面让位，标题容器随之收窄右移，于是看起来歌名往右靠。
+                        .layout { measurable, constraints ->
                             val p = headerProgress()
-                            translationX = size.width * 0.07f * p
+                            val centerInset = 56.dp.toPx()
+                            val coverInset = (20.dp + 56.dp + 12.dp).toPx()
+                            val left = (centerInset + (coverInset - centerInset) * p).roundToInt()
+                            val right = 56.dp.toPx().roundToInt()
+                            val width = (constraints.maxWidth - left - right).coerceAtLeast(0)
+                            val placeable = measurable.measure(
+                                Constraints(
+                                    minWidth = width,
+                                    maxWidth = width,
+                                    minHeight = constraints.minHeight,
+                                    maxHeight = constraints.maxHeight,
+                                ),
+                            )
+                            layout(constraints.maxWidth, placeable.height) {
+                                placeable.placeRelative(left, 0)
+                            }
                         },
                     contentAlignment = Alignment.Center,
                     label = "playerHeader",
@@ -396,9 +449,6 @@ fun TrackDetailPage(
                 }
                 when (page) {
                     0 -> CoverFace(
-                        track = track,
-                        art = art,
-                        direction = flipDirection,
                         positionProvider = positionMs,
                         durationMs = duration,
                         isPlaying = isPlaying,
@@ -408,7 +458,8 @@ fun TrackDetailPage(
                         onNext = onNext,
                         onPrevious = onPrevious,
                         onSeek = onSeek,
-                        coverShape = coverShape,
+                        rootCoordinates = { rootCoordinates },
+                        onArtworkSlotBounds = { coverSourceRect = it },
                         pageProgress = {
                             (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                                 .coerceIn(0f, 1f)
@@ -530,6 +581,20 @@ fun TrackDetailPage(
             }
         }
 
+        // 共享封面层：盖在 pager 之上（跨页不被裁切），从大封面插值飞到顶栏小封面
+        SharedArtwork(
+            art = art,
+            fallbackText = track.title.ifBlank { "音乐" }.take(1),
+            direction = flipDirection,
+            coverShape = coverShape,
+            isPlaying = isPlaying,
+            sourceRect = coverSourceRect,
+            targetRect = lyricsCoverTargetRect,
+            progress = {
+                (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
+            },
+        )
+
         // 睡眠定时：抽屉式弹出（不再用 Dialog，与 Melox 的 SleepTimerSheet 一致）
         SleepTimerSheet(
             show = showSleepPicker,
@@ -543,12 +608,9 @@ fun TrackDetailPage(
     }
 }
 
-/** 封面页：大封面 + 进度条 + 三颗主控制（标题与收藏已提到顶栏）。 */
+/** 封面页：给共享封面留位 + 进度条 + 三颗主控制（标题与收藏已提到顶栏）。 */
 @Composable
 private fun CoverFace(
-    track: Track,
-    art: ImageBitmap?,
-    direction: Int,
     positionProvider: () -> Long,
     durationMs: Long,
     isPlaying: Boolean,
@@ -558,71 +620,46 @@ private fun CoverFace(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
+    rootCoordinates: () -> LayoutCoordinates?,
+    onArtworkSlotBounds: (Rect) -> Unit,
     modifier: Modifier = Modifier,
-    /** 0 = 封面页，1 = 歌词页；只读 pager 进度驱动缩放/上移，不触发重组。 */
+    /** 0 = 封面页，1 = 歌词页；只读 pager 进度驱动控件淡出，不触发重组。 */
     pageProgress: () -> Float = { 0f },
-    /** 0 默认（原比例）/ 1 圆角矩形 / 2 圆形。 */
-    coverShape: Int = 0,
 ) {
     val colors = MiuixTheme.colorScheme
-    // Melox artworkPadding：播放时展开，暂停时轻轻收回（spring 0.6 / 200）。
-    // 改用 graphicsLayer 缩放而不是 Modifier.padding：spring(0.6) 从 10dp 回 0dp 时会过冲成负值，
-    // 直接喂给 padding 会在真机抛 IllegalArgumentException: Padding must be non-negative（v1.0.74 崩溃）。
-    val artShrink by animateFloatAsState(
-        targetValue = if (isPlaying) 0f else 1f,
-        animationSpec = spring(dampingRatio = 0.6f, stiffness = 200f),
-        label = "artShrink",
-    )
-    val coverClip = when (coverShape) {
-        2 -> CircleShape
-        1 -> RoundedCornerShape(12.dp)
-        else -> RoundedCornerShape(18.dp)
-    }
-    val coverScale = if (coverShape == 0) ContentScale.Fit else ContentScale.Crop
 
     BoxWithConstraints(modifier) {
         // 封面取宽高里更小的那一档，小屏也不会把控件挤出屏幕
         val side = minOf(maxWidth * 0.86f, maxHeight * 0.60f, 360.dp)
-        val pageWidthPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxWidth.toPx() }
-        val pageHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { maxHeight.toPx() }
 
         Column(
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(Modifier.weight(0.85f))
-            // 封面→歌词：封面跟手缩小并向上移（同时抵消一部分 pager 横移，看起来像原位升起），尾段淡出
-            val riseMotion = Modifier.graphicsLayer {
-                val p = pageProgress().coerceIn(0f, 1f)
-                translationX = pageWidthPx * 0.55f * p
-                translationY = -pageHeightPx * 0.22f * p
-                val s = 1f - 0.40f * p
-                scaleX = s
-                scaleY = s
-                alpha = (1f - p * 1.35f).coerceIn(0f, 1f)
-            }
+            // 这里只留空位，真正的封面由共享封面层画（不随 pager 滚走）
             Box(
                 Modifier
                     .size(side)
                     .aspectRatio(1f)
-                    .then(riseMotion)
-                    .graphicsLayer {
-                        val s = 1f - artShrink * 0.06f
-                        scaleX = s
-                        scaleY = s
-                    }
-                    .clip(coverClip)
-                    .background(colors.surface),
-                contentAlignment = Alignment.Center,
-            ) {
-                FlippingArtwork(
-                    art = art,
-                    fallbackText = track.title.take(1),
-                    direction = direction,
-                    contentScale = coverScale,
-                    modifier = Modifier.fillMaxSize(),
-                )
-            }
+                    .onGloballyPositioned { coords ->
+                        val root = rootCoordinates()
+                        if (root != null) {
+                            val pos = root.localPositionOf(
+                                coords,
+                                includeMotionFrameOfReference = false,
+                            )
+                            onArtworkSlotBounds(
+                                Rect(
+                                    pos.x,
+                                    pos.y,
+                                    pos.x + coords.size.width,
+                                    pos.y + coords.size.height,
+                                ),
+                            )
+                        }
+                    },
+            )
             Spacer(Modifier.weight(0.55f))
 
             Column(
@@ -781,6 +818,110 @@ internal fun trackDuration(ms: Long): String {
     val min = totalSec / 60
     val sec = totalSec % 60
     return "$min:${sec.toString().padStart(2, '0')}"
+}
+
+/**
+ * 共享封面层（v1.0.77，按 Melox `drawPortraitLyricsCover` 的真实动画重做）。
+ *
+ * 封面页大封面 → 歌词页顶栏左上角 56dp 小封面（8dp 圆角、垂直居中）：
+ * 对封面矩形与目标矩形做位置/尺寸插值，跟手缩小并飞入顶栏左侧；不再淡出没了。
+ * 封面画在 pager 之外的覆盖层，跨页不会被 pager 裁掉，滑到歌词页后缩略图常驻。
+ */
+@Composable
+private fun SharedArtwork(
+    art: ImageBitmap?,
+    fallbackText: String,
+    direction: Int,
+    coverShape: Int,
+    isPlaying: Boolean,
+    sourceRect: Rect,
+    targetRect: Rect,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    if (sourceRect.width <= 0f || sourceRect.height <= 0f || targetRect.width <= 0f) return
+    val colors = MiuixTheme.colorScheme
+    val density = LocalDensity.current
+    // Melox artworkPadding：播放时展开，暂停时轻轻收回（沿用 graphicsLayer 缩放防负 padding 崩溃）
+    val artShrink by animateFloatAsState(
+        targetValue = if (isPlaying) 0f else 1f,
+        animationSpec = spring(dampingRatio = 0.6f, stiffness = 200f),
+        label = "sharedArtShrink",
+    )
+    val coverScale = if (coverShape == 0) ContentScale.Fit else ContentScale.Crop
+    val sourceWidthDp = with(density) { sourceRect.width.toDp() }
+    val sourceHeightDp = with(density) { sourceRect.height.toDp() }
+    val startCornerPx = when (coverShape) {
+        2 -> sourceRect.width / 2f
+        1 -> with(density) { 12.dp.toPx() }
+        else -> with(density) { 18.dp.toPx() }
+    }
+    val targetCornerPx = with(density) { 8.dp.toPx() }
+
+    Box(
+        modifier
+            .offset {
+                val f = sharedArtworkFrame(sourceRect, targetRect, progress())
+                IntOffset(f.left.roundToInt(), f.top.roundToInt())
+            }
+            .size(sourceWidthDp, sourceHeightDp)
+            .graphicsLayer {
+                val p = progress().coerceIn(0f, 1f)
+                val f = sharedArtworkFrame(sourceRect, targetRect, p)
+                val s = (f.width / sourceRect.width).coerceAtLeast(0.01f)
+                scaleX = s
+                scaleY = s
+                transformOrigin = TransformOrigin(0f, 0f)
+                // 可见圆角从大封面圆角过渡到小封面 8dp（除以缩放，抵消图层缩放）
+                val visibleCornerPx = startCornerPx + (targetCornerPx - startCornerPx) * p
+                shape = RoundedCornerShape((visibleCornerPx / s).toDp())
+                clip = true
+            }
+            .background(colors.surface),
+        contentAlignment = Alignment.Center,
+    ) {
+        val shrink = 1f - artShrink * 0.06f
+        Box(
+            Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    scaleX = shrink
+                    scaleY = shrink
+                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            FlippingArtwork(
+                art = art,
+                fallbackText = fallbackText,
+                direction = direction,
+                contentScale = coverScale,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
+/** Melox `portraitLyricsArtworkFrame`：等比缩到目标尺寸，矩形从封面原位置插值到目标位置。 */
+private fun sharedArtworkFrame(artwork: Rect, target: Rect, progress: Float): Rect {
+    if (artwork.width <= 0f || artwork.height <= 0f || target.width <= 0f || target.height <= 0f) {
+        return artwork
+    }
+    if (progress <= 0f) return artwork
+    val p = progress.coerceIn(0f, 1f)
+    val scale = minOf(target.width / artwork.width, target.height / artwork.height, 1f)
+    val scaledWidth = artwork.width * scale
+    val scaledHeight = artwork.height * scale
+    val width = artwork.width + (scaledWidth - artwork.width) * p
+    val height = artwork.height + (scaledHeight - artwork.height) * p
+    val centerX = artwork.center.x + (target.center.x - artwork.center.x) * p
+    val centerY = artwork.center.y + (target.center.y - artwork.center.y) * p
+    return Rect(
+        left = centerX - width / 2f,
+        top = centerY - height / 2f,
+        right = centerX + width / 2f,
+        bottom = centerY + height / 2f,
+    )
 }
 
 /**
