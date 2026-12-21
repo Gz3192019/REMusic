@@ -90,7 +90,6 @@ fun OnlinePlaylistPage(
 
     ImmersiveSubPage(
         title = page?.name?.ifBlank { "网络歌单" } ?: "网络歌单",
-        subtitle = page?.let { "${source.label} · ${it.tracks.size} 首" } ?: "加载中",
         onBack = onBack,
         modifier = modifier,
     ) {

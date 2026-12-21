@@ -108,7 +108,6 @@ fun GlassLabPage(
         val c = MiuixTheme.colorScheme
         com.re.music.ui.design.ImmersiveSubPage(
             title = "玻璃实验室",
-            subtitle = "仅 Melox 玻璃风格可用",
             onBack = onBack,
             modifier = modifier,
         ) {
@@ -565,11 +564,6 @@ fun GlassLabPage(
         // ---- 顶栏：画在 A 层之外，采样整页层；玻璃关闭 / 壁纸模式退回实色羽化带 ----
         ImmersiveTopBar(
             title = "玻璃实验室",
-            subtitle = if (glassOn) {
-                "全局玻璃 · 模糊 ${blurDp.toInt()}dp · 透明度 ${pct(transparency)}"
-            } else {
-                "全局玻璃已关闭 · 实色模式"
-            },
             onBack = onBack,
             collapse = { collapse },
             bandAlpha = { bandAlpha },

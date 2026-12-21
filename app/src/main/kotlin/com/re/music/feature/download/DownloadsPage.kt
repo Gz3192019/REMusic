@@ -71,11 +71,6 @@ fun DownloadsPage(
 
     ImmersiveSubPage(
         title = "下载",
-        subtitle = if (jobs.isEmpty()) {
-            "下完存到 $dirLabel，任务与记录会保留"
-        } else {
-            "$running 个进行中 · ${doneJobs.size} 首已下载"
-        },
         onBack = onBack,
         modifier = modifier,
         actions = {

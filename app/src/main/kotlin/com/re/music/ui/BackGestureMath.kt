@@ -18,8 +18,16 @@ import kotlin.math.roundToInt
 // 可以在 JVM 单测里直接验（见 BackGestureMathTest）。原来它们埋在 AppShell 里，
 // 每次改动画都要靠真机拖手势看效果，改错了也拿不出证据。
 
-/** 翻页弹簧：临界阻尼、刚度偏硬 —— 点一下立刻到位，不飘。 */
-internal val pageSpring = spring<Float>(dampingRatio = 0.85f, stiffness = 420f)
+/**
+ * 根页翻页弹簧：数值照 Melox `PlayerPagerNavigationSpringSpec`（miuix 上游同款）。
+ * stiffness 322.2 / 临界阻尼略偏硬 / visibilityThreshold 0.5：2→0 跨两页也在半秒内干脆落位，
+ * 原来 420 刚度 + 0.01 阈值尾巴拖到 0.7s，跨两页（曲库→我的）会明显发黏。
+ */
+internal val pageSpring = spring<Float>(
+    stiffness = 322.2f,
+    dampingRatio = 32.31f / (2f * kotlin.math.sqrt(322.2f)),
+    visibilityThreshold = 0.5f,
+)
 
 /** push 页进场弹簧：参考系统的侧滑手感，略带回弹但不拖沓。 */
 internal val pushSpring = spring<Float>(dampingRatio = 0.9f, stiffness = 380f)

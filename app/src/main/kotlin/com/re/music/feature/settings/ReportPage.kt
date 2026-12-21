@@ -117,7 +117,6 @@ fun ReportPage(
 
     ImmersiveSubPage(
         title = "播放记录回传",
-        subtitle = "把播放行为同步回各平台账号",
         onBack = onBack,
     ) {
         LazyColumn(

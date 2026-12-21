@@ -115,7 +115,6 @@ fun ScanRulesPage(
 
     ImmersiveSubPage(
         title = "扫描规则",
-        subtitle = "当前曲库 $totalTracks 首 · ${folders.size} 个目录",
         onBack = onBack,
         modifier = modifier,
     ) {

@@ -31,7 +31,6 @@ fun FolderTracksPage(
 
     ImmersiveSubPage(
         title = folderName,
-        subtitle = "${tracks.size} 首 · $folderPath",
         onBack = onBack,
         modifier = modifier,
     ) {

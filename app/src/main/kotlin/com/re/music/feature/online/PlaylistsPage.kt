@@ -113,8 +113,6 @@ fun PlaylistsPage(
 
     ImmersiveSubPage(
         title = "网络歌单",
-        subtitle = account?.let { "${it.nickname} · ${playlists.size} 个歌单" }
-            ?: if (checked) "未登录网易云" else "正在读取账号…",
         onBack = onBack,
         modifier = modifier,
     ) {

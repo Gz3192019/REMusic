@@ -77,7 +77,6 @@ fun PluginsPage(
 
     ImmersiveSubPage(
         title = "脚本插件",
-        subtitle = "${plugins.size} 个脚本 · QuickJS 沙箱 · 只有 http 桥能上网",
         onBack = onBack,
         modifier = modifier,
         actions = {

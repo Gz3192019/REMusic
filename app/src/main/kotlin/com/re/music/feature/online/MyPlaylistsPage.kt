@@ -195,11 +195,6 @@ fun MyPlaylistsPage(
 
     ImmersiveSubPage(
         title = "我的歌单",
-        subtitle = when {
-            syncing -> "正在同步账号歌单…"
-            entries.isEmpty() -> "暂无歌单"
-            else -> "自建 ${selfLists.size} · 收藏 ${favoriteLists.size}"
-        },
         onBack = onBack,
         modifier = modifier,
     ) {

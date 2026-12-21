@@ -97,7 +97,6 @@ fun ChartsPage(
 
     ImmersiveSubPage(
         title = "排行榜",
-        subtitle = if (charts.isEmpty()) "网易云公开榜单" else "网易云 · ${charts.size} 个榜",
         onBack = onBack,
         modifier = modifier,
     ) {

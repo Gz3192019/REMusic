@@ -338,7 +338,6 @@ fun SettingsPage(
     }
     ImmersiveSubPage(
         title = "设置",
-        subtitle = "曲库 · 播放 · 外观 · 在线 · 关于",
         onBack = onBack,
         modifier = Modifier.fillMaxSize(),
     ) {

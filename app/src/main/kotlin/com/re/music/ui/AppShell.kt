@@ -40,6 +40,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -228,7 +229,9 @@ private fun AppShell() {
     )
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
-    var selected by remember { mutableIntStateOf(0) }
+    val pagerNav = remember(pagerState, scope) { RootPagerState(pagerState, scope) }
+    val selected = pagerNav.selectedPage
+    val goToTab: (Int) -> Unit = { index -> pagerNav.animateToPage(index) }
 
     // 长按曲目弹出的操作表：visible 控制显隐，cachedTrack 保留内容供退场动画用
     var sheetVisible by remember { mutableStateOf(false) }
@@ -348,9 +351,9 @@ private fun AppShell() {
         }
     }
 
-    // pager 真正落位后再同步选中态：点击时先变色（乐观更新），动画结束后以真实页为准
+    // 点击 / 程序翻页期间以乐观选中态为准；只有手指滑动或落位后才用真实页同步
     LaunchedEffect(pagerState.currentPage) {
-        selected = pagerState.currentPage
+        pagerNav.syncPage(pagerState.currentPage)
     }
 
     val listStates = remember { List(items.size) { LazyListState() } }
@@ -426,10 +429,7 @@ private fun AppShell() {
         }
     }
     BackHandler(enabled = !pushVisible && selected != 0 && !queueOpen) {
-        selected = 0
-        scope.launch {
-            pagerState.animateScrollToPage(0, animationSpec = pageSpring)
-        }
+        goToTab(0)
     }
     // 队列弹层压在一切之上：开着就先收它（后注册的 handler 优先级更高）
     BackHandler(enabled = queueOpen) {
@@ -656,12 +656,13 @@ private fun AppShell() {
     // 「我的歌单」快照（v1.0.69）：「我的」页直接平铺前几条，需要完整条目而非条数。
     // 首次读取与返回主页/切到「我的」时放 IO 刷新，避免 JSON 读盘压进首帧主线程。
     var myPlaylists by remember { mutableStateOf<List<MyPlaylistStore.Entry>>(emptyList()) }
-    LaunchedEffect(pushVisible, selected) {
-        if (selected == 2 || myPlaylists.isEmpty()) {
+    // 首次进入与从二级页返回时刷新即可；不要在切到「我的」的滑动途中读盘回写，
+    // 否则 JSON 解析回来刚好撞上 Pager 动画，会掉一帧。
+    LaunchedEffect(pushVisible) {
+        if (!pushVisible) {
             myPlaylists = withContext(Dispatchers.IO) { MyPlaylistStore.all() }
         }
     }
-    val myPlaylistCount = myPlaylists.size
     val favoriteTracks = remember(tracks, favoriteTick) {
         val ids = settings.favorites()
         tracks.filter { it.id in ids }
@@ -905,7 +906,7 @@ private fun AppShell() {
             }
         }
     }
-    LaunchedEffect(player.current?.id, pushVisible, selected) {
+    LaunchedEffect(player.current?.id, pushVisible) {
         statsTick++
     }
     val weekStats = remember(statsTick, tracks) {
@@ -919,7 +920,7 @@ private fun AppShell() {
     // 账号登录摘要（「我的」顶部卡片）
     var accountSummary by remember { mutableStateOf("未登录 · 点击绑定网易云 / QQ 等平台") }
     var accountAvatarUrl by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(pushVisible, selected) {
+    LaunchedEffect(pushVisible) {
         val labels = Source.entries.filter { accounts.has(it) }.map { it.label }
         accountSummary = if (labels.isEmpty()) "未登录 · 点击绑定网易云 / QQ 等平台"
         else "已登录：${labels.joinToString(" / ")}"
@@ -1022,25 +1023,13 @@ private fun AppShell() {
     // 歌词：只在播放页加载，切换曲目时重新读同名 .lrc
     var lyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
 
-    // 专辑数：设置页与副标题都要，且原来在 Composable 体内联 `tracks.map{}.distinct().size`
+    // 专辑数：设置页要用，且原来在 Composable 体内联 `tracks.map{}.distinct().size`
     // —— 那是不带 key 的普通表达式，**每次重组都重算一遍**（N 元列表分配 + 去重）。
     // 现在提成一个带 key 的派生值，曲目列表引用不变时零开销。
     val albumCount = remember(tracks) {
         val seen = HashSet<String>(tracks.size)
         for (t in tracks) seen.add(t.album)
         seen.size
-    }
-
-    // 副标题跟着真实库走：曲目数、专辑数、我的页计数
-    val subtitles = remember(
-        tracks, folders, albumCount, myPlaylistCount,
-        favoriteTracks.size, onlineFavorites.size,
-    ) {
-        listOf(
-            "本地曲库 · ${tracks.size} 首 · $albumCount 张专辑",
-            "每日推荐 · 推荐歌单 · 在线搜索",
-            "全部音乐 · 文件夹 ${folders.size} · 歌单 $myPlaylistCount · 收藏 ${favoriteTracks.size + onlineFavorites.size}",
-        )
     }
 
     LaunchedEffect(granted, scanTick) {
@@ -1307,12 +1296,7 @@ private fun AppShell() {
                             NavigationRailItem(
                                 selected = selected == index,
                                 onClick = {
-                                    if (index != selected) {
-                                        selected = index
-                                        scope.launch {
-                                            pagerState.animateScrollToPage(index, animationSpec = pageSpring)
-                                        }
-                                    }
+                                    goToTab(index)
                                 },
                                 icon = item.icon.toImageVector(),
                                 label = item.label,
@@ -1351,6 +1335,11 @@ private fun AppShell() {
                             ),
                         beyondViewportPageCount = 2,
                         pageSpacing = 0.dp,
+                        key = { it },
+                        flingBehavior = PagerDefaults.flingBehavior(
+                            state = pagerState,
+                            snapAnimationSpec = pageSpring,
+                        ),
                     ) { page ->
                         when (page) {
                             0 -> LibraryPage(
@@ -1359,10 +1348,7 @@ private fun AppShell() {
                                 contentPadding = pagePadding,
                                 isScanning = scanning,
                                 onRequestPermission = { launcher.launch(requestedPermissions) },
-                                onOpenDiscover = {
-                                    selected = 1
-                                    scope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpring) }
-                                },
+                                onOpenDiscover = { goToTab(1) },
                                 onOpenListeningStats = { openPush(PushRoute.ListeningStats) },
                                 onOpenAllMusic = { openPush(PushRoute.AllSongs) },
                                 recent = recentTracks,
@@ -1415,10 +1401,7 @@ private fun AppShell() {
                                 onOpenFolders = { openPush(PushRoute.Folders) },
                                 onOpenFavoritesTab = { openPush(PushRoute.Favorites(it)) },
                                 onOpenMyPlaylistsTab = { openPush(PushRoute.MyPlaylists(it)) },
-                                onOpenImportPlaylist = {
-                                    selected = 1
-                                    scope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpring) }
-                                },
+                                onOpenImportPlaylist = { goToTab(1) },
                                 onOpenFavoriteTrack = { track ->
                                     val index = tracks.indexOfFirst { it.id == track.id }
                                     player.playAll(tracks, if (index >= 0) index else 0)
@@ -1448,7 +1431,6 @@ private fun AppShell() {
 
                     GlassTopBar(
                         title = items[selected].label,
-                        subtitle = subtitles[selected],
                         collapse = { collapse.value },
                         bandAlpha = { bandRamp.value },
                         backdrop = backdrop,
@@ -1543,12 +1525,7 @@ private fun AppShell() {
                                 items = items,
                                 selectedIndex = selected,
                                 onSelect = { index ->
-                                    if (index != selected) {
-                                        selected = index
-                                        scope.launch {
-                                            pagerState.animateScrollToPage(index, animationSpec = pageSpring)
-                                        }
-                                    }
+                                    goToTab(index)
                                 },
                                 backdrop = backdrop,
                             )
@@ -2152,8 +2129,7 @@ private fun AppShell() {
                         onOpenAccounts = { openPush(PushRoute.Accounts) },
                         onOpenDiscover = {
                             closePush()
-                            selected = 1
-                            scope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpring) }
+                            goToTab(1)
                         },
                         modifier = pageModifier,
                     )

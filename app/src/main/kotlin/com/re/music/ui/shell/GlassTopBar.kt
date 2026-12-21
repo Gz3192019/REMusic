@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -54,7 +53,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun GlassTopBar(
     title: String,
-    subtitle: String?,
     collapse: () -> Float,
     bandAlpha: () -> Float,
     backdrop: LayerBackdrop?,
@@ -142,16 +140,6 @@ fun GlassTopBar(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (subtitle != null) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = subtitle,
-                    fontSize = 13.sp,
-                    color = colors.onBackgroundVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
         }
 
         // 折叠态小标题：collapse 过 85% 才弹簧进场，屏幕正中（不吃 actions 的宽度）

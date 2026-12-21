@@ -244,7 +244,6 @@ fun AccountsPage(
 
     ImmersiveSubPage(
         title = editing?.let { "${it.label} 登录" } ?: "账号登录",
-        subtitle = "Cookie 用本机 Keystore 加密保存，不上传",
         onBack = {
             if (editing != null) {
                 editing = null

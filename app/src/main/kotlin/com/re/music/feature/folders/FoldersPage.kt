@@ -50,7 +50,6 @@ fun FoldersListPage(
     val listState = rememberLazyListState()
     ImmersiveSubPage(
         title = "文件夹",
-        subtitle = if (folders.isEmpty()) "还没有本地目录" else "已扫描 ${folders.size} 个目录",
         onBack = onBack,
         modifier = modifier,
     ) {

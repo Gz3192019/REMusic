@@ -147,8 +147,6 @@ fun DiscoverPage(
     // 顶栏走统一外壳：返回键在详情子页里先「回列表」，再退页面
     ImmersiveSubPage(
         title = opened?.name ?: "发现",
-        subtitle = opened?.let { "${it.source.label} · ${it.tracks.size} 首" }
-            ?: "每日推荐 · 推荐歌单 · 歌单导入",
         onBack = {
             if (opened != null) {
                 opened = null

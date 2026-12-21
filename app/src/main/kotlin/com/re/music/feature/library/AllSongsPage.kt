@@ -150,12 +150,6 @@ fun AllSongsPage(
 
     ImmersiveSubPage(
         title = if (selectionMode) "已选 ${selectedIds.size} 项" else "全部音乐",
-        subtitle = if (selectionMode) {
-            "点歌名勾选，长按不弹操作表"
-        } else {
-            (currentName?.let { "$it · " } ?: "") + "${filtered.size} 首" +
-                if (query.isNotBlank()) " · 搜索「$query」" else ""
-        },
         onBack = { if (selectionMode) { selectionMode = false; selectedIds = emptySet() } else onBack() },
         modifier = modifier,
         actions = {

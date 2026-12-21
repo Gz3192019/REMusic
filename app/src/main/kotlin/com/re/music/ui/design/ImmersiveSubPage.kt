@@ -54,7 +54,6 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 @Composable
 fun ImmersiveTopBar(
     title: String,
-    subtitle: String?,
     onBack: () -> Unit,
     collapse: () -> Float,
     bandAlpha: () -> Float,
@@ -69,7 +68,6 @@ fun ImmersiveTopBar(
     Box(modifier.fillMaxWidth()) {
         GlassTopBar(
             title = title,
-            subtitle = subtitle,
             collapse = collapse,
             bandAlpha = bandAlpha,
             backdrop = backdrop,
@@ -131,7 +129,6 @@ val LocalSubPageBackdrop = compositionLocalOf<LayerBackdrop?> { null }
 @Composable
 fun ImmersiveSubPage(
     title: String,
-    subtitle: String? = null,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     actions: @Composable RowScope.() -> Unit = {},
@@ -226,7 +223,6 @@ fun ImmersiveSubPage(
 
             ImmersiveTopBar(
                 title = title,
-                subtitle = subtitle,
                 onBack = onBack,
                 collapse = { collapseValue.value },
                 bandAlpha = { bandValue.value },

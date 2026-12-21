@@ -69,7 +69,6 @@ fun FavoritesPage(
     val total = tracks.size + online.size
     ImmersiveSubPage(
         title = "收藏",
-        subtitle = if (total == 0) "0 首" else "$total 首 · 本地 ${tracks.size} · 网络 ${online.size}",
         onBack = onBack,
         modifier = modifier,
         actions = {

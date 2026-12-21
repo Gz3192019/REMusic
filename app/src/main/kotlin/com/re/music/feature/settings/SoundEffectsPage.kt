@@ -149,7 +149,6 @@ fun SoundEffectsPage(
 
     ImmersiveSubPage(
         title = "音效广场",
-        subtitle = "信号链 · 风格 · 精调",
         onBack = onBack,
         modifier = modifier,
     ) {

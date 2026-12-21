@@ -318,7 +318,6 @@ fun UnlockPage(
 
     ImmersiveSubPage(
         title = "解锁加密音乐",
-        subtitle = "扫本机 → 解密 → 原地换成可播放文件",
         onBack = onBack,
         modifier = modifier,
     ) {

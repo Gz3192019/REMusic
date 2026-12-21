@@ -95,8 +95,11 @@ android {
     // 220 / v-1.0.70.MIUI：「我的」页将文件夹/下载两宫格上移到全部音乐大卡之前；关于页参考 Melox 重做：
     // 新增 AboutEffectBackground 鎏光动态背景（AGSL RuntimeShader，Android 13 以下退回主题底色，随滚动淡出），
     // 大头图/大标题/版本号随滚动按 版本→名字→图标 错峰缩小淡出，顶栏标题与羽化带渐显，卡片改半透明磨砂材质。
-    versionCode = 220
-    versionName = "v-1.0.70.MIUI"
+    // 221 / v-1.0.71.MIUI：全站页面顶栏移除大标题下方副标题小字（统一从 GlassTopBar/ImmersiveSubPage 删除）；
+    // 根页切换手感对齐 Melox：新增 RootPagerState 自行驱动跨页弹簧（不再走 animateScrollToPage 预跳），
+    // 点按即锁定目标选中态、动画中途不闪回中间页；弹簧参数同步 Melox 并在滑动途中不再重载歌单/统计。
+    versionCode = 221
+    versionName = "v-1.0.71.MIUI"
     }
 
     lint {

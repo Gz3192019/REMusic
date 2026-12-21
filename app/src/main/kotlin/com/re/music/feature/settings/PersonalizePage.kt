@@ -110,7 +110,6 @@ fun PersonalizePage(
 
     ImmersiveSubPage(
         title = "个性化",
-        subtitle = "实时生效",
         onBack = onBack,
         modifier = modifier,
     ) {

@@ -449,10 +449,6 @@ fun SourcesPage(
 
     ImmersiveSubPage(
         title = "源中心",
-        subtitle = when (tab) {
-            0 -> "内置音源于样本曲自测 · 取不到直链的自动暂停"
-            else -> "洛雪脚本源 · 逐个解析样本曲直链"
-        },
         onBack = onBack,
         modifier = modifier,
         actions = {
