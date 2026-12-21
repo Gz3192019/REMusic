@@ -232,11 +232,10 @@ class PlaybackController(private val context: Context) {
                 connected = true
                 isPlaying = connectedController.isPlaying
                 durationMs = connectedController.duration.coerceAtLeast(0L)
+                restoreFromController(connectedController)
                 current = connectedController.currentMediaItem?.mediaId?.let { tracksById[it] }
                 if (current == null && connectedController.mediaItemCount > 0) {
-                    // 控制器里已经有内容、本地却查不到 Track：说明这一轮 UI 是新建的
-                    // （Activity 被重建等），tracksById 还是空的。声音在播但界面显示"没在播"，
-                    // 记一条诊断，免得下次又被当成"播放器自己停了"。
+                    // 控制器里已经有内容、本地却查不到 Track：快照也缺字段时的最后兜底诊断
                     com.re.music.data.DiagLog.event(
                         "player",
                         "连上控制器时当前曲目查不到（count=${connectedController.mediaItemCount}）",
@@ -254,6 +253,40 @@ class PlaybackController(private val context: Context) {
                 }
             },
             mainExecutor,
+        )
+    }
+
+    /**
+     * 连上已有播放服务的 MediaController 时，用 MediaItem extras 里的 Track 快照重建
+     * `tracksById / queue / currentIndex`，避免 Activity 重建后界面显示「未播放」且在线曲目丢信息。
+     */
+    private fun restoreFromController(connectedController: MediaController) {
+        if (tracksById.isNotEmpty() || connectedController.mediaItemCount <= 0) return
+        val restored = ArrayList<Track>(connectedController.mediaItemCount)
+        for (i in 0 until connectedController.mediaItemCount) {
+            val item = runCatching { connectedController.getMediaItemAt(i) }.getOrNull() ?: continue
+            val raw = item.mediaMetadata.extras?.getString(PlaybackService.KEY_TRACK_JSON)
+            val track = TrackSnapshot.decode(raw) ?: item.toFallbackTrack() ?: continue
+            restored += track
+            tracksById[track.id.toString()] = track
+        }
+        if (restored.isEmpty()) return
+        queue = restored
+        currentIndex = connectedController.currentMediaItemIndex.coerceIn(0, restored.lastIndex)
+    }
+
+    /** 没有快照（旧版本留下的 MediaItem）时，至少用标题/歌手/uri 拼出可显示的曲目。 */
+    private fun MediaItem.toFallbackTrack(): Track? {
+        val trackId = mediaId.toLongOrNull() ?: return null
+        val meta = mediaMetadata
+        return Track(
+            id = trackId,
+            title = meta.title?.toString().orEmpty().ifBlank { "未知曲目" },
+            artist = meta.artist?.toString().orEmpty().ifBlank { "未知歌手" },
+            album = meta.albumTitle?.toString().orEmpty().ifBlank { "未知专辑" },
+            durationMs = 0L,
+            format = "",
+            uri = localConfiguration?.uri?.toString().orEmpty(),
         )
     }
 
@@ -832,6 +865,7 @@ class PlaybackController(private val context: Context) {
                         Bundle().apply {
                             val db = if (track.replayGainDb.isFinite()) track.replayGainDb else 0f
                             putFloat(PlaybackService.KEY_REPLAY_GAIN_DB, db)
+                            putString(PlaybackService.KEY_TRACK_JSON, TrackSnapshot.encode(track))
                         },
                     )
                     .build(),

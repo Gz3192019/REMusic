@@ -1,5 +1,6 @@
 package com.re.music.data.plugin
 
+import android.util.Base64
 import android.util.Log
 import app.cash.quickjs.QuickJs
 import com.re.music.data.net.Http
@@ -9,6 +10,8 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.net.HttpURLConnection
 import java.security.KeyFactory
@@ -16,7 +19,9 @@ import java.security.MessageDigest
 import java.security.PublicKey
 import java.security.spec.RSAPublicKeySpec
 import java.security.spec.X509EncodedKeySpec
-import java.util.Base64
+import java.util.zip.Deflater
+import java.util.zip.GZIPInputStream
+import java.util.zip.Inflater
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
@@ -57,6 +62,8 @@ object LxRuntime {
     private interface HttpBridge {
         fun get(url: String, headersJson: String): String
         fun post(url: String, headersJson: String, body: String): String
+        /** 完整响应 JSON：{statusCode, headers, body}，供 lx.request / fetch 读取真实状态码与响应头。 */
+        fun request(method: String, url: String, headersJson: String, body: String, timeoutMs: Int): String
         fun lxHttpTag(): String
     }
 
@@ -68,6 +75,8 @@ object LxRuntime {
         fun random(size: Int): String
         fun aesEncrypt(dataB64: String, keyB64: String, ivB64: String, mode: String): String
         fun rsaEncrypt(dataB64: String, keyBody: String): String
+        /** zlib 压缩/解压：mode = inflate / deflate，输入输出都是 base64。 */
+        fun zlib(dataB64: String, mode: String): String
     }
 
     /**
@@ -199,14 +208,20 @@ object LxRuntime {
               var o = options || {};
               var method = String(o.method || 'GET').toUpperCase();
               var body = o.body;
-              if (body && typeof body !== 'string') body = JSON.stringify(body);
+              if (body !== undefined && body !== null && typeof body !== 'string') body = JSON.stringify(body);
               var headersJson = JSON.stringify(o.headers || {});
-              var text = method === 'GET'
-                ? http.get(url, headersJson)
-                : http.post(url, headersJson, body || '');
+              var timeout = o.timeout > 0 ? (o.timeout | 0) : 0;
+              var raw = http.request(method, String(url), headersJson, body === undefined || body === null ? '' : String(body), timeout);
+              var resp = JSON.parse(raw);
+              var text = resp && resp.body !== undefined && resp.body !== null ? String(resp.body) : '';
               var parsed = text;
               try { parsed = JSON.parse(text); } catch (e) {}
-              cb(null, { statusCode: 200, headers: {}, body: parsed });
+              cb(null, {
+                statusCode: resp && resp.statusCode ? resp.statusCode : 0,
+                headers: (resp && resp.headers) || {},
+                body: parsed,
+                rawText: text
+              });
             } catch (e) {
               cb(e && e.message ? e : new Error(String(e)), null);
             }
@@ -348,6 +363,147 @@ object LxRuntime {
           };
           globalThis.btoa = function (s) { return bytesToB64(utf8ToBytes(String(s))); };
           globalThis.atob = function (s) { return bytesToUtf8(b64ToBytes(String(s))); };
+          // ---------- URL / URLSearchParams / fetch（v1.0.72，O-17） ----------
+          function URLSearchParams(init) {
+            this._pairs = [];
+            if (init === undefined || init === null) return;
+            if (typeof init === 'string') {
+              var str = init.replace(/^\?/, '');
+              if (!str) return;
+              var parts = str.split('&');
+              for (var i = 0; i < parts.length; i++) {
+                if (!parts[i]) continue;
+                var eq = parts[i].indexOf('=');
+                var k = eq >= 0 ? parts[i].substring(0, eq) : parts[i];
+                var v = eq >= 0 ? parts[i].substring(eq + 1) : '';
+                try { k = decodeURIComponent(k.replace(/\+/g, ' ')); } catch (e) {}
+                try { v = decodeURIComponent(v.replace(/\+/g, ' ')); } catch (e) {}
+                this._pairs.push([k, v]);
+              }
+            } else if (Array.isArray(init)) {
+              for (var j = 0; j < init.length; j++) this._pairs.push([String(init[j][0]), String(init[j][1])]);
+            } else if (typeof init === 'object') {
+              for (var key in init) if (Object.prototype.hasOwnProperty.call(init, key)) this._pairs.push([String(key), String(init[key])]);
+            }
+          }
+          URLSearchParams.prototype.append = function (k, v) { this._pairs.push([String(k), String(v)]); };
+          URLSearchParams.prototype.delete = function (k) {
+            k = String(k);
+            this._pairs = this._pairs.filter(function (p) { return p[0] !== k; });
+          };
+          URLSearchParams.prototype.get = function (k) {
+            k = String(k);
+            for (var i = 0; i < this._pairs.length; i++) if (this._pairs[i][0] === k) return this._pairs[i][1];
+            return null;
+          };
+          URLSearchParams.prototype.getAll = function (k) {
+            k = String(k);
+            var out = [];
+            for (var i = 0; i < this._pairs.length; i++) if (this._pairs[i][0] === k) out.push(this._pairs[i][1]);
+            return out;
+          };
+          URLSearchParams.prototype.has = function (k) { return this.get(k) !== null; };
+          URLSearchParams.prototype.set = function (k, v) {
+            k = String(k); v = String(v);
+            var found = false;
+            var next = [];
+            for (var i = 0; i < this._pairs.length; i++) {
+              if (this._pairs[i][0] !== k) next.push(this._pairs[i]);
+              else if (!found) { next.push([k, v]); found = true; }
+            }
+            if (!found) next.push([k, v]);
+            this._pairs = next;
+          };
+          URLSearchParams.prototype.forEach = function (fn) {
+            for (var i = 0; i < this._pairs.length; i++) fn(this._pairs[i][1], this._pairs[i][0], this);
+          };
+          URLSearchParams.prototype.keys = function () { return this._pairs.map(function (p) { return p[0]; }); };
+          URLSearchParams.prototype.values = function () { return this._pairs.map(function (p) { return p[1]; }); };
+          URLSearchParams.prototype.entries = function () { return this._pairs.slice(); };
+          URLSearchParams.prototype.toString = function () {
+            var out = [];
+            for (var i = 0; i < this._pairs.length; i++) {
+              out.push(encodeURIComponent(this._pairs[i][0]).replace(/%20/g, '+') + '=' + encodeURIComponent(this._pairs[i][1]).replace(/%20/g, '+'));
+            }
+            return out.join('&');
+          };
+          function LxURL(input, base) {
+            var str = String(input || '');
+            if (base && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(str)) {
+              var b = new LxURL(String(base));
+              if (str.indexOf('//') === 0) str = b.protocol + str;
+              else if (str.charAt(0) === '/') str = b.origin + str;
+              else {
+                var bp = b.pathname.split('/'); bp.pop();
+                str = b.origin + bp.join('/') + '/' + str;
+              }
+            }
+            var m = /^([a-zA-Z][a-zA-Z0-9+.-]*:)(?:\/\/([^\/?#]*))?([^?#]*)(\?[^#]*)?(#.*)?$/.exec(str);
+            if (!m) throw new TypeError('Invalid URL: ' + str);
+            this.protocol = m[1].toLowerCase();
+            this.host = m[2] || '';
+            var hostport = this.host.substring(this.host.lastIndexOf('@') + 1);
+            var pm = /^(\[[^\]]*\]|[^:]*)(?::(\d+))?$/.exec(hostport);
+            this.hostname = pm ? pm[1] : hostport;
+            this.port = pm && pm[2] ? pm[2] : '';
+            this.pathname = m[3] || '/';
+            this.hash = m[5] || '';
+            this._params = new URLSearchParams(m[4] || '');
+            this.searchParams = this._params;
+          }
+          Object.defineProperty(LxURL.prototype, 'search', {
+            get: function () { var q = this._params.toString(); return q ? '?' + q : ''; },
+            set: function (v) { this._params = new URLSearchParams(v ? String(v) : ''); this.searchParams = this._params; }
+          });
+          Object.defineProperty(LxURL.prototype, 'origin', {
+            get: function () { return this.protocol + '//' + this.host; }
+          });
+          Object.defineProperty(LxURL.prototype, 'href', {
+            get: function () { return this.protocol + '//' + this.host + this.pathname + this.search + this.hash; },
+            set: function (v) {
+              var next = new LxURL(String(v));
+              this.protocol = next.protocol; this.host = next.host; this.hostname = next.hostname;
+              this.port = next.port; this.pathname = next.pathname; this.hash = next.hash;
+              this._params = next._params; this.searchParams = next._params;
+            }
+          });
+          LxURL.prototype.toString = function () { return this.href; };
+          LxURL.prototype.toJSON = function () { return this.href; };
+          globalThis.URL = LxURL;
+          globalThis.URLSearchParams = URLSearchParams;
+          globalThis.fetch = function (input, options) {
+            var url = (input && typeof input === 'object' && input.href) ? input.href : String(input);
+            var o = options || {};
+            return new Promise(function (resolve, reject) {
+              if (o.signal && o.signal.aborted) { reject(new Error('Aborted')); return; }
+              doRequest(url, { method: o.method, headers: o.headers, body: o.body, timeout: o.timeout }, function (err, resp) {
+                if (err) { reject(err); return; }
+                var text = resp && resp.rawText !== undefined ? resp.rawText : '';
+                var h = (resp && resp.headers) || {};
+                resolve({
+                  ok: resp.statusCode >= 200 && resp.statusCode < 300,
+                  status: resp.statusCode,
+                  statusText: '',
+                  url: url,
+                  headers: {
+                    get: function (name) {
+                      var key = String(name).toLowerCase();
+                      for (var k in h) if (Object.prototype.hasOwnProperty.call(h, k) && k.toLowerCase() === key) return h[k];
+                      return null;
+                    },
+                    has: function (name) { return this.get(name) !== null; },
+                    forEach: function (fn) { for (var k in h) if (Object.prototype.hasOwnProperty.call(h, k)) fn(h[k], k, this); }
+                  },
+                  text: function () { return Promise.resolve(text); },
+                  json: function () { return Promise.resolve().then(function () { return JSON.parse(text); }); },
+                  arrayBuffer: function () {
+                    var bytes = utf8ToBytes(text);
+                    return Promise.resolve(bytes.buffer);
+                  }
+                });
+              });
+            });
+          };
           var utils = {
             crypto: {
               aesEncrypt: function (data, mode, key, iv) {
@@ -373,7 +529,14 @@ object LxRuntime {
               }
             },
             buffer: buffer,
-            zlib: { inflate: function (x) { return x; }, deflate: function (x) { return x; } }
+            zlib: {
+              inflate: function (x) {
+                return b64ToBytes(host.zlib(buffer.bufToString(toBytes(x), 'base64'), 'inflate'));
+              },
+              deflate: function (x) {
+                return b64ToBytes(host.zlib(buffer.bufToString(toBytes(x), 'base64'), 'deflate'));
+              }
+            }
           };
           globalThis.lx = {
             version: 2,
@@ -524,9 +687,16 @@ object LxRuntime {
         js.set("http", HttpBridge::class.java, object : HttpBridge {
             override fun lxHttpTag(): String = "lx"
             override fun get(url: String, headersJson: String): String =
-                request("GET", url, headersJson, null, guard)
+                requestRaw("GET", url, headersJson, null, 0, guard, bodyOnly = true)
             override fun post(url: String, headersJson: String, body: String): String =
-                request("POST", url, headersJson, body, guard)
+                requestRaw("POST", url, headersJson, body, 0, guard, bodyOnly = true)
+            override fun request(
+                method: String,
+                url: String,
+                headersJson: String,
+                body: String,
+                timeoutMs: Int,
+            ): String = requestRaw(method, url, headersJson, body, timeoutMs, guard, bodyOnly = false)
         })
         js.set("host", HostBridge::class.java, object : HostBridge {
             override fun log(message: String): String {
@@ -539,35 +709,35 @@ object LxRuntime {
                     .joinToString("") { "%02x".format(it) }
 
             override fun b64encode(text: String): String =
-                Base64.getEncoder().encodeToString(text.toByteArray())
+                b64Enc(text.toByteArray())
 
             override fun b64decode(text: String): String =
-                runCatching { String(Base64.getDecoder().decode(text)) }.getOrDefault("")
+                runCatching { String(b64Dec(text)) }.getOrDefault("")
 
             override fun random(size: Int): String {
                 val bytes = ByteArray(size.coerceIn(1, 64))
                 java.security.SecureRandom().nextBytes(bytes)
-                return Base64.getEncoder().encodeToString(bytes)
+                return b64Enc(bytes)
             }
 
             /** LX 原版只两种：`aes-128-cbc`（PKCS7）与 `aes-128-ecb`（provider 默认即 PKCS5/ECB）。 */
             override fun aesEncrypt(dataB64: String, keyB64: String, ivB64: String, mode: String): String {
-                val data = Base64.getDecoder().decode(dataB64)
-                val key = SecretKeySpec(Base64.getDecoder().decode(keyB64), "AES")
+                val data = b64Dec(dataB64)
+                val key = SecretKeySpec(b64Dec(keyB64), "AES")
                 val cipher = when (mode) {
                     "aes-128-cbc" -> Cipher.getInstance("AES/CBC/PKCS5Padding").apply {
-                        init(Cipher.ENCRYPT_MODE, key, IvParameterSpec(Base64.getDecoder().decode(ivB64)))
+                        init(Cipher.ENCRYPT_MODE, key, IvParameterSpec(b64Dec(ivB64)))
                     }
                     "aes-128-ecb" -> Cipher.getInstance("AES/ECB/PKCS5Padding").apply {
                         init(Cipher.ENCRYPT_MODE, key)
                     }
                     else -> throw IllegalArgumentException("不支持的 AES 模式：$mode")
                 }
-                return Base64.getEncoder().encodeToString(cipher.doFinal(data))
+                return b64Enc(cipher.doFinal(data))
             }
 
             override fun rsaEncrypt(dataB64: String, keyBody: String): String {
-                val data = Base64.getDecoder().decode(dataB64)
+                val data = b64Dec(dataB64)
                 val publicKey = parseRsaPublicKey(keyBody)
                 val blockSize = ((publicKey as java.security.interfaces.RSAPublicKey).modulus.bitLength() + 7) / 8
                 // LX 原版是 NoPadding：只有调用方已经把明文补满整块时才是 raw RSA，否则用 PKCS1 才解得出
@@ -575,12 +745,30 @@ object LxRuntime {
                     runCatching {
                         Cipher.getInstance("RSA/ECB/NoPadding").apply { init(Cipher.ENCRYPT_MODE, publicKey) }
                             .doFinal(data)
-                    }.onSuccess { return Base64.getEncoder().encodeToString(it) }
+                    }.onSuccess { return b64Enc(it) }
                 }
                 val fallback = Cipher.getInstance("RSA/ECB/PKCS1Padding").apply {
                     init(Cipher.ENCRYPT_MODE, publicKey)
                 }
-                return Base64.getEncoder().encodeToString(fallback.doFinal(data))
+                return b64Enc(fallback.doFinal(data))
+            }
+
+            override fun zlib(dataB64: String, mode: String): String {
+                val input = b64Dec(dataB64)
+                val output = when (mode.lowercase()) {
+                    "inflate" -> try {
+                        inflateBytes(input, nowrap = false)
+                    } catch (_: Exception) {
+                        try {
+                            inflateBytes(input, nowrap = true)
+                        } catch (_: Exception) {
+                            gzipBytes(input)
+                        }
+                    }
+                    "deflate" -> deflateBytes(input)
+                    else -> throw IllegalArgumentException("不支持的 zlib 模式：$mode")
+                }
+                return b64Enc(output)
             }
         })
         js.evaluate(SHIM, "lx-shim.js")
@@ -616,9 +804,15 @@ object LxRuntime {
 
     // ---------- RSA 公钥解析（X.509 优先，退回 PKCS#1） ----------
 
+    private fun b64Enc(bytes: ByteArray): String =
+        Base64.encodeToString(bytes, Base64.NO_WRAP)
+
+    private fun b64Dec(text: String): ByteArray =
+        Base64.decode(text, Base64.DEFAULT)
+
     private fun parseRsaPublicKey(body: String): PublicKey {
         val clean = body.replace(Regex("[^A-Za-z0-9+/=]"), "")
-        val bytes = Base64.getDecoder().decode(clean)
+        val bytes = b64Dec(clean)
         quietly {
             return KeyFactory.getInstance("RSA").generatePublic(X509EncodedKeySpec(bytes))
         }
@@ -666,38 +860,113 @@ object LxRuntime {
         return BigInteger(1, value) to (pos + len)
     }
 
-    private fun request(
+    /**
+     * 给脚本用的同步 HTTP。
+     *
+     * [bodyOnly] 为 true 时只返回正文，兼容老的 `http.get/post` 桥；
+     * 为 false 时返回 {statusCode, headers, body} JSON，让 lx.request / fetch 能拿到真实状态码和响应头，
+     * 不再把所有响应都伪装成 200 空 headers（不少源的异常分支就是靠状态码判断的）。
+     */
+    private fun requestRaw(
         method: String,
         url: String,
         headersJson: String,
         body: String?,
+        timeoutMs: Int,
         guard: CallGuard,
+        bodyOnly: Boolean,
     ): String {
+        val headers = runCatching { JSONObject(headersJson.ifBlank { "{}" }) }.getOrNull()?.let { json ->
+            buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
+        }.orEmpty()
         // 走 open 而不是 execute：连接要在读写之间挂进 guard，取消时才能从别的线程 disconnect。
         val connection = Http.open(
             url = url,
             method = method,
             tier = Http.Tier.API,
             ua = Http.UA_ANDROID,
-            headers = runCatching { JSONObject(headersJson.ifBlank { "{}" }) }.getOrNull()?.let { json ->
-                buildMap { json.keys().forEach { key -> put(key, json.optString(key)) } }
-            }.orEmpty(),
+            headers = headers,
         )
+        val timeout = if (timeoutMs > 0) timeoutMs.coerceIn(1_000, 20_000) else 0
+        if (timeout > 0) {
+            connection.connectTimeout = timeout
+            connection.readTimeout = timeout
+        }
         guard.register(connection)
         try {
             if (body != null) {
                 // doOutput 必须在写之前置位；Http.open 只在自带 body 时才置，这里是脚本侧传来的。
                 connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                // 脚本自己带了 Content-Type 就尊重它，没带才按传统表单提交兜底
+                if (headers.keys.none { it.equals("Content-Type", ignoreCase = true) }) {
+                    connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+                }
                 connection.outputStream.use { it.write(body.toByteArray()) }
             }
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val text = stream?.bufferedReader()?.use(BufferedReader::readText).orEmpty()
-            return text.take(512 * 1024)
+            val text = stream?.bufferedReader()?.use(BufferedReader::readText).orEmpty().take(512 * 1024)
+            if (bodyOnly) return text
+            val respHeaders = JSONObject()
+            connection.headerFields.forEach { (key, values) ->
+                if (!key.isNullOrBlank()) respHeaders.put(key, values.joinToString("; "))
+            }
+            return JSONObject()
+                .put("statusCode", code)
+                .put("headers", respHeaders)
+                .put("body", text)
+                .toString()
         } finally {
             guard.unregister(connection)
         }
+    }
+
+    private fun inflateBytes(input: ByteArray, nowrap: Boolean): ByteArray {
+        val inflater = Inflater(nowrap)
+        inflater.setInput(input)
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        try {
+            while (!inflater.finished()) {
+                val n = inflater.inflate(buf)
+                if (n > 0) out.write(buf, 0, n)
+                else if (inflater.needsInput() || inflater.needsDictionary()) break
+            }
+        } finally {
+            inflater.end()
+        }
+        if (out.size() == 0 && input.isNotEmpty()) throw IllegalStateException("inflate 无输出")
+        return out.toByteArray()
+    }
+
+    private fun deflateBytes(input: ByteArray): ByteArray {
+        val deflater = Deflater()
+        deflater.setInput(input)
+        deflater.finish()
+        val out = ByteArrayOutputStream()
+        val buf = ByteArray(8 * 1024)
+        try {
+            while (!deflater.finished()) {
+                val n = deflater.deflate(buf)
+                if (n > 0) out.write(buf, 0, n)
+            }
+        } finally {
+            deflater.end()
+        }
+        return out.toByteArray()
+    }
+
+    private fun gzipBytes(input: ByteArray): ByteArray {
+        val out = ByteArrayOutputStream()
+        GZIPInputStream(ByteArrayInputStream(input)).use { gz ->
+            val buf = ByteArray(8 * 1024)
+            while (true) {
+                val n = gz.read(buf)
+                if (n < 0) break
+                out.write(buf, 0, n)
+            }
+        }
+        return out.toByteArray()
     }
 
     /**

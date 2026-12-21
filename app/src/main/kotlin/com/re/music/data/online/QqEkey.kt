@@ -57,25 +57,31 @@ object QqEkey {
         }
 
         val uin = uinOf(cookie)
+        val authst = authstOf(cookie)
         note(
             "cookie 长度 ${cookie.length}，uin=${uin ?: "无"}，" +
-                "含 qqmusic_key=${cookie.contains("qqmusic_key")}",
+                "含 qqmusic_key=${cookie.contains("qqmusic_key")}，authst=${authst.isNotBlank()}",
         )
 
-        for (filename in filenameCandidates(mediaMid)) {
-            for (module in MODULES) {
-                val body = buildRequest(module.first, module.second, filename, mediaMid, songMid, uin)
-                val raw = post(cookie, body)
-                if (raw == null) {
-                    note("$filename / ${module.first}：HTTP 失败")
-                    continue
-                }
-                val parsed = parseEkey(raw)
-                if (parsed != null && parsed.length >= 16) {
-                    note("$filename / ${module.first}：拿到 ekey ${parsed.length} 字符")
-                    return Result(parsed, filename, module.first)
-                }
-                note("$filename / ${module.first}：${describe(raw)}")
+        // 文件名候选合并成一次请求（每个 module 只发 1 次），来源排序按候选顺序；
+        // 响应里的 midurlinfo 若带 filename 就按它回填，没带就按索引兜底。
+        val candidates = filenameCandidates(mediaMid)
+        for (module in MODULES) {
+            val body = buildRequest(module.first, module.second, candidates, mediaMid, songMid, uin, authst)
+            val raw = post(cookie, body)
+            if (raw == null) {
+                note("${module.first}：HTTP 失败")
+                continue
+            }
+            val parsed = parseEkey(raw, candidates)
+            if (parsed != null && parsed.ekey.length >= 16) {
+                note("${module.first}：拿到 ekey ${parsed.ekey.length} 字符（${parsed.filename}）")
+                return Result(parsed.ekey, parsed.filename, module.first)
+            }
+            note("${module.first}：${describe(raw)}")
+            if (isAuthFailure(raw)) {
+                note("鉴权失败，短路剩余模块")
+                break
             }
         }
         note("所有候选名与模块都没换到 ekey")
@@ -96,18 +102,20 @@ object QqEkey {
         add("$mediaMid.flac")
     }.distinct()
 
-    private fun buildRequest(
+    internal fun buildRequest(
         module: String,
         method: String,
-        filename: String,
+        filenames: List<String>,
         mediaMid: String,
         songMid: String?,
         uin: String?,
+        authst: String,
     ): String {
-        val guid = (1000000000L + (filename.hashCode().toLong() and 0x7FFFFFFFL)).toString().take(10)
+        val guid = (1000000000L + (filenames.first().hashCode().toLong() and 0x7FFFFFFFL))
+            .toString().take(10)
         val param = JSONObject().apply {
             put("guid", guid)
-            put("filename", JSONArray().put(filename))
+            put("filename", JSONArray(filenames))
             put("media_mid", mediaMid)
             if (!songMid.isNullOrBlank()) put("songmid", JSONArray().put(songMid))
         }
@@ -123,6 +131,7 @@ object QqEkey {
             put("uin", uin ?: "0")
             put("platform", "yqq")
             put("chid", "0")
+            if (authst.isNotBlank()) put("authst", authst)
         }
         return JSONObject().apply {
             put("comm", comm)
@@ -136,19 +145,52 @@ object QqEkey {
         return match.groupValues[1]
     }
 
-    /** 从响应里挑 ekey，兼容几种返回结构。 */
-    private fun parseEkey(raw: String): String? {
+    /** 从 cookie 里取 QQ 音乐票据（`qqmusic_key` / `qm_keyst`），补进 comm.authst。 */
+    internal fun authstOf(cookie: String): String {
+        val match = Regex("(?:^|;\\s*)(?:qqmusic_key|qm_keyst)=([^;]+)").find(cookie) ?: return ""
+        return match.groupValues[1].trim()
+    }
+
+    private data class ParsedEkey(val ekey: String, val filename: String)
+
+    /** 从响应里挑 ekey，兼容顶层 data、midurlinfo 数组与 result 三种结构。 */
+    private fun parseEkey(raw: String, candidates: List<String>): ParsedEkey? {
         val root = runCatching { JSONObject(raw) }.getOrNull() ?: return null
         val data = root.optJSONObject("req")?.optJSONObject("data") ?: return null
-        data.optString("ekey").takeIf { it.length >= 16 }?.let { return it }
+        data.optString("ekey").takeIf { it.length >= 16 }?.let {
+            return ParsedEkey(it, candidates.first())
+        }
         data.optJSONArray("midurlinfo")?.let { list ->
             for (i in 0 until list.length()) {
                 val item = list.optJSONObject(i) ?: continue
-                item.optString("ekey").takeIf { it.length >= 16 }?.let { return it }
+                val ekey = item.optString("ekey")
+                if (ekey.length >= 16) {
+                    val name = item.optString("filename").ifBlank {
+                        candidates.getOrNull(i) ?: candidates.first()
+                    }
+                    return ParsedEkey(ekey, name)
+                }
             }
         }
-        data.optJSONObject("result")?.optString("ekey")?.takeIf { it.length >= 16 }?.let { return it }
+        data.optJSONObject("result")?.optString("ekey")?.takeIf { it.length >= 16 }?.let {
+            return ParsedEkey(it, candidates.first())
+        }
         return null
+    }
+
+    /** 响应里有没有「票据/权限」类错误：有就说明继续换 module 也是白打。 */
+    private fun isAuthFailure(raw: String): Boolean {
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return false
+        val req = root.optJSONObject("req") ?: return false
+        val data = req.optJSONObject("data")
+        val code = req.optInt("code", 0)
+        val retcode = data?.optInt("retcode", 0) ?: 0
+        val msg = (req.optString("msg").orEmpty() + " " + data?.optString("msg").orEmpty()).lowercase()
+        if (code in setOf(104003, 1000, 1001, 110001, -131) || retcode in setOf(104003, 1000, 1001, 110001, -131)) {
+            return true
+        }
+        return listOf("login", "auth", "key", "permission", "vip", "登录", "票据", "权限", "未登录")
+            .any { it in msg }
     }
 
     /** 把一次失败响应压成一行，便于看出是 code 错还是字段缺。 */
@@ -177,8 +219,8 @@ object QqEkey {
             ),
             body = body.toByteArray(Charsets.UTF_8),
             contentType = "application/json",
-            // 换钥是一次性动作，不复用连接
-            disconnect = true,
+            // 读尽即回连接池，不再为一次性换钥强制断开丢复用
+            disconnect = false,
         )
         if (!resp.ok) null else resp.text
     }.getOrNull()

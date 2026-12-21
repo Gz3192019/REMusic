@@ -98,8 +98,13 @@ android {
     // 221 / v-1.0.71.MIUI：全站页面顶栏移除大标题下方副标题小字（统一从 GlassTopBar/ImmersiveSubPage 删除）；
     // 根页切换手感对齐 Melox：新增 RootPagerState 自行驱动跨页弹簧（不再走 animateScrollToPage 预跳），
     // 点按即锁定目标选中态、动画中途不闪回中间页；弹簧参数同步 Melox 并在滑动途中不再重载歌单/统计。
-    versionCode = 221
-    versionName = "v-1.0.71.MIUI"
+    // 222 / v-1.0.72.MIUI：优化待办 O-10~O-23 全部落地——QQ 搜索超取+降级词、vkey 失败短路+票据自愈与
+    // 账号页一键补票据、QqEkey 合并文件名+authst；内置网易云脚本 v2 迁移；插件市场同名覆盖、脚本源报错
+    // 可见与测试按钮、脚本取消断连与缓存；洛雪运行时真实状态码/响应头/超时/URL/URLSearchParams/fetch/zlib 兼容，
+    // LX 平台声明冷启动缓存，源中心多平台样曲探测；播放控制器重建恢复队列与在线曲目快照；搜索切源清旧结果
+    // 并支持取消防旧覆盖；播放页预组合相邻页；RemoteArt 落盘增量裁剪。
+    versionCode = 222
+    versionName = "v-1.0.72.MIUI"
     }
 
     lint {

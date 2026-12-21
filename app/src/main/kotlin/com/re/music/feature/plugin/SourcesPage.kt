@@ -79,8 +79,11 @@ import com.re.music.ui.shell.FloatingNavBar
 import com.re.music.ui.shell.NavItem
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import top.yukonga.miuix.kmp.anim.folmeSpring
@@ -149,7 +152,8 @@ fun SourcesPage(
     var installedProbe by remember { mutableStateOf<Map<String, LxRuntime.Resolved>>(emptyMap()) }
     /** 已装源里正在检测的 id。 */
     var installedRunning by remember { mutableStateOf(emptySet<String>()) }
-    var sample by remember { mutableStateOf<OnlineSong?>(null) }
+    /** v1.0.72（O-19）：网易云/QQ/酷狗/酷我/咪咕各取一首样本，按脚本声明平台匹配探测 */
+    var samples by remember { mutableStateOf<List<OnlineSong>>(emptyList()) }
     var sampleError by remember { mutableStateOf("") }
 
     // 内置音源健康度
@@ -186,9 +190,20 @@ fun SourcesPage(
     }
 
     LaunchedEffect(Unit) {
-        runCatching { OnlineSearch.search(Source.NETEASE, "晴天", 1).firstOrNull() }
-            .onSuccess { sample = it }
-            .onFailure { sampleError = it.message ?: "样本曲搜索失败" }
+        val probeSources = listOf(Source.NETEASE, Source.QQ, Source.KUGOU, Source.KUWO, Source.MIGU)
+        val loaded = coroutineScope {
+            probeSources.map { src ->
+                async {
+                    runCatching {
+                        withTimeoutOrNull(5_000L) {
+                            OnlineSearch.search(src, "晴天", 1).firstOrNull()
+                        }
+                    }.getOrNull()
+                }
+            }.awaitAll().filterNotNull()
+        }
+        samples = loaded
+        if (loaded.isEmpty()) sampleError = "网易云/QQ/酷狗/酷我/咪咕样本曲搜索均失败"
         repoEntries = runCatching { LxCatalog.repoEntries() }.getOrDefault(emptyList())
     }
 
@@ -293,7 +308,7 @@ fun SourcesPage(
             runningIds = runningIds + candidate.id
             message = ""
             progress = "检测：${candidate.name}"
-            val r = probeCatching { LxProbe.probe(candidate, sample, codes[candidate.id].orEmpty()) }
+            val r = probeCatching { LxProbe.probe(candidate, samples, codes[candidate.id].orEmpty()) }
             if (r != null) {
                 results = results + (candidate.id to r)
                 if (r.code.isNotBlank()) codes = codes + (candidate.id to r.code)
@@ -335,7 +350,7 @@ fun SourcesPage(
                                 queuedIds = queuedIds - candidate.id
                                 runningIds = runningIds + candidate.id
                                 val r = probeCatching {
-                                    LxProbe.probe(candidate, sample, codes[candidate.id].orEmpty())
+                                    LxProbe.probe(candidate, samples, codes[candidate.id].orEmpty())
                                 }
                                 if (r != null) {
                                     results = results + (candidate.id to r)
@@ -349,8 +364,8 @@ fun SourcesPage(
                 }
                 val ok = results.values.count { it.level == LxProbe.Level.OK }
                 val initOnly = results.values.count { it.level == LxProbe.Level.INIT }
-                message = if (sample == null) {
-                    "样本曲没取到（${sampleError.ifBlank { "网易云搜索失败" }}），只能验证脚本能否加载"
+                message = if (samples.isEmpty()) {
+                    "样本曲没取到（${sampleError.ifBlank { "各平台搜索均失败" }}），只能验证脚本能否加载"
                 } else {
                     "检测完成：可解析 $ok / $batchTotal，可加载但直链失败 $initOnly"
                 }
@@ -369,15 +384,15 @@ fun SourcesPage(
     /** 测一个已装源：直接跑它自己的解析，把脚本抛出的原因原样显示。 */
     fun probeInstalled(source: LxSource) {
         if (installedRunning.contains(source.id)) return
-        val song = sample
-        if (song == null) {
-            message = "样本曲没取到（${sampleError.ifBlank { "网易云搜索失败" }}），暂时不能测已装源"
+        val pool = samples
+        if (pool.isEmpty()) {
+            message = "样本曲没取到（${sampleError.ifBlank { "各平台搜索均失败" }}），暂时不能测已装源"
             return
         }
         scope.launch {
             installedRunning = installedRunning + source.id
             progress = "检测：${source.name}"
-            val r = runCatching { store.probeOne(source, song) }
+            val r = runCatching { store.probeOne(source, pool) }
                 .getOrElse { LxRuntime.Resolved(null, it.message ?: "检测异常") }
             installedProbe = installedProbe + (source.id to r)
             progress = ""

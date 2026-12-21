@@ -940,6 +940,12 @@ object OnlineSearch {
      * `media_mid` 必须在搜索/歌单阶段一起带下来（见 [OnlineSong.mediaMid]），
      * 只拿 songmid 去拼 filename 在部分曲目上永远返回空。
      */
+    private class QqVkeyFailure(
+        val code: Int,
+        val retcode: Int,
+        val detail: String,
+    ) : Exception(detail)
+
     private fun qqAttempt(song: OnlineSong): Attempt {
         val cookie = qqCookie()
         val uin = qqUin(cookie)
@@ -951,25 +957,46 @@ object OnlineSearch {
         // 三条协议全抛请求/解析异常 = 取流链路故障，不能笼统说成「没权限」。
         var answered = false
         var technical: String? = null
+        var lastFailure: QqVkeyFailure? = null
+        var fatal = false
 
-        // 先不给 filename（默认码率，权限判定最宽松），空了再明确要 320k
-        for (filename in listOf("", "M500$mediaMid$mediaMid.mp3")) {
+        // 按码率档位尝试（默认 → 128k → 320k）；首包已明确报未登录/无权限/协议错就短路，
+        // 不再把同一个错误按 3 个 filename + 旧接口串行打完。
+        for (filename in qqFilenameLadder(mediaMid)) {
             val result = runCatching { qqVkeyServer(song.id, filename, uin, authst) }
             val url = result.getOrNull()
-            if (url != null) return Attempt(url)
-            if (result.isSuccess) {
-                answered = true
-            } else {
-                technical = result.exceptionOrNull()?.let { it.message?.ifBlank { null } ?: it.javaClass.simpleName }
+            if (!url.isNullOrBlank()) return Attempt(url)
+            val err = result.exceptionOrNull()
+            when {
+                err == null -> answered = true
+                err is QqVkeyFailure -> {
+                    answered = true
+                    lastFailure = err
+                    fatal = true
+                    break
+                }
+                else -> {
+                    if (err is kotlinx.coroutines.CancellationException) throw err
+                    technical = err.message?.ifBlank { null } ?: err.javaClass.simpleName
+                }
             }
         }
-        runCatching { qqUrlGetVkey(song.id, uin, authst) }.let { result ->
-            val url = result.getOrNull()
-            if (url != null) return Attempt(url)
-            if (result.isSuccess) {
-                answered = true
-            } else {
-                technical = result.exceptionOrNull()?.let { it.message?.ifBlank { null } ?: it.javaClass.simpleName }
+        if (!fatal) {
+            runCatching { qqUrlGetVkey(song.id, uin, authst) }.let { result ->
+                val url = result.getOrNull()
+                if (!url.isNullOrBlank()) return Attempt(url)
+                val err = result.exceptionOrNull()
+                when {
+                    err == null -> answered = true
+                    err is QqVkeyFailure -> {
+                        answered = true
+                        lastFailure = err
+                    }
+                    else -> {
+                        if (err is kotlinx.coroutines.CancellationException) throw err
+                        technical = err.message?.ifBlank { null } ?: err.javaClass.simpleName
+                    }
+                }
             }
         }
         if (!answered) {
@@ -984,9 +1011,31 @@ object OnlineSearch {
             !loggedIn -> "QQ 音乐：这首需要登录账号才拿得到播放地址"
             authst.isBlank() ->
                 "QQ 音乐：Cookie 里没有 qqmusic_key，会员曲取不到流，建议重新登录（从 y.qq.com 抓整串）"
+            lastFailure != null ->
+                "QQ 音乐：${lastFailure.detail.ifBlank { "接口拒绝（code=${lastFailure.code}/retcode=${lastFailure.retcode}）" }}"
             else -> "QQ 音乐：当前账号没有这首的播放权限（会员 / 付费曲）"
         }
         return Attempt(null, reason, business = true)
+    }
+
+    private fun parseQqVkeyResponse(raw: String, key: String): String? {
+        val root = runCatching { JSONObject(raw) }.getOrNull() ?: return null
+        val node = root.optJSONObject(key) ?: root.optJSONObject("req_0") ?: root.optJSONObject("req")
+        val data = node?.optJSONObject("data")
+        val url = qqPickUrl(root, key)
+        if (!url.isNullOrBlank()) return url
+        val code = node?.optInt("code", 0) ?: 0
+        val retcode = data?.optInt("retcode", 0) ?: 0
+        if (code != 0 || retcode != 0) {
+            val msg = node?.optString("msg").orEmpty().ifBlank { data?.optString("msg").orEmpty() }
+            val detail = when {
+                msg.isNotBlank() -> msg.take(80)
+                code == 104003 || retcode == 104003 -> "登录票据无效或缺失，请重新登录 QQ 音乐"
+                else -> "接口返回错误（code=$code/retcode=$retcode）"
+            }
+            throw QqVkeyFailure(code, retcode, detail)
+        }
+        return null
     }
 
     /** 网页版协议：`vkey.GetVkeyServer / CgiGetVkey`，`filename` 为空表示让服务端按默认码率挑。 */
@@ -1022,7 +1071,7 @@ object OnlineSearch {
                 URLEncoder.encode(payload.toString(), "UTF-8"),
             headers = authHeaders(Source.QQ, mapOf("Referer" to "https://y.qq.com/")),
         )
-        return qqPickUrl(JSONObject(raw), "req_0")
+        return parseQqVkeyResponse(raw, "req_0")
     }
 
     /** 老协议：`music.vkey.GetVkey / UrlGetVkey`，只剩免费曲还有人用。 */
@@ -1059,7 +1108,7 @@ object OnlineSearch {
                 URLEncoder.encode(payload.toString(), "UTF-8"),
             headers = authHeaders(Source.QQ, mapOf("Referer" to "https://y.qq.com/")),
         )
-        return qqPickUrl(JSONObject(raw), "req")
+        return parseQqVkeyResponse(raw, "req")
     }
 
     /** 从 musicu 响应取 `sip + purl`；两条协议的 key 分别是 `req_0` 与 `req`，都兼容。 */
@@ -1250,6 +1299,29 @@ object OnlineSearch {
      * 传 0 才稳定返回单曲。综合搜索多出来的歌单/MV 落在 `body.songlist` / `body.mv`
      * 等独立节点，本函数只解析 `body.song.list`，所以取 0 不会把非单曲条目混进来。
      */
+    /** QQ 搜索一次多取几倍再交给 rank 重排；上限 80，避免一次拉回太多解析。 */
+    internal fun qqSearchFetchLimit(limit: Int): Int = (limit * 4).coerceIn(limit, 80)
+
+    /** 整串「歌名 歌手」无结果时退回首段（通常是歌名）再搜一次。 */
+    internal fun qqSearchQueries(keyword: String): List<String> {
+        val trimmed = keyword.trim()
+        if (trimmed.isEmpty()) return emptyList()
+        val tokens = trimmed.split(Regex("[\\s\\-—]+")).filter { it.isNotBlank() }
+        val queries = mutableListOf(trimmed)
+        if (tokens.size > 1) queries += tokens.first()
+        return queries.distinct()
+    }
+
+    /** QQ 取流文件名档位：先默认码率，再 128k / 320k 两个明确文件名。 */
+    internal fun qqFilenameLadder(mediaMid: String): List<String> = buildList {
+        add("")
+        val mid = mediaMid.trim()
+        if (mid.isNotBlank()) {
+            add("M500$mid$mid.mp3")
+            add("M800$mid$mid.mp3")
+        }
+    }.distinct()
+
     internal fun qqSearchPayload(keyword: String, limit: Int, uin: String): JSONObject =
         JSONObject().apply {
             // ct=24 这个组合会直接回空列表，必须用 19/1859（实测）
@@ -1271,15 +1343,29 @@ object OnlineSearch {
         }
 
     private fun qq(keyword: String, limit: Int): List<OnlineSong> {
-        val payload = qqSearchPayload(keyword, limit, qqUin(cookieOf(Source.QQ)))
-        val raw = httpGet(
-            "https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&data=" +
-                URLEncoder.encode(payload.toString(), "UTF-8"),
-            headers = authHeaders(Source.QQ, mapOf("Referer" to "https://y.qq.com/")),
-        )
-        val list = JSONObject(raw)
-            .optJSONObject("req")?.optJSONObject("data")?.optJSONObject("body")
-            ?.optJSONObject("song")?.optJSONArray("list") ?: return emptyList()
+        val uin = qqUin(cookieOf(Source.QQ))
+        val fetchLimit = qqSearchFetchLimit(limit)
+        for (query in qqSearchQueries(keyword)) {
+            val payload = qqSearchPayload(query, fetchLimit, uin)
+            val raw = runCatching {
+                httpGet(
+                    "https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&data=" +
+                        URLEncoder.encode(payload.toString(), "UTF-8"),
+                    headers = authHeaders(Source.QQ, mapOf("Referer" to "https://y.qq.com/")),
+                )
+            }.getOrNull() ?: continue
+            val songs = parseQqSearch(raw)
+            if (songs.isNotEmpty()) return songs
+        }
+        return emptyList()
+    }
+
+    private fun parseQqSearch(raw: String): List<OnlineSong> {
+        val list = runCatching {
+            JSONObject(raw)
+                .optJSONObject("req")?.optJSONObject("data")?.optJSONObject("body")
+                ?.optJSONObject("song")?.optJSONArray("list")
+        }.getOrNull() ?: return emptyList()
         return buildList {
             for (i in 0 until list.length()) {
                 val s = list.optJSONObject(i) ?: continue
@@ -1428,6 +1514,21 @@ object OnlineSearch {
 
     /** 给账号页用的诊断：这串 cookie 里到底有没有 QQ 取流要的票据。 */
     fun qqHasAuthst(cookie: String?): Boolean = qqAuthst(cookie).isNotBlank()
+
+    /**
+     * 账号页「一键补票据」：用现有 cookie 走一次 y.qq.com 刷新，拿回 qm_keyst 并写回。
+     * 返回刷新后的诊断状态；没有登录态/刷新失败时返回原始状态，不抛异常。
+     */
+    suspend fun refreshQqTicket(): QqAuthState = withContext(Dispatchers.IO) {
+        val raw = cookieOf(Source.QQ) ?: return@withContext QqAuthState.NoCookie
+        if (qqAuthst(raw).isNotBlank()) return@withContext QqAuthState.Ready
+        if (qqDiagnostic(raw) != QqAuthState.NeedRefresh) return@withContext qqDiagnostic(raw)
+        val refreshed = runCatching { refreshQqCookie(raw) }.getOrNull()
+        if (refreshed.isNullOrBlank() || refreshed == raw) return@withContext qqDiagnostic(raw)
+        quietly { cookieSink(Source.QQ, refreshed) }
+        qqRefreshTried = raw
+        qqDiagnostic(refreshed)
+    }
 
     /** 把 cookie 拆成键名列表（不含值），账号页展示「到底抓到了什么」用。 */
     fun cookieKeys(cookie: String?): List<String> {

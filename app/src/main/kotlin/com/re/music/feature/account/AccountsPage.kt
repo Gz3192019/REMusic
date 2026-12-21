@@ -48,6 +48,7 @@ import com.re.music.data.online.QrLogin
 import com.re.music.data.online.Source
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
+import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import com.re.music.quietly
@@ -157,6 +158,7 @@ fun AccountsPage(
     // v-1.0.56：Miuix 弃用了 value/onValueChange 版 TextField，改用 TextFieldState
     val pasteField = rememberTextFieldState()
     var message by remember { mutableStateOf("") }
+    var ticketRefreshing by remember { mutableStateOf(false) }
     // 保存/清除后自增，触发状态文字重算
     var tick by remember { mutableStateOf(0) }
     val scope = rememberCoroutineScope()
@@ -427,6 +429,54 @@ fun AccountsPage(
                     color = colors.onBackgroundVariant,
                     modifier = Modifier.padding(horizontal = Insets.page),
                 )
+                Spacer(Modifier.height(8.dp))
+            }
+        }
+        // QQ 票据状态与一键补充：登录态有效但缺 qm_keyst 时不用重新扫码，可直接访问音乐站补种票据。
+        if (current == Source.QQ) {
+            val stored = accountStore.cookie(Source.QQ)
+            val state = remember(tick, stored) { OnlineSearch.qqDiagnostic(stored) }
+            if (!stored.isNullOrBlank() && state != QqAuthState.Ready) {
+                val hint = when (state) {
+                    QqAuthState.NeedRefresh -> "QQ 票据状态：缺 qm_keyst（登录态有效，可一键补票据）"
+                    QqAuthState.NoSkey -> "QQ 票据状态：只有 QQ 号、没有 skey，请用「网页登录」重新抓取"
+                    QqAuthState.NoUin -> "QQ 票据状态：Cookie 里没有 uin，请重新登录"
+                    else -> "QQ 票据状态：未登录"
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = Insets.page),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = hint,
+                        fontSize = 11.5.sp,
+                        color = colors.onBackgroundVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (state == QqAuthState.NeedRefresh) {
+                        SoftButton(
+                            text = if (ticketRefreshing) "补充中…" else "一键补票据",
+                            enabled = !ticketRefreshing,
+                            filled = true,
+                            small = true,
+                            onClick = {
+                                ticketRefreshing = true
+                                scope.launch {
+                                    val result = OnlineSearch.refreshQqTicket()
+                                    ticketRefreshing = false
+                                    tick++
+                                    message = when (result) {
+                                        QqAuthState.Ready -> "已补到 qm_keyst，可以播付费曲了"
+                                        QqAuthState.NeedRefresh -> "没补到音乐站票据，请改用网页登录重新抓取 Cookie"
+                                        else -> "补票据失败：请重新登录 QQ 音乐"
+                                    }
+                                }
+                            },
+                        )
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
             }
         }

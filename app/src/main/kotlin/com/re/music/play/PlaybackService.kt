@@ -380,5 +380,7 @@ class PlaybackService : MediaSessionService() {
 
         /** MediaItem extras 里携带的曲目 ReplayGain 增益（dB）。 */
         const val KEY_REPLAY_GAIN_DB = "com.re.music.RG_DB"
+        /** MediaMetadata extras 里的 Track 快照（Activity/进程重建后恢复队列与在线曲目信息）。 */
+        const val KEY_TRACK_JSON = "com.re.music.TRACK_JSON"
     }
 }

@@ -15,8 +15,17 @@ class ScriptStore(context: Context) {
     private val dir = File(context.applicationContext.filesDir, "plugins").apply { mkdirs() }
     private val prefs = context.applicationContext
         .getSharedPreferences("remusic_plugins", Context.MODE_PRIVATE)
+    private val lock = Any()
 
-    fun list(): List<ScriptPlugin> {
+    /** 插件列表内存缓存：搜索/取流每次都会问一遍，避免每首歌重扫描目录 + 读盘。 */
+    @Volatile
+    private var cached: List<ScriptPlugin>? = null
+
+    fun list(): List<ScriptPlugin> = synchronized(lock) {
+        cached ?: load().also { cached = it }
+    }
+
+    private fun load(): List<ScriptPlugin> {
         val disabled = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty()
         return dir.listFiles { file -> file.isFile && file.name.endsWith(".js") }
             .orEmpty()
@@ -37,40 +46,74 @@ class ScriptStore(context: Context) {
             }
     }
 
+    private fun invalidate() {
+        synchronized(lock) { cached = null }
+    }
+
     fun enabled(): List<ScriptPlugin> = list().filter { it.enabled }
 
-    /** 导入脚本，返回落盘后的插件。名字重复会覆盖同名脚本（id 由名字派生）。 */
+    /** 导入脚本，返回落盘后的插件。同名（非内置）会替换旧插件并保留其启用状态。 */
     fun install(code: String): ScriptPlugin = install(code, id = null)
 
     fun install(code: String, id: String?): ScriptPlugin {
         val (name, version, desc) = ScriptPlugin.parseHeader(code)
         require(name.isNotBlank()) { "脚本头部缺少 // @name" }
-        val fileId = id ?: ("p" + md5(name).take(10))
+        // 市场旧实现用内容哈希作 id，脚本一更新就新旧并存；现在按 @name 找旧插件直接覆盖，
+        // 复用旧 id（调用方/数据不用变）并沿用原来的启停状态。
+        val existing = list().filter { !it.builtin && it.name == name }
+        val fileId = existing.firstOrNull()?.id ?: id ?: ("p" + md5(name).take(10))
+        val wasDisabled = existing.firstOrNull()?.let { !it.enabled } ?: (fileId in disabledIds())
+        existing.filter { it.id != fileId }.forEach { old ->
+            File(dir, "${old.id}.js").delete()
+            prefs.edit().remove(KEY_BUILTIN_VERSION + old.id).apply()
+        }
         File(dir, "$fileId.js").writeText(code)
-        return ScriptPlugin(fileId, name, version, desc, code, enabled = fileId !in disabledIds())
+        val disabled = disabledIds().toMutableSet()
+        if (wasDisabled) disabled.add(fileId) else disabled.remove(fileId)
+        prefs.edit().putStringSet(KEY_DISABLED, disabled).apply()
+        invalidate()
+        return ScriptPlugin(fileId, name, version, desc, code, enabled = !wasDisabled)
     }
 
     fun remove(id: String) {
         File(dir, "$id.js").delete()
+        prefs.edit().remove(KEY_BUILTIN_VERSION + id).apply()
+        invalidate()
     }
 
     fun setEnabled(id: String, enabled: Boolean) {
         val disabled = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty().toMutableSet()
         if (enabled) disabled.remove(id) else disabled.add(id)
         prefs.edit().putStringSet(KEY_DISABLED, disabled).apply()
+        invalidate()
     }
 
-    /** 首装把内置源补上；已存在的不动，避免覆盖用户改过的版本。 */
-    fun ensureBuiltins() {
+    /**
+     * 首装补齐内置源；内置脚本升级（[Builtin.version] 变大）时自动迁移覆盖一次，
+     * 否则旧文件永远停在旧接口上（例如网易云 outer 已 302 到 404）。
+     */
+    fun ensureBuiltins(): Boolean {
+        var changed = false
         BUILTINS.forEach { builtin ->
             val file = File(dir, "${builtin.id}.js")
-            if (!file.exists()) file.writeText(builtin.code)
+            val installedVersion = prefs.getInt(KEY_BUILTIN_VERSION + builtin.id, 0)
+            if (!file.exists() || installedVersion < builtin.version) {
+                file.writeText(builtin.code)
+                prefs.edit().putInt(KEY_BUILTIN_VERSION + builtin.id, builtin.version).apply()
+                changed = true
+            }
         }
+        if (changed) invalidate()
+        return changed
     }
 
     /** 「恢复内置」：无条件重写内置脚本，用户改坏的能被救回来。 */
     fun restoreBuiltins() {
-        BUILTINS.forEach { builtin -> File(dir, "${builtin.id}.js").writeText(builtin.code) }
+        BUILTINS.forEach { builtin ->
+            File(dir, "${builtin.id}.js").writeText(builtin.code)
+            prefs.edit().putInt(KEY_BUILTIN_VERSION + builtin.id, builtin.version).apply()
+        }
+        invalidate()
     }
 
     private fun disabledIds(): Set<String> = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty()
@@ -85,16 +128,17 @@ class ScriptStore(context: Context) {
             .joinToString("") { "%02x".format(it) }
 
     /** 随包内置的音源脚本。id 固定，方便「恢复内置」精确重写。 */
-    data class Builtin(val id: String, val code: String)
+    data class Builtin(val id: String, val code: String, val version: Int = 1)
 
     companion object {
         private const val KEY_DISABLED = "disabled"
+        private const val KEY_BUILTIN_VERSION = "builtin_version_"
         private const val KEY_MARKET = "market_url"
 
         private val NETEASE_SCRIPT = """
             // @name 网易云（内置）
-            // @version 1.0
-            // @desc 公开搜索接口 + outer 直链，无需登录；VIP/高音质建议在设置里登录账号
+            // @version 2.0
+            // @desc 公开搜索接口 + enhance 直链（outer 已 302 到 404）；VIP/高音质建议在设置里登录账号
             function search(keyword) {
               var api = 'https://music.163.com/api/search/get?s=' + encodeURIComponent(keyword) + '&type=1&limit=20&offset=0';
               var body = http.get(api, JSON.stringify({ Referer: 'https://music.163.com/' }));
@@ -120,7 +164,13 @@ class ScriptStore(context: Context) {
               });
             }
             function getUrl(song) {
-              return 'https://music.163.com/song/media/outer/url?id=' + song.id + '.mp3';
+              try {
+                var api = 'https://music.163.com/api/enhance/player/url/v1?ids=[' + encodeURIComponent(song.id) + ']&level=exhigh&encodeType=mp3';
+                var r = JSON.parse(http.get(api, JSON.stringify({ Referer: 'https://music.163.com/' })));
+                var first = r.data && r.data[0];
+                if (first && first.url) return first.url;
+              } catch (e) {}
+              return '';
             }
         """.trimIndent()
 
@@ -181,14 +231,14 @@ class ScriptStore(context: Context) {
         """.trimIndent()
 
         val BUILTINS: List<Builtin> = listOf(
-            Builtin("builtin-netease", NETEASE_SCRIPT),
+            Builtin("builtin-netease", NETEASE_SCRIPT, version = 2),
             Builtin("builtin-itunes", ITUNES_SCRIPT),
             Builtin("builtin-migu", MIGU_SCRIPT),
         )
 
         private val BUILTIN_IDS = BUILTINS.map { it.id }.toSet()
 
-        /** 首装展示用的示例：搜网易云、拿 outer 直链，自定义源最简形态。 */
+        /** 首装展示用的示例：搜网易云、拿 enhance 直链，自定义源最简形态。 */
         val EXAMPLE: String = NETEASE_SCRIPT
     }
 }

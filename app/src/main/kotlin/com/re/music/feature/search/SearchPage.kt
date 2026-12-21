@@ -34,6 +34,7 @@ import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,6 +68,7 @@ import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.UiStylePrefs
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -117,6 +119,8 @@ class SearchSession(initialOnlineSource: Source? = null) {
     val listState = LazyListState()
     /** 点歌序号：连续点两首时，先点那首的解析可能后回来，靠它作废旧结果 */
     var playToken by mutableStateOf(0)
+    /** 搜索序号：取消/切源后旧搜索回来也不能覆盖新结果 */
+    var searchToken by mutableIntStateOf(0)
 }
 
 @Composable
@@ -136,57 +140,88 @@ fun SearchPage(
     val mainSources = remember { Source.all.filter { it.gdRoot == null } }
     val gdSubSources = remember { Source.all.filter { it.gdRoot != null } }
 
-    fun chooseOnline(source: Source) {
-        s.selected = source
-        s.localOnly = false
-        s.lastOnlineSource = source
-        onRememberOnlineSource(source)
+    var searchJob by remember { mutableStateOf<Job?>(null) }
+
+    fun cancelActiveSearch() {
+        searchJob?.cancel()
+        searchJob = null
+        s.searchToken += 1
+        s.loading = false
     }
 
     fun runSearch() {
         val q = s.keyword.trim()
-        if (q.isBlank() || s.loading) return
+        if (q.isBlank()) return
+        cancelActiveSearch()
+        val token = s.searchToken
         s.lastQuery = q
         s.loading = true
         s.message = ""
         s.online = emptyList()
+        s.local = emptyList()
 
         // 本地过滤挪进协程并切到 Default：原来在点击回调里对全库同步 filter，
         // 5000 首 × 标题/歌手/专辑三个字段的 contains 全压在主线程序上。
         // 先取一份命令快照：协程里读可空 state 会被后续重组改掉，用 !! 有 NPE 风险。
         val localOnly = s.localOnly
         val target = if (localOnly) null else s.selected
-        scope.launch {
+        searchJob = scope.launch {
             val localHit = if (localOnly) {
                 withContext(Dispatchers.Default) { filterLocalTracks(localTracks, q) }
             } else {
                 emptyList()
             }
+            if (token != s.searchToken) return@launch
             s.local = localHit
             if (localOnly) {
                 s.loading = false
+                searchJob = null
                 if (localHit.isEmpty()) s.message = "本地没有匹配的曲目"
                 return@launch
             }
             // 不能用 runCatching 包整段：它会连 CancellationException 一起吞掉，
-            // 页面退出时协程被取消也会被当成「搜索失败」，而且 loading 会一直留在 true
-            // （状态现在挂在 session 上，页面销毁不会重置，下次进来就再也搜不动）。
+            // 页面退出时协程被取消也会被当成「搜索失败」。
             try {
                 val list = if (target == null) {
                     OnlineSearch.searchAll(q)
                 } else {
                     OnlineSearch.search(target, q, 20)
                 }
+                if (token != s.searchToken) return@launch
                 s.online = list
                 if (list.isEmpty() && localHit.isEmpty()) s.message = "没有搜到结果"
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                s.message = "在线搜索失败：${e.message ?: "网络不可用"}"
+                if (token == s.searchToken) s.message = "在线搜索失败：${e.message ?: "网络不可用"}"
             } finally {
-                s.loading = false
+                if (token == s.searchToken) {
+                    s.loading = false
+                    searchJob = null
+                }
             }
         }
+    }
+
+    fun chooseOnline(source: Source) {
+        cancelActiveSearch()
+        s.selected = source
+        s.localOnly = false
+        s.lastOnlineSource = source
+        s.online = emptyList()
+        s.message = ""
+        onRememberOnlineSource(source)
+        // 已经搜过同一关键词时，切平台直接按新来源重搜；否则只清掉旧结果等用户点搜索
+        if (s.keyword.trim().isNotBlank() && s.keyword.trim() == s.lastQuery) runSearch()
+    }
+
+    fun chooseLocal() {
+        cancelActiveSearch()
+        s.selected = null
+        s.localOnly = true
+        s.online = emptyList()
+        s.message = ""
+        if (s.keyword.trim().isNotBlank() && s.keyword.trim() == s.lastQuery) runSearch()
     }
 
     fun playOnline(song: OnlineSong) {
@@ -269,8 +304,7 @@ fun SearchPage(
         ) {
             item {
                 SourceChip(label = "本地", selected = s.localOnly) {
-                    s.selected = null
-                    s.localOnly = true
+                    chooseLocal()
                 }
             }
             items(mainSources, key = { it.name }) { source ->
@@ -323,7 +357,6 @@ fun SearchPage(
             Box(Modifier.padding(horizontal = Insets.page, vertical = 4.dp)) {
                 Button(onClick = {
                     chooseOnline(suggested)
-                    runSearch()
                 }) {
                     Text("搜在线：${suggested.label}", fontSize = 13.sp)
                 }

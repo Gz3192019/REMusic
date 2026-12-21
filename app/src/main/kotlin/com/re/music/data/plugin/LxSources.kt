@@ -199,38 +199,62 @@ object LxProbe {
     )
 
     suspend fun probe(candidate: LxCandidate, sample: OnlineSong?, code: String = ""): Result =
-        withContext(Dispatchers.IO) {
-            // 本轮已经下载过就复用，别为了一次检测再拉一遍脚本（20 个源就是 20 次下载）
-            val body = code.ifBlank { LxCatalog.download(candidate.url) }
-            if (body.isBlank()) {
-                return@withContext Result(candidate, Level.BAD, emptyList(), "下载失败（raw 与镜像都没拿到）")
-            }
-            val init = LxRuntime.init(body)
-            if (init.sources.isEmpty()) {
+        probe(candidate, listOfNotNull(sample), code)
+
+    /**
+     * v1.0.72（O-19）：多平台样本探测。
+     *
+     * 以前只拿网易云「晴天」当样本，只支持 QQ/酷狗/酷我的源会先 init 成功、再因为平台不匹配
+     * 被误判成「可加载但直链失败」。现在按脚本声明的平台从网易云/QQ/酷狗/酷我/咪咕样曲里挑匹配的，
+     * 先成功就返回；都失败再把最后一个匹配平台的原因写进 detail。
+     */
+    suspend fun probe(
+        candidate: LxCandidate,
+        samples: List<OnlineSong>,
+        code: String = "",
+    ): Result = withContext(Dispatchers.IO) {
+        // 本轮已经下载过就复用，别为了一次检测再拉一遍脚本（20 个源就是 20 次下载）
+        val body = code.ifBlank { LxCatalog.download(candidate.url) }
+        if (body.isBlank()) {
+            return@withContext Result(candidate, Level.BAD, emptyList(), "下载失败（raw 与镜像都没拿到）")
+        }
+        val init = LxRuntime.init(body)
+        if (init.sources.isEmpty()) {
+            return@withContext Result(
+                candidate, Level.BAD, emptyList(),
+                init.error ?: "脚本没有声明任何平台", code = body,
+            )
+        }
+        val matched = samples.mapNotNull { song ->
+            val info = LxSourceStore.musicInfoFor(song) ?: return@mapNotNull null
+            val (lxSource, infoJson) = info
+            if (lxSource.isBlank()) return@mapNotNull null
+            if (init.sources.isNotEmpty() && lxSource !in init.sources) return@mapNotNull null
+            Triple(song, lxSource, infoJson)
+        }
+        var lastError = ""
+        var lastPlatform = ""
+        for ((_, lxSource, infoJson) in matched) {
+            lastPlatform = lxSource
+            val r = LxRuntime.resolve(body, lxSource, infoJson)
+            if (!r.url.isNullOrBlank()) {
+                val url = r.url
                 return@withContext Result(
-                    candidate, Level.BAD, emptyList(),
-                    init.error ?: "脚本没有声明任何平台", code = body,
+                    candidate, Level.OK, init.sources,
+                    "直链解析通过（$lxSource）：" + url.substringBefore('?').take(72),
+                    url, body,
                 )
             }
-            val resolved = sample?.let { song ->
-                val (lxSource, infoJson) = LxSourceStore.musicInfoFor(song) ?: ("" to "")
-                if (lxSource.isBlank()) LxRuntime.Resolved("", "") else {
-                    val r = LxRuntime.resolve(body, lxSource, infoJson)
-                    LxRuntime.Resolved(r.url.orEmpty(), r.error)
-                }
-            } ?: LxRuntime.Resolved("", "")
-            val sampleUrl = resolved.url.orEmpty()
-            val level = if (sampleUrl.isNotBlank()) Level.OK else Level.INIT
-            val detail = if (sampleUrl.isNotBlank()) {
-                "直链解析通过：" + sampleUrl.substringBefore('?').take(72)
-            } else if (sample == null) {
-                "可加载，声明 ${init.sources.joinToString("/")}；样本曲没取到，未能验证直链"
-            } else {
-                "可加载，声明 ${init.sources.joinToString("/")}；直链失败：" +
-                    resolved.error.ifBlank { "脚本没有返回地址" }
-            }
-            Result(candidate, level, init.sources, detail, sampleUrl, body)
+            lastError = r.error
         }
+        val detail = when {
+            samples.isEmpty() -> "可加载，声明 ${init.sources.joinToString("/")}；样本曲没取到，未能验证直链"
+            matched.isEmpty() -> "可加载，声明 ${init.sources.joinToString("/")}；样曲平台不匹配，未能验证直链"
+            else -> "可加载，声明 ${init.sources.joinToString("/")}；直链失败（$lastPlatform）：" +
+                lastError.ifBlank { "脚本没有返回地址" }
+        }
+        Result(candidate, Level.INIT, init.sources, detail, "", body)
+    }
 }
 
 /** 动态发现：拿 GitHub 搜索接口找社区里分享的洛雪源仓库，再从仓库根目录挑脚本文件。 */
@@ -392,13 +416,19 @@ class LxSourceStore(context: Context) {
 
     private fun invalidate() = synchronized(lock) {
         cached = null
-        platforms = emptyMap()
+    }
+
+    /** 安装/覆盖/删除单个源后清掉它自己的平台声明缓存（内存 + prefs）。 */
+    private fun clearPlatforms(id: String) {
+        synchronized(lock) { platforms = platforms - id }
+        prefs.edit().remove(KEY_PLATFORMS + id).apply()
     }
 
     fun install(candidate: LxCandidate, code: String): LxSource {
         require(code.isNotBlank()) { "脚本为空" }
         File(dir, "${candidate.id}.js").writeText(code)
         prefs.edit().putString(KEY_URL + candidate.id, candidate.url).apply()
+        clearPlatforms(candidate.id)
         invalidate()
         Resolve.resetLxFuse()
         val (name, version, desc) = ScriptPlugin.parseHeader(code)
@@ -416,6 +446,7 @@ class LxSourceStore(context: Context) {
     fun remove(id: String) {
         File(dir, "$id.js").delete()
         prefs.edit().remove(KEY_URL + id).apply()
+        clearPlatforms(id)
         invalidate()
         Resolve.resetLxFuse()
     }
@@ -430,9 +461,17 @@ class LxSourceStore(context: Context) {
      */
     suspend fun resolve(song: OnlineSong): String? = withContext(Dispatchers.IO) {
         val (lxSource, json) = musicInfoFor(song) ?: return@withContext null
+        // 候选优先级：上次成功的源最前，其次是已缓存声明支持当前平台的源，未知平台排最后；
+        // 这样截断到 MAX_TRY_SOURCES 前不会先把明确支持该平台的源截掉。
         val candidates = enabled()
             .filter { it.code.isNotBlank() }
-            .sortedByDescending { it.id == lastGood }
+            .sortedWith(
+                compareByDescending<LxSource> { it.id == lastGood }
+                    .thenByDescending { src ->
+                        val known = memoryPlatforms(src.id) ?: prefsPlatforms(src.id)
+                        known != null && lxSource in known
+                    },
+            )
             .take(MAX_TRY_SOURCES)
         if (candidates.isEmpty()) return@withContext null
 
@@ -460,13 +499,37 @@ class LxSourceStore(context: Context) {
         null
     }
 
-    /** 脚本声明的平台里有没有它；init 拿不到声明时按「支持」放行，别让过滤反而挡住兜底。 */
+    /**
+     * 脚本声明的平台里有没有它；init 拿不到声明时按「支持」放行，别让过滤反而挡住兜底。
+     *
+     * v1.0.72（O-18）：平台声明同时缓存到 prefs（`lx_platforms_<id>`），冷启动后第一次取流
+     * 不再把所有已装源各跑一遍 4s 上限的 init；脚本覆盖/删除时按 id 清掉。
+     */
     private suspend fun supports(source: LxSource, platform: String): Boolean {
-        val known = synchronized(lock) { platforms[source.id] }
+        val known = memoryPlatforms(source.id)
+            ?: prefsPlatforms(source.id)
             ?: LxRuntime.init(source.code).sources.also { list ->
                 synchronized(lock) { platforms = platforms + (source.id to list) }
+                // 空列表多半是这次 init 网络探测超时，不落盘，下次还有机会重新问出来
+                if (list.isNotEmpty()) {
+                    prefs.edit().putString(KEY_PLATFORMS + source.id, JSONArray(list).toString()).apply()
+                }
             }
         return known.isEmpty() || platform in known
+    }
+
+    private fun memoryPlatforms(id: String): List<String>? =
+        synchronized(lock) { platforms[id] }
+
+    private fun prefsPlatforms(id: String): List<String>? {
+        val raw = prefs.getString(KEY_PLATFORMS + id, null) ?: return null
+        val list = runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
+        }.getOrNull()
+        if (list.isNullOrEmpty()) return null
+        synchronized(lock) { platforms = platforms + (id to list) }
+        return list
     }
 
     /**
@@ -476,18 +539,30 @@ class LxSourceStore(context: Context) {
      * 到底卡在哪一步（不支持该平台 / 脚本报错 / 超时），吞掉原因等于又变回「全部失败」。
      */
     suspend fun probeOne(source: LxSource, song: OnlineSong): LxRuntime.Resolved =
+        probeOne(source, listOf(song))
+
+    /** v1.0.72（O-19）：已装源检测也支持多平台样曲，挑一个脚本声明支持的平台去解析。 */
+    suspend fun probeOne(source: LxSource, songs: List<OnlineSong>): LxRuntime.Resolved =
         withContext(Dispatchers.IO) {
-            val (lxSource, json) = musicInfoFor(song)
-                ?: return@withContext LxRuntime.Resolved(null, "样本曲没有对应平台，无法测试")
-            if (!supports(source, lxSource)) {
-                return@withContext LxRuntime.Resolved(null, "脚本不支持「$lxSource」平台")
+            val infos = songs.mapNotNull { song ->
+                musicInfoFor(song)?.let { (lxSource, json) -> Triple(song, lxSource, json) }
             }
-            LxRuntime.resolve(source.code, lxSource, json)
+            if (infos.isEmpty()) {
+                return@withContext LxRuntime.Resolved(null, "没有可用样本曲（各平台搜索均失败），无法测试")
+            }
+            val declared = runCatching { LxRuntime.init(source.code).sources }.getOrDefault(emptyList())
+            val target = infos.firstOrNull { declared.isEmpty() || it.second in declared }
+                ?: return@withContext LxRuntime.Resolved(
+                    null,
+                    "脚本声明平台 ${declared.joinToString("/")}，但样本曲没有对应平台",
+                )
+            LxRuntime.resolve(source.code, target.second, target.third)
         }
 
     companion object {
         private const val KEY_DISABLED = "lx_disabled"
         private const val KEY_URL = "lx_url_"
+        private const val KEY_PLATFORMS = "lx_platforms_"
 
         /** 一次点击最多并发问几个源；装再多源也不会退化成几十秒的串行等待。 */
         private const val MAX_TRY_SOURCES = 4

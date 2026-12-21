@@ -29,6 +29,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.plugin.PluginMarket
+import com.re.music.data.plugin.ScriptEngine
 import com.re.music.data.plugin.ScriptStore
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
@@ -37,6 +38,7 @@ import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.SubPageCard
 import com.re.music.ui.design.SubPageEmpty
 import kotlinx.coroutines.launch
+import org.json.JSONObject
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -70,6 +72,7 @@ fun PluginsPage(
     val singleUrlField = rememberTextFieldState()
     var pending by remember { mutableStateOf<Pending?>(null) }
     var message by remember { mutableStateOf("") }
+    var pluginNotes by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     fun refresh() {
         plugins = store.list()
@@ -400,6 +403,17 @@ fun PluginsPage(
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    val status = pluginNotes[plugin.id].orEmpty().ifBlank { ScriptEngine.lastError(plugin.id) }
+                    if (status.isNotBlank()) {
+                        Text(
+                            text = status,
+                            fontSize = 11.sp,
+                            color = colors.onBackgroundVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                    }
                     Spacer(Modifier.height(10.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         // 只有「启用」是实心的：停用态是用户需要主动点的那一下
@@ -418,9 +432,44 @@ fun PluginsPage(
                             small = true,
                         )
                         SoftButton(
+                            text = "测试",
+                            onClick = {
+                                pluginNotes = pluginNotes + (plugin.id to "测试中…")
+                                scope.launch {
+                                    val songs = runCatching { ScriptEngine.search(plugin, "晴天", 2) }
+                                        .getOrDefault(emptyList())
+                                    val note = if (songs.isEmpty()) {
+                                        ScriptEngine.lastError(plugin.id).ifBlank { "搜索无结果" }
+                                    } else {
+                                        val song = songs.first()
+                                        val json = JSONObject()
+                                            .put("id", song.id.substringAfterLast('#'))
+                                            .put("title", song.title)
+                                            .put("artist", song.artist)
+                                            .put("album", song.album)
+                                            .put("duration", song.durationMs)
+                                            .put("source", song.source.name)
+                                            .toString()
+                                        val url = runCatching { ScriptEngine.resolveUrl(plugin, json) }.getOrNull()
+                                        if (!url.isNullOrBlank()) {
+                                            "测试通过：搜到 ${songs.size} 条，直链正常"
+                                        } else {
+                                            ScriptEngine.lastError(plugin.id).ifBlank {
+                                                "搜到 ${songs.size} 条，但取流为空"
+                                            }
+                                        }
+                                    }
+                                    pluginNotes = pluginNotes + (plugin.id to note)
+                                    message = "「${plugin.name}」$note"
+                                }
+                            },
+                            small = true,
+                        )
+                        SoftButton(
                             text = "删除",
                             onClick = {
                                 store.remove(plugin.id)
+                                pluginNotes = pluginNotes - plugin.id
                                 message = "已删除「${plugin.name}」"
                                 refresh()
                             },

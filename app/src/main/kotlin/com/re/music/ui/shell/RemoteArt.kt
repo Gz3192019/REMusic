@@ -27,6 +27,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 在线封面加载（三级缓存，零第三方依赖）。
@@ -64,6 +65,8 @@ object RemoteArtCache {
 
     /** 磁盘缓存上限，超了按修改时间清最旧的。 */
     private const val DISK_LIMIT_BYTES = 120L * 1024 * 1024
+    private const val TRIM_TRIGGER_BYTES = 8L * 1024 * 1024
+    private const val TRIM_MIN_INTERVAL_MS = 5L * 60L * 1000L
 
     private var appContext: Context? = null
 
@@ -77,6 +80,9 @@ object RemoteArtCache {
     private val failedAt = ConcurrentHashMap<String, Long>()
     private val inflight = ConcurrentHashMap<String, Deferred<Bitmap?>>()
     private val gate = Semaphore(MAX_PARALLEL)
+    /** 新落盘字节累计与上次裁剪时间：避免只在冷启动裁一次、长会话把磁盘撑过上限 */
+    private val bytesSinceTrim = AtomicLong(0)
+    private val lastTrimAt = AtomicLong(0)
 
     private fun memoryBudget(): Int =
         (Runtime.getRuntime().maxMemory() / 8L).coerceIn(8L * 1024 * 1024, 24L * 1024 * 1024).toInt()
@@ -185,10 +191,14 @@ object RemoteArtCache {
             val target = writeFile(url) ?: return@quietly
             val tmp = File(target.parentFile, "${target.name}.tmp")
             tmp.outputStream().use { out -> out.write(bytes) }
-            if (!tmp.renameTo(target)) {
-                target.delete()
-                if (!tmp.renameTo(target)) tmp.delete()
+            val written = !tmp.renameTo(target).also {
+                if (!it) {
+                    target.delete()
+                    tmp.renameTo(target)
+                }
             }
+            if (tmp.exists()) tmp.delete()
+            if (written) maybeTrimAfterWrite(target.parentFile, bytes.size.toLong())
         }
         return bitmap
     }
@@ -211,6 +221,19 @@ object RemoteArtCache {
         var sample = 1
         while (opts.outWidth / (sample * 2) >= TARGET_PX) sample *= 2
         return sample
+    }
+
+    /** 长会话里新图片累计到 8MB 且距上次裁剪超过 5 分钟，再跑一次磁盘裁剪。 */
+    private fun maybeTrimAfterWrite(dir: File?, writtenBytes: Long) {
+        if (dir == null) return
+        val pending = bytesSinceTrim.addAndGet(writtenBytes)
+        if (pending < TRIM_TRIGGER_BYTES) return
+        val now = System.currentTimeMillis()
+        val last = lastTrimAt.get()
+        if (now - last < TRIM_MIN_INTERVAL_MS) return
+        if (!lastTrimAt.compareAndSet(last, now)) return
+        bytesSinceTrim.set(0)
+        trimDisk(dir)
     }
 
     /** 磁盘超额清理：按最后修改时间从旧到新删，直到降到 80% 上限。 */

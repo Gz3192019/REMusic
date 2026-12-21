@@ -219,7 +219,9 @@ fun TrackDetailPage(
         DynamicFlowBackground(
             state = flowState,
             artwork = art?.asAndroidBitmap(),
-            animate = isPlaying,
+            // O-22：动态流背景只在封面页可见且播放中刷新；滑到歌词/详情页时冻结当前帧，
+            // 后台/息屏由背景组件自己按 Lifecycle.RESUMED 再停一层，避免 30fps 空转耗电。
+            animate = isPlaying && pagerState.settledPage == 0,
             modifier = Modifier.fillMaxSize(),
             dark = isInDarkTheme(),
         )
@@ -455,6 +457,8 @@ fun TrackDetailPage(
 
             HorizontalPager(
                 state = pagerState,
+                // 预组合相邻页（封面/歌词/详情），左右切页不再临时重组一页造成掉帧
+                beyondViewportPageCount = 1,
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
