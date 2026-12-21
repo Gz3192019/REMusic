@@ -191,6 +191,28 @@ class BackGestureMathTest {
         assertTrue("最后 1/6 应只走一小段，实际 $tail", tail < 0.2f)
     }
 
+    @Test
+    fun pushPageEasing_端点与单调() {
+        assertEquals(0f, pushPageEasing.transform(0f), 1e-3f)
+        assertEquals(1f, pushPageEasing.transform(1f), 1e-2f)
+        var prev = -1f
+        var x = 0f
+        while (x <= 1f) {
+            val v = pushPageEasing.transform(x)
+            assertTrue("push 缓动在 x=$x 处回退（$prev -> $v）", v >= prev - 1e-4f)
+            prev = v
+            x += 0.05f
+        }
+    }
+
+    @Test
+    fun pushPageEasing_起手快于线性() {
+        assertTrue(
+            "前 1/4 应明显快于线性，实际 ${pushPageEasing.transform(0.25f)}",
+            pushPageEasing.transform(0.25f) > 0.4f,
+        )
+    }
+
     // ---------------- 常量 ----------------
 
     @Test

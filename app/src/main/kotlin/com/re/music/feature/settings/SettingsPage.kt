@@ -136,6 +136,7 @@ fun SettingsPage(
     folderCount: Int,
     versionName: String,
     onRescan: () -> Unit,
+    modifier: Modifier = Modifier,
     /** 设置页主动触发的曲库扫描正在进行；只在这时用转圈图标。 */
     rescanning: Boolean = false,
     onOpenUnlock: () -> Unit,
@@ -339,7 +340,7 @@ fun SettingsPage(
     ImmersiveSubPage(
         title = "设置",
         onBack = onBack,
-        modifier = Modifier.fillMaxSize(),
+        modifier = modifier,
     ) {
         LazyColumn(
             state = listState,

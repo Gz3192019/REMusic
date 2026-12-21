@@ -126,7 +126,7 @@ internal fun MiniSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
         Modifier
             .size(width = 44.dp, height = 26.dp)
             .clip(RoundedCornerShape(50))
-            .background(if (checked) colors.primary else colors.surfaceVariant)
+            .background(if (checked) colors.primary else colors.secondary)
             .clickable { onCheckedChange(!checked) }
             .padding(3.dp),
         contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,

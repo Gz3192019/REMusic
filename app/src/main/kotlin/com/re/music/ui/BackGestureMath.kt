@@ -4,10 +4,15 @@ import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.ui.unit.dp
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 // 预返回动画参数与几何。
 //
@@ -29,8 +34,38 @@ internal val pageSpring = spring<Float>(
     visibilityThreshold = 0.5f,
 )
 
-/** push 页进场弹簧：参考系统的侧滑手感，略带回弹但不拖沓。 */
-internal val pushSpring = spring<Float>(dampingRatio = 0.9f, stiffness = 380f)
+/**
+ * Miuix 导航程序化转场曲线：照 `NavSettleEasing(0.8f, 0.95f)` 实现（欠阻尼二阶系统）。
+ * 起手快、中段顺、尾段慢慢收，和 500ms 的 programmatic tween 配套。
+ */
+private class MiuixNavSettleEasing(
+    private val response: Float,
+    private val dampingRatio: Float,
+) : Easing {
+    private val r: Float
+    private val w: Float
+    private val c2: Float
+
+    init {
+        val period = 6.283185307179586 / response.toDouble()
+        val periodSq = period * period
+        val damping = 4.0 * Math.PI * dampingRatio.toDouble() / response.toDouble()
+        w = (sqrt(4.0 * periodSq - damping * damping) / 2.0).toFloat()
+        r = (-damping / 2.0).toFloat()
+        c2 = r / w
+    }
+
+    override fun transform(fraction: Float): Float {
+        val t = fraction.toDouble()
+        val decay = exp(r.toDouble() * t)
+        return (1.0 + decay * (-cos(w.toDouble() * t) + c2.toDouble() * sin(w.toDouble() * t))).toFloat()
+    }
+}
+
+internal val pushPageEasing: Easing = MiuixNavSettleEasing(0.8f, 0.95f)
+
+/** push 页程序化进出：照 Miuix 默认导航 500ms tween，不再用偏硬的弹簧。 */
+internal val pushTween = tween<Float>(durationMillis = 500, easing = pushPageEasing)
 
 /** 播放页 sheet 的位移缓动：起手快、落地稳，避免和弹簧叠加后过冲（lab18）。 */
 internal val sheetEase: Easing = FastOutSlowInEasing

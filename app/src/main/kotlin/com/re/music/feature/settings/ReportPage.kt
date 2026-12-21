@@ -66,6 +66,7 @@ fun ReportPage(
     reporter: ScrobbleReporter,
     currentTrack: Track?,
     onBack: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
@@ -118,6 +119,7 @@ fun ReportPage(
     ImmersiveSubPage(
         title = "播放记录回传",
         onBack = onBack,
+        modifier = modifier,
     ) {
         LazyColumn(
             contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 28.dp),

@@ -131,8 +131,10 @@ android {
     // 每滚一格触发轻震 + 系统按键轻音。
     // 231 / v-1.0.81.MIUI：关于页补充明确使用/参考的开源项目（Miuix、Media3、QuickJS、
     // 洛雪音乐、Kotlin、Compose Multiplatform、Melox），新增首字母圆徽章与分组分割线。
-    versionCode = 231
-    versionName = "v-1.0.81.MIUI"
+    // 232 / v-1.0.82.MIUI：修复 Melox 配色下 Miuix Switch 开关左右同色不可辨（恢复 secondary/onSecondary 中性色）；
+    // 修复设置页/回传页漏挂 pageModifier 导致进入无转场，push 转场改 Miuix 500ms 曲线 + 旧页左移视差 + 新页 0.9 淡入。
+    versionCode = 232
+    versionName = "v-1.0.82.MIUI"
     }
 
     lint {

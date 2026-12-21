@@ -344,8 +344,10 @@ fun RemusicTheme(content: @Composable () -> Unit) {
                 primaryVariant = a.deep,
                 primaryContainer = a.soft,
                 onPrimaryContainer = a.primary,
-                secondary = a.primary,
-                onSecondary = a.onPrimary,
+                // Miuix Switch 的「关」态轨道走 secondary、滑块走 onSecondary；
+                // 这里必须保留官方中性灰/白，不能映射成强调色，否则开关左右都同色看不出状态。
+                secondary = base.secondary,
+                onSecondary = base.onSecondary,
                 secondaryContainer = a.soft,
                 tertiaryContainer = a.soft,
                 // 中性底按 tint 混向染色底；描边混得浅一档，避免满档时边框过艳。

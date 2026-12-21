@@ -37,7 +37,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.statusBars
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -130,7 +129,6 @@ import com.re.music.play.PresetEq
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.play.dsp.SoundStyles
 import com.re.music.ui.design.GlassBarMetrics
-import com.re.music.ui.design.Radii
 import com.re.music.ui.design.TopBarMetrics
 import com.re.music.ui.shell.AlbumArtCache
 import com.re.music.ui.shell.GlassNavBar
@@ -278,7 +276,7 @@ private fun AppShell() {
             pushRoute = route
             scope.launch {
                 entryProgress.snapTo(0f)
-                entryProgress.animateTo(1f, pushSpring)
+                entryProgress.animateTo(1f, pushTween)
                 // 进场落位后撤掉底板：少一层页面持续重组，预返回仍从 pushStack 取目标页
                 if (pushRoute == route && underRoute == prev) underRoute = null
             }
@@ -333,7 +331,7 @@ private fun AppShell() {
             snapToTop = false
             pushProgress.snapTo(1f)
         } else {
-            pushProgress.animateTo(if (pushVisible) 1f else 0f, pushSpring)
+            pushProgress.animateTo(if (pushVisible) 1f else 0f, pushTween)
         }
     }
     // 退场动画播完再释放页面内容：底层目标页提升为顶层，位置不变（进度已归位）
@@ -1451,7 +1449,26 @@ private fun AppShell() {
             // 以前这里按 pushProgress 把整层缩到 0.94 做「上一层压下去」的层次感，
             // 但预测性返回时顶层卡片自己就在缩，下层再跟着缩/松手后弹回 1.0，
             // 屏幕上同时有两套缩放在动，看着很别扭（用户反馈："下面的也会跟着缩放，好不舒服"）。
-            // 现在只有顶层卡片缩放，下层始终满屏不动——和系统返回手势的观感一致。
+            // 现在跟 Miuix 默认导航一致：下层只做 0.25 屏宽的左移视差（旧页左移、新页从右盖上来），
+            // 不参与缩放；预测返回跟手时下层按手势进度回到原位。
+            val horizontalPush = pushRoute != null && pushRoute !is PushRoute.TrackPage
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        val parallax = if (!horizontalPush) {
+                            0f
+                        } else {
+                            when {
+                                gestureCommitting ->
+                                    commitStartRemain * (1f - FastOutExtraSlowIn.transform(gestureCommit.coerceIn(0f, 1f)))
+                                gestureProgress >= 0f -> 1f - backSpread(gestureProgress.coerceIn(0f, 1f))
+                                else -> pushProgress.value.coerceIn(0f, 1f)
+                            }
+                        }.coerceIn(0f, 1f)
+                        translationX = -size.width * 0.25f * parallax
+                    },
+            ) {
             Row(Modifier.fillMaxSize()) {
                 if (isWide) {
                     NavigationRail {
@@ -1720,6 +1737,7 @@ private fun AppShell() {
                     }
                 }
             }
+            }
 
             // push 遮罩：下层压暗，压到 0.28 灰度；跟手/提交时随卡片推开程度一起淡出
             if (pushRoute != null) {
@@ -1842,16 +1860,17 @@ private fun AppShell() {
                                                 )
                                                 clip = true
                                             } else {
-                                                translationX = w * (1f - p)
+                                                // 照 Miuix 默认导航：新页整屏从右推入，同时从 0.9 淡入到 1。
+                                                val cover = p.coerceIn(0f, 1f)
+                                                translationX = w * (1f - cover)
                                                 scaleX = 1f
                                                 scaleY = 1f
                                                 translationY = 0f
-                                                alpha = 1f
+                                                alpha = 1f - 0.10f * (1f - cover)
                                             }
                                         }
                                     }
                                 }
-                                .clip(RoundedCornerShape(Radii.lg))
                         } else Modifier
                     )
 
@@ -1974,6 +1993,7 @@ private fun AppShell() {
                         reporter = reporter,
                         currentTrack = player.current,
                         onBack = { closePush() },
+                        modifier = pageModifier,
                     )
 
                     is PushRoute.About -> AboutPage(
@@ -1983,6 +2003,7 @@ private fun AppShell() {
 
                     is PushRoute.Settings -> SettingsPage(
                         onBack = { closePush() },
+                        modifier = pageModifier,
                         backdrop = backdrop,
                         trackCount = tracks.size,
                         albumCount = albumCount,
