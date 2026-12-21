@@ -9,7 +9,6 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -366,6 +365,23 @@ fun TrackDetailPage(
                     .fillMaxWidth()
                     .weight(1f),
             ) { page ->
+                // 封面→歌词切页过渡：随横滑进度给两页做轻微缩放 + 淡入淡出（只读 pagerState 不进重组）
+                val pageTransition = Modifier.graphicsLayer {
+                    val progress = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+                        .coerceIn(0f, 1f)
+                    if (page == 0) {
+                        val s = 1f - 0.08f * progress
+                        scaleX = s
+                        scaleY = s
+                        alpha = 1f - 0.55f * progress
+                    } else {
+                        val enter = 1f - progress
+                        val s = 1f - 0.06f * enter
+                        scaleX = s
+                        scaleY = s
+                        alpha = 1f - 0.55f * enter
+                    }
+                }
                 when (page) {
                     0 -> CoverFace(
                         track = track,
@@ -381,7 +397,10 @@ fun TrackDetailPage(
                         onPrevious = onPrevious,
                         onSeek = onSeek,
                         coverShape = coverShape,
-                        modifier = Modifier.fillMaxSize().then(dismissGesture),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .then(pageTransition)
+                            .then(dismissGesture),
                     )
 
                     else -> LyricsPanel(
@@ -391,6 +410,7 @@ fun TrackDetailPage(
                         onSeek = onSeek,
                         modifier = Modifier
                             .fillMaxSize()
+                            .then(pageTransition)
                             .padding(horizontal = Insets.page)
                             .padding(top = 8.dp),
                     )
@@ -528,11 +548,13 @@ private fun CoverFace(
     coverShape: Int = 0,
 ) {
     val colors = MiuixTheme.colorScheme
-    // Melox artworkPadding：播放时展开，暂停时轻轻收回（spring 0.6 / 200）
-    val artPadding by animateDpAsState(
-        targetValue = if (isPlaying) 0.dp else 10.dp,
+    // Melox artworkPadding：播放时展开，暂停时轻轻收回（spring 0.6 / 200）。
+    // 改用 graphicsLayer 缩放而不是 Modifier.padding：spring(0.6) 从 10dp 回 0dp 时会过冲成负值，
+    // 直接喂给 padding 会在真机抛 IllegalArgumentException: Padding must be non-negative（v1.0.74 崩溃）。
+    val artShrink by animateFloatAsState(
+        targetValue = if (isPlaying) 0f else 1f,
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 200f),
-        label = "artPadding",
+        label = "artShrink",
     )
     val coverClip = when (coverShape) {
         2 -> CircleShape
@@ -554,7 +576,11 @@ private fun CoverFace(
                 Modifier
                     .size(side)
                     .aspectRatio(1f)
-                    .padding(artPadding)
+                    .graphicsLayer {
+                        val s = 1f - artShrink * 0.06f
+                        scaleX = s
+                        scaleY = s
+                    }
                     .clip(coverClip)
                     .background(colors.surface),
                 contentAlignment = Alignment.Center,

@@ -111,8 +111,11 @@ android {
     // 两页横滑（封面 | 歌词，去掉第三页歌曲信息与圆点）；封面暂停回缩/播放展开弹簧动画、换歌定向翻转、
     // 主播放键纯图标+弹性缩放；播放页不再有二级页，定时改睡眠定时抽屉、音效与倍速合并进「播放与音效」
     // 底部抽屉（内嵌音效广场正文），歌曲信息/操作仍在更多抽屉里；封面页上下滑改为下拉收起。
-    versionCode = 224
-    versionName = "v-1.0.74.MIUI"
+    // 225 / v-1.0.75.MIUI：修复 v1.0.74 播放页封面弹簧从 10dp 回 0dp 过冲成负 padding
+    // 导致切页/切播放状态时 IllegalArgumentException: Padding must be non-negative 崩溃；
+    // 封面回缩改走 graphicsLayer 缩放，并补封面→歌词横滑的轻微缩放淡入过渡。
+    versionCode = 225
+    versionName = "v-1.0.75.MIUI"
     }
 
     lint {
