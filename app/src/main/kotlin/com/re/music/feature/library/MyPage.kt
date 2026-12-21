@@ -17,38 +17,52 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.data.OnlineFavorite
+import com.re.music.data.Track
+import com.re.music.data.online.MyPlaylistStore
+import com.re.music.data.online.Source
+import com.re.music.feature.online.QqPlaylistRow
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.UiStylePrefs
+import com.re.music.ui.shell.rememberAlbumArt
 import com.re.music.ui.shell.rememberRemoteArt
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Download
-import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Music1
-import top.yukonga.miuix.kmp.icon.symbol.NotesFill
+import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 「我的」页（v1.0.67 重排）。
+ * 「我的」页（v1.0.69）。
  *
- * 顶部账号卡片（登录入口从设置迁来），核心入口「全部音乐」，下方四宫格收纳
- * 文件夹 / 我的歌单 / 收藏 / 下载；设置改为右上角齿轮进入的二级页。
+ * 顶部账号卡片（已登录 QQ 时显示 QQ 头像）与「全部音乐」大卡；
+ * 收藏与歌单直接平铺在本页，各只展示一部分（收藏取前 3 条、歌单取前 4 条），
+ * 右上角箭头点开完整二级页；收藏分区在歌单分区上方。
+ * 文件夹 / 下载收在下方两宫格。
  */
 @Composable
 fun MyPage(
@@ -59,20 +73,35 @@ fun MyPage(
     accountSummary: String,
     accountAvatarUrl: String? = null,
     folderCount: Int,
-    playlistCount: Int,
-    localFavoriteCount: Int,
-    onlineFavoriteCount: Int,
     downloadActive: Int,
     downloadDone: Int,
+    localFavorites: List<Track> = emptyList(),
+    onlineFavorites: List<OnlineFavorite> = emptyList(),
+    playlists: List<MyPlaylistStore.Entry> = emptyList(),
     onOpenAccounts: () -> Unit,
     onOpenAllMusic: () -> Unit,
     onOpenFolders: () -> Unit,
-    onOpenMyPlaylists: () -> Unit,
-    onOpenFavorites: () -> Unit,
+    onOpenFavoritesTab: (Int) -> Unit = {},
+    onOpenMyPlaylistsTab: (Int) -> Unit = {},
+    onOpenImportPlaylist: () -> Unit = {},
+    onOpenFavoriteTrack: (Track) -> Unit = {},
+    onOpenOnlineFavorite: (OnlineFavorite) -> Unit = {},
+    onOpenPlaylist: (Source, String) -> Unit = { _, _ -> },
     onOpenDownloads: () -> Unit,
     onPlayAll: () -> Unit = {},
     onShuffleAll: () -> Unit = {},
 ) {
+    val colors = MiuixTheme.colorScheme
+    var favTab by rememberSaveable { mutableIntStateOf(0) }
+    var playlistTab by rememberSaveable { mutableIntStateOf(0) }
+    val selfPlaylists = remember(playlists) {
+        playlists.filter { it.origin != MyPlaylistStore.Origin.FAVORITE }
+    }
+    val favoritePlaylists = remember(playlists) {
+        playlists.filter { it.origin == MyPlaylistStore.Origin.FAVORITE }
+    }
+    val currentPlaylists = if (playlistTab == 0) selfPlaylists else favoritePlaylists
+
     LazyColumn(
         state = listState,
         contentPadding = contentPadding,
@@ -96,49 +125,347 @@ fun MyPage(
                 )
             }
         }
-        item(key = "my-grid") {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Insets.page)
-                    .padding(top = 12.dp, bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MyGridCard(
-                        title = "文件夹",
-                        subtitle = if (folderCount > 0) "$folderCount 个目录" else "按目录浏览",
-                        icon = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenFolders,
-                    )
-                    MyGridCard(
-                        title = "我的歌单",
-                        subtitle = if (playlistCount > 0) "$playlistCount 个歌单" else "导入或创建",
-                        icon = rememberSymbolPainter(MiuixIcons.Symbol.NotesFill),
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenMyPlaylists,
+
+        // ---------- 收藏（半展开，位于歌单上方） ----------
+        item(key = "fav-header") {
+            ExpandableTabsHeader(
+                tabs = listOf(
+                    "本地收藏" to localFavorites.size,
+                    "网络收藏" to onlineFavorites.size,
+                ),
+                selected = favTab,
+                onSelect = { favTab = it },
+                onExpand = { onOpenFavoritesTab(favTab) },
+            )
+        }
+        if (favTab == 0) {
+            if (localFavorites.isEmpty()) {
+                item(key = "fav-empty-local") {
+                    SectionEmptyHint(
+                        text = "还没有本地收藏，长按歌曲可加入收藏",
+                        onClick = { onOpenFavoritesTab(0) },
                     )
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    MyGridCard(
-                        title = "收藏",
-                        subtitle = "本地 $localFavoriteCount · 网络 $onlineFavoriteCount",
-                        icon = rememberSymbolPainter(MiuixIcons.Symbol.Favorites),
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenFavorites,
+            } else {
+                items(
+                    localFavorites.take(3),
+                    key = { "fav-local-${it.id}" },
+                ) { track ->
+                    FavoriteTrackPreviewRow(
+                        track = track,
+                        onClick = { onOpenFavoriteTrack(track) },
                     )
-                    MyGridCard(
-                        title = "下载",
-                        subtitle = if (downloadActive > 0) "$downloadActive 个进行中 · $downloadDone 首已下载"
-                        else "$downloadDone 首已下载",
-                        icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
-                        modifier = Modifier.weight(1f),
-                        onClick = onOpenDownloads,
+                }
+            }
+        } else {
+            if (onlineFavorites.isEmpty()) {
+                item(key = "fav-empty-online") {
+                    SectionEmptyHint(
+                        text = "还没有网络收藏，去搜索页点 ♥ 收藏",
+                        onClick = { onOpenFavoritesTab(1) },
+                    )
+                }
+            } else {
+                items(
+                    onlineFavorites.take(3),
+                    key = { "fav-online-${it.key}" },
+                ) { fav ->
+                    OnlineFavoritePreviewRow(
+                        fav = fav,
+                        onClick = { onOpenOnlineFavorite(fav) },
                     )
                 }
             }
         }
+
+        // ---------- 歌单（半展开，直接平铺） ----------
+        item(key = "playlist-header") {
+            ExpandableTabsHeader(
+                tabs = listOf(
+                    "自建歌单" to selfPlaylists.size,
+                    "收藏歌单" to favoritePlaylists.size,
+                ),
+                selected = playlistTab,
+                onSelect = { playlistTab = it },
+                onExpand = { onOpenMyPlaylistsTab(playlistTab) },
+                showPlus = true,
+                onPlus = onOpenImportPlaylist,
+            )
+        }
+        if (currentPlaylists.isEmpty()) {
+            item(key = "playlist-empty-$playlistTab") {
+                SectionEmptyHint(
+                    text = if (playlistTab == 0) "还没有歌单，登录账号同步或点 ＋ 导入"
+                    else "QQ 收藏歌单需在同步设置里主动开启",
+                    onClick = { onOpenMyPlaylistsTab(playlistTab) },
+                )
+            }
+        } else {
+            items(
+                currentPlaylists.take(4),
+                key = { "mypl-${it.origin.name}-${it.key}" },
+            ) { entry ->
+                QqPlaylistRow(
+                    entry = entry,
+                    onClick = { onOpenPlaylist(entry.source, entry.id) },
+                )
+            }
+        }
+
+        // ---------- 文件夹 / 下载 ----------
+        item(key = "my-grid") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page)
+                    .padding(top = 18.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                MyGridCard(
+                    title = "文件夹",
+                    subtitle = if (folderCount > 0) "$folderCount 个目录" else "按目录浏览",
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenFolders,
+                )
+                MyGridCard(
+                    title = "下载",
+                    subtitle = if (downloadActive > 0) "$downloadActive 个进行中 · $downloadDone 首已下载"
+                    else "$downloadDone 首已下载",
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenDownloads,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * 「收藏 / 歌单」分区页头：左侧是 QQ 音乐同款页签（选中项加粗放大 + 数量），
+ * 右侧可选 ＋ 以及展开完整二级页的箭头。
+ */
+@Composable
+private fun ExpandableTabsHeader(
+    tabs: List<Pair<String, Int>>,
+    selected: Int,
+    onSelect: (Int) -> Unit,
+    onExpand: () -> Unit,
+    showPlus: Boolean = false,
+    onPlus: () -> Unit = {},
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Insets.page)
+            .padding(top = 18.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        tabs.forEachIndexed { index, (label, count) ->
+            PreviewTab(
+                label = label,
+                count = count,
+                selected = selected == index,
+                onClick = { onSelect(index) },
+            )
+            if (index != tabs.lastIndex) Spacer(Modifier.width(14.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        if (showPlus) {
+            Box(
+                Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable(onClick = onPlus),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = "＋",
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Light,
+                    color = colors.onBackground,
+                )
+            }
+        }
+        Box(
+            Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .clickable(onClick = onExpand),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "›",
+                fontSize = 25.sp,
+                color = colors.onBackgroundVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PreviewTab(
+    label: String,
+    count: Int,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 7.dp, horizontal = 1.dp),
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Text(
+            text = label,
+            fontSize = if (selected) 18.sp else 15.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+            color = if (selected) colors.onBackground else colors.onBackgroundVariant.copy(alpha = 0.78f),
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = count.toString(),
+            fontSize = if (selected) 13.sp else 12.sp,
+            color = if (selected) colors.onBackground.copy(alpha = 0.58f)
+            else colors.onBackgroundVariant.copy(alpha = 0.62f),
+            modifier = Modifier.padding(bottom = 2.dp),
+        )
+    }
+}
+
+@Composable
+private fun SectionEmptyHint(text: String, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = Insets.page, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            fontSize = 12.5.sp,
+            color = colors.onBackgroundVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "查看 ›",
+            fontSize = 12.5.sp,
+            color = colors.primary,
+        )
+    }
+}
+
+@Composable
+private fun FavoriteTrackPreviewRow(track: Track, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl.ifBlank { track.matchedCoverUrl })
+    PreviewTrackRow(
+        title = track.title,
+        subtitle = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
+        art = art,
+        fallbackTint = colors.onBackgroundVariant.copy(alpha = 0.4f),
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun OnlineFavoritePreviewRow(fav: OnlineFavorite, onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val art = rememberRemoteArt(fav.coverUrl)
+    PreviewTrackRow(
+        title = fav.title.ifBlank { "未知歌曲" },
+        subtitle = listOf(fav.artist, fav.album).filter { it.isNotBlank() }.joinToString(" · ")
+            .ifBlank { fav.source },
+        art = art,
+        fallbackTint = colors.onBackgroundVariant.copy(alpha = 0.4f),
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun PreviewTrackRow(
+    title: String,
+    subtitle: String,
+    art: androidx.compose.ui.graphics.ImageBitmap?,
+    fallbackTint: Color,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = Insets.page, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            Modifier
+                .size(64.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(colors.surfaceVariant),
+        ) {
+            if (art != null) {
+                Image(
+                    bitmap = art,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                        contentDescription = null,
+                        modifier = Modifier.size(24.dp),
+                        tint = fallbackTint,
+                    )
+                }
+            }
+            PlayCornerBadge(Modifier.align(Alignment.BottomEnd))
+        }
+        Spacer(Modifier.width(13.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                fontSize = 15.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onBackground,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = colors.onBackgroundVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PlayCornerBadge(modifier: Modifier = Modifier) {
+    Box(
+        modifier
+            .padding(6.dp)
+            .size(21.dp)
+            .clip(CircleShape)
+            .background(Color.Black.copy(alpha = 0.32f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = rememberSymbolPainter(MiuixIcons.Symbol.Play),
+            contentDescription = null,
+            modifier = Modifier.size(11.dp),
+            tint = Color.White,
+        )
     }
 }
 

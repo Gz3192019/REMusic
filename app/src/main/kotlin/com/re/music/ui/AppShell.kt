@@ -653,12 +653,15 @@ private fun AppShell() {
 
     // 收藏读写：SettingsStore 落盘，这里加个计数触发重组
     var favoriteTick by remember { mutableStateOf(0) }
-    // 「我的歌单」条数：原来在组合里直接 MyPlaylistStore.all().size，首次会把 JSON 读盘
-    // 压进首帧主线程；现在首次读取放 IO，返回主页时（pushVisible 复位）再刷新一次。
-    var myPlaylistCount by remember { mutableStateOf(0) }
-    LaunchedEffect(pushVisible) {
-        myPlaylistCount = withContext(Dispatchers.IO) { MyPlaylistStore.all().size }
+    // 「我的歌单」快照（v1.0.69）：「我的」页直接平铺前几条，需要完整条目而非条数。
+    // 首次读取与返回主页/切到「我的」时放 IO 刷新，避免 JSON 读盘压进首帧主线程。
+    var myPlaylists by remember { mutableStateOf<List<MyPlaylistStore.Entry>>(emptyList()) }
+    LaunchedEffect(pushVisible, selected) {
+        if (selected == 2 || myPlaylists.isEmpty()) {
+            myPlaylists = withContext(Dispatchers.IO) { MyPlaylistStore.all() }
+        }
     }
+    val myPlaylistCount = myPlaylists.size
     val favoriteTracks = remember(tracks, favoriteTick) {
         val ids = settings.favorites()
         tracks.filter { it.id in ids }
@@ -738,6 +741,34 @@ private fun AppShell() {
     }
 
     val player = remember(context) { PlaybackController(context) }
+    // 在线收藏播放（v1.0.69 提取）：收藏二级页与「我的」页收藏预览共用
+    val openOnlineFavorite: (com.re.music.data.OnlineFavorite) -> Unit = { fav ->
+        val song = fav.toSong()
+        if (song == null) {
+            android.widget.Toast.makeText(context, "无法打开这条网络收藏", android.widget.Toast.LENGTH_SHORT).show()
+        } else {
+            scope.launch {
+                android.widget.Toast.makeText(
+                    context,
+                    "正在解析：${fav.title}",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+                val outcome = runCatching { Resolve.attempt(song) }.getOrNull()
+                val url = outcome?.url
+                if (url.isNullOrBlank()) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "播放失败：${outcome?.reason?.ifBlank { null } ?: "没有拿到直链"}",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                } else {
+                    val track = fav.toTrack().copy(uri = url)
+                    player.playAll(listOf(track), 0)
+                    openPush(PushRoute.TrackPage(track))
+                }
+            }
+        }
+    }
     // 睡眠定时：统一由截止时间戳驱动；Service 负责后台到点暂停，这里只同步 UI 状态。
     fun applySleepTimer(minutes: Int) {
         val deadline = if (minutes <= 0) 0L else System.currentTimeMillis() + minutes * 60_000L
@@ -1369,9 +1400,9 @@ private fun AppShell() {
                                 trackCount = tracks.size,
                                 totalDurationMs = remember(tracks) { tracks.sumOf { it.durationMs } },
                                 folderCount = folders.size,
-                                playlistCount = myPlaylistCount,
-                                localFavoriteCount = favoriteTracks.size,
-                                onlineFavoriteCount = onlineFavorites.size,
+                                localFavorites = favoriteTracks,
+                                onlineFavorites = onlineFavorites,
+                                playlists = myPlaylists,
                                 downloadActive = com.re.music.data.download.DownloadManager.jobs.count {
                                     it.state == com.re.music.data.download.DownloadManager.State.QUEUED ||
                                         it.state == com.re.music.data.download.DownloadManager.State.RUNNING
@@ -1382,8 +1413,21 @@ private fun AppShell() {
                                 onOpenAccounts = { openPush(PushRoute.Accounts) },
                                 onOpenAllMusic = { openPush(PushRoute.AllSongs) },
                                 onOpenFolders = { openPush(PushRoute.Folders) },
-                                onOpenMyPlaylists = { openPush(PushRoute.MyPlaylists) },
-                                onOpenFavorites = { openPush(PushRoute.Favorites(0)) },
+                                onOpenFavoritesTab = { openPush(PushRoute.Favorites(it)) },
+                                onOpenMyPlaylistsTab = { openPush(PushRoute.MyPlaylists(it)) },
+                                onOpenImportPlaylist = {
+                                    selected = 1
+                                    scope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpring) }
+                                },
+                                onOpenFavoriteTrack = { track ->
+                                    val index = tracks.indexOfFirst { it.id == track.id }
+                                    player.playAll(tracks, if (index >= 0) index else 0)
+                                    openPush(PushRoute.TrackPage(track))
+                                },
+                                onOpenOnlineFavorite = openOnlineFavorite,
+                                onOpenPlaylist = { source, id ->
+                                    openPush(PushRoute.OnlinePlaylist(source, id))
+                                },
                                 onOpenDownloads = { openPush(PushRoute.Downloads) },
                                 onPlayAll = {
                                     if (tracks.isNotEmpty()) {
@@ -1739,33 +1783,7 @@ private fun AppShell() {
                             player.playAll(tracks, if (index >= 0) index else 0)
                             openPush(PushRoute.TrackPage(track))
                         },
-                        onOpenOnline = { fav ->
-                            val song = fav.toSong()
-                            if (song == null) {
-                                android.widget.Toast.makeText(context, "无法打开这条网络收藏", android.widget.Toast.LENGTH_SHORT).show()
-                            } else {
-                                scope.launch {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "正在解析：${fav.title}",
-                                        android.widget.Toast.LENGTH_SHORT,
-                                    ).show()
-                                    val outcome = runCatching { Resolve.attempt(song) }.getOrNull()
-                                    val url = outcome?.url
-                                    if (url.isNullOrBlank()) {
-                                        android.widget.Toast.makeText(
-                                            context,
-                                            "播放失败：${outcome?.reason?.ifBlank { null } ?: "没有拿到直链"}",
-                                            android.widget.Toast.LENGTH_LONG,
-                                        ).show()
-                                    } else {
-                                        val track = fav.toTrack().copy(uri = url)
-                                        player.playAll(listOf(track), 0)
-                                        openPush(PushRoute.TrackPage(track))
-                                    }
-                                }
-                            }
-                        },
+                        onOpenOnline = openOnlineFavorite,
                         onRemoveOnline = { fav ->
                             settings.removeOnlineFavorite(fav.key)
                             favoriteTick++
@@ -2128,6 +2146,7 @@ private fun AppShell() {
                     )
 
                     is PushRoute.MyPlaylists -> MyPlaylistsPage(
+                        initialTab = route.tab,
                         onBack = { closePush() },
                         onOpen = { source, id -> openPush(PushRoute.OnlinePlaylist(source, id)) },
                         onOpenAccounts = { openPush(PushRoute.Accounts) },

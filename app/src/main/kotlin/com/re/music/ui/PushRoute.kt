@@ -30,8 +30,8 @@ internal sealed interface PushRoute {
     data object Plugins : PushRoute
     /** 网络歌单（网易云账号）。 */
     data object Playlists : PushRoute
-    /** 我的歌单：账号同步 + 发现页导入的合集（v0.15.47）。 */
-    data object MyPlaylists : PushRoute
+    /** 我的歌单：账号同步 + 发现页导入的合集（v0.15.47）；tab：0 自建 / 1 收藏（v1.0.69）。 */
+    data class MyPlaylists(val tab: Int = 0) : PushRoute
     /** 下载队列。 */
     data object Downloads : PushRoute
     /** 排行榜。 */

@@ -9,9 +9,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -64,7 +67,7 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 我的歌单（v1.0.68 改为 QQ 音乐同款布局）。
+ * 我的歌单完整页（v1.0.69：单 LazyColumn 滚动，修复固定页头遮挡内容）。
  *
  * 顶部「自建歌单 N / 收藏歌单 M」页签 + 右侧「导入 / 同步设置」；
  * 列表为 QQ 音乐风格：方形圆角封面（带播放角标）+ 标题 + 副标题（曲目数 · 来源）。
@@ -78,6 +81,7 @@ fun MyPlaylistsPage(
     onOpenAccounts: () -> Unit,
     onOpenDiscover: () -> Unit,
     modifier: Modifier = Modifier,
+    initialTab: Int = 0,
 ) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
@@ -88,7 +92,7 @@ fun MyPlaylistsPage(
     var syncing by remember { mutableStateOf(true) }
     var note by remember { mutableStateOf("") }
     var qqFavSync by remember { mutableStateOf(settings.qqFavoritePlaylistSync) }
-    var tab by rememberSaveable { mutableIntStateOf(0) }
+    var tab by rememberSaveable(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
     var showSyncDialog by remember { mutableStateOf(false) }
 
     suspend fun doSync() {
@@ -187,6 +191,7 @@ fun MyPlaylistsPage(
     val selfLists = entries.filter { it.origin != MyPlaylistStore.Origin.FAVORITE }
     val favoriteLists = entries.filter { it.origin == MyPlaylistStore.Origin.FAVORITE }
     val currentList = if (tab == 0) selfLists else favoriteLists
+    val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
     ImmersiveSubPage(
         title = "我的歌单",
@@ -198,100 +203,101 @@ fun MyPlaylistsPage(
         onBack = onBack,
         modifier = modifier,
     ) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(top = LocalSubPageTopInset.current + 2.dp),
+        // 整页单 LazyColumn：页头也作为列表项，滚动时自然进顶栏后面，
+        // 不再用固定 Column 页头叠在列表上遮住内容。
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(
+                top = LocalSubPageTopInset.current + 4.dp,
+                bottom = bottomInset + 32.dp,
+            ),
         ) {
-            // QQ 音乐同款页签行：自建歌单 / 收藏歌单 + 导入 + 同步设置
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Insets.page),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                PlaylistTab(
-                    label = "自建歌单",
-                    count = selfLists.size,
-                    selected = tab == 0,
-                    onClick = { tab = 0 },
-                )
-                Spacer(Modifier.width(14.dp))
-                PlaylistTab(
-                    label = "收藏歌单",
-                    count = favoriteLists.size,
-                    selected = tab == 1,
-                    onClick = { tab = 1 },
-                )
-                Spacer(Modifier.weight(1f))
-                Box(
+            item(key = "playlist-tabs") {
+                Row(
                     Modifier
-                        .size(36.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { onOpenDiscover() },
-                    contentAlignment = Alignment.Center,
+                        .fillMaxWidth()
+                        .padding(horizontal = Insets.page),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "＋",
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.Light,
-                        color = colors.onBackground,
+                    PlaylistTab(
+                        label = "自建歌单",
+                        count = selfLists.size,
+                        selected = tab == 0,
+                        onClick = { tab = 0 },
                     )
-                }
-                IconButton(
-                    onClick = { showSyncDialog = true },
-                    modifier = Modifier.size(36.dp),
-                ) {
-                    Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
-                        contentDescription = "同步设置",
-                        modifier = Modifier.size(21.dp),
-                        tint = colors.onBackground,
+                    Spacer(Modifier.width(14.dp))
+                    PlaylistTab(
+                        label = "收藏歌单",
+                        count = favoriteLists.size,
+                        selected = tab == 1,
+                        onClick = { tab = 1 },
                     )
+                    Spacer(Modifier.weight(1f))
+                    Box(
+                        Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .clickable { onOpenDiscover() },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = "＋",
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.Light,
+                            color = colors.onBackground,
+                        )
+                    }
+                    IconButton(
+                        onClick = { showSyncDialog = true },
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
+                            contentDescription = "同步设置",
+                            modifier = Modifier.size(21.dp),
+                            tint = colors.onBackground,
+                        )
+                    }
                 }
             }
 
             if (note.isNotBlank()) {
-                Text(
-                    text = note,
-                    fontSize = 11.5.sp,
-                    color = colors.onBackgroundVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),
-                )
+                item(key = "playlist-note") {
+                    Text(
+                        text = note,
+                        fontSize = 11.5.sp,
+                        color = colors.onBackgroundVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),
+                    )
+                }
             }
 
             if (currentList.isEmpty()) {
-                if (tab == 1) {
-                    FavoriteEmptyState(
-                        syncing = syncing,
-                        note = note,
-                        onOpenSyncSettings = { showSyncDialog = true },
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
-                } else {
-                    EmptyState(
-                        syncing = syncing,
-                        note = note,
-                        onOpenAccounts = onOpenAccounts,
-                        onOpenDiscover = onOpenDiscover,
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                    )
+                item(key = "playlist-empty-$tab") {
+                    if (tab == 1) {
+                        FavoriteEmptyState(
+                            syncing = syncing,
+                            note = note,
+                            onOpenSyncSettings = { showSyncDialog = true },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 64.dp),
+                        )
+                    } else {
+                        EmptyState(
+                            syncing = syncing,
+                            note = note,
+                            onOpenAccounts = onOpenAccounts,
+                            onOpenDiscover = onOpenDiscover,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 64.dp),
+                        )
+                    }
                 }
-                return@Column
-            }
-
-            LazyColumn(
-                contentPadding = PaddingValues(top = 10.dp, bottom = 28.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) {
+            } else {
                 items(
                     currentList,
                     key = { "${it.origin.name}-${it.key}" },
@@ -420,14 +426,16 @@ private fun PlaylistTab(
         Text(
             text = count.toString(),
             fontSize = if (selected) 13.5.sp else 12.5.sp,
-            color = if (selected) colors.onBackground.copy(alpha = 0.6f) else colors.onBackgroundVariant.copy(alpha = 0.65f),
+            color = if (selected) colors.onBackground.copy(alpha = 0.6f)
+            else colors.onBackgroundVariant.copy(alpha = 0.65f),
             modifier = Modifier.padding(bottom = 2.dp),
         )
     }
 }
 
+/** QQ 音乐风格歌单行（「我的」页半展开与完整歌单页共用）。 */
 @Composable
-private fun QqPlaylistRow(
+internal fun QqPlaylistRow(
     entry: MyPlaylistStore.Entry,
     onClick: () -> Unit,
     onRemove: (() -> Unit)? = null,
