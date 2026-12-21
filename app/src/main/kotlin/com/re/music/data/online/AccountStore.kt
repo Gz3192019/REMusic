@@ -11,6 +11,20 @@ import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
 /**
+ * 从 QQ 音乐 Cookie 里取 QQ 号：`uin=o0123456` / `p_uin=o0123456` / `uin=123456`。
+ * 只接受 5 位以上数字，避免把 `0` 当成有效账号。
+ */
+internal fun qqUinFromCookie(cookie: String?): String? {
+    if (cookie.isNullOrBlank()) return null
+    val match = Regex("""(?:^|;\s*)(?:p_)?uin=o?0*(\d{5,})""").find(cookie) ?: return null
+    return match.groupValues[1].takeIf { it != "0" }
+}
+
+/** 已登录 QQ 的头像地址；拿不到 uin 时返回 null，由调用方保留默认图标。 */
+internal fun qqAvatarUrlFromCookie(cookie: String?): String? =
+    qqUinFromCookie(cookie)?.let { "https://q1.qlogo.cn/g?b=qq&nk=$it&s=100" }
+
+/**
  * 各平台账号的 Cookie 保管。
  *
  * 用 Android Keystore 里的 AES-GCM 密钥加密后再落 SharedPreferences：

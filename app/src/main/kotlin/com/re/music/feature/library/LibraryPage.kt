@@ -24,12 +24,21 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -48,11 +57,12 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import kotlin.random.Random
 
 /**
  * 曲库首页（v1.0.67 重构）：只保留本地听歌内容。
  *
- * 从上到下：最近在听 → 听得最多 → 听歌统计卡片 → 最近添加。
+ * 从上到下：为你推荐（纯随机本地曲目）→ 最近在听 → 听得最多 → 听歌统计卡片 → 最近添加。
  * 在线推荐 / 发现 / 网络歌单 / 排行榜全部迁到「发现」tab；
  * 文件夹、我的歌单、收藏、下载在「我的」；全部音乐入口也在「我的」。
  */
@@ -88,6 +98,15 @@ fun LibraryPage(
             }
         }.distinctBy { it.id }.take(10)
     }
+    // 首页推荐板块（v1.0.68，参考 Melox）：从本地曲库纯随机挑几首；「换一批」重新抽。
+    var recommendSeed by rememberSaveable { mutableIntStateOf(Random.nextInt()) }
+    val recommended = remember(tracks, recommendSeed) {
+        if (tracks.isEmpty()) emptyList() else tracks.shuffled(Random(recommendSeed)).take(minOf(12, tracks.size))
+    }
+    val recommendPager = rememberPagerState(pageCount = { recommended.size })
+    LaunchedEffect(recommendSeed, recommended.size) {
+        if (recommended.isNotEmpty()) recommendPager.scrollToPage(0)
+    }
 
     LazyColumn(
         state = listState,
@@ -115,6 +134,38 @@ fun LibraryPage(
                 )
             }
             return@LazyColumn
+        }
+
+        // ---------- 为你推荐（v1.0.68，参考 Melox 首页推荐） ----------
+        if (recommended.isNotEmpty()) {
+            item(key = "recommend-header") {
+                SectionHeader(
+                    title = "为你推荐",
+                    subtitle = "从曲库随机挑的 ${recommended.size} 首",
+                    action = "换一批",
+                    onAction = { recommendSeed = Random.nextInt() },
+                )
+            }
+            item(key = "recommend-rail") {
+                HorizontalPager(
+                    state = recommendPager,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(232.dp),
+                    pageSize = PageSize.Fixed(184.dp),
+                    contentPadding = PaddingValues(horizontal = Insets.page),
+                    pageSpacing = 12.dp,
+                    beyondViewportPageCount = 1,
+                    key = { recommended[it].id },
+                ) { page ->
+                    val track = recommended[page]
+                    RecommendationCard(
+                        track = track,
+                        onClick = { onTrackOpen(track) },
+                        onLongClick = { onTrackLongPress(track) },
+                    )
+                }
+            }
         }
 
         // ---------- 最近在听 ----------
@@ -249,6 +300,83 @@ private fun SectionHeader(
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onAction)
                     .padding(horizontal = 6.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RecommendationCard(
+    track: Track,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
+    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl.ifBlank { track.matchedCoverUrl })
+    Box(
+        Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(22.dp))
+            .background(colors.surfaceVariant)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = {
+                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                    onLongClick()
+                },
+            ),
+    ) {
+        if (art != null) {
+            Image(
+                bitmap = art,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                    contentDescription = null,
+                    modifier = Modifier.size(46.dp),
+                    tint = colors.onBackgroundVariant.copy(alpha = 0.35f),
+                )
+            }
+        }
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        0f to Color.Transparent,
+                        0.42f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.80f),
+                    ),
+                ),
+        )
+        Column(
+            Modifier
+                .align(Alignment.BottomStart)
+                .fillMaxWidth()
+                .padding(14.dp),
+        ) {
+            Text(
+                text = track.title,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = Color.White,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = track.artist,
+                fontSize = 11.5.sp,
+                color = Color.White.copy(alpha = 0.76f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

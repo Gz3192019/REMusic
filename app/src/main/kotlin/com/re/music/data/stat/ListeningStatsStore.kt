@@ -43,6 +43,8 @@ object ListeningStatsStore {
         val topAlbums: List<NamedStat> = emptyList(),
         /** 每个自然日的听歌时长（ms），按日升序；画柱状图用。 */
         val daily: List<Pair<Int, Long>> = emptyList(),
+        /** 每个自然日的播放次数，与 [daily] 同序；按次数看图表时用。 */
+        val dailyPlays: List<Pair<Int, Int>> = emptyList(),
     )
 
     private const val FILE_NAME = "listening_stats.json"
@@ -201,7 +203,7 @@ object ListeningStatsStore {
             }
             val topTracks = tracks.values
                 .sortedWith(compareByDescending<TrackStat> { it.listenMs }.thenByDescending { it.plays }.thenBy { it.title })
-                .take(10)
+                .take(50)
             val artists = aggregateBy(tracks.values) { it.artist }
             val albums = aggregateBy(tracks.values) { it.album }
             val daily = buckets.sortedBy { it.day }.map { it.day to it.listenMs }
@@ -212,6 +214,8 @@ object ListeningStatsStore {
                         dayKeys.sorted().map { it to (byDay[it] ?: 0L) }
                     }
                 }
+            val playsByDay = buckets.associate { it.day to it.plays }
+            val dailyPlays = daily.map { (day, _) -> day to (playsByDay[day] ?: 0) }
             return PeriodStats(
                 listenMs = listen,
                 plays = plays,
@@ -220,6 +224,7 @@ object ListeningStatsStore {
                 topArtists = artists,
                 topAlbums = albums,
                 daily = daily,
+                dailyPlays = dailyPlays,
             )
         }
     }
@@ -311,7 +316,10 @@ object ListeningStatsStore {
     }
 
     /** 以周一为一周起点，返回某天所在周的 7 个 dayKey。 */
-    fun weekKeys(millis: Long): List<Int> {
+    fun weekKeys(millis: Long): List<Int> = weekKeysAt(millis, 0)
+
+    /** 以周一为一周起点，返回相对 [millis] 所在周偏移 [weekOffset] 周的 7 个 dayKey（0=本周，-1=上周）。 */
+    fun weekKeysAt(millis: Long, weekOffset: Int): List<Int> {
         val cal = Calendar.getInstance()
         cal.timeInMillis = millis
         cal.set(Calendar.HOUR_OF_DAY, 12)
@@ -320,6 +328,7 @@ object ListeningStatsStore {
         cal.set(Calendar.MILLISECOND, 0)
         val shift = (cal.get(Calendar.DAY_OF_WEEK) + 5) % 7 // Monday=0
         cal.add(Calendar.DAY_OF_YEAR, -shift)
+        cal.add(Calendar.WEEK_OF_YEAR, weekOffset)
         return (0..6).map {
             val key = dayKey(cal.timeInMillis)
             cal.add(Calendar.DAY_OF_YEAR, 1)
@@ -327,7 +336,10 @@ object ListeningStatsStore {
         }
     }
 
-    fun monthKeys(millis: Long): List<Int> {
+    fun monthKeys(millis: Long): List<Int> = monthKeysAt(millis, 0)
+
+    /** 返回相对 [millis] 所在月偏移 [monthOffset] 月的全部 dayKey（0=本月，-1=上月）。 */
+    fun monthKeysAt(millis: Long, monthOffset: Int): List<Int> {
         val cal = Calendar.getInstance()
         cal.timeInMillis = millis
         cal.set(Calendar.DAY_OF_MONTH, 1)
@@ -335,6 +347,7 @@ object ListeningStatsStore {
         cal.set(Calendar.MINUTE, 0)
         cal.set(Calendar.SECOND, 0)
         cal.set(Calendar.MILLISECOND, 0)
+        cal.add(Calendar.MONTH, monthOffset)
         val out = ArrayList<Int>()
         val month = cal.get(Calendar.MONTH)
         while (cal.get(Calendar.MONTH) == month) {
@@ -342,6 +355,35 @@ object ListeningStatsStore {
             cal.add(Calendar.DAY_OF_YEAR, 1)
         }
         return out
+    }
+
+    /** 周期类型：0=周，1=月，2=全部（全部返回空列表，由 aggregate 汇总所有桶）。 */
+    fun periodKeys(period: Int, nowMillis: Long, offset: Int): List<Int> = when (period) {
+        0 -> weekKeysAt(nowMillis, offset)
+        1 -> monthKeysAt(nowMillis, offset)
+        else -> emptyList()
+    }
+
+    /** 同类型的上一个周期（用于环比）：周取上一周，月取上一个月，全部返回空列表。 */
+    fun previousPeriodKeys(period: Int, nowMillis: Long, offset: Int): List<Int> = when (period) {
+        0 -> weekKeysAt(nowMillis, offset - 1)
+        1 -> monthKeysAt(nowMillis, offset - 1)
+        else -> emptyList()
+    }
+
+    /** 把 dayKey（yyyyMMdd）转成当地中午的毫秒时间戳，供 UI 格式化日期/星期。 */
+    fun dayMillis(dayKey: Int): Long {
+        val cal = Calendar.getInstance()
+        cal.clear()
+        cal.set(
+            dayKey / 10000,
+            (dayKey / 100) % 100 - 1,
+            dayKey % 100,
+            12,
+            0,
+            0,
+        )
+        return cal.timeInMillis
     }
 
     fun trackKey(track: Track): String = when {

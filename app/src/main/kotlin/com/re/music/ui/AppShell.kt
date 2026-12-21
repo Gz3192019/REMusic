@@ -887,10 +887,16 @@ private fun AppShell() {
     }
     // 账号登录摘要（「我的」顶部卡片）
     var accountSummary by remember { mutableStateOf("未登录 · 点击绑定网易云 / QQ 等平台") }
+    var accountAvatarUrl by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(pushVisible, selected) {
         val labels = Source.entries.filter { accounts.has(it) }.map { it.label }
         accountSummary = if (labels.isEmpty()) "未登录 · 点击绑定网易云 / QQ 等平台"
         else "已登录：${labels.joinToString(" / ")}"
+        accountAvatarUrl = if (accounts.has(Source.QQ)) {
+            com.re.music.data.online.qqAvatarUrlFromCookie(accounts.cookie(Source.QQ))
+        } else {
+            null
+        }
     }
     // 收藏 M3U8 导入导出（v1.0.67 从设置页迁到收藏页右上角「更多」菜单）
     val exportM3u8Launcher = rememberLauncherForActivityResult(
@@ -1359,6 +1365,7 @@ private fun AppShell() {
                                 listState = listStates[2],
                                 contentPadding = pagePadding,
                                 accountSummary = accountSummary,
+                                accountAvatarUrl = accountAvatarUrl,
                                 trackCount = tracks.size,
                                 totalDurationMs = remember(tracks) { tracks.sumOf { it.durationMs } },
                                 folderCount = folders.size,
@@ -1947,6 +1954,7 @@ private fun AppShell() {
 
                     is PushRoute.ListeningStats -> Box(pageModifier) {
                         ListeningStatsPage(
+                            tracks = tracks,
                             onBack = { closePush() },
                             onOpenTrack = { stat ->
                                 val track = if (stat.localTrackId != 0L) {

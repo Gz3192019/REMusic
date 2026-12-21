@@ -1,5 +1,6 @@
 package com.re.music.feature.library
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,12 +24,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.UiStylePrefs
+import com.re.music.ui.shell.rememberRemoteArt
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -54,6 +57,7 @@ fun MyPage(
     trackCount: Int,
     totalDurationMs: Long,
     accountSummary: String,
+    accountAvatarUrl: String? = null,
     folderCount: Int,
     playlistCount: Int,
     localFavoriteCount: Int,
@@ -81,7 +85,7 @@ fun MyPage(
                     .padding(horizontal = Insets.page)
                     .padding(top = 8.dp),
             ) {
-                MyAccountCard(accountSummary, onOpenAccounts)
+                MyAccountCard(accountSummary, accountAvatarUrl, onOpenAccounts)
                 Spacer(Modifier.height(12.dp))
                 AllMusicCard(
                     trackCount = trackCount,
@@ -139,8 +143,9 @@ fun MyPage(
 }
 
 @Composable
-private fun MyAccountCard(summary: String, onClick: () -> Unit) {
+private fun MyAccountCard(summary: String, avatarUrl: String?, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
+    val avatar = rememberRemoteArt(avatarUrl.orEmpty())
     MyCardSurface(onClick = onClick, cornerRadius = 20.dp) {
         Row(
             Modifier
@@ -155,12 +160,21 @@ private fun MyAccountCard(summary: String, onClick: () -> Unit) {
                     .background(colors.primary.copy(alpha = 0.14f)),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = "♪",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.primary,
-                )
+                if (avatar != null) {
+                    Image(
+                        bitmap = avatar,
+                        contentDescription = "QQ 头像",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                } else {
+                    Text(
+                        text = "♪",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.primary,
+                    )
+                }
             }
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
