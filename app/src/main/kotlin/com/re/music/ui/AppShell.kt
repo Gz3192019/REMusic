@@ -106,6 +106,7 @@ import com.re.music.feature.download.DownloadsPage
 import com.re.music.feature.library.FavoritesPage
 import com.re.music.feature.library.QueuePage
 import com.re.music.feature.library.TrackActionSheet
+import com.re.music.feature.library.TrackAudioSheet
 import com.re.music.feature.online.ChartsPage
 import com.re.music.feature.online.DiscoverPage
 import com.re.music.feature.online.DiscoverTab
@@ -241,6 +242,8 @@ private fun AppShell() {
 
     // 播放队列弹层（lab42）：和 Melox 一样是挂在 Scaffold 上的贴底抽屉，不是二级页
     var queueOpen by remember { mutableStateOf(false) }
+    // 播放页「播放与音效」抽屉（v1.0.74）：倍速 + 音效广场内嵌，不再跳二级页
+    var audioSheetOpen by remember { mutableStateOf(false) }
 
     // A7 push 页：进入时下层缩放变暗、上层从右侧滑入并带圆角裁切
     var pushRoute by remember { mutableStateOf<PushRoute?>(null) }
@@ -629,6 +632,7 @@ private fun AppShell() {
         // 只有系统那层真的挂上了才让 DSP 退出，否则两头都空
         if (on) closeDspStyle()
     }
+
     val accounts = remember { AccountStore(context) }
     // 播放回传：只负责"队列 + 发送"，是否启用由 SettingsStore.reportEnabled 决定
     val reporter = remember { ScrobbleReporter(context, accounts, settings) }
@@ -744,6 +748,98 @@ private fun AppShell() {
     }
 
     val player = remember(context) { PlaybackController(context) }
+    val setPlaybackSpeed: (Float) -> Unit = { v ->
+        val idx = speedLevels.indexOfFirst { kotlin.math.abs(it - v) < 0.001f }
+        if (idx >= 0) {
+            speedIndex = idx
+            player.setSpeed(v)
+            // 落盘：冷启动 LaunchedEffect(player) 会把它读回来
+            settings.playbackSpeed = v
+        }
+    }
+
+    /**
+     * 音效广场正文（v1.0.74 抽出）：设置入口走整页（embedded=false），
+     * 播放页「播放与音效」抽屉走嵌入正文（embedded=true），两处共用同一份回调逻辑。
+     */
+    val soundEffectsContent: @Composable (Modifier, Boolean) -> Unit = { mod, embedded ->
+        SoundEffectsPage(
+            eq = eq,
+            player = player,
+            currentStyleId = soundStyleId,
+            onSelectStyle = { style ->
+                // 风格只走 DSP 一条链（v-1.0.1）。
+                //
+                // 顺序很关键：先 release 系统句柄、再 apply DSP。若反过来，
+                // DSP 参数一变会触发 ExoPlayer 重建渲染链，而这时 session 0 上
+                // 还挂着系统效果，release 动作与重建撞在同一时刻，HyperOS 的
+                // 音频 HAL 就会在全局混音输出上中断，抛「音乐无法播放」。
+                eq.bypass()
+                settings.loudnessMb = 0
+                settings.virtualizerOn = false
+                // 系统 EQ 与 DSP 的 10 段是同一件事：两个都开等于把同一频段抬两次
+                settings.eqEnabled = false
+                SoundProfile.apply(style)
+                settings.soundStyleId = style.id
+                soundStyleId = style.id
+                // 选预设就不再是「自定义」，清掉精调快照免得起歧义
+                settings.soundTuning = ""
+            },
+            onTune = { b, c, w, sp ->
+                // 精调走的是「微调」路径：DSP 只重算系数、不清滤波器状态，
+                // 否则滑块每动一帧都要淡入一次，拖一下就听不到了。
+                //
+                // 同样先把系统句柄 release 掉，再动 DSP，避免 release 与
+                // 渲染链重建撞在同一时刻（见 onSelectStyle 的说明）。
+                eq.bypass()
+                settings.loudnessMb = 0
+                settings.virtualizerOn = false
+                settings.eqEnabled = false
+                SoundProfile.setBass(b)
+                SoundProfile.setClarity(c)
+                SoundProfile.setWidth(w)
+                SoundProfile.setSpace(sp)
+                settings.soundStyleId = SoundProfile.CUSTOM_ID
+                settings.soundTuning = SoundProfile.snapshot()
+                soundStyleId = SoundProfile.CUSTOM_ID
+            },
+            // 动了系统效果链 = DSP 让位。落盘的 eqEnabled 必须写**真实状态**，
+            // 不能一律写 true：以前这里是 `settings.eqEnabled = true`，
+            // 于是只开「空间与低音」也会把均衡器落盘成开，重启后均衡器自己亮，
+            // 音色被 10 段 EQ 一起改了 —— 用户看到的「开关串台」就是这个。
+            onSystemEdited = {
+                settings.eqEnabled = eq.eqActive
+                closeDspStyle()
+            },
+            onToggleSystemEq = toggleSystemEq,
+            onBandDb = { index, db ->
+                // 拖频段也算均衡器接管：开关落盘为开，DSP 风格让位
+                settings.eqEnabled = true
+                eq.setBandDb(index, db)
+                closeDspStyle()
+            },
+            onLoudness = { mb ->
+                settings.loudnessMb = mb
+                eq.setLoudness(mb)
+            },
+            // 兜底：出问题时一键把所有处理（含系统句柄）真关掉
+            onBypassAll = {
+                SoundProfile.disable()
+                settings.soundStyleId = SoundStyles.OFF_ID
+                settings.soundTuning = ""
+                soundStyleId = SoundStyles.OFF_ID
+                eq.bypass()
+                settings.eqEnabled = false
+                settings.loudnessMb = 0
+                settings.virtualizerOn = false
+            },
+            onBack = {
+                if (embedded) audioSheetOpen = false else closePush()
+            },
+            modifier = mod,
+            embedded = embedded,
+        )
+    }
     // 在线收藏播放（v1.0.69 提取）：收藏二级页与「我的」页收藏预览共用
     val openOnlineFavorite: (com.re.music.data.OnlineFavorite) -> Unit = { fav ->
         val song = fav.toSong()
@@ -1739,19 +1835,8 @@ private fun AppShell() {
                         lyrics = lyrics,
                         settings = settings,
                         favoriteTick = favoriteTick,
-                        speedLevels = speedLevels,
-                        speedIndex = speedIndex,
                         sleepMinutes = sleepRemainingMinutes,
                         coverShape = coverShape,
-                        onSelectSpeed = { v ->
-                            val idx = speedLevels.indexOfFirst { kotlin.math.abs(it - v) < 0.001f }
-                            if (idx >= 0) {
-                                speedIndex = idx
-                                player.setSpeed(v)
-                                // 落盘：冷启动 LaunchedEffect(player) 会把它读回来
-                                settings.playbackSpeed = v
-                            }
-                        },
                         onSelectSleep = { minutes -> applySleepTimer(minutes) },
                         onFavoriteChanged = { favoriteTick++ },
                         onMore = {
@@ -1759,11 +1844,10 @@ private fun AppShell() {
                             sheetVisible = true
                         },
                         onOpenEq = {
-                            // 只把频段读数刷出来（refreshBands 内部会 ensureCreated），
-                            // **不再自动打开系统均衡器**：一打开就等于和 DSP 风格同时染色。
-                            // 要不要开由音效广场里那个开关决定，互斥也在那边处理。
-                            eq.refreshBands()
-                            openPush(PushRoute.Eq)
+                            // 频段不再在进页面/抽屉时 refreshBands（SoundEffectsPage 注释：session 0 建句柄
+                            // 会跟正在播放的 ExoPlayer 抢全局混音，HyperOS 上可能弹「音乐无法播放」），
+                            // 真正点预设或打开开关时再按需 ensureCreated。
+                            audioSheetOpen = true
                         },
                         onOpenQueue = { queueOpen = true },
                         onBack = { closePush() },
@@ -1799,81 +1883,9 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
-                    // 音效只有一个页面：设置里的「音效」和播放页右上角的调音图标
-                    // 都落到同一个音效广场，风格与系统均衡器在一屏里平铺，不再分栏。
-                    is PushRoute.Eq, is PushRoute.SoundEffects -> SoundEffectsPage(
-                        eq = eq,
-                        player = player,
-                        currentStyleId = soundStyleId,
-                        onSelectStyle = { style ->
-                            // 风格只走 DSP 一条链（v-1.0.1）。
-                            //
-                            // 顺序很关键：先 release 系统句柄、再 apply DSP。若反过来，
-                            // DSP 参数一变会触发 ExoPlayer 重建渲染链，而这时 session 0 上
-                            // 还挂着系统效果，release 动作与重建撞在同一时刻，HyperOS 的
-                            // 音频 HAL 就会在全局混音输出上中断，抛「音乐无法播放」。
-                            eq.bypass()
-                            settings.loudnessMb = 0
-                            settings.virtualizerOn = false
-                            // 系统 EQ 与 DSP 的 10 段是同一件事：两个都开等于把同一频段抬两次
-                            settings.eqEnabled = false
-                            SoundProfile.apply(style)
-                            settings.soundStyleId = style.id
-                            soundStyleId = style.id
-                            // 选预设就不再是「自定义」，清掉精调快照免得起歧义
-                            settings.soundTuning = ""
-                        },
-                        onTune = { b, c, w, sp ->
-                            // 精调走的是「微调」路径：DSP 只重算系数、不清滤波器状态，
-                            // 否则滑块每动一帧都要淡入一次，拖一下就听不到了。
-                            //
-                            // 同样先把系统句柄 release 掉，再动 DSP，避免 release 与
-                            // 渲染链重建撞在同一时刻（见 onSelectStyle 的说明）。
-                            eq.bypass()
-                            settings.loudnessMb = 0
-                            settings.virtualizerOn = false
-                            settings.eqEnabled = false
-                            SoundProfile.setBass(b)
-                            SoundProfile.setClarity(c)
-                            SoundProfile.setWidth(w)
-                            SoundProfile.setSpace(sp)
-                            settings.soundStyleId = SoundProfile.CUSTOM_ID
-                            settings.soundTuning = SoundProfile.snapshot()
-                            soundStyleId = SoundProfile.CUSTOM_ID
-                        },
-                        // 动了系统效果链 = DSP 让位。落盘的 eqEnabled 必须写**真实状态**，
-                        // 不能一律写 true：以前这里是 `settings.eqEnabled = true`，
-                        // 于是只开「空间与低音」也会把均衡器落盘成开，重启后均衡器自己亮，
-                        // 音色被 10 段 EQ 一起改了 —— 用户看到的「开关串台」就是这个。
-                        onSystemEdited = {
-                            settings.eqEnabled = eq.eqActive
-                            closeDspStyle()
-                        },
-                        onToggleSystemEq = toggleSystemEq,
-                        onBandDb = { index, db ->
-                            // 拖频段也算均衡器接管：开关落盘为开，DSP 风格让位
-                            settings.eqEnabled = true
-                            eq.setBandDb(index, db)
-                            closeDspStyle()
-                        },
-                        onLoudness = { mb ->
-                            settings.loudnessMb = mb
-                            eq.setLoudness(mb)
-                        },
-                        // 兜底：出问题时一键把所有处理（含系统句柄）真关掉
-                        onBypassAll = {
-                            SoundProfile.disable()
-                            settings.soundStyleId = SoundStyles.OFF_ID
-                            settings.soundTuning = ""
-                            soundStyleId = SoundStyles.OFF_ID
-                            eq.bypass()
-                            settings.eqEnabled = false
-                            settings.loudnessMb = 0
-                            settings.virtualizerOn = false
-                        },
-                        onBack = { closePush() },
-                        modifier = pageModifier,
-                    )
+                    // 音效只有一个入口（v1.0.74）：设置里的「音效」落到整页音效广场；
+                    // 播放页的「播放与音效」是底部抽屉（TrackAudioSheet），两者共用 soundEffectsContent 正文。
+                    is PushRoute.Eq, is PushRoute.SoundEffects -> soundEffectsContent(pageModifier, false)
 
                     is PushRoute.Personalize -> PersonalizePage(
                         onBack = { closePush() },
@@ -2366,6 +2378,16 @@ private fun AppShell() {
                     player.removeAt(i)
                 }
             },
+        )
+
+        // 播放与音效抽屉（v1.0.74）：照 Melox AudioSettingsSheet，倍速 + 音效广场内嵌
+        TrackAudioSheet(
+            show = audioSheetOpen,
+            speedLevels = speedLevels,
+            speedValue = speedLevels[speedIndex],
+            onSelectSpeed = setPlaybackSpeed,
+            onDismiss = { audioSheetOpen = false },
+            effectsContent = { mod -> if (audioSheetOpen) soundEffectsContent(mod, true) },
         )
 
         // 曲目操作表：Miuix 的 Overlay 组件，挂在 Scaffold 的弹层容器里。

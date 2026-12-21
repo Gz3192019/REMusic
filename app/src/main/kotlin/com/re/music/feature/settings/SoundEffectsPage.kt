@@ -109,6 +109,8 @@ fun SoundEffectsPage(
     onBypassAll: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    /** true 时去掉沉浸顶栏/返回键，作为播放页「播放与音效」抽屉的正文（v1.0.74）。 */
+    embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
@@ -147,11 +149,7 @@ fun SoundEffectsPage(
     val dspOn = currentStyleId != SoundStyles.OFF_ID
     val sysOn = eq.eqActive && eq.available
 
-    ImmersiveSubPage(
-        title = "音效广场",
-        onBack = onBack,
-        modifier = modifier,
-    ) {
+    val body: @Composable () -> Unit = {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 36.dp),
@@ -625,7 +623,7 @@ fun SoundEffectsPage(
             }
         }
     }
-
+    }
     editBand?.let { band ->
         BandValueDialog(
             band = band,
@@ -636,6 +634,16 @@ fun SoundEffectsPage(
             },
         )
     }
+    if (embedded) {
+        androidx.compose.runtime.CompositionLocalProvider(LocalSubPageTopInset provides 10.dp) {
+            Box(modifier.fillMaxSize()) { body() }
+        }
+    } else {
+        ImmersiveSubPage(
+            title = "音效广场",
+            onBack = onBack,
+            modifier = modifier,
+        ) { body() }
     }
 }
 
