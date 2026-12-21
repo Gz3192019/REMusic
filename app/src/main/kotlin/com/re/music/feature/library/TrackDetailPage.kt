@@ -160,8 +160,8 @@ fun TrackDetailPage(
     val scope = rememberCoroutineScope()
     var showSleepPicker by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
-    // Melox 式共享封面：大封面缩成歌词页顶栏左上角的小封面（56dp / 8dp 圆角）。
-    // source 在封面页（记录静止位置，忽略 pager 滚动）；target 是顶栏左侧的 56dp 槽位。
+    // Melox 式共享封面：大封面缩成歌词页顶栏左上角的小封面（48dp / 10dp 圆角）。
+    // source 在封面页（记录静止位置，忽略 pager 滚动）；target 是顶栏左侧的 48dp 槽位。
     var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var coverSourceRect by remember { mutableStateOf(Rect.Zero) }
     var lyricsCoverTargetRect by remember { mutableStateOf(Rect.Zero) }
@@ -342,7 +342,7 @@ fun TrackDetailPage(
                     Modifier
                         .align(Alignment.CenterStart)
                         .padding(start = 20.dp)
-                        .size(56.dp)
+                        .size(48.dp)
                         .onGloballyPositioned { coords ->
                             val root = rootCoordinates
                             if (root != null) {
@@ -799,7 +799,7 @@ internal fun trackDuration(ms: Long): String {
 
 /**
  * 顶栏单行文字（照 Melox `playerLyricsHeaderTextOffset`）：
- * p=0 每行各自在整屏居中；p=1 每行起点都落到小封面右侧 `20 + 56 + 12 = 88dp`
+ * p=0 每行各自在整屏居中；p=1 每行起点都落到小封面右侧 `20 + 48 + 12 = 80dp`
  * （即歌词页大标题与小字左对齐，而不是整块文字区居中或偏移）。
  */
 @Composable
@@ -812,7 +812,7 @@ private fun AlignedHeaderLine(
     fontWeight: FontWeight? = null,
 ) {
     val density = LocalDensity.current
-    val coverInsetPx = with(density) { (20.dp + 56.dp + 12.dp).roundToPx() }
+    val coverInsetPx = with(density) { (20.dp + 48.dp + 12.dp).roundToPx() }
     val rightReservePx = with(density) { 56.dp.roundToPx() }
     Layout(
         modifier = modifier.fillMaxWidth(),
@@ -851,7 +851,7 @@ private fun AlignedHeaderLine(
 /**
  * 共享封面层（v1.0.77，按 Melox `drawPortraitLyricsCover` 的真实动画重做）。
  *
- * 封面页大封面 → 歌词页顶栏左上角 56dp 小封面（8dp 圆角、垂直居中）：
+ * 封面页大封面 → 歌词页顶栏左上角 48dp 小封面（10dp 圆角、垂直居中）：
  * 对封面矩形与目标矩形做位置/尺寸插值，跟手缩小并飞入顶栏左侧；不再淡出没了。
  * 封面画在 pager 之外的覆盖层，跨页不会被 pager 裁掉，滑到歌词页后缩略图常驻。
  */
@@ -884,7 +884,7 @@ private fun SharedArtwork(
         1 -> with(density) { 12.dp.toPx() }
         else -> with(density) { 18.dp.toPx() }
     }
-    val targetCornerPx = with(density) { 8.dp.toPx() }
+    val targetCornerPx = with(density) { 10.dp.toPx() }
 
     Box(
         modifier
@@ -900,7 +900,7 @@ private fun SharedArtwork(
                 scaleX = s
                 scaleY = s
                 transformOrigin = TransformOrigin(0f, 0f)
-                // 可见圆角从大封面圆角过渡到小封面 8dp（除以缩放，抵消图层缩放）
+                // 可见圆角从大封面圆角过渡到小封面 10dp（除以缩放，抵消图层缩放）
                 val visibleCornerPx = startCornerPx + (targetCornerPx - startCornerPx) * p
                 shape = RoundedCornerShape((visibleCornerPx / s).toDp())
                 clip = true
