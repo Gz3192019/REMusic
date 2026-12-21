@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -360,29 +361,7 @@ fun TrackDetailPage(
                     transitionSpec = {
                         fadeIn(tween(200)) togetherWith fadeOut(tween(130))
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        // Melox 的 lyricsCoverInset：封面页标题居中；滑向歌词页时给左侧 56+12dp
-                        // 小封面让位，标题容器随之收窄右移，于是看起来歌名往右靠。
-                        .layout { measurable, constraints ->
-                            val p = headerProgress()
-                            val centerInset = 56.dp.toPx()
-                            val coverInset = (20.dp + 56.dp + 12.dp).toPx()
-                            val left = (centerInset + (coverInset - centerInset) * p).roundToInt()
-                            val right = 56.dp.toPx().roundToInt()
-                            val width = (constraints.maxWidth - left - right).coerceAtLeast(0)
-                            val placeable = measurable.measure(
-                                Constraints(
-                                    minWidth = width,
-                                    maxWidth = width,
-                                    minHeight = constraints.minHeight,
-                                    maxHeight = constraints.maxHeight,
-                                ),
-                            )
-                            layout(constraints.maxWidth, placeable.height) {
-                                placeable.placeRelative(left, 0)
-                            }
-                        },
+                    modifier = Modifier.fillMaxWidth(),
                     contentAlignment = Alignment.Center,
                     label = "playerHeader",
                 ) { shown ->
@@ -390,23 +369,21 @@ fun TrackDetailPage(
                         Modifier.fillMaxWidth(),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Text(
+                        // Melox PlayerHeader：每行各自从「整行居中」插值到「贴小封面左侧对齐」，
+                        // 不是整个文字区一起平移。大标题与小字最终左对齐在同一条 x 上。
+                        AlignedHeaderLine(
                             text = shown.title.ifBlank { "未知曲目" },
                             fontSize = 22.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onBackground,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            progress = headerProgress,
                         )
                         Spacer(Modifier.height(3.dp))
-                        Text(
+                        AlignedHeaderLine(
                             text = TrackText.artistAlbum(shown).ifBlank { "未知艺术家" },
                             fontSize = 13.sp,
                             color = colors.onBackgroundVariant,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            progress = headerProgress,
                         )
                     }
                 }
@@ -821,6 +798,57 @@ internal fun trackDuration(ms: Long): String {
 }
 
 /**
+ * 顶栏单行文字（照 Melox `playerLyricsHeaderTextOffset`）：
+ * p=0 每行各自在整屏居中；p=1 每行起点都落到小封面右侧 `20 + 56 + 12 = 88dp`
+ * （即歌词页大标题与小字左对齐，而不是整块文字区居中或偏移）。
+ */
+@Composable
+private fun AlignedHeaderLine(
+    text: String,
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    color: Color,
+    progress: () -> Float,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight? = null,
+) {
+    val density = LocalDensity.current
+    val coverInsetPx = with(density) { (20.dp + 56.dp + 12.dp).roundToPx() }
+    val rightReservePx = with(density) { 56.dp.roundToPx() }
+    Layout(
+        modifier = modifier.fillMaxWidth(),
+        content = {
+            Text(
+                text = text,
+                fontSize = fontSize,
+                fontWeight = fontWeight,
+                color = color,
+                textAlign = TextAlign.Start,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                softWrap = false,
+            )
+        },
+    ) { measurables, constraints ->
+        val width = constraints.maxWidth
+        val maxTextWidth = (width - coverInsetPx - rightReservePx).coerceAtLeast(0)
+        val placeable = measurables.single().measure(
+            Constraints(
+                minWidth = 0,
+                maxWidth = maxTextWidth,
+                minHeight = 0,
+                maxHeight = constraints.maxHeight,
+            ),
+        )
+        val p = progress().coerceIn(0f, 1f)
+        val centeredStart = ((width - placeable.width) / 2f).coerceAtLeast(0f)
+        val x = (centeredStart + (coverInsetPx - centeredStart) * p).roundToInt()
+        layout(width, placeable.height) {
+            placeable.placeRelative(x, 0)
+        }
+    }
+}
+
+/**
  * 共享封面层（v1.0.77，按 Melox `drawPortraitLyricsCover` 的真实动画重做）。
  *
  * 封面页大封面 → 歌词页顶栏左上角 56dp 小封面（8dp 圆角、垂直居中）：
@@ -877,7 +905,8 @@ private fun SharedArtwork(
                 shape = RoundedCornerShape((visibleCornerPx / s).toDp())
                 clip = true
             }
-            .background(colors.surface),
+            // 有封面时不垫 surface 底色：缩放/圆角裁剪抗锯齿会在图边漏出一圈白边
+            .then(if (art == null) Modifier.background(colors.surface) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         val shrink = 1f - artShrink * 0.06f
