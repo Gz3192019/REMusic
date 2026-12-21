@@ -103,8 +103,12 @@ android {
     // 可见与测试按钮、脚本取消断连与缓存；洛雪运行时真实状态码/响应头/超时/URL/URLSearchParams/fetch/zlib 兼容，
     // LX 平台声明冷启动缓存，源中心多平台样曲探测；播放控制器重建恢复队列与在线曲目快照；搜索切源清旧结果
     // 并支持取消防旧覆盖；播放页预组合相邻页；RemoteArt 落盘增量裁剪。
-    versionCode = 222
-    versionName = "v-1.0.72.MIUI"
+    // 223 / v-1.0.73.MIUI：优化待办 O-24~O-26 收尾——最近在听升级为本地 id + 在线快照混合时间线
+    // （SharedPreferences JSON 持久化，旧 recents 逗号串自动迁移；在线条目带来源平台标识，点击重新解析
+    // 播放，本地曲库为空时也照常展示）；QQ 歌单超过 6 页/1200 首不再静默截断，页面展示明确提示；
+    // 我的歌单条目副标题明确标注「自建 / 收藏 / 手动导入」；QqZzcSign 确认留作 Android 协议备用并标注。
+    versionCode = 223
+    versionName = "v-1.0.73.MIUI"
     }
 
     lint {

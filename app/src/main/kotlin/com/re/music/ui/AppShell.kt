@@ -73,6 +73,8 @@ import com.re.music.data.LyricsLoader
 import com.re.music.data.M3u8Codec
 import com.re.music.data.MediaStoreScanner
 import com.re.music.data.MusicFolder
+import com.re.music.data.OnlineFavorite
+import com.re.music.data.RecentEntry
 import com.re.music.data.SampleLibrary
 import com.re.music.data.SettingsStore
 import com.re.music.data.Track
@@ -893,7 +895,13 @@ private fun AppShell() {
     val recentTracks = remember(tracks, recentsTick) {
         val index = HashMap<Long, Track>(tracks.size)
         for (t in tracks) index[t.id] = t
-        settings.recents().mapNotNull { index[it] }
+        settings.recentEntries().mapNotNull { entry ->
+            when (entry) {
+                is RecentEntry.Local -> index[entry.id]
+                // 在线条目用快照还原成展示用 Track（uri 为空）；点击时重新解析直链
+                is RecentEntry.Online -> entry.favorite.toTrack()
+            }
+        }
     }
     // 听歌统计（v1.0.67）：播放中每 5 秒刷新一次 UI；暂停/切歌/返回主页时也刷新
     var statsTick by remember { mutableIntStateOf(0) }
@@ -1355,13 +1363,34 @@ private fun AppShell() {
                                 mostPlayed = mostPlayedStats,
                                 weekStats = weekStats,
                                 onTrackLongPress = {
-                                    sheetTrack = it
-                                    sheetVisible = true
+                                    // 在线最近条目只有快照、没有本地文件，长按菜单里的本地播放/队列动作会走错分支
+                                    val onlineOnly = it.onlineId.isNotBlank() &&
+                                        it.onlineSource.isNotBlank() &&
+                                        it.path.isBlank() &&
+                                        it.uri.isBlank()
+                                    if (onlineOnly) {
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "网络歌曲：点击封面会重新解析播放",
+                                            android.widget.Toast.LENGTH_SHORT,
+                                        ).show()
+                                    } else {
+                                        sheetTrack = it
+                                        sheetVisible = true
+                                    }
                                 },
                                 onTrackOpen = {
-                                    val index = tracks.indexOf(it)
-                                    player.playAll(tracks, if (index >= 0) index else 0)
-                                    openPush(PushRoute.TrackPage(it))
+                                    val onlineOnly = it.onlineId.isNotBlank() &&
+                                        it.onlineSource.isNotBlank() &&
+                                        it.path.isBlank() &&
+                                        it.uri.isBlank()
+                                    if (onlineOnly) {
+                                        OnlineFavorite.fromTrack(it)?.let(openOnlineFavorite)
+                                    } else {
+                                        val index = tracks.indexOf(it)
+                                        player.playAll(tracks, if (index >= 0) index else 0)
+                                        openPush(PushRoute.TrackPage(it))
+                                    }
                                 },
                             )
                             1 -> DiscoverTab(

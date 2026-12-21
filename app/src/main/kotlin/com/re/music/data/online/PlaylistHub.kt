@@ -228,10 +228,10 @@ object PlaylistHub {
         var cover = ""
         var total = 0
         val all = mutableListOf<OnlineSong>()
-        while (page < 6) {
+        while (page < QQ_PLAYLIST_MAX_PAGES) {
             val raw = get(
                 "https://c.y.qq.com/v8/fcg-bin/fcg_v8_playlist_cp.fcg?id=$id&format=json&newsong=1" +
-                    "&song_begin=${page * 200}&song_num=200&platform=yqq",
+                    "&song_begin=${page * QQ_PLAYLIST_PAGE_SIZE}&song_num=$QQ_PLAYLIST_PAGE_SIZE&platform=yqq",
                 Source.QQ,
                 mapOf("Referer" to "https://y.qq.com/"),
             )
@@ -250,11 +250,23 @@ object PlaylistHub {
                 if (mid.isBlank()) continue
                 all += qqSong(s, mid)
             }
-            if (all.size == before || songs.length() < 200) break
+            if (all.size == before || songs.length() < QQ_PLAYLIST_PAGE_SIZE) break
             page++
         }
-        return PlaylistPage(Source.QQ, id, name, cover, if (total > 0) total else all.size, all)
+        val note = qqTruncationNote(all.size, total)
+        return PlaylistPage(Source.QQ, id, name, cover, if (total > 0) total else all.size, all, note)
     }
+
+    /** QQ 歌单最多翻 [QQ_PLAYLIST_MAX_PAGES] 页（每页 200 首）；超出时给明确提示，不静默截断。 */
+    internal fun qqTruncationNote(loaded: Int, total: Int): String = when {
+        total > loaded -> "QQ 歌单当前只拉取前 $loaded 首（共 $total 首），其余暂未显示"
+        loaded >= QQ_PLAYLIST_MAX_PAGES * QQ_PLAYLIST_PAGE_SIZE ->
+            "QQ 歌单当前只拉取前 $loaded 首（接口分页上限），其余暂未显示"
+        else -> ""
+    }
+
+    private const val QQ_PLAYLIST_PAGE_SIZE = 200
+    private const val QQ_PLAYLIST_MAX_PAGES = 6
 
     private fun openKugou(id: String): PlaylistPage {
         val raw = get("http://m.kugou.com/plist/list/$id&json=true", Source.KUGOU, kugouHeaders())

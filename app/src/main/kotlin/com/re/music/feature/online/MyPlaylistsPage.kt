@@ -531,11 +531,11 @@ internal fun QqPlaylistRow(
     }
 }
 
-private fun playlistSubtitle(entry: MyPlaylistStore.Entry): String {
+internal fun playlistSubtitle(entry: MyPlaylistStore.Entry): String {
     val countText = if (entry.count > 0) "${entry.count} 首" else "曲目数待同步"
     val from = when (entry.origin) {
-        MyPlaylistStore.Origin.ACCOUNT -> "来自 ${entry.source.label}"
-        MyPlaylistStore.Origin.FAVORITE -> "${entry.source.label} 收藏"
+        MyPlaylistStore.Origin.ACCOUNT -> "${entry.source.label} · 自建"
+        MyPlaylistStore.Origin.FAVORITE -> "${entry.source.label} · 收藏"
         MyPlaylistStore.Origin.IMPORTED -> "手动导入"
     }
     return "$countText · $from"

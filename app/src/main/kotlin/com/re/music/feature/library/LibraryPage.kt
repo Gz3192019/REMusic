@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import com.re.music.data.online.Source
 import com.re.music.data.stat.ListeningStatsStore
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.SoftButton
@@ -83,7 +84,8 @@ fun LibraryPage(
     weekStats: ListeningStatsStore.PeriodStats = ListeningStatsStore.PeriodStats(),
 ) {
     val colors = MiuixTheme.colorScheme
-    val empty = tracks.isEmpty()
+    // 本地曲库为空但「最近在听」里还有在线歌曲时，不整页退化成空状态
+    val empty = tracks.isEmpty() && recent.isEmpty()
     val trackIndex = remember(tracks) { tracks.associateBy { it.id } }
 
     val recentAdded = remember(tracks) {
@@ -173,7 +175,7 @@ fun LibraryPage(
             SectionHeader(
                 title = "最近在听",
                 subtitle = if (recent.isEmpty()) "播放过的歌会出现在这里" else null,
-                action = if (recent.isNotEmpty()) "查看全部" else null,
+                action = if (recent.isNotEmpty() && tracks.isNotEmpty()) "查看全部" else null,
                 onAction = onOpenAllMusic,
             )
         }
@@ -184,9 +186,14 @@ fun LibraryPage(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     items(recent.take(12), key = { "recent-${it.id}" }) { track ->
+                        val sourceLabel = onlineSourceLabel(track)
                         HomeTrackCard(
                             track = track,
-                            subtitle = track.artist,
+                            subtitle = if (sourceLabel != null) {
+                                "${track.artist} · $sourceLabel"
+                            } else {
+                                track.artist
+                            },
                             onClick = { onTrackOpen(track) },
                             onLongClick = { onTrackLongPress(track) },
                         )
@@ -383,6 +390,12 @@ private fun RecommendationCard(
 }
 
 @OptIn(ExperimentalFoundationApi::class)
+/** 在线曲目返回来源平台中文名；本地曲目返回 null。 */
+private fun onlineSourceLabel(track: Track): String? {
+    if (track.onlineSource.isBlank()) return null
+    return Source.entries.firstOrNull { it.name == track.onlineSource }?.label ?: track.onlineSource
+}
+
 @Composable
 private fun HomeTrackCard(
     track: Track,

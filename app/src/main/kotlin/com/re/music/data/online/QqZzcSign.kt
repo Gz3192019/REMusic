@@ -15,7 +15,11 @@ import java.security.MessageDigest
  * 这张表与下标来自公开的 QQMusicApi 实现，本机实测：带正确签名时 `musicu.fcg` 的
  * `req.code=0`（鉴权层通过）；换不到 EKey 时卡在业务层 `result=101404`，
  * 属于资源归属/权益问题，与签名无关。
+ *
+ * v1.0.73 去留确认：**保留为 Android 协议签名备用实现**（主流程暂未调用，单测
+ * [QqZzcSignTest] 继续守住算法）；以后接 musicu 系接口可直接复用，不再删除。
  */
+@Suppress("unused")
 object QqZzcSign {
     private val part1Indexes = intArrayOf(23, 14, 6, 36, 16, 7, 19)
     private val part2Indexes = intArrayOf(16, 1, 32, 12, 19, 27, 8, 5)

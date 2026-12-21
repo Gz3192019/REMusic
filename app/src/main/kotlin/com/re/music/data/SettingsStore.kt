@@ -1,10 +1,6 @@
 package com.re.music.data
 
 import android.content.Context
-import com.re.music.data.online.OnlineSong
-import com.re.music.data.online.Source
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * 极轻量设置存储：SharedPreferences 就够，不引 DataStore。
@@ -481,33 +477,7 @@ class SettingsStore(context: Context) {
      */
     fun onlineFavorites(): List<OnlineFavorite> {
         onlineFavoriteCache?.let { return it }
-        val parsed = runCatching {
-            val raw = prefs.getString(KEY_ONLINE_FAVORITES, "").orEmpty()
-            if (raw.isBlank()) return@runCatching emptyList()
-            val arr = JSONArray(raw)
-            buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    val source = o.optString("source")
-                    val id = o.optString("id")
-                    if (source.isBlank() || id.isBlank()) continue
-                    add(
-                        OnlineFavorite(
-                            source = source,
-                            id = id,
-                            title = o.optString("title"),
-                            artist = o.optString("artist"),
-                            album = o.optString("album"),
-                            durationMs = o.optLong("durationMs"),
-                            extra = o.optString("extra"),
-                            mediaMid = o.optString("mediaMid"),
-                            coverUrl = o.optString("coverUrl"),
-                            addedAt = o.optLong("addedAt"),
-                        ),
-                    )
-                }
-            }
-        }.getOrDefault(emptyList())
+        val parsed = OnlineFavoriteJson.decode(prefs.getString(KEY_ONLINE_FAVORITES, ""))
         onlineFavoriteCache = parsed
         return parsed
     }
@@ -515,23 +485,7 @@ class SettingsStore(context: Context) {
     @Suppress("UseKtx")
     private fun saveOnlineFavorites(list: List<OnlineFavorite>) {
         onlineFavoriteCache = list
-        val arr = JSONArray()
-        list.forEach { f ->
-            arr.put(
-                JSONObject()
-                    .put("source", f.source)
-                    .put("id", f.id)
-                    .put("title", f.title)
-                    .put("artist", f.artist)
-                    .put("album", f.album)
-                    .put("durationMs", f.durationMs)
-                    .put("extra", f.extra)
-                    .put("mediaMid", f.mediaMid)
-                    .put("coverUrl", f.coverUrl)
-                    .put("addedAt", f.addedAt),
-            )
-        }
-        prefs.edit().putString(KEY_ONLINE_FAVORITES, arr.toString()).apply()
+        prefs.edit().putString(KEY_ONLINE_FAVORITES, OnlineFavoriteJson.encode(list)).apply()
     }
 
     fun isOnlineFavorite(track: Track): Boolean {
@@ -582,33 +536,61 @@ class SettingsStore(context: Context) {
 
     // ---------- 最近在听 ----------
 
-    /** 最近播放的本地曲目 id，最新的在前，最多 [RECENTS_LIMIT] 条。 */
+    /**
+     * 最近播放的混合历史（v1.0.73）：本地 id 与在线快照共用一条时间线。
+     *
+     * 老版本只有 `recents` 逗号串；首次读取新键为空时自动迁移为本地条目。
+     */
+    fun recentEntries(): List<RecentEntry> {
+        recentCache?.let { return it }
+        val raw = prefs.getString(KEY_RECENT_ENTRIES, null)
+        val parsed = if (raw.isNullOrBlank()) {
+            RecentHistory.legacyLocal(prefs.getString(KEY_RECENTS, ""), RECENTS_LIMIT)
+        } else {
+            RecentHistory.decode(raw, RECENTS_LIMIT)
+        }
+        recentCache = parsed
+        return parsed
+    }
+
+    /** 兼容旧调用：只取历史里的本地曲目 id，最新的在前，最多 [RECENTS_LIMIT] 条。 */
     fun recents(): List<Long> =
-        prefs.getString(KEY_RECENTS, "")
-            .orEmpty()
-            .split(',')
-            .mapNotNull { it.toLongOrNull() }
-            .distinct()
-            .take(RECENTS_LIMIT)
+        recentEntries().filterIsInstance<RecentEntry.Local>().map { it.id }.take(RECENTS_LIMIT)
 
     /**
      * 记一条播放历史。
      *
      * 判据是「有没有本地文件」而不是「id 正不正」：解锁出来的曲目 id 是负数
-     * （`-(abs(path.hashCode())+1)`，见 `UnlockRepository.trackOfFile`），以前用 `<= 0` 挡，
-     * 结果解锁的曲子永远进不了「最近在听」，可它们明明就在曲库里、能离线播。
-     * 在线曲目 id 同样为负，但直链十几分钟就过期，记进去点开就是一条死链，所以按
-     * 「有没有 path / file: / content:」判，而不是按符号判。
+     * （`-(abs(path.hashCode())+1)`，见 `UnlockRepository.trackOfFile`），可它们
+     * 明明就在曲库里、能离线播，仍走本地 id 列表。
+     * 在线曲目不存会过期的直链，改存 [OnlineFavorite] 快照，点开时重新解析；
+     * 两类条目共用一条最近播放时间线。
      */
     @Suppress("UseKtx")
     fun recordRecent(track: Track) {
-        if (track.id == 0L || track.id == NO_TRACK_ID) return
         val offline = track.path.isNotBlank() ||
             track.uri.startsWith("file:") ||
             track.uri.startsWith("content:")
-        if (!offline) return
-        val next = (listOf(track.id) + recents()).distinct().take(RECENTS_LIMIT)
-        prefs.edit().putString(KEY_RECENTS, next.joinToString(",")).apply()
+        val current = recentEntries()
+        if (offline) {
+            if (track.id == 0L || track.id == NO_TRACK_ID) return
+            val next = RecentHistory.recordLocal(current, track.id, RECENTS_LIMIT)
+            recentCache = next
+            persistRecentEntries(next)
+            // 同步写旧键，防止回退旧版后最近在听整块消失
+            val localIds = next.filterIsInstance<RecentEntry.Local>().map { it.id }
+            prefs.edit().putString(KEY_RECENTS, localIds.joinToString(",")).apply()
+            return
+        }
+        val favorite = OnlineFavorite.fromTrack(track) ?: return
+        val next = RecentHistory.recordOnline(current, favorite, RECENTS_LIMIT)
+        recentCache = next
+        persistRecentEntries(next)
+    }
+
+    @Suppress("UseKtx")
+    private fun persistRecentEntries(entries: List<RecentEntry>) {
+        prefs.edit().putString(KEY_RECENT_ENTRIES, RecentHistory.encode(entries)).apply()
     }
 
     private companion object {
@@ -653,6 +635,7 @@ class SettingsStore(context: Context) {
         const val KEY_UI_STYLE = "ui_style"
         const val KEY_FAVORITES = "favorites"
         const val KEY_RECENTS = "recents"
+        const val KEY_RECENT_ENTRIES = "recent_entries_json"
         const val KEY_MIN_DURATION = "scan_min_duration"
         const val KEY_EXCLUDED_FOLDERS = "scan_excluded_folders"
         const val KEY_DOWNLOAD_DIR_URI = "download_dir_uri"
@@ -687,6 +670,10 @@ class SettingsStore(context: Context) {
         /** 在线收藏快照的内存缓存；写入时同步替换，避免每次判定都解析 JSON。 */
         @Volatile
         private var onlineFavoriteCache: List<OnlineFavorite>? = null
+
+        /** 最近在听混合历史的缓存；写入时同步更新。 */
+        @Volatile
+        private var recentCache: List<RecentEntry>? = null
     }
 }
 
