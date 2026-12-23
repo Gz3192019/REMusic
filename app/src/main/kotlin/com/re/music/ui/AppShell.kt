@@ -1656,12 +1656,11 @@ private fun AppShell() {
                         collapse = { collapse.value },
                         bandAlpha = { bandRamp.value },
                         backdrop = backdrop,
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(
-                                start = (if (isWide) railWidth else 0.dp) + contentSideOffset,
-                                end = contentSideOffset,
-                            ),
+                        modifier = Modifier.align(Alignment.TopCenter),
+                        // 顶栏在去掉 NavigationRail 后的 pager 区域内：背景玻璃带保持铺满，
+                        // 只把大/小标题和右侧操作对齐到居中的内容列。
+                        contentStartInset = contentSideOffset,
+                        contentEndInset = contentSideOffset,
                         actions = {
                             // 曲库页右上角搜索；「发现」搜索入口在页内；「我的」右上角进设置。
                             when (selected) {

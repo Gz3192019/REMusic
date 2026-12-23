@@ -577,10 +577,9 @@ fun GlassLabPage(
             onBack = onBack,
             collapse = { collapse },
             bandAlpha = { bandAlpha },
-            modifier = Modifier
-                .align(Alignment.TopCenter)
-                .padding(horizontal = labSideOffset),
+            modifier = Modifier.align(Alignment.TopCenter),
             backdrop = if (hasWallpaper || !glassOn) null else pageBackdrop,
+            contentSideInset = labSideOffset,
             actions = {
                 GlassModeAction(
                     enabled = glassOn,

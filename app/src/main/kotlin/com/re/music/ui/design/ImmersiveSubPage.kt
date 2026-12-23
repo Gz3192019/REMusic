@@ -28,6 +28,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.re.music.ui.shell.GlassTopBar
 import com.re.music.ui.shell.rememberGlassBackdrop
@@ -61,6 +62,8 @@ fun ImmersiveTopBar(
     bandAlpha: () -> Float,
     modifier: Modifier = Modifier,
     backdrop: LayerBackdrop? = null,
+    /** 平板宽屏：标题/返回键/操作对齐到居中内容列，背景玻璃带仍铺满整屏。 */
+    contentSideInset: Dp = 0.dp,
     onBackLabel: String = "返回",
     actions: @Composable RowScope.() -> Unit = {},
 ) {
@@ -74,13 +77,15 @@ fun ImmersiveTopBar(
             bandAlpha = bandAlpha,
             backdrop = backdrop,
             modifier = Modifier.align(Alignment.TopCenter),
+            contentStartInset = contentSideInset,
+            contentEndInset = contentSideInset,
             actions = actions,
         )
         IconButton(
             onClick = onBack,
             modifier = Modifier
                 .align(Alignment.TopStart)
-                .padding(top = statusTop + 6.dp, start = 8.dp),
+                .padding(top = statusTop + 6.dp, start = 8.dp + contentSideInset),
         ) {
             Icon(
                 painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
@@ -240,10 +245,9 @@ fun ImmersiveSubPage(
                 onBack = onBack,
                 collapse = { collapseValue.value },
                 bandAlpha = { bandValue.value },
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(horizontal = contentSideOffset),
+                modifier = Modifier.align(Alignment.TopCenter),
                 backdrop = backdrop,
+                contentSideInset = contentSideOffset,
                 actions = actions,
             )
 

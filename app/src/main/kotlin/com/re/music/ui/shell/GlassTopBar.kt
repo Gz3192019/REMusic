@@ -24,6 +24,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.Insets
@@ -57,6 +58,12 @@ fun GlassTopBar(
     bandAlpha: () -> Float,
     backdrop: LayerBackdrop?,
     modifier: Modifier = Modifier,
+    /**
+     * 平板宽屏时把标题与右侧操作对齐到居中的内容列：
+     * 只缩前景内容，不缩背景玻璃带（玻璃带始终铺满整条顶栏）。
+     */
+    contentStartInset: Dp = 0.dp,
+    contentEndInset: Dp = 0.dp,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
@@ -114,7 +121,10 @@ fun GlassTopBar(
             Modifier
                 .fillMaxWidth()
                 .padding(top = barHeight)
-                .padding(horizontal = Insets.page)
+                .padding(
+                    start = Insets.page + contentStartInset,
+                    end = Insets.page + contentEndInset,
+                )
                 .graphicsLayer {
                     val p = collapse().coerceIn(0f, 1f)
                     translationY = -TopBarMetrics.titleTravel.toPx() * p
@@ -147,7 +157,8 @@ fun GlassTopBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(barHeight)
-                .padding(top = statusTop),
+                .padding(top = statusTop)
+                .padding(start = contentStartInset, end = contentEndInset),
         ) {
             Text(
                 text = title,
