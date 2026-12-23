@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
@@ -128,6 +129,7 @@ import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.play.dsp.SoundStyles
+import com.re.music.ui.design.AdaptiveLayout
 import com.re.music.ui.design.GlassBarMetrics
 import com.re.music.ui.design.TopBarMetrics
 import com.re.music.ui.shell.AlbumArtCache
@@ -490,8 +492,14 @@ private fun AppShell() {
     }
 
     // 宽屏分支（≥600dp 用 NavigationRail 替掉底栏，对齐参考里的 isWideScreen）
-    val isWide = LocalConfiguration.current.screenWidthDp >= 600
-    val railWidth = 80.dp
+    val adaptiveWindow = com.re.music.ui.design.rememberAdaptiveWindowSize()
+    val isWide = adaptiveWindow.widthDp >= 600
+    val railWidth = AdaptiveLayout.RailWidth
+    // 内容列固定最大 720dp 居中：计算它在「扣除左侧 rail 后」的左右留白，
+    // 顶栏和底部播放胶囊跟着内容列一起对齐，不再贴着整块屏幕拉满。
+    val contentSideOffset = AdaptiveLayout.sideOffset(
+        adaptiveWindow.widthDp.dp - if (isWide) railWidth else 0.dp,
+    )
 
     // B1/B2：真库替换假数据。音频权限按系统版本选，33+ 顺带要通知权限（不然媒体通知不显示）。
     val context = LocalContext.current
@@ -1427,7 +1435,7 @@ private fun AppShell() {
 
     // 顶栏自己持有大标题，所以内容从大标题区下方开始
     val pagePadding = PaddingValues(
-        start = if (isWide) railWidth + 8.dp else 0.dp,
+        start = 0.dp,
         top = statusTop + TopBarMetrics.collapsedHeight + TopBarMetrics.largeTitleArea + 8.dp,
         bottom = if (isWide) {
             navBottom + 8.dp + MiniPlayerHeight + 12.dp
@@ -1521,6 +1529,17 @@ private fun AppShell() {
                             snapAnimationSpec = pageSpring,
                         ),
                     ) { page ->
+                        // 平板内容最大宽限制：三张根页面统一收进居中 720dp 内容列
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.TopCenter,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxHeight()
+                                    .widthIn(max = AdaptiveLayout.ContentMaxWidth)
+                                    .fillMaxWidth(),
+                            ) {
                         when (page) {
                             0 -> LibraryPage(
                                 tracks = tracks,
@@ -1628,6 +1647,8 @@ private fun AppShell() {
                                 },
                             )
                         }
+                            }
+                        }
                     }
 
                     GlassTopBar(
@@ -1635,7 +1656,12 @@ private fun AppShell() {
                         collapse = { collapse.value },
                         bandAlpha = { bandRamp.value },
                         backdrop = backdrop,
-                        modifier = Modifier.align(Alignment.TopCenter),
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(
+                                start = (if (isWide) railWidth else 0.dp) + contentSideOffset,
+                                end = contentSideOffset,
+                            ),
                         actions = {
                             // 曲库页右上角搜索；「发现」搜索入口在页内；「我的」右上角进设置。
                             when (selected) {
@@ -1662,6 +1688,7 @@ private fun AppShell() {
                     Column(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
+                            .widthIn(max = AdaptiveLayout.ContentMaxWidth)
                             .fillMaxWidth()
                             // lab20：播放页升起时胶囊不再下沉/变透明——它就待在原位被 sheet 盖住，
                             // 之前那层"淡出 + 下移"正是"一大块慢慢透明挪走"的观感来源。

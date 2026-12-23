@@ -133,8 +133,10 @@ android {
     // 洛雪音乐、Kotlin、Compose Multiplatform、Melox），新增首字母圆徽章与分组分割线。
     // 232 / v-1.0.82.MIUI：修复 Melox 配色下 Miuix Switch 开关左右同色不可辨（恢复 secondary/onSecondary 中性色）；
     // 修复设置页/回传页漏挂 pageModifier 导致进入无转场，push 转场改 Miuix 500ms 曲线 + 旧页左移视差 + 新页 0.9 淡入。
-    versionCode = 232
-    versionName = "v-1.0.82.MIUI"
+    // 233 / v-1.0.83.MIUI：平板适配——内容列最大宽 720dp 居中（根页/二级页顶栏与迷你播放胶囊同步对齐，
+    // 修复宽屏下 rail 起始内边距叠加）；设置页 ≥840dp 分组列表/详情双栏；播放页横屏 ≥840dp 封面/歌词左右分栏。
+    versionCode = 233
+    versionName = "v-1.0.83.MIUI"
     }
 
     lint {

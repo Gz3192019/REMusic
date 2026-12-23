@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -202,6 +203,9 @@ fun SettingsPage(
         }
     }
     val listState = rememberLazyListState()
+    val wideSettings = com.re.music.ui.design.rememberAdaptiveWindowSize().widthDp >=
+        com.re.music.ui.design.AdaptiveLayout.MasterDetailMinWidthDp
+    var selectedSection by remember { mutableIntStateOf(0) }
 
     val sections = listOf(
         Section("音乐库", buildList {
@@ -342,6 +346,56 @@ fun SettingsPage(
         onBack = onBack,
         modifier = modifier,
     ) {
+        if (wideSettings) {
+            // 平板双栏：左侧分组列表，右侧只展示当前分组的设置卡片
+            Row(
+                Modifier
+                    .fillMaxSize()
+                    .padding(top = LocalSubPageTopInset.current + 4.dp),
+            ) {
+                LazyColumn(
+                    modifier = Modifier
+                        .width(196.dp)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    sections.forEachIndexed { index, section ->
+                        item(key = section.title) {
+                            SectionNavItem(
+                                title = section.title,
+                                selected = selectedSection == index,
+                                onClick = { selectedSection = index },
+                            )
+                        }
+                    }
+                }
+                Box(
+                    Modifier
+                        .padding(vertical = 10.dp)
+                        .width(1.dp)
+                        .fillMaxHeight()
+                        .background(colors.onBackground.copy(alpha = 0.06f)),
+                )
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    contentPadding = PaddingValues(
+                        start = 4.dp,
+                        end = 8.dp,
+                        top = 4.dp,
+                        bottom = 32.dp,
+                    ),
+                ) {
+                    item(key = sections[selectedSection.coerceIn(sections.indices)].title) {
+                        SectionCard(sections[selectedSection.coerceIn(sections.indices)], backdrop)
+                        Spacer(Modifier.height(14.dp))
+                    }
+                    item { Spacer(Modifier.height(24.dp)) }
+                }
+            }
+        } else {
         LazyColumn(
             state = listState,
             contentPadding = PaddingValues(
@@ -358,6 +412,34 @@ fun SettingsPage(
             }
             item { Spacer(Modifier.height(24.dp)) }
         }
+        }
+    }
+}
+
+/** 设置双栏左侧的分组入口。 */
+@Composable
+private fun SectionNavItem(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        Text(
+            text = title,
+            fontSize = 14.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+            color = if (selected) colors.primary else colors.onBackground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 

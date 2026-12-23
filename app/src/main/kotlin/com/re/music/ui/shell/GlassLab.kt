@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -52,6 +53,7 @@ import com.re.music.ui.design.ExpandableSection
 import com.re.music.ui.design.GlassMath
 import com.re.music.ui.design.GlassPrefs
 import com.re.music.ui.design.ImmersiveTopBar
+import com.re.music.ui.design.AdaptiveLayout
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.PopupSurface
 import com.re.music.ui.design.SegmentedTabs
@@ -194,6 +196,8 @@ fun GlassLabPage(
         wallpaperPath.isNotBlank() && File(wallpaperPath).exists()
     }
     val effectiveMode = if (mode == 1 && !hasWallpaper) 0 else mode
+    val labWindow = com.re.music.ui.design.rememberAdaptiveWindowSize()
+    val labSideOffset = AdaptiveLayout.sideOffset(labWindow.widthDp.dp)
 
     Box(modifier.fillMaxSize()) {
 
@@ -230,9 +234,15 @@ fun GlassLabPage(
                 }
             }
 
-            Column(Modifier.fillMaxSize()) {
+            Column(
+                Modifier.fillMaxSize(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 LazyColumn(
-                    Modifier.fillMaxSize(),
+                    Modifier
+                        .fillMaxHeight()
+                        .widthIn(max = AdaptiveLayout.ContentMaxWidth)
+                        .fillMaxWidth(),
                     state = listState,
                     // 顶部留白走 contentPadding：列表全屏，内容才能滚进顶栏玻璃带后面
                     contentPadding = PaddingValues(top = listTopInset + 4.dp, bottom = 132.dp),
@@ -567,7 +577,9 @@ fun GlassLabPage(
             onBack = onBack,
             collapse = { collapse },
             bandAlpha = { bandAlpha },
-            modifier = Modifier.align(Alignment.TopCenter),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(horizontal = labSideOffset),
             backdrop = if (hasWallpaper || !glassOn) null else pageBackdrop,
             actions = {
                 GlassModeAction(

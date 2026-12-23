@@ -7,11 +7,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
@@ -144,6 +146,9 @@ fun ImmersiveSubPage(
 ) {
     val colors = MiuixTheme.colorScheme
     val density = LocalDensity.current
+    // 平板宽屏：二级页内容与顶栏都收进居中的 720dp 内容列，避免文字拉成一整行
+    val screenWidthDp = rememberAdaptiveWindowSize().widthDp
+    val contentSideOffset = AdaptiveLayout.sideOffset(screenWidthDp.dp)
     val travelPx = with(density) { TopBarMetrics.titleTravel.toPx() }
     val rampPx = with(density) { TopBarMetrics.rampDistance.toPx() }
     // 顶栏总高（状态栏 + 折叠高 + 大标题区 + 一点呼吸）：各页用它做顶部留白
@@ -217,7 +222,16 @@ fun ImmersiveSubPage(
                     .nestedScroll(connection),
             ) {
                 CompositionLocalProvider(LocalSubPageTopInset provides topInset) {
-                    content()
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        Column(
+                            Modifier
+                                .fillMaxHeight()
+                                .widthIn(max = AdaptiveLayout.ContentMaxWidth)
+                                .fillMaxWidth(),
+                        ) {
+                            content()
+                        }
+                    }
                 }
             }
 
@@ -226,7 +240,9 @@ fun ImmersiveSubPage(
                 onBack = onBack,
                 collapse = { collapseValue.value },
                 bandAlpha = { bandValue.value },
-                modifier = Modifier.align(Alignment.TopCenter),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = contentSideOffset),
                 backdrop = backdrop,
                 actions = actions,
             )
