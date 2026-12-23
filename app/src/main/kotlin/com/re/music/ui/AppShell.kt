@@ -144,7 +144,7 @@ import com.re.music.ui.shell.NavItem
 import com.re.music.ui.shell.HomeWallpaper
 import com.re.music.ui.shell.RemoteArtCache
 import com.re.music.ui.shell.CrashDialog
-import com.re.music.ui.shell.IntroDialog
+import com.re.music.ui.shell.SplashPosterHost
 import com.re.music.ui.shell.WallpaperCropOverlay
 import com.re.music.ui.shell.rememberGlassBackdrop
 import com.re.music.ui.shell.rememberHomeWallpaperPicker
@@ -183,7 +183,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 private const val META_COMMIT_BATCH = 8
 
 @Composable
-fun RemusicApp() {
+fun RemusicApp(coldStart: Boolean = true, skipPoster: Boolean = false) {
     // 载入持久化的主题偏好（明暗 + 强调色）；改偏好走 ThemePrefs 的 Compose State，自动重组。
     ThemePrefs.load(LocalContext.current)
     // 全局玻璃偏好（开关 / 模糊度 / 透明度）与主题偏好同一次启动载入
@@ -205,7 +205,11 @@ fun RemusicApp() {
         }
     }
     RemusicTheme {
-        AppShell()
+        Box(Modifier.fillMaxSize()) {
+            AppShell()
+            // 开屏海报 + 首次免责声明：盖在整壳最上层，确认或倒计时结束后淡出
+            SplashPosterHost(coldStart = coldStart, skipPoster = skipPoster)
+        }
     }
 }
 
@@ -973,12 +977,18 @@ private fun AppShell() {
     val pickWallpaperColor = rememberWallpaperColorPicker()
     // 主页壁纸：先选图 → 裁切预览页调构图 → 点「使用这张」才落盘
     var cropUri by remember { mutableStateOf<android.net.Uri?>(null) }
-    // 首次进入的说明弹窗：带免责声明的新版用独立键 intro_v2_accepted，
-    // 老用户身上的 intro_accepted 早就是 true，沿用旧键就永远不弹了（v0.15.79）
-    var introSeen by remember { mutableStateOf(settings.introV2Accepted) }
+    // 裁切目标目录：主页壁纸 / 开屏海报，裁完按这个写进不同偏好
+    var cropDir by remember { mutableStateOf("home_wallpaper") }
     // 上次崩溃的堆栈：启动时读一次（IO 线程读文件），有就弹一屏可复制的记录（v0.15.83）
     var crashText by remember { mutableStateOf<String?>(null) }
-    val pickHomeWallpaper = rememberHomeWallpaperPicker { uri -> cropUri = uri }
+    val pickHomeWallpaper = rememberHomeWallpaperPicker { uri ->
+        cropDir = "home_wallpaper"
+        cropUri = uri
+    }
+    val pickSplashPoster = rememberHomeWallpaperPicker { uri ->
+        cropDir = "splash_poster"
+        cropUri = uri
+    }
 
     LaunchedEffect(Unit) {
         crashText = withContext(Dispatchers.IO) { readCrashLog(context) }
@@ -1996,6 +2006,7 @@ private fun AppShell() {
                         onPickImage = pickImageColor,
                         onPickWallpaper = pickWallpaperColor,
                         onPickHomeWallpaper = pickHomeWallpaper,
+                        onPickSplashPoster = pickSplashPoster,
                         coverShape = coverShape,
                         onSelectCoverShape = { v ->
                             coverShape = v
@@ -2434,12 +2445,17 @@ private fun AppShell() {
         if (pendingCrop != null) {
             WallpaperCropOverlay(
                 uri = pendingCrop,
+                dirName = cropDir,
                 onCancel = { cropUri = null },
                 onDone = { path ->
                     cropUri = null
-                    val old = ThemePrefs.wallpaperPathValue
-                    ThemePrefs.setWallpaper(path)
-                    if (old.isNotBlank() && old != path) quietly { java.io.File(old).delete() }
+                    if (cropDir == "splash_poster") {
+                        ThemePrefs.setSplashPosterPath(path)
+                    } else {
+                        val old = ThemePrefs.wallpaperPathValue
+                        ThemePrefs.setWallpaper(path)
+                        if (old.isNotBlank() && old != path) quietly { java.io.File(old).delete() }
+                    }
                 },
             )
         }
@@ -2453,18 +2469,6 @@ private fun AppShell() {
                 onClose = {
                     crashText = null
                     clearCrashLog(context)
-                },
-            )
-        }
-
-        // 首次进入的说明：正文要滑到最后一行、并且满 10 秒，两个条件都满足才能点「确定」
-        if (!introSeen && pendingCrash == null) {
-            IntroDialog(
-                onConfirm = {
-                    introSeen = true
-                    settings.introV2Accepted = true
-                    // 老键一并写掉，避免以后换回旧逻辑又弹一次
-                    settings.introAccepted = true
                 },
             )
         }

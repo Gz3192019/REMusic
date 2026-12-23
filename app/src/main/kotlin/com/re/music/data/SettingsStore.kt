@@ -301,6 +301,23 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_INTRO_V2_ACCEPTED, false)
         set(value) = prefs.edit().putBoolean(KEY_INTRO_V2_ACCEPTED, value).apply()
 
+    // ---------- 开屏海报 ----------
+
+    /** 冷启动是否显示开屏海报（首次免责声明不受此开关影响）。 */
+    var splashPosterEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SPLASH_POSTER_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_SPLASH_POSTER_ENABLED, value).apply()
+
+    /** 用户自定义开屏图在私有目录里的路径；空 = 用主页壁纸 / 内置鎏光兜底。 */
+    var splashPosterPath: String
+        get() = prefs.getString(KEY_SPLASH_POSTER_PATH, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_SPLASH_POSTER_PATH, value).apply()
+
+    /** 开屏展示时长（毫秒），范围 800–3000，默认 1500。 */
+    var splashDurationMs: Int
+        get() = prefs.getInt(KEY_SPLASH_DURATION_MS, 1500).coerceIn(800, 3000)
+        set(value) = prefs.edit().putInt(KEY_SPLASH_DURATION_MS, value.coerceIn(800, 3000)).apply()
+
     // ---------- 加密音乐原地替换 ----------
 
     /**
@@ -649,6 +666,9 @@ class SettingsStore(context: Context) {
          * 单开一个键：老用户身上的 `intro_accepted` 早就是 true，沿用旧键就永远不会再弹。
          */
         const val KEY_INTRO_V2_ACCEPTED = "intro_v2_accepted"
+        const val KEY_SPLASH_POSTER_ENABLED = "splash_poster_enabled"
+        const val KEY_SPLASH_POSTER_PATH = "splash_poster_path"
+        const val KEY_SPLASH_DURATION_MS = "splash_duration_ms"
         const val KEY_UNLOCK_KEEP_ORIGINAL = "unlock_keep_original"
         const val KEY_UNLOCK_KEEP_BACKUP = "unlock_keep_backup"
         const val KEY_UNLOCK_AUTO_REPLACE = "unlock_auto_replace"

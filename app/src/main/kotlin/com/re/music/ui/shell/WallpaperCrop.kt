@@ -63,6 +63,7 @@ fun WallpaperCropOverlay(
     uri: Uri,
     onCancel: () -> Unit,
     onDone: (String) -> Unit,
+    dirName: String = "home_wallpaper",
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -208,7 +209,7 @@ fun WallpaperCropOverlay(
                         // 重则被系统按 ANR/kill 收掉，表现就是「点了就闪退」。
                         scope.launch {
                             val path = withContext(Dispatchers.IO) {
-                                saveCrop(context, b, srcX, srcY, srcW, srcH)
+                                saveCrop(context, b, srcX, srcY, srcW, srcH, dirName)
                             }
                             saving = false
                             if (path != null) {
@@ -272,8 +273,9 @@ private fun saveCrop(
     y: Int,
     w: Int,
     h: Int,
+    dirName: String,
 ): String? = runCatching {
-    val dir = File(context.filesDir, "home_wallpaper").apply { mkdirs() }
+    val dir = File(context.filesDir, dirName).apply { mkdirs() }
     val crop = Bitmap.createBitmap(src, x, y, w, h)
     var outW = minOf(1080, w)
     var outH = (h.toFloat() / w.toFloat() * outW).roundToInt().coerceAtLeast(1)
@@ -287,7 +289,7 @@ private fun saveCrop(
     } else {
         crop
     }
-    val file = File(dir, "wall_${System.currentTimeMillis()}.jpg")
+    val file = File(dir, "img_${System.currentTimeMillis()}.jpg")
     FileOutputStream(file).use { out ->
         if (!scaled.compress(Bitmap.CompressFormat.JPEG, 88, out)) error("compress failed")
     }

@@ -89,6 +89,7 @@ fun PersonalizePage(
     onPickImage: () -> Unit,
     onPickWallpaper: () -> Unit,
     onPickHomeWallpaper: () -> Unit,
+    onPickSplashPoster: () -> Unit = {},
     /** 播放页大封面形状：0 默认 / 1 圆角矩形 / 2 圆形（从设置页「外观」并入）。 */
     coverShape: Int = 0,
     onSelectCoverShape: (Int) -> Unit = {},
@@ -127,6 +128,8 @@ fun PersonalizePage(
                 MiuixStyleNoticeCard(onSwitch = { UiStylePrefs.setStyle(UiStyle.MELOX) })
                 GroupLabel("字体")
                 FontCard()
+                GroupLabel("开屏")
+                SplashPosterCard(onPickSplashPoster)
             } else {
             // 0) 顶部摘要：一行看完当前主题（种子色 + 派生四色）
             ThemeSummaryCard(seed = seedColor, accent = accent)
@@ -204,6 +207,7 @@ fun PersonalizePage(
             // 5) 主页壁纸：曲库 / 文件夹 / 设置三页共用
             GroupLabel("背景")
             WallpaperCard(onPickHomeWallpaper)
+            SplashPosterCard(onPickSplashPoster)
             }
 
             // 6) 播放页大封面形状：从设置页「播放」组并进来，同属外观个性化
@@ -593,6 +597,67 @@ private fun WallpaperCard(onPick: () -> Unit) {
             Text(
                 text = "模糊 18dp、遮罩 55% 是默认档：能看出图，正文也还清楚。" +
                     "暗色模式压黑、亮色模式压白。Android 12 以下不支持模糊，只有遮罩。",
+                fontSize = 11.sp,
+                color = tertiary,
+                lineHeight = 16.sp,
+            )
+        }
+    }
+}
+
+/** 开屏海报：冷启动全屏展示，首次免责声明直接浮在这张海报上。 */
+@Composable
+private fun SplashPosterCard(onPick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val enabled = ThemePrefs.splashPosterEnabledValue
+    val path = ThemePrefs.splashPosterPathValue
+    val hasPoster = path.isNotBlank()
+    val hasWallpaper = ThemePrefs.wallpaperPathValue.isNotBlank()
+    val duration = ThemePrefs.splashDurationMsValue
+
+    SectionCard(title = "开屏海报", subtitle = "冷启动全屏展示；首次免责声明会直接浮在海报上") {
+        Spacer(Modifier.height(12.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceChip("开启", enabled, { ThemePrefs.setSplashPosterEnabled(true) })
+            ChoiceChip("关闭", !enabled, { ThemePrefs.setSplashPosterEnabled(false) })
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ChoiceChip(if (hasPoster) "更换图片" else "选择图片", false, onPick)
+            if (hasPoster) {
+                ChoiceChip("清除图片", false, { ThemePrefs.clearSplashPoster() })
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            text = when {
+                hasPoster -> "当前：自定义图片（${path.substringAfterLast('/')}）"
+                hasWallpaper -> "当前：未设自定义图，沿用主页壁纸"
+                else -> "当前：未设置，使用内置鎏光背景"
+            },
+            fontSize = 11.5.sp,
+            color = if (hasPoster) colors.primary else tertiary,
+        )
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "选图后同样先裁切预览；关闭开屏不影响首次说明，说明确认完才进入。",
+            fontSize = 11.sp,
+            color = tertiary,
+            lineHeight = 16.sp,
+        )
+        if (enabled) {
+            Spacer(Modifier.height(14.dp))
+            PickerSlider(
+                label = "展示时长",
+                value = duration.toFloat(),
+                from = 800f,
+                to = 3000f,
+                readout = "${duration / 1000f} s",
+            ) { ThemePrefs.setSplashPosterDuration(it.toInt()) }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "800ms–3000ms，默认 1.5 秒；右上角可随时跳过。",
                 fontSize = 11.sp,
                 color = tertiary,
                 lineHeight = 16.sp,

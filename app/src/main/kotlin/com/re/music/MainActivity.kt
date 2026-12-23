@@ -16,8 +16,11 @@ class MainActivity : ComponentActivity() {
         resetWallpaperAfterBadBoot()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // 只有真正的冷启动才放开屏：重建（旋屏/进程恢复）跳过海报；通知栏直达播放页也跳过海报
+        val fromNotification = intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true
+        val coldStart = savedInstanceState == null
         setContent {
-            RemusicApp()
+            RemusicApp(coldStart = coldStart, skipPoster = fromNotification)
         }
         // 冷启动：从通知栏点进来的，直接落到播放页
         consumeOpenPlayer(intent)

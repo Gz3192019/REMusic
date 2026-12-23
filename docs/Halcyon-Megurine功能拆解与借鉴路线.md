@@ -1,0 +1,302 @@
+# Halcyon / Megurine 功能拆解与 REmusic 借鉴路线
+
+> 调研日期：2026-12-24
+> 参考仓库（只读）：
+> - `D:\Github\Example\音乐相关\Halcyon`（Apache-2.0）
+> - `D:\Github\Example\音乐相关\Megurine`（AGPL-3.0，仅参考设计与交互，不拷代码）
+> - 当前工程：`D:\Github\workhome\REmusic-Compose`（约 153 个 kt / 4.77 万行）
+
+---
+
+## 一、结论先行
+
+- **Halcyon 是“功能极度完整的重型本地/在线混合播放器”**：799 个 kt、约 23 万行、约 990 个设置项，强在曲库工程化、歌词生态、标签/音效/系统集成，但体量是 REmusic 的 5 倍，不能整包搬。
+- **Megurine 是“轻量 HyperOS 在线播放器”**：227 个 kt、约 5.6 万行，和 REmusic 当前体量接近；强在 Miuix 视觉、沉浸封面、歌词词级渲染、MusicFree 多源换源，适合成块借鉴。
+- **两者 UI 都值得学**：Halcyon 的液态玻璃/底栏变体/播放器共享封面变形；Megurine 的沉浸播放页分栏、封面翻转、辉光进度条、迷你播放条双行歌词、歌词字形级高亮。
+- **策略：UI/动效优先，歌词其次，在线换源第三，重型本地工程化（标签编辑、WebDAV、MV、AI/MCP）排后。** 每轮只吃一个独立模块，完成即发版，不一次性铺开。
+- 用户明确不需要：界面多语言、歌词翻译/罗马音/音译层、舞台歌词类功能；这些不做。
+
+---
+
+## 二、源码体量与结构对照
+
+| 指标 | Halcyon | Megurine | REmusic 现状 |
+|---|---:|---:|---:|
+| Kotlin 文件 | 799 | 227 | 153 |
+| 代码行数（约） | 230,152 | 56,226 | 47,675 |
+| 模块分布 | ui 442 / data 198 / player 65 / viewmodel 25 / dsp 15 / plugin 14 / oem 5 / video 4 / shizuku 3 / mcp 2 / web 1 | ui 145 / music 81 | ui/feature/data/play 为主 |
+| 设置项规模 | SettingsManager 约 990 个 key | MusicSettings 约 60 个字段 | 精简设置 |
+| 定位 | 本地为主 + 在线/远程/系统集成全都要 | 在线为主 + 本地/WebDAV 够用 | 本地 + 五平台在线 + LX 插件 |
+
+**判断**：Megurine 的模块边界可以直接作为 REmusic 的功能拆分参考；Halcyon 应作为“功能字典”，按专题抽取，不跟它比设置项数量。
+
+---
+
+## 三、Halcyon 功能版图
+
+### 1. 界面 / 动效 / 主题
+
+| 功能 | 代码证据 | 对 REmusic 价值 |
+|---|---|---|
+| Miuix 0.9.5-rc04 + OS4 视觉 | README、`ui/components` 442 个 UI 文件 | 高：可对照顶栏/底栏/弹层/胶囊的细节 |
+| 液态玻璃底栏（普通/悬浮/iOS 液态三种） | `ui/components/liquid/Lens.kt`，运行时 shader 折射 + 色散；`EllaAppScreen.kt` 底栏参数 | 高：我们已有玻璃实验室，可补“液态折射”一档 |
+| 渐进模糊顶栏、玻璃圆形按钮、液态弹窗 | README、`EllaAppScreen.kt` | 中高：对齐澎湃 OS4 的层次 |
+| 可配置底栏入口、首页卡片快捷方式、桌面快捷方式 | README、`EllaAppScreen.kt` | 中：增强自定义，但设置项会变多 |
+| 全局壁纸、开屏海报、应用图标切换、桌面小组件 | README | 低/中：可按需后置 |
+| 多套布局：手机/平板/横屏/车机/超宽屏 | README | 高：我们刚做平板适配，可补横屏/超宽屏细节 |
+
+### 2. 播放页与动效
+
+| 功能 | 代码证据 | 对 REmusic 价值 |
+|---|---|---|
+| 迷你播放器 → 全屏播放器共享封面 Morph | `ui/player/PlayerMorph.kt`：记录 mini 容器/封面 root bounds，`playerMorphSurface` 用 `clipPath + drawLayer` 拉伸、封面从 mini 位置缩放飞入，纵向先拉伸的“液态卡片”手感 | **最高**：直接升级现有播放页转场 |
+| 沉浸播放页 / 1:1 封面 / 横屏样式 | README、`PlayerScreen.kt` 1236 行 | 高：我们已有平板分栏，可补 1:1/横屏形态 |
+| 动态封面（视频封面）、本地/在线 MV、MV 字幕与 KTV 歌词 | README、`video/` 4 个文件 | 中：工程量大，后置 |
+| Beautiful Lyrics 动态背景、流光延伸首页 | README | 中高：我们已有动态流背景，可补全局共享坐标 |
+| 进度条流光/波形/分段刻度、频谱可视化 | README | 中：成本低，观感提升明显 |
+| 封面跟手下拉关闭、左右滑切歌、横屏队列 | README | 中：手势补齐 |
+| 封面长按画廊、原图缩放/分享/保存 | README | 低：后置 |
+
+### 3. 歌词系统
+
+| 功能 | 代码证据 | 对 REmusic 价值 |
+|---|---|---|
+| 多格式解析：LRC / 增强 LRC / ELRC / TTML / AMLL TTML / Lyricify | `data/lyrics/LyricFormatDispatcher.kt`：单遍扫描、HTML 包装剥离、KRC/YRC/QRC 词标记消歧 | **高**：目前我们解析覆盖面窄，先补 Dispatcher |
+| 逐字/逐词动画、对唱、背景人声、注音/翻译 | `AppleMusicLyricLine.kt`（约 1060 行）、README | 高：只做逐字/逐词与行高亮，不做翻译/注音 |
+| 桌面歌词、状态栏歌词、通知歌词、小米超级岛歌词 | README、`DesktopLyricService`、oem 模块 | 高：HyperOS 设备上感知强，可先做状态栏/超级岛 |
+| Lyrico Plugin API 5 多源在线匹配 | README | **高**：比我们现有单一在线歌词兜底更完整，可后接 |
+| 歌词打轴器（逐行/逐词、V1/V2 对唱、导出 LRC/TTML） | README | 中：DIY 向，后置 |
+| 歌词分享卡片、字体导入、点击定位、行间距/对齐细调 | README | 低/中：分享卡片可后置 |
+| 非当前行模糊、逐词羽化上浮、弹簧换行重排 | `AppleMusicLyricLine.kt`、README | 高：视觉核心，量力做一个版本 |
+
+### 4. 曲库 / 扫描 / 歌单
+
+| 功能 | 代码证据 | 对 REmusic 价值 |
+|---|---|---|
+| 两阶段扫描：先浅扫出列表，再后台并发补深度标签；持久化元数据缓存 | `data/scanner/TwoStageScanCoordinator.kt`：Stage 1 快速枚举 + cache/previous 迁移，Stage 2 多线程补全、批次回调 | **最高**：直接解决大曲库冷启动慢 |
+| 自定义文件夹扫描、过滤视频、文件夹名补专辑名 | `TwoStageScanCoordinator.kt` | 高：我们已有扫描规则，可补齐 |
+| 全标签搜索、歌词搜索、重复歌曲检测 | README | 高：重复歌曲检测成本低、实用 |
+| 专辑按「专辑名 + 专辑艺术家」合并；艺术家分割符自动拆分 | README、`LibraryNormalizer` | 高：提升本地曲库聚合准确度 |
+| 列表/双列/多列/封面网格、侧边定位条 | README | 中高：UI 提升明显 |
+| 标签编辑器（基础/音轨/创作/歌词/封面/星级） | README | 中：我们已有元数据编辑，可升级成完整编辑器 |
+| 歌单导入导出、拖拽排序、按星级/红心筛选 | README | 中：歌单管理增强 |
+| 听歌日历、次数/时长排行、格式/音质分布 | README | 中：我们已有统计页，可补格式/音质分布和日历 |
+| WebDAV / Navidrome / OpenSubsonic / Emby 远程曲库 | README | 中：工程量较大，排在线源之后 |
+| 歌词/封面/专辑简介/艺术家简介在线获取 | README | 低/中：封面我们已有，简介后置 |
+
+### 5. 在线音乐 / 插件 / 远程
+
+| 功能 | 代码证据 | 对 REmusic 价值 |
+|---|---|---|
+| 在线账号：收藏/歌单/最近播放并入曲库 | README、`SourcePluginRegistry.kt` | 中：我们已有账号与收藏同步，可补最近播放入库 |
+| Source Plugin API v1（QuickJS 沙箱、Cookie/扫码/免登录） | `data/sourceplugin/`、README、`plugins/` 模板 | 高：我们已有 LX QuickJS，可补统一账号插件模型 |
+| 在线搜索/播放/封面/歌词/下载；插件仓库导入 | README | 高：插件市场可升级为仓库/模板体系 |
+| 在线 MV、评论点赞回复、歌手图片简介 | README | 低：非当前重点 |
+| 局域网 Web 音乐服务 Beta | `web/` | 低：暂不做 |
+
+### 6. 音效 / 解码 / 音质
+
+| 功能 | 代码证据 | 对 REmusic 价值 |
+|---|---|---|
+| 10 段参数均衡器，8 种滤波器、10–40 段、前级、JSON 导入导出 | `dsp/ParametricEqMultiBand.kt`：PEAK/LOW_SHELF/HIGH_SHELF/LOW_PASS/HIGH_PASS/BAND_PASS/NOTCH/PEAK_ANALOG；兼容 RawS 预设 | **高**：比系统 Equalizer 强得多，可做一个简化版 |
+| 交叉淡入淡出（双 ExoPlayer、4 种曲线、可等功率/保持音量、歌词边界智能淡出） | `player/CrossfadePlaybackCoordinator.kt`：备播播放器预热，淡入后提升为主播放器，不打断 MediaSession 身份 | 高：体验类功能，独立模块 |
+| Oboe 原生输出、USB DAC 独占 | README | 中/低：依赖设备，后置 |
+| FFmpeg / 系统 / 自动三种解码 | README | 中：增强 ALAC/AAC/M4A 兼容，包体会变大 |
+| ReplayGain、跳过静音、24bit/96kHz 识别、输出信息 | README | 中：我们已有 ReplayGain/跳静音，可补实时音频信息 |
+| ReplayGain/音质标签显示、随机队列恢复 | README | 中：低成本 |
+
+### 7. 扩展 / 系统集成
+
+| 功能 | 对 REmusic 价值 |
+|---|---|
+| 桌面歌词、状态栏歌词、超级岛歌词 | 高（HyperOS 感知强） |
+| 桌面小组件、长按快捷方式 | 中 |
+| Last.fm 授权/历史同步/Scrobble | 中：我们已有听歌记录回传，可接 Last.fm |
+| 完整备份/恢复（含 WebDAV 自动备份） | 中：用户换机刚需 |
+| AI 歌曲解读、曲库听歌助手 | 低：非核心，后置 |
+| 内置 MCP 服务器（10 tools / 2 resources） | 低：极客向，后置 |
+| 本地音频工具（转码、CUE 分轨、频谱查看） | 低：后置 |
+| 应用日志/设备信息导出 | 低/中：排障用 |
+
+---
+
+## 四、Megurine 功能版图
+
+### 1. UI / 播放器 / 动效
+
+| 功能 | 代码证据 | 对 REmusic 价值 |
+|---|---|---|
+| Miuix + miuix-glass 严格规范 | README、`MainScaffold.kt` `LayerBackdrop` 页面 | **最高**：用户明确喜欢它的澎湃味 |
+| 播放页四形态：手机竖屏 / 沉浸 / 横屏 / 平板 / 小窗 | `PlayerPagesLayout.kt` 按 `PlayerScreenKind` 分发，`ImmersivePlayerLayout.kt` 用 `HorizontalPager` + `PagerNavigationSpringSpec` 切封面/歌词页 | **高**：我们已有平板双栏，可补沉浸/横屏/小窗 |
+| 封面翻转动画、辉光进度条、底部渐变、长按编辑过渡 | README | **高**：细节动效，成本可控 |
+| 沉浸封面 + 标题/歌词共享坐标，封面随页面滑动上移收缩 | `ImmersivePlayerLayout.kt`：`coverTopPx`、`anchorLiftPx`、`titleTopPx` 联动、`lyricProgress` 驱动透明度 | 高：延续我们之前调过的歌词转场 |
+| 迷你播放条双行歌词（一行歌词一行翻译） | README、`playBarLyrics` 设置 | 中高：可只做“单行歌词 + 进度”，不做翻译 |
+| 壁纸模糊、动态取色、主题色/壁纸自定义 | README、`MusicSettings` | 中：我们已有 Melox 主题色，可补壁纸层 |
+| 封面旋转、自定义封面圆角/圆形 | `MusicSettings` | 中：低成本开关 |
+| 多种背景风格（blur/flow/system） | `MusicSettings.playerBackground` | 中：我们已有动态流背景，可补“静态模糊/纯色”切换 |
+
+### 2. 歌词
+
+| 功能 | 代码证据 | 对 REmusic 价值 |
+|---|---|---|
+| 逐字歌词 + 字形级高亮 | `LyricWordRenderer.kt`：把整行预渲染为 `WordRaster`，按每个字/词的 x 区间做切片，`WordSpan.xAt()` 线性推进，避免频繁重排 | **最高**：可做我们词级高亮的基础 |
+| 歌词滚动视图 | `LyricsView.kt`：边缘 100dp 渐隐、视口裁剪、条目保留区、5 秒后恢复跟随、640ms 回滚动画、点击/拖动接管 | **最高**：解决歌词“有时候不对/跳动”的体验问题 |
+| 翻译/音译/罗马音 | `showLyricsTranslation`、`showLyricRoman` | 不做（用户明确不需要） |
+| 自动去空行、字号/字重/居左中右 | `MusicSettings` | 高：低成本，建议直接做 |
+| Lyrico 歌词插件适配 | README、`music/lyrics` | 高：与 Halcyon 同方向，可做统一 Lyrico 适配层 |
+| 逐字歌词适配、空行去掉、封面长按保存 | README | 中 |
+
+### 3. 在线源 / 播放解析
+
+| 功能 | 代码证据 | 对 REmusic 价值 |
+|---|---|---|
+| MusicFree 音源：WebView + JS Bridge | `MusicFreeRuntime.kt`：WebView 加载 shim，`MusicFreeHost.resolve/httpRequest` 桥接，OkHttp 代发请求（含二进制/headers），25s 超时 | **高**：可复用 MusicFree 大生态，但需独立实现并做好安全隔离 |
+| 智能换源 / 自动源匹配 | `StreamResolver.kt`：按来源优先级排序、标题/歌手/时长匹配、`misses` 负缓存、URL 20 分钟 TTL、probe 探测、失败自动试下一源、手动 override | **最高**：我们已有跨源兜底，可升级成“带匹配评分+缓存+偏好”的完整实现 |
+| 官方元数据握手（QQ/网易/酷狗/酷我/咪咕） | README | 高：补歌手/专辑/高质封面/外链 |
+| 音源拖拽排序、搜索切源、歌单导入、猜你想听 | README | 中：偏好/推荐增强 |
+| LISTEN.moe 在线电台 | README | 低/中：差异化功能，后置 |
+| WebDAV 云端曲库（边听边缓存/全量扫描） | README、`MusicSettings` | 中：与 Halcyon 同项，合并排期 |
+| 本地 MediaStore 扫描、文件夹过滤、短音频跳过 | README、`MusicSettings` | 中：跳过短音频可立即借鉴 |
+| 下载音质/元数据/命名规则/目录 | `MusicSettings`、`DownloadSettingsScreen` | 中：我们已有下载，可补命名模板 |
+| 收藏/历史/歌手收藏/歌单偏好 | README | 中：我们已有收藏/历史，可补歌手收藏 |
+
+### 4. 音效 / 播放
+
+| 功能 | 代码证据 | 对 REmusic 价值 |
+|---|---|---|
+| 内置均衡器 | `EqualizerAudioProcessor`、`PcmPlaybackProcessorChain.kt` | 高：我们已有系统 EQ，可换成自研 AudioProcessor 链 |
+| 卡拉 OK 人声消除 | `KaraokeAudioProcessor.kt`：STFT/双二阶分频、Mid/Side 置信度、20ms 平滑、强度 0–1 | 中高：特色功能，代码独立 |
+| 高级音效（参考 Sonance） | `AdvancedEffectsAudioProcessor` | 中：先看接口，别全搬 |
+| 播放倍速/pitch（Sonic）、淡入淡出、缓冲等待、自动续播 | `PcmPlaybackProcessorChain`、`MusicSettings` | 中高：我们已有倍速，可补 fade/autoResume |
+| 高精度输出、设备切换、公平内存机制 | README | 中：性能/稳定性增强 |
+| 封面翻转、自动播放下一首、跳过短预览 | `MusicSettings` | 中 |
+
+### 5. 澎湃 OS 深度集成
+
+| 功能 | 对 REmusic 价值 |
+|---|---|
+| 小米超级岛歌词（封面/主题色/模式） | 高：小米 17 Pro Max 用户感知强 |
+| 超级岛拖拽分享（网易云匹配 + 外链） | 中：分享向，后置 |
+| 替换小米音乐白名单获得流转/背屏/外屏能力 | 低：高风险，不建议 |
+| Shizuku 权限辅助（xmsf 网络开关） | 低：用途窄，不建议纳入 |
+
+---
+
+## 五、REmusic 当前能力与差距
+
+| 领域 | REmusic 已有 | 主要缺口 | 借鉴来源 |
+|---|---|---|---|
+| 外壳/UI | Miuix 外壳、Melox 玻璃、玻璃实验室、平板适配、设置双栏 | 液态折射玻璃、可配置底栏/个人页、辉光进度条、封面翻转、沉浸封面/横屏/小窗 | Halcyon + Megurine |
+| 播放转场 | 播放页展开、封面/标题到歌词页过渡 | mini→full 共享封面 Morph、共享容器拉伸 | Halcyon |
+| 本地曲库 | MediaStore 扫描、文件夹、全部音乐、搜索、加密解锁、扫描规则 | 两阶段扫描 + 持久化缓存、全标签搜索、重复检测、专辑艺术家合并、多列网格 | Halcyon |
+| 歌单/收藏 | 本地歌单、收藏页、在线收藏分类、QQ 同步开关 | 歌单导入导出、拖拽排序、歌手收藏、分组布局配置 | Halcyon + Megurine |
+| 在线源 | 五平台搜索、直链解析、LX QuickJS、源中心、插件市场、账号 Cookie | 统一智能换源评分/缓存/偏好、MusicFree 音源、官方元数据握手、源拖拽排序 | Megurine |
+| 歌词 | LRC、在线歌词跨源兜底/缓存、右下角重新获取/换源 | ELRC/TTML/Lyricify/KRC/QRC、逐字渲染、行滚动优化、Lyrico 插件、状态栏/超级岛歌词 | Halcyon + Megurine |
+| 音效 | 系统 EQ、响度增强、Virtualizer、倍速、跳静音、ReplayGain | 自研参数 EQ/导入导出、交叉淡入淡出、卡拉 OK、FFmpeg 解码 | Halcyon + Megurine |
+| 下载 | 下载任务表、正在下载/已下载页、目录设置 | 命名模板、下载音质、自动写标签/歌词/封面 | Megurine + Halcyon |
+| 统计/扩展 | 听歌统计页、播放回传诊断 | 日历/格式/音质分布、Last.fm、备份恢复、超级岛、小组件 | Halcyon |
+| 系统/性能 | 动态流背景停动画、封面缓存裁剪、Media3 | 高精度输出、内存保护、预测性返回、启动优化 | Megurine |
+
+---
+
+## 六、“一口一个”借鉴路线
+
+> 每项统一：先补测试/回归清单 → 实现 → 真机验收 → 发一版。每口尽量不超过 2–4 个文件的核心改动。
+
+### 第 1 口（P0，先吃）：播放器共享封面 Morph
+- **来源**：Halcyon `PlayerMorph.kt`。
+- **做**：从迷你播放器点击展开时，记录 mini 容器和封面位置；播放页根容器按进度做圆角矩形裁剪，封面层用 `GraphicsLayer` 记录并缩放平移到播放页封面位置；横纵缩放分离，做出“液态卡片上拉”的感觉。
+- **不碰**：歌词、在线源、曲库，纯转场模块。
+- **风险**：低；需要回归横竖屏、平板分栏、快速连点、返回打断。
+- **预期**：成为 REmusic 播放页的“门面”，比单纯滑入更接近澎湃/Apple Music。
+
+### 第 2 口（P0）：歌词滚动与逐字渲染
+- **来源**：Megurine `LyricsView.kt` + `LyricWordRenderer.kt`。
+- **拆两小步**：
+  1. 先做 `LyricsView`：100dp 上下渐隐、视口外裁剪、用户拖动后 5 秒恢复跟随、640ms 回滚、当前行居中与点击跳转。
+  2. 再做 `WordRaster + WordSpan`：整行预渲染成位图，按字/词的时间区间切 x 轴做进度高亮，避免每帧 `Text` 重排。
+- **不做**：翻译、罗马音、音译。
+- **预期**：解决“歌词有时候不对/跳动”，并把歌词观感拉到 Megurine 水平。
+
+### 第 3 口（P0）：歌词格式解析扩展
+- **来源**：Halcyon `LyricFormatDispatcher.kt`。
+- **做**：单遍识别 LRC / ELRC / TTML / KRC / YRC / QRC / Lyricify；处理 HTML 包装、实体解码、词标记消歧；未识别回退普通文本。
+- **配套**：补单测覆盖 `[start,duration]`、`<start,dur,param>`、`(start,dur)` 等易冲突格式。
+- **预期**：在线歌词命中率和逐字歌词可用性直接提升，是第 2 口的前置。
+
+### 第 4 口（P0）：在线智能换源
+- **来源**：Megurine `StreamResolver.kt`。
+- **做**：源优先级列表（可拖拽排序）→ 标题/歌手/时长匹配打分 → 解析结果缓存（TTL 20 分钟）→ 失败负缓存 → 探测可播性 → 自动下一源 → 手动切源后覆盖并记住偏好。
+- **接入现有**：替换 REmusic 当前“跨源兜底取最先成功”的简化逻辑，先覆盖五平台与 LX 源，不动 UI。
+- **预期**：在线播放成功率与切源体验明显提升，播放页展示实际来源。
+
+### 第 5 口（P1）：播放页形态与细节动效
+- **来源**：Megurine `ImmersivePlayerLayout` / `PlayerPagesLayout` + Halcyon 进度条/液态玻璃。
+- **拆分**：
+  1. 辉光进度条 + 播放栏双行歌词（只做单行歌词，不做翻译）。
+  2. 封面翻转动画 + 长按编辑过渡。
+  3. 沉浸封面/横屏/小窗形态（在现有平板分栏基础上扩展）。
+  4. 液态折射底栏（借鉴 `Lens.kt` 的 SDF 折射思路，独立实现 shader，不拷代码）。
+- **预期**：用户喜欢的“澎湃味”集中落地，每小步都可单独发版。
+
+### 第 6 口（P1）：曲库工程化
+- **来源**：Halcyon `TwoStageScanCoordinator` + `LibraryNormalizer`。
+- **拆分**：
+  1. 两阶段扫描 + 持久化元数据缓存 + 增删改增量刷新。
+  2. 重复歌曲检测 + 全标签搜索。
+  3. 专辑按专辑名+专辑艺术家合并、艺术家按 `/ ; & 、` 拆分。
+  4. 多列/封面网格 + 侧边定位条 + 歌手收藏。
+- **预期**：大曲库冷启动和后续进入曲库的速度、聚合准确度提升。
+
+### 第 7 口（P1）：参数均衡器与交叉淡入淡出
+- **来源**：Halcyon `ParametricEqMultiBand.kt`、`CrossfadePlaybackCoordinator.kt`；Megurine `PcmPlaybackProcessorChain`、`KaraokeAudioProcessor`。
+- **拆分**：
+  1. 自研参数 EQ：先做 Peak/Low Shelf/High Shelf + 前级 + JSON 导入导出，再考虑扩展 8 种滤波。
+  2. 交叉淡入淡出：双播放器预热 + 等功率曲线；先关闭默认，作为开关。
+  3. 卡拉 OK 人声消除与高级音效：独立 AudioProcessor，先验证延迟与兼容性。
+- **预期**：音质/玩法升级，且不破坏现有 Media3 播放链。
+
+### 第 8 口（P1）：曲目编辑与歌单管理
+- **来源**：Halcyon 标签编辑器 / 歌单导入导出；Megurine 下载命名/元数据。
+- **做**：标签编辑器（基础/音轨/创作/歌词/封面/星级）、歌单导入导出与拖拽排序、重复歌曲清理入口、下载命名模板与自动写标签。
+- **预期**：补齐“本地播放器”专业度，入口可收在现有「我的」和下载页。
+
+### 第 9 口（P2）：HyperOS 系统集成
+- **来源**：Halcyon 状态栏/桌面歌词、超级岛歌词；Megurine 超级岛歌词与拖拽分享。
+- **做**：先做超级岛歌词展示（封面/主题色/播放状态），再做状态栏歌词；桌面歌词悬浮窗与分享卡片后置。
+- **预期**：小米 17 Pro Max 上获得接近系统音乐的体验。
+
+### 第 10 口（P2）：扩展能力（按需挑）
+- **来源**：Halcyon Last.fm、备份恢复、AI 歌曲解读、MCP、局域网 Web、本地 MV；Megurine LISTEN.moe、MusicFree 兼容层。
+- **建议顺序**：备份恢复 → Last.fm → MusicFree 兼容层 → LISTEN.moe → MV/动态封面 → AI/MCP → 局域网服务。
+- **理由**：前两项是用户刚需；MusicFree 能扩源但安全/兼容成本高；其余优先级递减。
+
+---
+
+## 七、明确不做 / 暂不做
+
+- 界面多语言（10 种语言、RTL 镜像）——不需要。
+- 歌词翻译、罗马音、注音、音译层——不需要。
+- 舞台歌词、KTV 字幕、MV 全套——暂不做。
+- 替换小米音乐白名单、背屏/外屏 Hack、Shizuku xmsf 网络开关——高风险、非核心。
+- 本地 CUE 分轨、转码、频谱查看器——暂不做。
+- 一次性把 Halcyon 的 990 个设置项搬过来——明确不做，REmusic 要保持精简。
+
+---
+
+## 八、许可与实现边界
+
+- Halcyon：Apache-2.0（其中部分 DSP 代码标注来自 RawS-Music，也是 Apache-2.0），可以参考实现思路；若直接复用需保留版权与 NOTICE。
+- Megurine：AGPL-3.0，**只学交互、结构和参数，不直接复制代码**。
+- 所有借鉴项按 REmusic 现有包结构独立实现，避免引入 AGPL 代码；涉及第三方算法的，在 `关于` 页补充开源许可说明。
+- 已克隆参考源码位置：`D:\Github\Example\音乐相关\Halcyon`、`D:\Github\Example\音乐相关\Megurine`（只读，不改动）。
+
+---
+
+## 九、建议的启动顺序（最短闭环）
+
+1. **第 1 口：PlayerMorph 共享封面转场**（纯 UI，风险最低，立刻可见）。
+2. **第 2 口：LyricsView 滚动修复 + 词级高亮**（解决现有歌词问题）。
+3. **第 3 口：LyricFormatDispatcher 多格式解析**（给第 2 口供数据）。
+4. **第 4 口：StreamResolver 智能换源**（提升在线播放稳定性）。
+5. 后续按第 5–10 口逐项排期。

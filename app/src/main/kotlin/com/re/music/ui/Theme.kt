@@ -7,6 +7,7 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -90,6 +91,18 @@ object ThemePrefs {
     var wallpaperScrimValue by mutableStateOf(0.55f)
         private set
 
+    /** 冷启动是否显示开屏海报。 */
+    var splashPosterEnabledValue by mutableStateOf(true)
+        private set
+
+    /** 自定义开屏图路径；空 = 回落到主页壁纸 / 内置鎏光。 */
+    var splashPosterPathValue by mutableStateOf("")
+        private set
+
+    /** 开屏展示时长，800..3000ms。 */
+    var splashDurationMsValue by mutableIntStateOf(1500)
+        private set
+
     private var store: SettingsStore? = null
 
     /** 应用启动时载入一次持久化偏好。 */
@@ -108,6 +121,9 @@ object ThemePrefs {
             wallpaperPathValue = it.wallpaperPath
             wallpaperBlurValue = it.wallpaperBlur
             wallpaperScrimValue = it.wallpaperScrim
+            splashPosterEnabledValue = it.splashPosterEnabled
+            splashPosterPathValue = it.splashPosterPath
+            splashDurationMsValue = it.splashDurationMs
         }
     }
 
@@ -201,6 +217,34 @@ object ThemePrefs {
         val v = value.coerceIn(0f, 1f)
         wallpaperScrimValue = v
         store?.wallpaperScrim = v
+    }
+
+    /** 开屏海报总开关（首次免责声明不受影响）。 */
+    fun setSplashPosterEnabled(value: Boolean) {
+        splashPosterEnabledValue = value
+        store?.splashPosterEnabled = value
+    }
+
+    /** 设置自定义开屏图；旧文件会被清掉，传空表示清除。 */
+    fun setSplashPosterPath(path: String) {
+        val old = splashPosterPathValue
+        splashPosterPathValue = path
+        store?.splashPosterPath = path
+        if (old.isNotBlank() && old != path) {
+            try {
+                java.io.File(old).delete()
+            } catch (_: Exception) {
+            }
+        }
+    }
+
+    /** 清空自定义开屏图，回落到主页壁纸 / 内置鎏光。 */
+    fun clearSplashPoster() = setSplashPosterPath("")
+
+    fun setSplashPosterDuration(ms: Int) {
+        val v = ms.coerceIn(800, 3000)
+        splashDurationMsValue = v
+        store?.splashDurationMs = v
     }
 
     fun fontScaleLabel(): String = "${(fontScaleValue * 100).toInt()}%"
