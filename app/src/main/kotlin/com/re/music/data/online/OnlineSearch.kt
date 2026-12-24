@@ -394,6 +394,10 @@ object OnlineSearch {
          * 接口回了空地址却没给解释（取流链可能断了）。
          */
         val business: Boolean = false,
+        /** 失败是否由超时引起；超时不重试，直接交给下一层。 */
+        val timedOut: Boolean = false,
+        /** 接口正常应答但没给地址（没有可用源），与接口报错分开。 */
+        val empty: Boolean = false,
     )
 
     /**
@@ -411,10 +415,10 @@ object OnlineSearch {
     internal fun attemptFromFailure(source: Source, defaultReason: String, t: Throwable): Attempt {
         val msg = t.message?.ifBlank { defaultReason } ?: defaultReason
         return if (t is BusinessReject) {
-            Attempt(null, msg, business = true)
+            Attempt(null, msg, business = true, empty = true)
         } else {
             SourceHealth.recordHardFail(source, msg)
-            Attempt(null, msg, business = false)
+            Attempt(null, msg, business = false, timedOut = looksLikeTimeout(t))
         }
     }
 
@@ -449,7 +453,7 @@ object OnlineSearch {
         block: () -> String?,
     ): Attempt =
         runCatching { block() }.fold(
-            onSuccess = { url -> if (url.isNullOrBlank()) Attempt(null, defaultReason) else Attempt(url) },
+            onSuccess = { url -> if (url.isNullOrBlank()) Attempt(null, defaultReason, empty = true) else Attempt(url) },
             onFailure = { t ->
                 // 请求层真异常（超时 / 连接失败 / JSON 解析崩）才计入熔断，业务拒绝不计。
                 attemptFromFailure(source, defaultReason, t)
@@ -485,15 +489,21 @@ object OnlineSearch {
         var lastCode = 0
         var lastFee = -1
         var answered = false
+        var timedOut = false
         // exhigh 拿 320k，退回 standard 拿 128k：有些老歌只有低码率版本
         for (level in listOf("exhigh", "standard")) {
-            val raw = runCatching {
+            val result = runCatching {
                 httpGet(
                     "https://music.163.com/api/song/enhance/player/url/v1" +
                         "?ids=%5B${song.id}%5D&level=$level&encodeType=mp3",
                     headers,
                 )
-            }.getOrNull() ?: continue
+            }
+            val raw = result.getOrNull()
+            if (raw == null) {
+                if (looksLikeTimeout(result.exceptionOrNull())) timedOut = true
+                continue
+            }
             val data = runCatching { JSONObject(raw).optJSONArray("data")?.optJSONObject(0) }
                 .getOrNull() ?: continue
             answered = true
@@ -504,7 +514,12 @@ object OnlineSearch {
         }
         if (!answered) {
             // 两次请求都没拿到可解析的 data：属于请求/解析层故障，不能当作品业务拒绝
-            return Attempt(null, "网易云：取流请求失败或响应无法解析", business = false)
+            return Attempt(
+                null,
+                "网易云：取流请求失败或响应无法解析",
+                business = false,
+                timedOut = timedOut,
+            )
         }
         val reason = when {
             lastCode == -110 && lastFee == 1 ->
@@ -515,7 +530,7 @@ object OnlineSearch {
                 "网易云：接口拒绝了取流（可能需要登录）"
             else -> "网易云：接口没返回播放地址"
         }
-        return Attempt(null, reason, business = true)
+        return Attempt(null, reason, business = true, empty = true)
     }
 
     /**
@@ -1003,6 +1018,7 @@ object OnlineSearch {
         // 三条协议全抛请求/解析异常 = 取流链路故障，不能笼统说成「没权限」。
         var answered = false
         var technical: String? = null
+        var timedOut = false
         var lastFailure: QqVkeyFailure? = null
         var fatal = false
 
@@ -1024,6 +1040,7 @@ object OnlineSearch {
                 else -> {
                     if (err is kotlinx.coroutines.CancellationException) throw err
                     technical = err.message?.ifBlank { null } ?: err.javaClass.simpleName
+                    if (looksLikeTimeout(err)) timedOut = true
                 }
             }
         }
@@ -1041,6 +1058,7 @@ object OnlineSearch {
                     else -> {
                         if (err is kotlinx.coroutines.CancellationException) throw err
                         technical = err.message?.ifBlank { null } ?: err.javaClass.simpleName
+                        if (looksLikeTimeout(err)) timedOut = true
                     }
                 }
             }
@@ -1050,6 +1068,7 @@ object OnlineSearch {
                 null,
                 "QQ 音乐：取流请求失败${technical?.let { "（$it）" }.orEmpty()}",
                 business = false,
+                timedOut = timedOut,
             )
         }
 
@@ -1061,7 +1080,7 @@ object OnlineSearch {
                 "QQ 音乐：${lastFailure.detail.ifBlank { "接口拒绝（code=${lastFailure.code}/retcode=${lastFailure.retcode}）" }}"
             else -> "QQ 音乐：当前账号没有这首的播放权限（会员 / 付费曲）"
         }
-        return Attempt(null, reason, business = true)
+        return Attempt(null, reason, business = true, empty = true)
     }
 
     private fun parseQqVkeyResponse(raw: String, key: String): String? {

@@ -103,6 +103,7 @@ private suspend fun playFrom(
     while (cursor in songs.indices && skipped <= ONLINE_AUTO_SKIP) {
         val song = songs[cursor]
         onBusy(song.id)
+        // v1.0.89：缓存与并发单飞统一在 Resolve 里；此处预取和用户点击同一首会共享一次解析
         val outcome = runCatching { Resolve.attempt(song) }.getOrNull()
         onBusy(null)
         val url = outcome?.url

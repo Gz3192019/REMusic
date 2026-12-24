@@ -791,7 +791,8 @@ class PlaybackController(private val context: Context) {
         recoveryScope.launch {
             val song = songOf(track)
             val outcome = withContext(Dispatchers.IO) {
-                runCatching { Resolve.attempt(song) }.getOrNull()
+                // v1.0.89：播放失败说明旧直链可能过期，强制绕过并失效缓存重新解析
+                runCatching { Resolve.attempt(song, force = true) }.getOrNull()
             }
             recoveringTrackId = -1L
             if (current?.id != track.id) return@launch

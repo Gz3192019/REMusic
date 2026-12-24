@@ -9,10 +9,13 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 统一取流入口（v0.15.7 → v0.15.50 重做 → v0.15.52 换序）。
@@ -48,13 +51,47 @@ object Resolve {
 
     internal fun resetLxFuse() = lxFuse.reset()
 
+    /** 失败分类（v1.0.89）：空结果 / 接口报错 / 超时或预算耗尽 / 成功。 */
+    enum class FailureKind { NONE, EMPTY, ERROR, TIMEOUT }
+
     /** 上一次 [url] 失败的原因（多句用「；」连接），供界面展示。 */
     @Volatile
     var lastReason: String = ""
         private set
 
     /** 一次解析的结果：成功时 [url] 非空，失败时 [reason] 说明为什么。 */
-    data class Outcome(val url: String?, val reason: String)
+    data class Outcome(
+        val url: String?,
+        val reason: String,
+        val failureKind: FailureKind = FailureKind.NONE,
+    )
+
+    /** 解析结果内存缓存（v1.0.89）：TTL + LRU，进程重启自然清空。 */
+    internal val urlCache = SourceUrlCache()
+
+    private val resolveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** 同一首歌的并发解析单飞：预取与点击共享同一次真实解析。 */
+    private val singleFlight = SourceSingleFlight<Outcome>(resolveScope)
+
+    /** 清空全部直链缓存与在途映射（退出登录/手动换源等）。 */
+    fun clearCache() {
+        urlCache.clear()
+        singleFlight.clear()
+    }
+
+    /** 某个平台的账号态变化（登录/切号/退出）后，清掉这个平台的直链缓存。 */
+    fun invalidateSource(source: Source) {
+        urlCache.invalidateSource(source)
+        singleFlight.forgetSource(source)
+    }
+
+    /** 某首歌的直链失效（例如手动换源前）。 */
+    fun invalidate(song: OnlineSong) {
+        val key = SourceUrlCache.keyOf(song)
+        urlCache.invalidate(key)
+        singleFlight.forget(key)
+    }
 
     /**
      * 洛雪脚本的独立调度域。
@@ -80,8 +117,60 @@ object Resolve {
      * 预取协程里几十首歌并行解析，如果都往 `lastReason` 写，界面读到的会是
      * 别的歌的原因——用户看到的就是「明明能播的歌也标红了」。
      */
-    suspend fun attempt(song: OnlineSong): Outcome = withContext(Dispatchers.IO) {
+    /**
+     * v1.0.89：外层 TTL 缓存 + 并发单飞。
+     *
+     * - 正常调用先查内存缓存，未命中再共享同 key 的在途解析；
+     * - [force] = true（播放失败重解析、手动换源）跳过并失效旧缓存，结果不写回缓存；
+     * - 真正的多层解析逻辑在 [resolveUncached] 里，保持原有源顺序、熔断和健康度探测不变。
+     */
+    suspend fun attempt(song: OnlineSong, force: Boolean = false): Outcome {
+        val key = SourceUrlCache.keyOf(song)
+        if (force) {
+            urlCache.invalidate(key)
+            singleFlight.forget(key)
+        } else {
+            urlCache.get(key)?.let { return Outcome(it, "", FailureKind.NONE) }
+        }
+        return singleFlight.run(key) {
+            withContext(Dispatchers.IO) {
+                if (!force) {
+                    urlCache.get(key)?.let { return@withContext Outcome(it, "", FailureKind.NONE) }
+                }
+                val versionBefore = urlCache.version()
+                val outcome = resolveUncached(song)
+                val url = outcome.url
+                if (!force && !url.isNullOrBlank() && urlCache.version() == versionBefore) {
+                    urlCache.put(
+                        key = key,
+                        url = url,
+                        platformTtlMs = urlExpiryTtlMs(url, System.currentTimeMillis()),
+                    )
+                }
+                outcome
+            }
+        }
+    }
+
+    /**
+     * 带原因返回的解析（v0.15.56）。
+     *
+     * 与 [url] 的区别只有一点：**不碰全局 [lastReason]**。
+     * 预取协程里几十首歌并行解析，如果都往 `lastReason` 写，界面读到的会是
+     * 别的歌的原因——用户看到的就是「明明能播的歌也标红了」。
+     */
+    private suspend fun resolveUncached(song: OnlineSong): Outcome = withContext(Dispatchers.IO) {
+        val deadline = System.currentTimeMillis() + RESOLVE_BUDGET_MS
         val reasons = ArrayList<String>(4)
+        var sawTimeout = false
+        var sawError = false
+        fun record(kind: FailureKind) {
+            when (kind) {
+                FailureKind.TIMEOUT -> sawTimeout = true
+                FailureKind.ERROR -> sawError = true
+                else -> {}
+            }
+        }
         val lxOn = runCatching { lxAvailable() }.getOrDefault(false)
         val provider = lxProvider
         // GD 系与脚本源没有洛雪映射（musicInfoFor 直接返回 null），不要为它们启动洛雪、
@@ -97,7 +186,7 @@ object Resolve {
         val lxJob = if (lxApplicable && !lxSuppressed) {
             lxScope.async { runCatching { provider(song) }.getOrNull() }
         } else null
-        val directJob = async { runCatching { OnlineSearch.resolve(song) }.getOrNull() }
+        val directJob = async { resolveDirectWithRetry(song, deadline) }
 
         try {
             // 1) 洛雪源优先窗口
@@ -113,10 +202,11 @@ object Resolve {
                 if (playable != null) {
                     lxFuse.recordSuccess()
                     directJob.cancel()
-                    return@withContext Outcome(playable, "")
+                    return@withContext Outcome(playable, "", FailureKind.NONE)
                 }
                 if (!lxFast.isNullOrBlank() && lxFast.startsWith("http", ignoreCase = true)) {
                     reasons += "洛雪源：返回的地址打不开"
+                    sawError = true
                 }
                 lxFuse.recordFailure()
                 lxFailureRecorded = true
@@ -124,17 +214,30 @@ object Resolve {
                 reasons += "洛雪源：已启用但没有接到解析器"
             }
 
-            // 2) 本平台自己解析（带账号 Cookie）
+            // 2) 本平台自己解析（带账号 Cookie）；接口报错在剩余预算内最多重试一次，超时/空结果不重试
             val direct = directJob.await()
-            pickPlayable(direct?.url)?.let { return@withContext Outcome(it, "") }
-            direct?.reason?.takeIf { it.isNotBlank() }?.let(reasons::add)
+            val directAttempt = direct.attempt
+            pickPlayable(directAttempt?.url)?.let {
+                return@withContext Outcome(it, "", FailureKind.NONE)
+            }
+            if (directAttempt != null && !directAttempt.url.isNullOrBlank()) {
+                reasons += directAttempt.reason.ifBlank { "${song.source.label}：返回的地址打不开" }
+                sawError = true
+            } else {
+                directAttempt?.reason?.takeIf { it.isNotBlank() }?.let(reasons::add)
+                record(direct.kind)
+            }
 
             // 2b) 同平台换个版本再试。点中的那条常常是「无版权」版本，同一平台往往还有
             // 一条能播的同名曲（实测咪咕《Dawn of us》两条：69990400006 回 440000 无版权，
             // 13251401371 出整曲直链）。以前只认点中的那一条，等于自己把活路堵了。
             for (sibling in sameSourceCandidates(song)) {
-                val attempt = runCatching { OnlineSearch.resolve(sibling) }.getOrNull()
-                pickPlayable(attempt?.url)?.let { return@withContext Outcome(it, "") }
+                val siblingResult = resolveDirectWithRetry(sibling, deadline, retryOnError = false)
+                pickPlayable(siblingResult.attempt?.url)?.let {
+                    return@withContext Outcome(it, "", FailureKind.NONE)
+                }
+                if (!siblingResult.attempt?.url.isNullOrBlank()) sawError = true
+                else record(siblingResult.kind)
             }
 
             // 2c) 本平台也没结果：把洛雪剩下的时间等完
@@ -145,23 +248,26 @@ object Resolve {
                     val playable = if (late.startsWith("http", ignoreCase = true)) pickPlayable(late) else null
                     if (playable != null) {
                         lxFuse.recordSuccess()
-                        return@withContext Outcome(playable, "")
+                        return@withContext Outcome(playable, "", FailureKind.NONE)
                     }
                     if (!late.isNullOrBlank() && late.startsWith("http", ignoreCase = true)) {
                         reasons += "洛雪源：返回的地址打不开"
+                        sawError = true
                     }
                     if (!lxFailureRecorded) lxFuse.recordFailure()
-                } else if (!lxFailureRecorded) {
-                    lxFuse.recordFailure()
+                } else {
+                    sawTimeout = true
+                    if (!lxFailureRecorded) lxFuse.recordFailure()
                 }
             }
 
             // 3) 跨平台找同名曲，候选同样先过洛雪
-            val cross = crossSourceUrl(song)
-            cross.url?.let { return@withContext Outcome(it, "") }
+            val cross = crossSourceUrl(song, deadline)
+            cross.url?.let { return@withContext Outcome(it, "", FailureKind.NONE) }
             // 把各平台「为什么拿不到」也摊出来：酷狗对《Dawn of us》直接回「需要付费」，
             // 这种信息对用户是有解释力的，比笼统一句「没找到」有用得多。
             cross.reasons.forEach { if (it !in reasons) reasons += it }
+            record(cross.kind)
 
             if (lxApplicable && lxSuppressed) {
                 reasons += "洛雪源：近期多次失败，已暂时跳过（稍后自动重试）"
@@ -175,9 +281,77 @@ object Resolve {
                 reasons += "其他平台没找到同一歌手的可播版本（同名翻唱会被跳过）"
             }
 
-            Outcome(null, reasons.distinct().joinToString("；"))
+            val finalKind = when {
+                System.currentTimeMillis() >= deadline || sawTimeout -> FailureKind.TIMEOUT
+                sawError -> FailureKind.ERROR
+                else -> FailureKind.EMPTY
+            }
+            Outcome(null, reasons.distinct().joinToString("；"), finalKind)
         } finally {
             lxJob?.cancel()
+        }
+    }
+
+    /** 单次 直连解析 的结果包装：保留原始 Attempt 以便取原因/业务标记。 */
+    internal data class DirectResult(
+        val attempt: OnlineSearch.Attempt?,
+        val kind: FailureKind,
+        val attempts: Int,
+    )
+
+    /**
+     * 本平台解析 + 「接口报错最多重试一次」。
+     *
+     * 与 MusicFree 的 getMediaSource 思路一致：插件/接口抛错只重试一次；
+     * 超时不再重试（后端已经卡住，再试只会耗光预算）；空结果不重试直接回去试别的版本。
+     * 总预算由 [deadline] 控制，不额外拉长现有超时体系。
+     */
+    internal suspend fun resolveDirectWithRetry(
+        song: OnlineSong,
+        deadline: Long,
+        retryOnError: Boolean = true,
+        now: () -> Long = System::currentTimeMillis,
+        resolver: suspend (OnlineSong) -> OnlineSearch.Attempt = { OnlineSearch.resolve(it) },
+    ): DirectResult {
+        var attempts = 0
+        var lastResult: DirectResult? = null
+        var budgetCut = false
+        while (attempts < 2) {
+            if (attempts == 1) {
+                if (!retryOnError) break
+                if (deadline - now() <= ERROR_RETRY_DELAY_MS) {
+                    budgetCut = true
+                    break
+                }
+                delay(ERROR_RETRY_DELAY_MS)
+            }
+            attempts += 1
+            var thrown: Throwable? = null
+            val attempt = try {
+                resolver(song)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                thrown = t
+                null
+            }
+            val kind = when {
+                !attempt?.url.isNullOrBlank() -> FailureKind.NONE
+                attempt?.timedOut == true || looksLikeTimeout(thrown) -> FailureKind.TIMEOUT
+                attempt == null -> FailureKind.ERROR
+                attempt.empty || attempt.business -> FailureKind.EMPTY
+                else -> FailureKind.ERROR
+            }
+            val result = DirectResult(attempt, kind, attempts)
+            if (kind == FailureKind.NONE || kind != FailureKind.ERROR) return result
+            lastResult = result
+            if (!retryOnError || attempts >= 2) return result
+        }
+        val last = lastResult ?: DirectResult(null, FailureKind.ERROR, attempts)
+        return if (budgetCut && last.kind == FailureKind.ERROR) {
+            last.copy(kind = FailureKind.TIMEOUT)
+        } else {
+            last
         }
     }
 
@@ -298,6 +472,12 @@ object Resolve {
     /** 跨源兜底里「单个候选交给脚本」的上限：候选多，不能每条都等它 10s。 */
     private const val LX_CANDIDATE_MS = 3_500L
 
+    /** 一次解析的总预算（v1.0.89）：只用于控制报错重试与失败归类，不额外拉长现有超时。 */
+    private const val RESOLVE_BUDGET_MS = 20_000L
+
+    /** 接口报错后重试前的短暂退避，对齐 MusicFree 的 RETRY_DELAY。 */
+    private const val ERROR_RETRY_DELAY_MS = 150L
+
     /**
      * 并行把其他四个源都试一遍，按优先级取第一个能播的。
      *
@@ -307,9 +487,18 @@ object Resolve {
      * v0.15.52：每个候选先交给洛雪源解（洛雪对别的平台的 VIP 曲也常有解），
      * 解不出再走内置解析——这就是「洛雪参与搜索」落地的地方。
      */
-    private suspend fun crossSourceUrl(song: OnlineSong): Cross = coroutineScope {
+    private suspend fun crossSourceUrl(song: OnlineSong, deadline: Long): Cross = coroutineScope {
         val lx = lxProvider?.takeIf { runCatching { lxAvailable() }.getOrDefault(false) }
         val notes = java.util.Collections.synchronizedList(ArrayList<String>())
+        val sawTimeout = AtomicBoolean(false)
+        val sawError = AtomicBoolean(false)
+        fun note(kind: FailureKind) {
+            when (kind) {
+                FailureKind.TIMEOUT -> sawTimeout.set(true)
+                FailureKind.ERROR -> sawError.set(true)
+                else -> {}
+            }
+        }
 
         // 两轮：先只认「歌名完全一致」，全平台都试过之后才放宽到「互相包含」。
         // 原因：放宽匹配很容易命中别的版本——实测酷狗把《Dawn of us》的「网友改编」
@@ -321,49 +510,60 @@ object Resolve {
             .filter { it.isNotEmpty() }
         for (sources in groups) {
             for (loose in listOf(false, true)) {
-                val tasks: List<suspend () -> String?> = sources.map { source ->
+                val tasks: List<suspend () -> Candidate?> = sources.map { source ->
                     {
                         // 第一轮每个平台最多 3 条同名；第二轮只留 1 条，别把网络打满
                         val limit = if (loose) 1 else MAX_CANDIDATES
-                        var foundHere: String? = null
+                        var foundHere: Candidate? = null
+                        var localKind = FailureKind.EMPTY
                         for (hit in searchCandidates(song, source, loose, limit)) {
-                            foundHere = resolveCandidate(hit, lx, notes)
-                            if (foundHere != null) break
+                            val candidate = resolveCandidate(hit, lx, notes, deadline)
+                            if (candidate.url != null) {
+                                foundHere = candidate
+                                break
+                            }
+                            localKind = mergeFailureKind(localKind, candidate.kind)
                         }
+                        if (foundHere == null) note(localKind)
                         foundHere
                     }
                 }
-                val found = firstWinningUrl(tasks)
-                if (found != null) return@coroutineScope Cross(found, notes.toList())
+                val found = firstWinning(tasks)
+                if (found?.url != null) return@coroutineScope Cross(found.url, notes.toList(), FailureKind.NONE)
             }
         }
-        Cross(null, notes.toList())
+        val kind = when {
+            sawTimeout.get() -> FailureKind.TIMEOUT
+            sawError.get() -> FailureKind.ERROR
+            else -> FailureKind.EMPTY
+        }
+        Cross(null, notes.toList(), kind)
     }
 
     /**
-     * O-09：并发执行 [tasks]，取最先返回的非空地址；拿到第一个就取消其余任务。
+     * O-09：并发执行 [tasks]，取最先返回的非空对象；拿到第一个就取消其余任务。
      * 全部失败或任务抛异常时返回 null；不保证结果优先级，只保证最快可用。
      */
-    internal suspend fun firstWinningUrl(tasks: List<suspend () -> String?>): String? = coroutineScope {
+    internal suspend fun <T : Any> firstWinning(tasks: List<suspend () -> T?>): T? = coroutineScope {
         if (tasks.isEmpty()) return@coroutineScope null
-        val results = Channel<String?>(Channel.UNLIMITED)
+        val results = Channel<T?>(Channel.UNLIMITED)
         val jobs = tasks.map { task ->
             launch {
-                val url = try {
+                val value = try {
                     task()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
                     null
                 }
-                results.trySend(url?.takeIf { it.isNotBlank() })
+                results.trySend(value)
             }
         }
-        var winner: String? = null
+        var winner: T? = null
         for (i in jobs.indices) {
-            val url = results.receive()
-            if (url != null) {
-                winner = url
+            val value = results.receive()
+            if (value != null) {
+                winner = value
                 break
             }
         }
@@ -371,12 +571,18 @@ object Resolve {
         winner
     }
 
+    internal suspend fun firstWinningUrl(tasks: List<suspend () -> String?>): String? =
+        firstWinning(tasks.map { task -> suspend { task()?.takeIf { it.isNotBlank() } } })
+
     /** 单条候选：先交给洛雪源解，解不出再走内置解析。两条路都失败时把原因记进 [notes]。 */
     private suspend fun resolveCandidate(
         hit: OnlineSong,
         lx: (suspend (OnlineSong) -> String?)?,
         notes: MutableList<String>,
-    ): String? {
+        deadline: Long,
+    ): Candidate {
+        var lxTimedOut = false
+        var lxError = false
         if (lx != null && hit.source in LX_NATIVE_SOURCES && !lxFuse.shouldSkip()) {
             // 跨源兜底最多试十几个候选，每一条都等脚本走完自己的 10s 超时就是几分钟。
             // 单条给 3.5s；超时的这一条照样 cancel 掉（call guard 会断开它正在等的连接）。
@@ -390,14 +596,26 @@ object Resolve {
             val playable = quick?.let { pickPlayable(it) }
             if (playable != null) {
                 lxFuse.recordSuccess()
-                return playable
+                return Candidate(playable, FailureKind.NONE)
             }
             lxFuse.recordFailure()
+            if (quick == null) lxTimedOut = true else lxError = true
         }
-        val attempt = runCatching { OnlineSearch.resolve(hit) }.getOrNull()
-        pickPlayable(attempt?.url)?.let { return it }
-        attempt?.reason?.takeIf { it.isNotBlank() }?.let(notes::add)
-        return null
+        val direct = resolveDirectWithRetry(hit, deadline, retryOnError = false)
+        pickPlayable(direct.attempt?.url)?.let { return Candidate(it, FailureKind.NONE) }
+        if (!direct.attempt?.url.isNullOrBlank()) {
+            notes += "${hit.source.label}：返回的地址打不开"
+            return Candidate(null, FailureKind.ERROR)
+        }
+        direct.attempt?.reason?.takeIf { it.isNotBlank() }?.let(notes::add)
+        val kind = when {
+            direct.kind == FailureKind.ERROR -> FailureKind.ERROR
+            direct.kind == FailureKind.TIMEOUT -> FailureKind.TIMEOUT
+            lxTimedOut -> FailureKind.TIMEOUT
+            lxError -> FailureKind.ERROR
+            else -> FailureKind.EMPTY
+        }
+        return Candidate(null, kind)
     }
 
     /** 同平台的其它版本（排除点中那条本身）：先找完全同名，没有才放宽到包含匹配。 */
@@ -407,8 +625,18 @@ object Resolve {
         return searchCandidates(song, song.source, loose = true, limit = 1).filter { it.id != song.id }
     }
 
-    /** 跨源结果：拿到了地址就返回 [url]，拿不到时 [reasons] 里是各平台的解释。 */
-    private data class Cross(val url: String?, val reasons: List<String>)
+    /** 跨源结果：拿到了地址就返回 [url]，拿不到时 [reasons] 里是各平台的解释，[kind] 是失败分类。 */
+    private data class Cross(val url: String?, val reasons: List<String>, val kind: FailureKind)
+
+    /** 单条跨源候选的解析结果。 */
+    private data class Candidate(val url: String?, val kind: FailureKind)
+
+    private fun mergeFailureKind(a: FailureKind, b: FailureKind): FailureKind = when {
+        a == FailureKind.TIMEOUT || b == FailureKind.TIMEOUT -> FailureKind.TIMEOUT
+        a == FailureKind.ERROR || b == FailureKind.ERROR -> FailureKind.ERROR
+        a == FailureKind.EMPTY || b == FailureKind.EMPTY -> FailureKind.EMPTY
+        else -> FailureKind.NONE
+    }
 
     /**
      * 按「歌名 + 歌手」在某个平台找同名曲，返回**所有**匹配的候选（最多 [limit] 条）。
@@ -537,6 +765,17 @@ object Resolve {
     )
 
     private val TITLE_NOISE = Regex("""[\s\-—_·・,，.。()（）\[\]【】/\\|"“”‘’]+""")
+}
+
+/** 任意异常/错误消息是否看起来像超时（Http 层通常抛 SocketTimeoutException）。 */
+internal fun looksLikeTimeout(t: Throwable?): Boolean {
+    if (t == null) return false
+    if (t is SocketTimeoutException) return true
+    if (t is kotlinx.coroutines.TimeoutCancellationException) return true
+    val msg = t.message.orEmpty()
+    return msg.contains("timeout", ignoreCase = true) ||
+        msg.contains("timed out", ignoreCase = true) ||
+        msg.contains("超时")
 }
 
 /**

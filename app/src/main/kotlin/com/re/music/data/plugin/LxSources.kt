@@ -431,6 +431,7 @@ class LxSourceStore(context: Context) {
         clearPlatforms(candidate.id)
         invalidate()
         Resolve.resetLxFuse()
+        Resolve.clearCache()
         val (name, version, desc) = ScriptPlugin.parseHeader(code)
         return LxSource(candidate.id, name.ifBlank { candidate.name }, version, desc, code, true, candidate.url)
     }
@@ -441,6 +442,7 @@ class LxSourceStore(context: Context) {
         prefs.edit().putStringSet(KEY_DISABLED, disabled).apply()
         invalidate()
         Resolve.resetLxFuse()
+        Resolve.clearCache()
     }
 
     fun remove(id: String) {
@@ -449,6 +451,7 @@ class LxSourceStore(context: Context) {
         clearPlatforms(id)
         invalidate()
         Resolve.resetLxFuse()
+        Resolve.clearCache()
     }
 
     /**

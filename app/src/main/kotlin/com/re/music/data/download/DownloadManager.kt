@@ -212,7 +212,7 @@ object DownloadManager {
                 if (job.state == State.CANCELED) return@withPermit
                 var url = job.url
                 if (job.onlineId.isNotBlank()) {
-                    val outcome = runCatching { Resolve.attempt(songOf(job)) }.getOrNull()
+                    val outcome = runCatching { Resolve.attempt(songOf(job), force = true) }.getOrNull()
                     val fresh = outcome?.url
                     if (!fresh.isNullOrBlank()) {
                         url = fresh

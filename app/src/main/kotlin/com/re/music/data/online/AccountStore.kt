@@ -43,8 +43,11 @@ class AccountStore(context: Context) {
             clear(source)
             return
         }
+        val changed = cookie(source) != trimmed
         val payload = runCatching { "enc:" + encrypt(trimmed) }.getOrElse { "plain:" + trimmed }
         prefs.edit().putString(keyOf(source), payload).apply()
+        // v1.0.89：登录/切号/凭证自愈后，旧直链可能绑着旧 Cookie，清掉该平台缓存
+        if (changed) Resolve.invalidateSource(source)
     }
 
     fun cookie(source: Source): String? {
@@ -62,6 +65,7 @@ class AccountStore(context: Context) {
 
     fun clear(source: Source) {
         prefs.edit().remove(keyOf(source)).apply()
+        Resolve.invalidateSource(source)
     }
 
     private fun keyOf(source: Source) = "cookie_${source.name.lowercase()}"
