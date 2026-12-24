@@ -251,6 +251,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_MINI_LYRIC, true)
         set(value) = putBoolPref(KEY_MINI_LYRIC, value)
 
+    /** 封面翻转动画（第 5.2 口，默认开启；关闭后切歌/换封面走淡入淡出）。 */
+    var coverFlipEnabled: Boolean
+        get() = prefs.getBoolean(KEY_COVER_FLIP, true)
+        set(value) = putBoolPref(KEY_COVER_FLIP, value)
+
     @android.annotation.SuppressLint("UseKtx")
     private fun putBoolPref(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()
@@ -694,6 +699,7 @@ class SettingsStore(context: Context) {
         const val KEY_COVER_SHAPE = "player_cover_shape"
         const val KEY_PROGRESS_GLOW = "player_progress_glow"
         const val KEY_MINI_LYRIC = "mini_lyric_enabled"
+        const val KEY_COVER_FLIP = "player_cover_flip"
         const val KEY_WALLPAPER_PATH = "home_wallpaper_path"
         const val KEY_WALLPAPER_BLUR = "home_wallpaper_blur"
         const val KEY_WALLPAPER_SCRIM = "home_wallpaper_scrim"

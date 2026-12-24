@@ -16,6 +16,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -44,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -80,7 +82,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
+import com.re.music.data.CoverOverrideStore
 import com.re.music.data.LyricLine
+import com.re.music.data.importCoverFromUri
+import com.re.music.data.saveCoverToGallery
 import com.re.music.data.Track
 import com.re.music.data.TrackText
 import com.re.music.ui.design.AdaptiveLayout
@@ -157,6 +164,7 @@ fun TrackDetailPage(
     /** 播放页大封面形状：0 默认（原比例）/ 1 圆角矩形 / 2 圆形。 */
     coverShape: Int = 0,
     progressGlow: Boolean,
+    coverFlip: Boolean,
     onMore: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -167,11 +175,47 @@ fun TrackDetailPage(
     val widePlayer = configuration.widthDp >= AdaptiveLayout.PlayerSplitMinWidthDp &&
         configuration.widthDp > configuration.heightDp
     val duration = if (durationMs > 0) durationMs else track.durationMs
-    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+    val coverContext = LocalContext.current
+    remember(coverContext) { CoverOverrideStore.init(coverContext); true }
+    val overrideCover = CoverOverrideStore.overrideOf(track)
+    val art = rememberAlbumArt(
+        track.albumId,
+        track.path,
+        track.coverUrl,
+        track.matchedCoverUrl,
+        overrideCover = overrideCover,
+    )
     val pagerState = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
     var showSleepPicker by remember { mutableStateOf(false) }
     val haptics = LocalHapticFeedback.current
+    var coverActionsVisible by remember(track.id) { mutableStateOf(false) }
+    var showCoverPicker by remember { mutableStateOf(false) }
+    LaunchedEffect(widePlayer) { coverActionsVisible = false }
+    LaunchedEffect(pagerState.currentPage) { if (pagerState.currentPage != 0) coverActionsVisible = false }
+    val coverActionHandlers = CoverActionHandlers(
+        visible = coverActionsVisible,
+        hasOverride = overrideCover.isNotBlank(),
+        onToggle = { on ->
+            if (on) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+            coverActionsVisible = on
+        },
+        onSave = {
+            scope.launch {
+                val ok = saveCoverToGallery(coverContext, art, track.title)
+                Toast.makeText(
+                    coverContext,
+                    if (ok) "已保存封面到相册" else "保存失败：暂无可用封面",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        },
+        onPick = { showCoverPicker = true },
+        onRestore = {
+            CoverOverrideStore.remove(coverContext, track)
+            Toast.makeText(coverContext, "已还原默认封面", Toast.LENGTH_SHORT).show()
+        },
+    )
     // Melox 式共享封面：大封面缩成歌词页顶栏左上角的小封面（48dp / 10dp 圆角）。
     // source 在封面页（记录静止位置，忽略 pager 滚动）；target 是顶栏左侧的 48dp 槽位。
     var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
@@ -331,6 +375,8 @@ fun TrackDetailPage(
                 isPlaying = isPlaying,
                 positionProvider = positionMs,
                 progressGlow = progressGlow,
+                flipEnabled = coverFlip,
+                actions = coverActionHandlers,
                 durationMs = duration,
                 hasNext = hasNext,
                 hasPrevious = hasPrevious,
@@ -632,6 +678,8 @@ fun TrackDetailPage(
             art = art,
             fallbackText = track.title.ifBlank { "音乐" }.take(1),
             direction = flipDirection,
+            flipEnabled = coverFlip,
+            actions = coverActionHandlers,
             coverShape = coverShape,
             isPlaying = isPlaying,
             sourceRect = coverSourceRect,
@@ -653,6 +701,33 @@ fun TrackDetailPage(
             },
             onDismiss = { showSleepPicker = false },
         )
+
+        CoverPickerSheet(
+            show = showCoverPicker,
+            track = track,
+            hasOverride = overrideCover.isNotBlank(),
+            onPickLocalUri = { uri ->
+                scope.launch {
+                    val ok = importCoverFromUri(coverContext, uri, track)
+                    Toast.makeText(
+                        coverContext,
+                        if (ok) "封面已更新" else "图片读取失败，请换一张试试",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            },
+            onPickOnlineUrl = { url ->
+                CoverOverrideStore.put(coverContext, track, url)
+                showCoverPicker = false
+                Toast.makeText(coverContext, "封面已更新", Toast.LENGTH_SHORT).show()
+            },
+            onRestore = {
+                CoverOverrideStore.remove(coverContext, track)
+                showCoverPicker = false
+                Toast.makeText(coverContext, "已还原默认封面", Toast.LENGTH_SHORT).show()
+            },
+            onDismiss = { showCoverPicker = false },
+        )
     }
 }
 
@@ -673,6 +748,8 @@ private fun WidePlayerLayout(
     isPlaying: Boolean,
     positionProvider: () -> Long,
     progressGlow: Boolean,
+    flipEnabled: Boolean,
+    actions: CoverActionHandlers,
     durationMs: Long,
     hasNext: Boolean,
     hasPrevious: Boolean,
@@ -804,8 +881,13 @@ private fun WidePlayerLayout(
                             }
                         }
                         .clip(artShape)
-                        .then(if (art == null) Modifier.background(colors.surface) else Modifier),
-                    contentAlignment = Alignment.Center,
+                        .then(if (art == null) Modifier.background(colors.surface) else Modifier)
+                        .pointerInput(track.id, actions.visible) {
+                            detectTapGestures(
+                                onTap = { if (actions.visible) actions.onToggle(false) },
+                                onLongPress = { actions.onToggle(true) },
+                            )
+                        },                    contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
@@ -822,10 +904,17 @@ private fun WidePlayerLayout(
                             art = art,
                             fallbackText = track.title.ifBlank { "音乐" }.take(1),
                             direction = direction,
+                            flipEnabled = flipEnabled,
                             contentScale = artScale,
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+                    CoverActionOverlay(
+                        handlers = actions,
+                        onDismiss = { actions.onToggle(false) },
+                        visibilityFraction = { 1f },
+                        modifier = Modifier.fillMaxSize(),
+                    )
                 }
             }
 
@@ -1271,6 +1360,8 @@ private fun SharedArtwork(
     targetRect: Rect,
     progress: () -> Float,
     layerAlpha: () -> Float,
+    flipEnabled: Boolean,
+    actions: CoverActionHandlers,
     modifier: Modifier = Modifier,
 ) {
     if (sourceRect.width <= 0f || sourceRect.height <= 0f || targetRect.width <= 0f) return
@@ -1291,6 +1382,7 @@ private fun SharedArtwork(
         else -> with(density) { 18.dp.toPx() }
     }
     val targetCornerPx = with(density) { 10.dp.toPx() }
+    val currentActions by rememberUpdatedState(actions)
 
     Box(
         modifier
@@ -1313,7 +1405,15 @@ private fun SharedArtwork(
                 clip = true
             }
             // 有封面时不垫 surface 底色：缩放/圆角裁剪抗锯齿会在图边漏出一圈白边
-            .then(if (art == null) Modifier.background(colors.surface) else Modifier),
+            .then(if (art == null) Modifier.background(colors.surface) else Modifier)
+            .pointerInput(actions.visible) {
+                detectTapGestures(
+                    onTap = { if (currentActions.visible) currentActions.onToggle(false) },
+                    onLongPress = {
+                        if (progress() < 0.2f) currentActions.onToggle(true)
+                    },
+                )
+            },
         contentAlignment = Alignment.Center,
     ) {
         val shrink = 1f - artShrink * 0.06f
@@ -1331,10 +1431,17 @@ private fun SharedArtwork(
                 art = art,
                 fallbackText = fallbackText,
                 direction = direction,
+                flipEnabled = flipEnabled,
                 contentScale = coverScale,
                 modifier = Modifier.fillMaxSize(),
             )
         }
+        CoverActionOverlay(
+            handlers = actions,
+            onDismiss = { actions.onToggle(false) },
+            visibilityFraction = { (1f - progress() * 4f).coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxSize(),
+        )
     }
 }
 
@@ -1361,88 +1468,138 @@ private fun sharedArtworkFrame(artwork: Rect, target: Rect, progress: Float): Re
 }
 
 /**
- * 封面翻转（lab10，照 Melox 的 ArtworkFlipAnimation）。
+ * 封面翻转（第 5.2 口升级版，参考 Megurine `CoverFlip.kt` 思路独立实现，不拷代码）。
  *
- * 换歌时整块封面绕 Y 轴翻 180°：先冲到 1.04 再被阻尼 1 / 刚度 100 的弹簧收回到 1.0
- * （Melox 的 ARTWORK_FLIP_OVERSHOOT + spring(1f, 100f)）。翻到侧面（sin(π·p) 最大）时压
- * 一点透明度遮住「只剩一条边」那一瞬；cameraDistance 照它家的 maxOf(w,h) × 3 / 72。
- * v1.0.74 起翻转方向跟随切歌方向（下一首向左、上一首向右）。
- * 连续同专辑的下一首共用同一张位图时不翻（跟 Melox「identical artwork」一致）。
+ * 相比 v1.0.74 旧版改进：
+ * - 以背面非空为「翻转中」标记：连切 A→B→A 且未过半时用 [flipTransitionPlan] 判定 [FlipTransitionAction.REVERSE]
+ *   原路折返，不再卡背面；目标在背面队列中重复时忽略，不重启动画。
+ * - 帧几何交给纯 JVM [coverFlipFrame]：背面从 ±90° 回到 0° 自然不镜像，spring(1f, 100f) 过冲收边。
+ * - `flipEnabled = false` 时切到 `AnimatedContent` 360ms 淡入淡出，尊重个性化「封面翻转」开关。
  */
 @Composable
 private fun FlippingArtwork(
     art: ImageBitmap?,
     fallbackText: String,
     direction: Int,
+    flipEnabled: Boolean,
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
 ) {
     val colors = MiuixTheme.colorScheme
+
+    if (!flipEnabled) {
+        AnimatedContent(
+            targetState = art,
+            transitionSpec = {
+                (fadeIn(tween(360, easing = FastOutSlowInEasing)) togetherWith
+                    fadeOut(tween(360, easing = FastOutSlowInEasing)))
+            },
+            label = "coverFade",
+            modifier = modifier,
+        ) { target ->
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center,
+            ) {
+                CoverStillArt(
+                    art = target,
+                    fallbackText = fallbackText,
+                    contentScale = contentScale,
+                    placeholderColor = colors.primary,
+                )
+            }
+        }
+        return
+    }
+
     var frontArt by remember { mutableStateOf(art) }
     var backArt by remember { mutableStateOf<ImageBitmap?>(null) }
-    var flipSign by remember { mutableFloatStateOf(if (direction < 0) -1f else 1f) }
+    var flipDir by remember { mutableIntStateOf(if (direction < 0) -1 else 1) }
     val progress = remember { Animatable(1f) }
     val latestDirection by rememberUpdatedState(direction)
 
-    LaunchedEffect(art) {
-        if (progress.isRunning) {
-            // 翻到一半新封面才加载完：只更新背面，不打断这一轮
-            backArt = art
-            return@LaunchedEffect
-        }
+    LaunchedEffect(art, flipEnabled) {
         if (art == null) {
-            frontArt = null
+            if (backArt == null) frontArt = null
             return@LaunchedEffect
         }
         if (frontArt == null) {
-            // 首张封面直接落位，不从黑底翻过来
             frontArt = art
+            backArt = null
             progress.snapTo(1f)
             return@LaunchedEffect
         }
-        if (art === frontArt) return@LaunchedEffect
-        flipSign = if (latestDirection < 0) -1f else 1f
-        backArt = art
-        progress.snapTo(0f)
-        progress.animateTo(1.04f, tween(420, easing = FastOutSlowInEasing))
-        progress.animateTo(
-            1f,
-            spring(dampingRatio = 1f, stiffness = 100f, visibilityThreshold = 0.001f),
+        val plan = flipTransitionPlan(
+            isFlipping = backArt != null,
+            progress = progress.value,
+            targetIsFront = art === frontArt,
+            targetIsBack = art === backArt,
         )
-        frontArt = backArt
-        backArt = null
-        progress.snapTo(1f)
+        when (plan) {
+            FlipTransitionAction.IGNORE -> return@LaunchedEffect
+            FlipTransitionAction.REVERSE -> {
+                val backDur = (400f * progress.value.coerceIn(0f, 1f)).toInt().coerceAtLeast(60)
+                progress.animateTo(0f, tween(backDur, easing = FastOutSlowInEasing))
+                backArt = null
+            }
+            FlipTransitionAction.START, FlipTransitionAction.RETARGET -> {
+                if (plan == FlipTransitionAction.START) {
+                    flipDir = if (latestDirection < 0) -1 else 1
+                    progress.snapTo(0f)
+                }
+                backArt = art
+                val remainingMs = (420f * (1f - progress.value.coerceIn(0f, 1f))).toInt().coerceAtLeast(80)
+                progress.animateTo(1.04f, tween(remainingMs, easing = FastOutSlowInEasing))
+                progress.animateTo(
+                    1f,
+                    spring(dampingRatio = 1f, stiffness = 100f, visibilityThreshold = 0.001f),
+                )
+                frontArt = backArt
+                backArt = null
+                progress.snapTo(1f)
+            }
+        }
     }
 
-    val p = progress.value
-    val showBack = p >= 0.5f
-    val sideOnAlpha = 1f - 0.55f * sin(PI * p.coerceIn(0f, 1f)).toFloat()
-    val rotation = flipSign * (if (showBack) 180f * p - 180f else 180f * p)
-
+    val frame = coverFlipFrame(if (backArt != null) progress.value else 1f, flipDir)
+    val current = if (frame.showBack) (backArt ?: frontArt) else frontArt
     Box(
-        modifier.graphicsLayer {
-            rotationY = rotation
+        modifier = modifier.graphicsLayer {
+            rotationY = frame.rotationY
             cameraDistance = maxOf(size.width, size.height, 1f) * 3f / 72f
-            alpha = sideOnAlpha.coerceIn(0f, 1f)
+            alpha = frame.sideOnAlpha.coerceIn(0f, 1f)
         },
         contentAlignment = Alignment.Center,
     ) {
-        // 背面为空时回落到正面即可：收尾时 rotation 刚好是 0
-        val current = if (showBack) (backArt ?: frontArt) else frontArt
-        if (current != null) {
-            Image(
-                bitmap = current,
-                contentDescription = null,
-                contentScale = contentScale,
-                modifier = Modifier.fillMaxSize(),
-            )
-        } else {
-            Text(
-                text = fallbackText,
-                fontSize = 56.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.primary,
-            )
-        }
+        CoverStillArt(
+            art = current,
+            fallbackText = fallbackText,
+            contentScale = contentScale,
+            placeholderColor = colors.primary,
+        )
+    }
+}
+
+@Composable
+private fun CoverStillArt(
+    art: ImageBitmap?,
+    fallbackText: String,
+    contentScale: ContentScale,
+    placeholderColor: Color,
+) {
+    if (art != null) {
+        Image(
+            bitmap = art,
+            contentDescription = null,
+            contentScale = contentScale,
+            modifier = Modifier.fillMaxSize(),
+        )
+    } else {
+        Text(
+            text = fallbackText,
+            fontSize = 56.sp,
+            fontWeight = FontWeight.Bold,
+            color = placeholderColor,
+        )
     }
 }

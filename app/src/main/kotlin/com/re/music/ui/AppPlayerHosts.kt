@@ -117,6 +117,7 @@ internal fun TrackDetailHost(
     sleepMinutes: Int,
     coverShape: Int,
     progressGlow: Boolean,
+    coverFlip: Boolean,
     onSelectSleep: (Int) -> Unit,
     onFavoriteChanged: () -> Unit,
     onMore: () -> Unit,
@@ -167,6 +168,7 @@ internal fun TrackDetailHost(
         onOpenEq = onOpenEq,
         onBack = onBack,
         progressGlow = progressGlow,
+        coverFlip = coverFlip,
         modifier = modifier,
     )
 }

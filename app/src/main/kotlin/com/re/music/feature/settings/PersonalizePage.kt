@@ -95,6 +95,8 @@ fun PersonalizePage(
     onSelectCoverShape: (Int) -> Unit = {},
     progressGlow: Boolean,
     onToggleProgressGlow: (Boolean) -> Unit,
+    coverFlip: Boolean,
+    onToggleCoverFlip: (Boolean) -> Unit,
     miniLyric: Boolean,
     onToggleMiniLyric: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -217,6 +219,19 @@ fun PersonalizePage(
             // 6) 播放页大封面形状：从设置页「播放」组并进来，同属外观个性化
             GroupLabel("封面")
             CoverShapeCard(current = coverShape, onPick = onSelectCoverShape)
+            Spacer(Modifier.height(8.dp))
+            SectionCard(
+                title = "封面翻转",
+                subtitle = "切歌和长按更换封面时的封面过渡方式",
+            ) {
+                Spacer(Modifier.height(8.dp))
+                PlaybackSwitchRow(
+                    title = "3D 翻转动画",
+                    subtitle = "开启后支持快速切歌折返；关闭后改为淡入淡出",
+                    checked = coverFlip,
+                    onCheckedChange = onToggleCoverFlip,
+                )
+            }
 
             // 7) 播放页进度辉光与底部播放栏单行歌词（第 5.1 口，不做歌词翻译）
             GroupLabel("播放栏与进度")

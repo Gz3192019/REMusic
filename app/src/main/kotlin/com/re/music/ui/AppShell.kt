@@ -650,6 +650,7 @@ private fun AppShell() {
     // 播放页封面形状：0 默认 / 1 圆角矩形 / 2 圆形（落盘，重启保留）
     var coverShape by remember { mutableIntStateOf(settings.coverShape) }
     var progressGlow by remember { mutableStateOf(settings.progressGlowEnabled) }
+    var coverFlipOn by remember { mutableStateOf(settings.coverFlipEnabled) }
     var miniLyricOn by remember { mutableStateOf(settings.miniLyricEnabled) }
     // 当前音效风格：DSP 的参数总线是单例，这里留一份 UI 态用来高亮卡片
     var soundStyleId by remember { mutableStateOf(settings.soundStyleId) }
@@ -2173,6 +2174,7 @@ private fun AppShell() {
                         sleepMinutes = sleepRemainingMinutes,
                         coverShape = coverShape,
                         progressGlow = progressGlow,
+                        coverFlip = coverFlipOn,
                         onSelectSleep = { minutes -> applySleepTimer(minutes) },
                         onFavoriteChanged = { favoriteTick++ },
                         onMore = {
@@ -2239,6 +2241,11 @@ private fun AppShell() {
                         onToggleProgressGlow = { on ->
                             progressGlow = on
                             settings.progressGlowEnabled = on
+                        },
+                        coverFlip = coverFlipOn,
+                        onToggleCoverFlip = { on ->
+                            coverFlipOn = on
+                            settings.coverFlipEnabled = on
                         },
                         miniLyric = miniLyricOn,
                         onToggleMiniLyric = { on ->

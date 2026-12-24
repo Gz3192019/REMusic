@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.data.CoverOverrideStore
 import com.re.music.data.Track
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
@@ -565,7 +566,13 @@ private fun CrossFadeCaption(
 @Composable
 private fun SpinningCover(track: Track, playing: Boolean) {
     val colors = MiuixTheme.colorScheme
-    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+    val art = rememberAlbumArt(
+        track.albumId,
+        track.path,
+        track.coverUrl,
+        track.matchedCoverUrl,
+        overrideCover = CoverOverrideStore.overrideOf(track),
+    )
     val morph = LocalPlayerCoverMorph.current
     val angle = remember { Animatable(0f) }
     SideEffect { if (morph != null) morph.art = art }

@@ -22,10 +22,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
+import com.re.music.data.CoverOverrideStore
 import com.re.music.quietly
 
 /**
@@ -229,18 +231,53 @@ object AlbumArtCache {
  * 本地曲目走 albumart 表最快；解锁产物（albumId = 0）和没建专辑的散文件，
  * 退回读文件里的内嵌图；都没有时用 LocalMatcher 联网匹配来的 URL（本地曲目的兜底）。
  */
+private val localOverrideCache = object : LruCache<String, Bitmap>(16) {}
+
 @Composable
 fun rememberAlbumArt(
     albumId: Long,
     path: String = "",
     coverUrl: String = "",
     matchedCoverUrl: String = "",
+    overrideCover: String = "",
 ): ImageBitmap? {
-    if (coverUrl.isNotBlank()) return rememberRemoteArt(coverUrl)
     val context = LocalContext.current
     remember(context) {
         AlbumArtCache.init(context)
+        RemoteArtCache.init(context)
+        CoverOverrideStore.init(context)
         true
+    }
+    val isHttpOverride = overrideCover.startsWith("http://", ignoreCase = true) ||
+        overrideCover.startsWith("https://", ignoreCase = true)
+    val remoteTarget = when {
+        isHttpOverride -> overrideCover
+        overrideCover.isBlank() -> coverUrl
+        else -> ""
+    }
+    val remoteArt = rememberRemoteArt(remoteTarget)
+    var localOverrideArt by remember(overrideCover) {
+        mutableStateOf(
+            if (overrideCover.isNotBlank() && !isHttpOverride) {
+                localOverrideCache.get(overrideCover)?.asImageBitmap()
+            } else {
+                null
+            },
+        )
+    }
+    LaunchedEffect(overrideCover) {
+        if (overrideCover.isBlank() || isHttpOverride) {
+            localOverrideArt = null
+            return@LaunchedEffect
+        }
+        if (localOverrideArt != null) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching { BitmapFactory.decodeFile(overrideCover) }.getOrNull()
+        }
+        if (loaded != null) {
+            localOverrideCache.put(overrideCover, loaded)
+            localOverrideArt = loaded.asImageBitmap()
+        }
     }
     var bitmap by remember(albumId, path, matchedCoverUrl) {
         mutableStateOf(AlbumArtCache.cached(albumId)?.asImageBitmap())
@@ -253,9 +290,11 @@ fun rememberAlbumArt(
         if (pick != null) {
             bitmap = pick.asImageBitmap()
         } else if (matchedCoverUrl.isNotBlank()) {
-            // 本地无封面且已联网匹配到 URL：走网络图缓存加载。
             RemoteArtCache.load(matchedCoverUrl)?.let { bitmap = it.asImageBitmap() }
         }
     }
-    return bitmap
+    if (overrideCover.isNotBlank()) {
+        return (if (isHttpOverride) remoteArt else localOverrideArt) ?: bitmap ?: remoteArt
+    }
+    return if (coverUrl.isNotBlank()) remoteArt else bitmap
 }
