@@ -11,9 +11,9 @@ import java.util.concurrent.ConcurrentHashMap
  * 在线直链内存缓存（v1.0.89，借鉴 MusicFree `sourceCache.ts` 的 TTL + LRU 思路）。
  *
  * - 键：`source + id`，并预留 `quality` 位，后续接音质时不用改接口；
- * - 值：可播直链 + 过期时间；默认 15 分钟，平台 URL 自带更短有效期时取更短值；
+ * - 值：可播直链 + 过期时间；默认 20 分钟（v1.0.98 对齐智能换源规格），平台 URL 自带更短有效期时取更短值；
  * - 只存在内存，不写磁盘；列表达到上限时先清过期，再从最久未用的开始淘汰；
- * - 失败、空结果、手动强制重试的结果都不写入缓存。
+ * - 失败、空结果、手动强制重试的结果都不写入正缓存（失败负缓存放 StreamNegativeCache）。
  */
 internal class SourceUrlCache(
     private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
@@ -108,7 +108,7 @@ internal class SourceUrlCache(
 
     companion object {
         const val DEFAULT_MAX_ENTRIES = 384
-        const val DEFAULT_TTL_MS = 15L * 60L * 1000L
+        const val DEFAULT_TTL_MS = 20L * 60L * 1000L
 
         fun keyOf(song: OnlineSong, quality: String = ""): Key =
             Key(source = song.source, id = song.id, quality = quality)

@@ -235,11 +235,12 @@
   - 明确不做：QQ 加密 QRC 的 3DES 解密（官方 `nobase64=1` 已给明文 LRC；QRC 支持明文 `.qrc`/内嵌解析）；**不改动歌词页 UI 逐字上色**（v1.0.19 已明确撤掉逐字变色，尊重该决定）；不做 AI 翻译/罗马音/注音。
   - 验证：单测 282 条全绿（新增 `LyricFormatParserTest` 15 条，原有 `LyricsParserTest` 9 条原样通过）；`lintDebug` 0 error（12 条既有 UseKtx 均在未改动文件中）、`lintVitalRelease` 无错误警告；`verify_release.py --expect-version 244 v-1.0.94.MIUI` 14/14。
 
-### 第 4 口（P0）：在线智能换源
+### 第 4 口（P0）：在线智能换源（已完成：v1.0.98 / versionCode 248）
 - **来源**：Megurine `StreamResolver.kt`。
 - **做**：源优先级列表（可拖拽排序）→ 标题/歌手/时长匹配打分 → 解析结果缓存（TTL 20 分钟）→ 失败负缓存 → 探测可播性 → 自动下一源 → 手动切源后覆盖并记住偏好。
 - **接入现有**：替换 REmusic 当前“跨源兜底取最先成功”的简化逻辑，先覆盖五平台与 LX 源，不动 UI。
 - **预期**：在线播放成功率与切源体验明显提升，播放页展示实际来源。
+- **落地记录（v1.0.98 / 248）**：新增纯 JVM `data/online/StreamPolicy.kt`（`StreamSourcePreferences` 源优先级与单曲偏好持久化 + `scoreStreamCandidate` 打分保证最低严格分 82 > 最高宽松分 78 + `StreamNegativeCache` 源级 5 分钟 / 整曲 EMPTY 90 秒负缓存 + `pickBestCross` / `crossWaitWindowMs` 宽限收割）；`Resolve` 跨源用 `collectBestCross` 替换 O-09 `firstWinning` 纯竞速，候选按分排序试、`probe` 探测与 LX 参与保留，`force` 重解析把上一实际出链源旋转到队尾（自动下一源），`Outcome.actualSource` 与 `OnlineTracks.format` / 播放失败重解析后的 `format` 展示真实来源；正缓存 TTL 调为 20 分钟（平台更短有效期优先）。按「不动 UI」要求拖拽 UI 未加，`setOrder` 接口与落盘已就绪。单测 298 绿（+6），lint 0 新增警告，verify 14/14。
 
 ### 第 5 口（P1）：播放页形态与细节动效
 - **来源**：Megurine `ImmersivePlayerLayout` / `PlayerPagesLayout` + Halcyon 进度条/液态玻璃。
@@ -309,7 +310,7 @@
 1. **第 1 口：PlayerMorph 共享封面转场**（纯 UI，风险最低，立刻可见）。
 2. **第 2 口：LyricsView 滚动修复 + 词级高亮**（解决现有歌词问题）。
 3. ~~**第 3 口：LyricFormatDispatcher 多格式解析**~~（已完成：v1.0.94 / 244，酷狗在线已出 KRC 逐字数据）。
-4. **第 4 口：StreamResolver 智能换源**（提升在线播放稳定性）。
+4. ~~**第 4 口：StreamResolver 智能换源**~~（已完成：v1.0.98 / 248，P0 智能换源收尾）。
 5. 后续按第 5–10 口逐项排期。
 ### 补充：v1.0.95 / 245 歌词滚动交互修正（与第 2 口相关）
 

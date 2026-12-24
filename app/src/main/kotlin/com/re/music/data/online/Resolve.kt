@@ -59,15 +59,22 @@ object Resolve {
     var lastReason: String = ""
         private set
 
-    /** 一次解析的结果：成功时 [url] 非空，失败时 [reason] 说明为什么。 */
+    /** 一次解析的结果：成功时 [url] 非空，失败时 [reason] 说明为什么；[actualSource] 是实际出链的平台（跨源换源后与来源平台不同）。 */
     data class Outcome(
         val url: String?,
         val reason: String,
         val failureKind: FailureKind = FailureKind.NONE,
+        val actualSource: Source? = null,
     )
 
-    /** 解析结果内存缓存（v1.0.89）：TTL + LRU，进程重启自然清空。 */
+    /** 解析结果内存缓存（v1.0.89）：TTL 20 分钟 + LRU，进程重启自然清空。 */
     internal val urlCache = SourceUrlCache()
+
+    /** 失败负缓存（v1.0.98，借鉴 Megurine misses）：源级 miss 5 分钟，整曲 EMPTY 90 秒。 */
+    internal val negativeCache = StreamNegativeCache()
+
+    /** 每首歌最近一次实际出链的来源（上限 256 条，用于播放失败自动切到下一源与展示真实来源）。 */
+    private val lastActualSources = java.util.concurrent.ConcurrentHashMap<String, Source>()
 
     private val resolveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -78,12 +85,15 @@ object Resolve {
     fun clearCache() {
         urlCache.clear()
         singleFlight.clear()
+        negativeCache.clear()
+        lastActualSources.clear()
     }
 
     /** 某个平台的账号态变化（登录/切号/退出）后，清掉这个平台的直链缓存。 */
     fun invalidateSource(source: Source) {
         urlCache.invalidateSource(source)
         singleFlight.forgetSource(source)
+        negativeCache.invalidateSource(source)
     }
 
     /** 某首歌的直链失效（例如手动换源前）。 */
@@ -91,7 +101,34 @@ object Resolve {
         val key = SourceUrlCache.keyOf(song)
         urlCache.invalidate(key)
         singleFlight.forget(key)
+        negativeCache.clearSong(StreamNegativeCache.songKey(song))
     }
+
+    /**
+     * 手动切源覆盖并记住偏好（v1.0.98，借鉴 Megurine setPreferred）：传 null 清除偏好恢复全局顺序。
+     * 调用后立即失效该曲直链缓存，下一次播放优先走指定来源（不可播时仍回落正常换源链）。
+     */
+    fun setManualSource(song: OnlineSong, source: Source?) {
+        val songKey = StreamNegativeCache.songKey(song)
+        StreamSourcePreferences.setPreferred(songKey, source)
+        if (source != null) {
+            // 手动指定了某来源，先忘掉上一来源，避免 force 轮换把它再转走
+            lastActualSources.remove(songKey)
+        }
+        invalidate(song)
+    }
+
+    /** 查询某曲当前配置的优先来源顺序（已按健康状态过滤，手动偏好源置顶）。 */
+    fun sourcePriorityOrder(song: OnlineSong): List<Source> =
+        StreamSourcePreferences.effectiveOrder(
+            available = fallbackOrder(song.source),
+            exclude = song.source,
+            songKey = StreamNegativeCache.songKey(song),
+        )
+
+    /** 某曲最近一次实际出链的平台（跨源换源后可能与 [OnlineSong.source] 不同）。 */
+    fun actualSourceFor(song: OnlineSong): Source? =
+        lastActualSources[StreamNegativeCache.songKey(song)]
 
     /**
      * 洛雪脚本的独立调度域。
@@ -126,19 +163,27 @@ object Resolve {
      */
     suspend fun attempt(song: OnlineSong, force: Boolean = false): Outcome {
         val key = SourceUrlCache.keyOf(song)
+        val songKey = StreamNegativeCache.songKey(song)
         if (force) {
             urlCache.invalidate(key)
             singleFlight.forget(key)
+            negativeCache.clearSong(songKey)
         } else {
-            urlCache.get(key)?.let { return Outcome(it, "", FailureKind.NONE) }
+            urlCache.get(key)?.let { return Outcome(it, "", FailureKind.NONE, actualSource = lastActualSources[songKey]) }
+            negativeCache.getEmptySong(songKey)?.let { return Outcome(null, it, FailureKind.EMPTY) }
         }
         return singleFlight.run(key) {
             withContext(Dispatchers.IO) {
                 if (!force) {
-                    urlCache.get(key)?.let { return@withContext Outcome(it, "", FailureKind.NONE) }
+                    urlCache.get(key)?.let {
+                        return@withContext Outcome(it, "", FailureKind.NONE, actualSource = lastActualSources[songKey])
+                    }
+                    negativeCache.getEmptySong(songKey)?.let {
+                        return@withContext Outcome(null, it, FailureKind.EMPTY)
+                    }
                 }
                 val versionBefore = urlCache.version()
-                val outcome = resolveUncached(song)
+                val outcome = resolveUncached(song, force = force)
                 val url = outcome.url
                 if (!force && !url.isNullOrBlank() && urlCache.version() == versionBefore) {
                     urlCache.put(
@@ -146,6 +191,13 @@ object Resolve {
                         url = url,
                         platformTtlMs = urlExpiryTtlMs(url, System.currentTimeMillis()),
                     )
+                }
+                if (!url.isNullOrBlank()) {
+                    negativeCache.clearSong(songKey)
+                    lastActualSources[songKey] = outcome.actualSource ?: song.source
+                } else if (!force && outcome.failureKind == FailureKind.EMPTY) {
+                    // 只负缓存「确认全平台无同名可播版本」，超时/接口报错绝不锁死重试
+                    negativeCache.markEmptySong(songKey, outcome.reason)
                 }
                 outcome
             }
@@ -159,7 +211,8 @@ object Resolve {
      * 预取协程里几十首歌并行解析，如果都往 `lastReason` 写，界面读到的会是
      * 别的歌的原因——用户看到的就是「明明能播的歌也标红了」。
      */
-    private suspend fun resolveUncached(song: OnlineSong): Outcome = withContext(Dispatchers.IO) {
+    private suspend fun resolveUncached(song: OnlineSong, force: Boolean = false): Outcome = withContext(Dispatchers.IO) {
+        val songKey = StreamNegativeCache.songKey(song)
         val deadline = System.currentTimeMillis() + RESOLVE_BUDGET_MS
         val reasons = ArrayList<String>(4)
         var sawTimeout = false
@@ -170,6 +223,26 @@ object Resolve {
                 FailureKind.ERROR -> sawError = true
                 else -> {}
             }
+        }
+        // 手动切源覆盖（v1.0.98）：指定了别的平台偏好源时先尝试该平台，失败再回落正常链，保证能播
+        val manualPreferred = StreamSourcePreferences.preferredFor(songKey)
+        if (manualPreferred != null && manualPreferred != song.source &&
+            manualPreferred in StreamSourcePreferences.CROSS_SOURCES &&
+            SourceHealth.usable(listOf(manualPreferred)).isNotEmpty()
+        ) {
+            val manualCross = crossSourceUrl(
+                song, deadline,
+                preferredOnly = manualPreferred,
+                advance = false,
+                ignoreNegative = true,
+            )
+            if (manualCross.url != null) {
+                return@withContext Outcome(
+                    manualCross.url, "", FailureKind.NONE,
+                    actualSource = manualCross.actualSource ?: manualPreferred,
+                )
+            }
+            manualCross.reasons.take(2).forEach { reasons += it }
         }
         val lxOn = runCatching { lxAvailable() }.getOrDefault(false)
         val provider = lxProvider
@@ -201,8 +274,9 @@ object Resolve {
                 val playable = if (lxFast.startsWith("http", ignoreCase = true)) pickPlayable(lxFast) else null
                 if (playable != null) {
                     lxFuse.recordSuccess()
+                    negativeCache.clearSourceMiss(song.source, song.title, song.artist)
                     directJob.cancel()
-                    return@withContext Outcome(playable, "", FailureKind.NONE)
+                    return@withContext Outcome(playable, "", FailureKind.NONE, actualSource = song.source)
                 }
                 if (!lxFast.isNullOrBlank() && lxFast.startsWith("http", ignoreCase = true)) {
                     reasons += "洛雪源：返回的地址打不开"
@@ -218,7 +292,8 @@ object Resolve {
             val direct = directJob.await()
             val directAttempt = direct.attempt
             pickPlayable(directAttempt?.url)?.let {
-                return@withContext Outcome(it, "", FailureKind.NONE)
+                negativeCache.clearSourceMiss(song.source, song.title, song.artist)
+                return@withContext Outcome(it, "", FailureKind.NONE, actualSource = song.source)
             }
             if (directAttempt != null && !directAttempt.url.isNullOrBlank()) {
                 reasons += directAttempt.reason.ifBlank { "${song.source.label}：返回的地址打不开" }
@@ -234,7 +309,8 @@ object Resolve {
             for (sibling in sameSourceCandidates(song)) {
                 val siblingResult = resolveDirectWithRetry(sibling, deadline, retryOnError = false)
                 pickPlayable(siblingResult.attempt?.url)?.let {
-                    return@withContext Outcome(it, "", FailureKind.NONE)
+                    negativeCache.clearSourceMiss(song.source, song.title, song.artist)
+                    return@withContext Outcome(it, "", FailureKind.NONE, actualSource = song.source)
                 }
                 if (!siblingResult.attempt?.url.isNullOrBlank()) sawError = true
                 else record(siblingResult.kind)
@@ -248,7 +324,8 @@ object Resolve {
                     val playable = if (late.startsWith("http", ignoreCase = true)) pickPlayable(late) else null
                     if (playable != null) {
                         lxFuse.recordSuccess()
-                        return@withContext Outcome(playable, "", FailureKind.NONE)
+                        negativeCache.clearSourceMiss(song.source, song.title, song.artist)
+                        return@withContext Outcome(playable, "", FailureKind.NONE, actualSource = song.source)
                     }
                     if (!late.isNullOrBlank() && late.startsWith("http", ignoreCase = true)) {
                         reasons += "洛雪源：返回的地址打不开"
@@ -261,9 +338,14 @@ object Resolve {
                 }
             }
 
-            // 3) 跨平台找同名曲，候选同样先过洛雪
-            val cross = crossSourceUrl(song, deadline)
-            cross.url?.let { return@withContext Outcome(it, "", FailureKind.NONE) }
+            // 3) 跨平台找同名曲（智能换源：优先级 + 匹配打分 + 负缓存 + 宽限收割），候选同样先过洛雪
+            val cross = crossSourceUrl(song, deadline, advance = force, ignoreNegative = force)
+            cross.url?.let {
+                return@withContext Outcome(
+                    it, "", FailureKind.NONE,
+                    actualSource = cross.actualSource ?: song.source,
+                )
+            }
             // 把各平台「为什么拿不到」也摊出来：酷狗对《Dawn of us》直接回「需要付费」，
             // 这种信息对用户是有解释力的，比笼统一句「没找到」有用得多。
             cross.reasons.forEach { if (it !in reasons) reasons += it }
@@ -426,11 +508,11 @@ object Resolve {
     }
 
     /**
-     * 兜底顺序：酷我、酷狗的免费面最大，QQ / 咪咕其次；脚本源不参与跨源搜索。
+     * 兜底候选可用平台（未排序，顺序交给 [StreamSourcePreferences]）：五平台免费面优先；脚本源不参与跨源搜索。
      * 熔断中的源在这里被剔除——跨源兜底也别再撞已经确认废掉的接口。
      */
     private fun fallbackOrder(exclude: Source): List<Source> =
-        SourceHealth.usable(listOf(Source.KUWO, Source.KUGOU, Source.NETEASE, Source.QQ, Source.MIGU))
+        SourceHealth.usable(StreamSourcePreferences.CROSS_SOURCES)
             .filter { it != exclude }
 
     /**
@@ -479,15 +561,24 @@ object Resolve {
     private const val ERROR_RETRY_DELAY_MS = 150L
 
     /**
-     * 并行把其他四个源都试一遍，按优先级取第一个能播的。
+     * 智能跨源换源（v1.0.98 第 4 口，替换 v1.0.65「谁先回可播地址就用谁」的纯竞速）：
      *
-     * 串行等待的话，一首 VIP 曲要 4 个搜索 + 4 次探测才能报失败，用户得干等七八秒；
-     * 并行发起后总耗时约等于最慢的那一路。
+     * 保留并发发起保速度、洛雪脚本参与候选解析与 [probe] 探测可播性；在此之上加入：
+     * - **源优先级 + 单曲偏好**：五平台顺序取 [StreamSourcePreferences]，手动偏好源置顶；
+     * - **候选打分**：同一源内候选按「歌名 + 歌手 + 时长」打分从高到低试，宽松版分恒低于严格版；
+     * - **失败负缓存**：源级 5 分钟 miss 期内跳过（`ignoreNegative` 或手动指定源时不跳过）；
+     * - **宽限收割**：首个结果回来后给高优先级源一段短宽限期，最终按「分高者胜，同分看源优先级」选 [ScoredCross]；
+     * - **自动下一源**：[advance]（force 重解析）把上一来源旋转到队尾再试。
      *
-     * v0.15.52：每个候选先交给洛雪源解（洛雪对别的平台的 VIP 曲也常有解），
-     * 解不出再走内置解析——这就是「洛雪参与搜索」落地的地方。
+     * 两轮严格度（先完全同名、后互相包含）与两阶段（原生五源 → GD JOOX/TIDAL）保持不变。
      */
-    private suspend fun crossSourceUrl(song: OnlineSong, deadline: Long): Cross = coroutineScope {
+    private suspend fun crossSourceUrl(
+        song: OnlineSong,
+        deadline: Long,
+        preferredOnly: Source? = null,
+        advance: Boolean = false,
+        ignoreNegative: Boolean = false,
+    ): Cross = coroutineScope {
         val lx = lxProvider?.takeIf { runCatching { lxAvailable() }.getOrDefault(false) }
         val notes = java.util.Collections.synchronizedList(ArrayList<String>())
         val sawTimeout = AtomicBoolean(false)
@@ -500,36 +591,65 @@ object Resolve {
             }
         }
 
-        // 两轮：先只认「歌名完全一致」，全平台都试过之后才放宽到「互相包含」。
-        // 原因：放宽匹配很容易命中别的版本——实测酷狗把《Dawn of us》的「网友改编」
-        // 当成命中，而咪咕有原版能播，一轮到底就会为了"能播"播出改编版。
-        // v1.0.63：原生五源两轮都失败后，再按同样严格度走第二阶段 GD 子源兜底。
-        // v1.0.65（O-09）：同一轮内各源并行，谁先返回可播地址就立刻采用并取消其余任务，
-        // 不再按源顺序等待，避免前面的慢源拖住已经成功的快速源。
-        val groups = listOf(fallbackOrder(song.source), gdFallbackOrder(song.source))
-            .filter { it.isNotEmpty() }
+        val songKey = StreamNegativeCache.songKey(song)
+        val groups: List<List<Source>> = if (preferredOnly != null) {
+            listOf(listOf(preferredOnly).filter { it != song.source })
+                .filter { it.isNotEmpty() && SourceHealth.usable(it).isNotEmpty() }
+        } else {
+            val nativeOrdered = StreamSourcePreferences.effectiveOrder(
+                available = fallbackOrder(song.source),
+                exclude = song.source,
+                songKey = songKey,
+                advanceAfter = if (advance) lastActualSources[songKey] else null,
+            )
+            listOf(nativeOrdered, gdFallbackOrder(song.source)).filter { it.isNotEmpty() }
+        }
+
         for (sources in groups) {
-            for (loose in listOf(false, true)) {
-                val tasks: List<suspend () -> Candidate?> = sources.map { source ->
-                    {
-                        // 第一轮每个平台最多 3 条同名；第二轮只留 1 条，别把网络打满
-                        val limit = if (loose) 1 else MAX_CANDIDATES
-                        var foundHere: Candidate? = null
-                        var localKind = FailureKind.EMPTY
-                        for (hit in searchCandidates(song, source, loose, limit)) {
-                            val candidate = resolveCandidate(hit, lx, notes, deadline)
-                            if (candidate.url != null) {
-                                foundHere = candidate
-                                break
+            // 组入口快照一次负缓存过滤结果，避免严格轮新写入的 miss 把同组宽松轮也一并屏蔽
+            val ranked = sources.mapIndexed { idx, s -> idx to s }.filter { (_, s) ->
+                ignoreNegative || preferredOnly != null || !negativeCache.isSourceMiss(s, song.title, song.artist)
+            }
+            if (ranked.isNotEmpty()) {
+                for (loose in listOf(false, true)) {
+                    val tasks: List<suspend () -> ScoredCross?> = ranked.map { (rank, source) ->
+                        {
+                            val limit = if (loose) 1 else MAX_CANDIDATES
+                            var foundHere: ScoredCross? = null
+                            var localKind = FailureKind.EMPTY
+                            for (hit in searchCandidates(song, source, loose, limit)) {
+                                val candidate = resolveCandidate(hit, lx, notes, deadline)
+                                if (candidate.url != null) {
+                                    val score = scoreStreamCandidate(
+                                        song.title, song.artist, song.durationMs,
+                                        hit.title, hit.artist, hit.durationMs, loose,
+                                    ).coerceAtLeast(1)
+                                    foundHere = ScoredCross(candidate.url, score, rank, source)
+                                    break
+                                }
+                                localKind = mergeFailureKind(localKind, candidate.kind)
                             }
-                            localKind = mergeFailureKind(localKind, candidate.kind)
+                            if (foundHere != null) {
+                                negativeCache.clearSourceMiss(source, song.title, song.artist)
+                            } else {
+                                note(localKind)
+                                if (preferredOnly == null) {
+                                    negativeCache.markSourceMiss(source, song.title, song.artist)
+                                }
+                            }
+                            foundHere
                         }
-                        if (foundHere == null) note(localKind)
-                        foundHere
+                    }
+                    val found = collectBestCross(tasks, deadline)
+                    if (found != null) {
+                        return@coroutineScope Cross(
+                            url = found.url,
+                            reasons = notes.toList(),
+                            kind = FailureKind.NONE,
+                            actualSource = found.source,
+                        )
                     }
                 }
-                val found = firstWinning(tasks)
-                if (found?.url != null) return@coroutineScope Cross(found.url, notes.toList(), FailureKind.NONE)
             }
         }
         val kind = when {
@@ -540,9 +660,67 @@ object Resolve {
         Cross(null, notes.toList(), kind)
     }
 
+    private class CrossArrival(val value: ScoredCross?)
+
+    /** 首个候选前最多等 [CROSS_FIRST_WAIT_MS]，随后交给宽限期规则。 */
+    private const val CROSS_FIRST_WAIT_MS = 12_000L
+
     /**
-     * O-09：并发执行 [tasks]，取最先返回的非空对象；拿到第一个就取消其余任务。
-     * 全部失败或任务抛异常时返回 null；不保证结果优先级，只保证最快可用。
+     * 并发收集各源最优候选：首个结果到达后按 [crossWaitWindowMs] 给更高优先级/高分候选追赶窗口，
+     * 所有任务完成、窗口耗尽或达到「最高优先级源的高置信匹配」时立即取消其余任务并返回 [pickBestCross] 胜者。
+     */
+    private suspend fun collectBestCross(
+        tasks: List<suspend () -> ScoredCross?>,
+        deadline: Long,
+    ): ScoredCross? = coroutineScope {
+        if (tasks.isEmpty()) return@coroutineScope null
+        val channel = Channel<CrossArrival>(Channel.UNLIMITED)
+        val jobs = tasks.map { task ->
+            launch {
+                val value = try {
+                    task()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    null
+                }
+                channel.trySend(CrossArrival(value))
+            }
+        }
+        val found = ArrayList<ScoredCross>(tasks.size)
+        var completed = 0
+        var firstAt = 0L
+        try {
+            while (completed < jobs.size) {
+                val now = System.currentTimeMillis()
+                val budgetLeft = deadline - now
+                if (budgetLeft <= 0L) break
+                val waitMs: Long = if (found.isEmpty()) {
+                    minOf(budgetLeft, CROSS_FIRST_WAIT_MS).coerceAtLeast(1L)
+                } else {
+                    val window = crossWaitWindowMs(found.maxOf { it.score }, now - firstAt)
+                    if (window <= 0L) break
+                    minOf(budgetLeft, window).coerceAtLeast(1L)
+                }
+                val arrival = withTimeoutOrNull(waitMs) { channel.receive() } ?: continue
+                completed++
+                val value = arrival.value ?: continue
+                if (found.isEmpty()) firstAt = System.currentTimeMillis()
+                found += value
+                val best = pickBestCross(found)
+                if (best != null && best.priorityRank == 0 && best.score >= STREAM_SCORE_HIGH_CONFIDENCE) {
+                    break
+                }
+            }
+        } finally {
+            jobs.forEach { it.cancel() }
+        }
+        pickBestCross(found)
+    }
+
+    /**
+     * O-09 通用竞速工具（保留给只需最快首个结果的场景与既有单测）：取最先返回的非空对象并取消其余任务。
+     * 跨源换源自 v1.0.98 起改用 [collectBestCross]（打分 + 源优先级宽限收割），不再直接取最快者。
      */
     internal suspend fun <T : Any> firstWinning(tasks: List<suspend () -> T?>): T? = coroutineScope {
         if (tasks.isEmpty()) return@coroutineScope null
@@ -625,8 +803,13 @@ object Resolve {
         return searchCandidates(song, song.source, loose = true, limit = 1).filter { it.id != song.id }
     }
 
-    /** 跨源结果：拿到了地址就返回 [url]，拿不到时 [reasons] 里是各平台的解释，[kind] 是失败分类。 */
-    private data class Cross(val url: String?, val reasons: List<String>, val kind: FailureKind)
+    /** 跨源结果：拿到了地址就返回 [url] 与实际来源 [actualSource]；拿不到时 [reasons] 里是各平台的解释。 */
+    private data class Cross(
+        val url: String?,
+        val reasons: List<String>,
+        val kind: FailureKind,
+        val actualSource: Source? = null,
+    )
 
     /** 单条跨源候选的解析结果。 */
     private data class Candidate(val url: String?, val kind: FailureKind)
@@ -661,110 +844,37 @@ object Resolve {
         val title = song.title.trim()
         if (title.isBlank()) return emptyList()
         val seen = HashSet<String>()
-        val out = ArrayList<OnlineSong>(limit)
+        val out = ArrayList<OnlineSong>()
         val keywords = listOf("$title ${song.artist}".trim(), title).distinct()
         for (keyword in keywords) {
-            val hits = runCatching { OnlineSearch.search(source, keyword, 8) }.getOrDefault(emptyList())
+            // 每轮取前 12 条先按歌名/歌手/时长筛出合规候选，再按匹配分从高到低截前 limit 条
+            val hits = runCatching { OnlineSearch.search(source, keyword, 12) }.getOrDefault(emptyList())
             for (hit in hits) {
                 val match = if (loose) sameTitle(hit.title, title) else exactTitle(hit.title, title)
                 if (!match) continue
                 // 标题一样不代表是同一首歌：搜「晴天」能捞出一堆翻唱和现场版，平台不会替你筛。
-                // 这是「点的是这首、播出来是另一首」的主因——只比标题时，跨源兜底很容易
-                // 拿到一个同名翻唱就拿去播了。原曲歌手已知时必须对得上，对不上宁可判失败。
                 if (!artistsOverlap(hit.artist, song.artist)) continue
-                // 第二道：时长差太多说明不是同一个录音。同名翻唱经常差几十秒，
-                // 而同一首歌跨平台的差异一般在几秒内，20 秒的余量足够宽松。
-                if (song.durationMs > 0 && hit.durationMs > 0 &&
-                    kotlin.math.abs(song.durationMs - hit.durationMs) > 20_000
+                if (scoreStreamCandidate(
+                        title, song.artist, song.durationMs,
+                        hit.title, hit.artist, hit.durationMs, loose,
+                    ) == STREAM_SCORE_DISQUALIFIED
                 ) {
                     continue
                 }
                 if (!seen.add(hit.source.name + "#" + hit.id)) continue
                 out += hit
-                if (out.size >= limit) return out
             }
+            if (out.size >= MAX_CANDIDATES) break
         }
         return out
+            .sortedByDescending {
+                scoreStreamCandidate(
+                    title, song.artist, song.durationMs,
+                    it.title, it.artist, it.durationMs, loose,
+                )
+            }
+            .take(limit)
     }
-
-    /**
-     * 演唱者是否对得上：两边都拆成作者列表，任意一位相同就算同一批人。
-     *
-     * 为什么必须查这一步：跨源兜底拿的是「搜同名曲」的结果，翻唱、改编、他人翻录都会
-     * 以完全相同的标题出现。只校验标题就会出现「点周杰伦的《晴天》，播出来是别人的翻唱」。
-     * 原曲歌手本身是「未知歌手」时无从比对，退回只看标题（否则这类歌一首也解析不出来）。
-     */
-    private fun artistsOverlap(candidate: String, target: String): Boolean {
-        val want = splitArtists(target)
-        if (want.isEmpty()) return true
-        val got = splitArtists(candidate)
-        if (got.isEmpty()) return false
-        return got.any { g -> want.any { w -> sameArtist(g, w) } }
-    }
-
-    private fun sameArtist(a: String, b: String): Boolean {
-        if (a == b) return true
-        // 只有两个字以上的名字才做包含判断：「周杰伦」vs「周杰伦 / 费玉清」是同一批人，
-        // 而单字/缩写互相包含会把不相干的歌手认成同一个
-        if (minOf(a.length, b.length) < 2) return false
-        return a.contains(b) || b.contains(a)
-    }
-
-    private fun splitArtists(raw: String): List<String> =
-        raw.split('/', '&', ',', '，', '、', ';', '；', '·')
-            .map { foldHan(it.trim().lowercase()) }
-            .filter { it.isNotEmpty() && !it.contains("未知") && !it.contains("unknown") }
-            .distinct()
-
-    /** 归一化后完全一致——用来区分「原版」和「网友改编 / Live / 重制」。 */
-    private fun exactTitle(a: String, b: String): Boolean {
-        val x = normalizeTitle(a)
-        val y = normalizeTitle(b)
-        return x.isNotEmpty() && x == y
-    }
-
-    private fun sameTitle(a: String, b: String): Boolean {
-        val x = normalizeTitle(a)
-        val y = normalizeTitle(b)
-        if (x.isEmpty() || y.isEmpty()) return false
-        if (x == y) return true
-        // 短歌名不做「包含」判定：实测《你的》会把《在你的身边》认成同一首，
-        // 宁可报「没找到」也不要播错歌
-        if (minOf(x.length, y.length) < 4) return false
-        if (kotlin.math.abs(x.length - y.length) > 4) return false
-        return x.contains(y) || y.contains(x)
-    }
-
-    private fun normalizeTitle(raw: String): String = foldHan(raw.lowercase()).replace(TITLE_NOISE, "")
-
-    /**
-     * 繁简折叠：JOOX 等港台源常把「周杰伦」返回成「周杰倫」、歌名返回繁体，
-     * 不做这一层时跨源兜底会因歌手对不上而把真正可播的同名原版筛掉。
-     * 只收常用歌手/歌名里的繁→简异体字，不引第三方转码库。
-     */
-    private fun foldHan(s: String): String {
-        if (s.none { it in HAN_VARIANTS }) return s
-        return buildString(s.length) {
-            for (ch in s) append(HAN_VARIANTS[ch] ?: ch)
-        }
-    }
-
-    private val HAN_VARIANTS: Map<Char, Char> = mapOf(
-        '倫' to '伦', '傑' to '杰', '陳' to '陈', '張' to '张', '劉' to '刘', '楊' to '杨',
-        '華' to '华', '鄧' to '邓', '榮' to '荣', '學' to '学', '國' to '国', '樂' to '乐',
-        '隊' to '队', '團' to '团', '麗' to '丽', '馮' to '冯', '趙' to '赵', '孫' to '孙',
-        '馬' to '马', '龍' to '龙', '鳳' to '凤', '飛' to '飞', '雲' to '云', '夢' to '梦',
-        '靜' to '静', '蕭' to '萧', '費' to '费', '齊' to '齐', '許' to '许', '謙' to '谦',
-        '譚' to '谭', '詠' to '咏', '蘇' to '苏', '漢' to '汉', '語' to '语', '愛' to '爱',
-        '聲' to '声', '線' to '线', '東' to '东', '車' to '车', '門' to '门', '陽' to '阳',
-        '風' to '风', '這' to '这', '個' to '个', '們' to '们', '時' to '时', '間' to '间',
-        '會' to '会', '過' to '过', '說' to '说', '對' to '对', '無' to '无', '與' to '与',
-        '為' to '为', '從' to '从', '來' to '来', '後' to '后', '裡' to '里', '還' to '还',
-        '開' to '开', '關' to '关', '實' to '实', '點' to '点', '電' to '电', '聽' to '听',
-        '見' to '见', '樣' to '样', '讓' to '让', '進' to '进',
-    )
-
-    private val TITLE_NOISE = Regex("""[\s\-—_·・,，.。()（）\[\]【】/\\|"“”‘’]+""")
 }
 
 /** 任意异常/错误消息是否看起来像超时（Http 层通常抛 SocketTimeoutException）。 */

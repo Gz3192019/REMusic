@@ -10,13 +10,24 @@ import com.re.music.data.Track
  */
 object OnlineTracks {
 
-    fun of(song: OnlineSong, url: String): Track = Track(
+    /**
+     * [actualSource] 默认取 [Resolve] 记录的本曲实际出链来源：跨源换源到别的平台时，
+     * `format` 直接展示真实播放来源（不动播放页 UI 布局，详情信息/格式行即可见），
+     * `onlineSource` 仍保留点中歌曲原始来源用于失败重解析时的身份标识。
+     */
+    fun of(
+        song: OnlineSong,
+        url: String,
+        actualSource: Source? = Resolve.actualSourceFor(song),
+    ): Track {
+        val shownSource = actualSource ?: song.source
+        return Track(
         id = -(kotlin.math.abs((song.source.name + song.id).hashCode().toLong()) + 1L),
         title = song.title,
         artist = song.artist,
         album = song.album.ifBlank { "在线" },
         durationMs = song.durationMs,
-        format = "在线 · ${song.source.label}",
+        format = "在线 · ${shownSource.label}",
         albumId = 0L,
         uri = url,
         path = "",
@@ -25,5 +36,6 @@ object OnlineTracks {
         onlineSource = song.source.name,
         onlineExtra = song.extra,
         onlineMediaMid = song.mediaMid,
-    )
+        )
+    }
 }

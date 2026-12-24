@@ -798,7 +798,11 @@ class PlaybackController(private val context: Context) {
             if (current?.id != track.id) return@launch
             val url = outcome?.url
             if (!url.isNullOrBlank()) {
-                val updated = track.copy(uri = url)
+                // v1.0.98：跨源换源成功后同步更新 format 里的来源标签，信息面板/动作面板立即反映真实来源
+                val updated = track.copy(
+                    uri = url,
+                    format = outcome?.actualSource?.let { "在线 · ${it.label}" } ?: track.format,
+                )
                 tracksById[updated.id.toString()] = updated
                 queue = queue.toMutableList().also { list ->
                     val at = list.indexOfFirst { it.id == updated.id }

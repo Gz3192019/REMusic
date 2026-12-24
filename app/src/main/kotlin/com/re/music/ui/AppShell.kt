@@ -96,6 +96,7 @@ import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.OnlineTracks
 import com.re.music.data.online.Resolve
 import com.re.music.data.online.SourceHealth
+import com.re.music.data.online.StreamSourcePreferences
 import com.re.music.data.download.DownloadManager
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Source
@@ -720,6 +721,20 @@ private fun AppShell() {
             override fun save(records: Map<String, SourceHealth.Record>) =
                 hp.edit().putString("data", SourceHealth.Codec.encode(records)).apply()
         }
+        // v1.0.98：跨源智能换源的源优先级与单曲偏好持久化（SharedPreferences 注入，数据层不碰 Context）
+        val sp = context.applicationContext.getSharedPreferences("remusic_stream_priority", android.content.Context.MODE_PRIVATE)
+        StreamSourcePreferences.store = object : StreamSourcePreferences.Store {
+            override fun loadOrder(): String = sp.getString("order", "") ?: ""
+            @android.annotation.SuppressLint("UseKtx")
+            override fun saveOrder(raw: String) {
+                sp.edit().putString("order", raw).apply()
+            }
+            override fun loadPreferred(): String = sp.getString("preferred", "") ?: ""
+            @android.annotation.SuppressLint("UseKtx")
+            override fun savePreferred(raw: String) {
+                sp.edit().putString("preferred", raw).apply()
+            }
+        }
         // v-1.0.56：init 的 JSON 解码挪到 LaunchedEffect(Unit) 的 IO 里，这里只注入 store
         true
     }
@@ -744,7 +759,10 @@ private fun AppShell() {
     val onlineFavorites = remember(favoriteTick) { settings.onlineFavorites() }
     LaunchedEffect(Unit) {
         // v-1.0.56：熔断状态的 JSON 恢复挪到 IO，不和首帧抢主线程
-        withContext(Dispatchers.IO) { SourceHealth.init() }
+        withContext(Dispatchers.IO) {
+            SourceHealth.init()
+            StreamSourcePreferences.init()
+        }
         // 音效风格：PlaybackService 里也会恢复一次（它可能先于 App 被拉起）
         if (settings.soundStyleId == SoundProfile.CUSTOM_ID) {
             // 「自定义」没有对应的 SoundStyle，只能从精调快照恢复
@@ -928,7 +946,11 @@ private fun AppShell() {
                         android.widget.Toast.LENGTH_LONG,
                     ).show()
                 } else {
-                    val track = fav.toTrack().copy(uri = url)
+                    val baseTrack = fav.toTrack()
+                    val track = baseTrack.copy(
+                        uri = url,
+                        format = outcome?.actualSource?.let { "在线 · ${it.label}" } ?: baseTrack.format,
+                    )
                     player.playAll(listOf(track), 0)
                     openPush(PushRoute.TrackPage(track))
                 }

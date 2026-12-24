@@ -140,12 +140,13 @@ private suspend fun playFrom(
     while (i <= forwardLast) {
         if (streak >= ONLINE_FAILURE_STREAK) break
         val song = songs[i]
-        val url = runCatching { Resolve.attempt(song) }.getOrNull()?.url
+        val outcome = runCatching { Resolve.attempt(song) }.getOrNull()
+        val url = outcome?.url
         if (url == null) {
             streak++
         } else {
             streak = 0
-            onAppendQueue(listOf(OnlineTracks.of(song, url)))
+            onAppendQueue(listOf(OnlineTracks.of(song, url, outcome.actualSource)))
         }
         i++
     }
@@ -156,9 +157,10 @@ private suspend fun playFrom(
     var j = start - 1
     while (j >= earliest) {
         val song = songs[j]
-        val url = runCatching { Resolve.attempt(song) }.getOrNull()?.url
+        val outcome = runCatching { Resolve.attempt(song) }.getOrNull()
+        val url = outcome?.url
         if (url != null) {
-            onPrependQueue(listOf(OnlineTracks.of(song, url)))
+            onPrependQueue(listOf(OnlineTracks.of(song, url, outcome.actualSource)))
         }
         j--
     }
