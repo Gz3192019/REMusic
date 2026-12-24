@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.LyricLine
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filter
 import kotlin.math.abs
 import kotlinx.coroutines.launch
@@ -64,6 +65,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *
  * 交互（v1.0.95 修订）：
  * - 上下滑只是**翻看歌词**，不改进度；浏览时暂停自动跟随，不会一松手就被弹回当前句。
+ * - 手动浏览后连续 **5 秒**没有再滑动（且手指已松开、惯性滚动停下）会自动退出浏览、滑回正在唱的句子。
  * - 正在唱的那句始终保留主色字、主色竖条和浅底块；翻看时底块/竖条不跟视口中线跑。
  * - 想跳到某一句，滑到它再**点那一行**：立即把进度锚点推到该行并退出浏览，直接滑到该行对齐跟随。
  * - 浏览期间右下给「回到当前」，点一下回到正在唱的那句。
@@ -77,6 +79,19 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 internal fun activeLyricIndex(lyrics: List<LyricLine>, positionMs: Long): Int =
     if (lyrics.isEmpty()) 0 else lyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+
+/**
+ * 浏览歌词的「无滑动空闲计时」步进：位置变化、手指仍按着或列表仍在惯性滚动时都清零重计，
+ * 只有彻底静止时才累加时间。返回累计空闲毫秒，达到 [LYRIC_BROWSE_IDLE_RETURN_MS] 即应回正。
+ */
+internal fun nextLyricBrowseIdleMs(
+    currentIdleMs: Long,
+    stepMs: Long,
+    positionChanged: Boolean,
+    fingerDown: Boolean,
+    scrollInProgress: Boolean,
+): Long =
+    if (positionChanged || fingerDown || scrollInProgress) 0L else currentIdleMs + stepMs
 
 /** 歌词帧时钟共享锚点：点击行 seek 时可立即重置，不等下一帧采样粗进度。 */
 private class LyricClockAnchor(var anchorMs: Long = 0L, var anchorAt: Long = 0L)
@@ -169,6 +184,34 @@ internal fun LyricsPanel(
         snapshotFlow { centeredIndex() }
             .filter { it >= 0 }
             .collect { focusIndex = it }
+    }
+
+    // 手动浏览后连续 5s 不再滑动（且未按住、惯性滚动已停）→ 退出浏览并回到正在播放行。
+    // 每次列表位置变化或手指还按着都重新计满 5s，避免滑到一半被强行拽回。
+    LaunchedEffect(listState, browsing) {
+        if (!browsing) return@LaunchedEffect
+        var idleMs = 0L
+        var lastIndex = listState.firstVisibleItemIndex
+        var lastOffset = listState.firstVisibleItemScrollOffset
+        while (true) {
+            delay(LYRIC_BROWSE_IDLE_POLL_MS)
+            val index = listState.firstVisibleItemIndex
+            val offset = listState.firstVisibleItemScrollOffset
+            idleMs = nextLyricBrowseIdleMs(
+                currentIdleMs = idleMs,
+                stepMs = LYRIC_BROWSE_IDLE_POLL_MS,
+                positionChanged = index != lastIndex || offset != lastOffset,
+                fingerDown = fingerDown,
+                scrollInProgress = listState.isScrollInProgress,
+            )
+            lastIndex = index
+            lastOffset = offset
+            if (idleMs >= LYRIC_BROWSE_IDLE_RETURN_MS) {
+                browsing = false
+                alignTick++
+                break
+            }
+        }
     }
 
     // 换歌 / 歌词重载：退出浏览模式并归位，否则列表会停在上首歌的位置
@@ -466,3 +509,5 @@ private fun lyricCenteringSpringStiffness(gapMs: Long?): Float {
 private const val LYRIC_CENTERING_BASE_STIFFNESS = 80f
 private const val LYRIC_CENTERING_REFERENCE_INTERVAL_MS = 1_000f
 private const val LYRIC_CENTERING_MAX_STIFFNESS = 1_200f
+private const val LYRIC_BROWSE_IDLE_RETURN_MS = 5_000L
+private const val LYRIC_BROWSE_IDLE_POLL_MS = 200L

@@ -46,4 +46,18 @@ class LyricActiveIndexTest {
         // 再点回第 2 句（4s）立即变 1
         assertEquals(1, activeLyricIndex(lines, lines[1].timeMs))
     }
+
+    @Test
+    fun browseIdleTimerAccumulatesOnlyWhenStillAndResetsOnActivity() {
+        // 静止累计到 5 秒触发回正
+        var idle = 0L
+        repeat(24) { idle = nextLyricBrowseIdleMs(idle, 200L, false, false, false) }
+        assertEquals(4_800L, idle)
+        assertEquals(5_000L, nextLyricBrowseIdleMs(idle, 200L, false, false, false))
+        // 任意时刻重新滑动 → 清零重计
+        assertEquals(0L, nextLyricBrowseIdleMs(4_800L, 200L, true, false, false))
+        // 手指按住不动、或松手后惯性滚动未停 → 也清零不触发
+        assertEquals(0L, nextLyricBrowseIdleMs(4_800L, 200L, false, true, false))
+        assertEquals(0L, nextLyricBrowseIdleMs(4_800L, 200L, false, false, true))
+    }
 }
