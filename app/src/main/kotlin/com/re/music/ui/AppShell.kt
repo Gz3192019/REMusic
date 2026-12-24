@@ -47,6 +47,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -58,6 +59,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -72,6 +74,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import com.re.music.PlayerOpenRequest
+import com.re.music.ui.shell.LocalPlayerCoverMorph
+import com.re.music.ui.shell.PlayerCoverMorphOverlay
+import com.re.music.ui.shell.PlayerCoverMorphState
 import com.re.music.data.LyricLine
 import com.re.music.data.LyricsLoader
 import com.re.music.data.LyricsPreloadManager
@@ -300,6 +305,13 @@ private fun AppShell() {
     var sheetDragging by remember { mutableStateOf(false) }
     // 跟手期间的实时进度：直接写状态，不走 Animatable（每帧一次 snapTo 会排队、拖起来黏手）
     var sheetFollow by remember { mutableFloatStateOf(0f) }
+    // 迷你封面 ↔ 播放页大封面共享 Morph 状态（第 1 口借鉴）：只在 sheet 0<进度<1 中段接管封面绘制
+    val coverMorphState = remember { PlayerCoverMorphState() }
+    SideEffect {
+        coverMorphState.progress = {
+            (if (sheetDragging) sheetFollow else sheetProgress.value).coerceIn(0f, 1f)
+        }
+    }
     val closePush: () -> Unit = {
         if (pushStack.isNotEmpty()) {
             underRoute = pushStack.removeAt(pushStack.lastIndex)
@@ -1862,6 +1874,7 @@ private fun AppShell() {
                     ) {
                         // v-1.0.56：胶囊宿主单独成一个 composable（PlayerDock，见 AppPlayerHosts.kt）。
                         // player.current / isPlaying / queue 的读取都关进它自己的重组作用域，暂停/切歌不再重组整份 AppShell。
+                        CompositionLocalProvider(LocalPlayerCoverMorph provides coverMorphState) {
                         PlayerDock(
                             player = player,
                             tracks = tracks,
@@ -1913,6 +1926,7 @@ private fun AppShell() {
                                 }
                             },
                         )
+                        }
                         Spacer(Modifier.height(8.dp))
                         if (!isWide) {
                             GlassNavBar(
@@ -2117,6 +2131,7 @@ private fun AppShell() {
                                 }
                             },
                     ) {
+                    CompositionLocalProvider(LocalPlayerCoverMorph provides coverMorphState) {
                     TrackDetailHost(
                         route = route,
                         player = player,
@@ -2144,6 +2159,7 @@ private fun AppShell() {
                         // 几何由页面自己的下拉手势 + 外层的升起进度负责，这里只铺满
                         modifier = Modifier.fillMaxSize(),
                     )
+                    }
                     }
                     }
 
@@ -2613,6 +2629,11 @@ private fun AppShell() {
                     }
                 }
             }
+        }
+
+        // 第 1 口共享封面 Morph：盖在 push 层之上、抽屉/壁纸预览之下，只画封面位图
+        if (pushRoute is PushRoute.TrackPage) {
+            PlayerCoverMorphOverlay(state = coverMorphState)
         }
 
         // 壁纸裁切预览：选完图先在这里确认构图，最顶层，盖住顶栏底栏

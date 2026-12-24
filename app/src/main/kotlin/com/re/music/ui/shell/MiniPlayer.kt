@@ -35,6 +35,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,6 +47,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -56,7 +58,9 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -560,7 +564,9 @@ private fun CrossFadeCaption(
 private fun SpinningCover(track: Track, playing: Boolean) {
     val colors = MiuixTheme.colorScheme
     val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+    val morph = LocalPlayerCoverMorph.current
     val angle = remember { Animatable(0f) }
+    SideEffect { if (morph != null) morph.art = art }
 
     LaunchedEffect(playing) {
         if (playing) {
@@ -577,6 +583,12 @@ private fun SpinningCover(track: Track, playing: Boolean) {
     Box(
         Modifier
             .size(50.dp)
+            .onGloballyPositioned { coords ->
+                val p = coords.positionInRoot()
+                morph?.miniRect = Rect(p.x, p.y, p.x + coords.size.width, p.y + coords.size.height)
+            }
+            // 封面由共享 Morph 覆盖层接管期间隐藏本体，两端静止时原样绘制
+            .graphicsLayer { alpha = if (morph?.inFlight() == true) 0f else 1f }
             .clip(CircleShape)
             .border(0.5.dp, colors.onBackgroundVariant.copy(alpha = 0.35f), CircleShape),
         contentAlignment = Alignment.Center,

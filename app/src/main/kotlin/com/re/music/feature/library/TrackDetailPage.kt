@@ -48,6 +48,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -68,6 +69,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import com.re.music.ui.shell.LocalPlayerCoverMorph
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -174,6 +176,14 @@ fun TrackDetailPage(
     var rootCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var coverSourceRect by remember { mutableStateOf(Rect.Zero) }
     var lyricsCoverTargetRect by remember { mutableStateOf(Rect.Zero) }
+    val coverMorph = LocalPlayerCoverMorph.current
+    SideEffect {
+        coverMorph?.let {
+            it.targetCornerDp = if (coverShape == 1) 12f else 18f
+            it.targetCircle = coverShape == 2
+            it.targetCrop = coverShape != 0
+        }
+    }
 
     // 切歌方向：驱动封面翻转方向（下一首向左翻、上一首向右翻）
     val directionHolder = remember { intArrayOf(1, currentIndex) }
@@ -314,6 +324,9 @@ fun TrackDetailPage(
                 art = art,
                 direction = flipDirection,
                 coverShape = coverShape,
+                rootCoordinates = { rootCoordinates },
+                onArtworkSlotBounds = { rect -> coverMorph?.let { m -> m.targetRestRect = rect } },
+                coverAlpha = { if (coverMorph?.inFlight() == true) 0f else 1f },
                 isPlaying = isPlaying,
                 positionProvider = positionMs,
                 durationMs = duration,
@@ -485,7 +498,10 @@ fun TrackDetailPage(
                         onPrevious = onPrevious,
                         onSeek = onSeek,
                         rootCoordinates = { rootCoordinates },
-                        onArtworkSlotBounds = { coverSourceRect = it },
+                        onArtworkSlotBounds = { rect ->
+                            coverSourceRect = rect
+                            coverMorph?.targetRestRect = rect
+                        },
                         pageProgress = {
                             (pagerState.currentPage + pagerState.currentPageOffsetFraction)
                                 .coerceIn(0f, 1f)
@@ -620,6 +636,7 @@ fun TrackDetailPage(
             progress = {
                 (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
             },
+            layerAlpha = { if (coverMorph?.inFlight() == true) 0f else 1f },
         )
         }
 
@@ -647,6 +664,9 @@ private fun WidePlayerLayout(
     art: ImageBitmap?,
     direction: Int,
     coverShape: Int,
+    rootCoordinates: () -> LayoutCoordinates?,
+    onArtworkSlotBounds: (Rect) -> Unit,
+    coverAlpha: () -> Float,
     isPlaying: Boolean,
     positionProvider: () -> Long,
     durationMs: Long,
@@ -762,6 +782,23 @@ private fun WidePlayerLayout(
                     modifier = Modifier
                         .size(side)
                         .aspectRatio(1f)
+                        .onGloballyPositioned { coords ->
+                            val root = rootCoordinates()
+                            if (root != null) {
+                                val pos = root.localPositionOf(
+                                    coords,
+                                    includeMotionFrameOfReference = false,
+                                )
+                                onArtworkSlotBounds(
+                                    Rect(
+                                        pos.x,
+                                        pos.y,
+                                        pos.x + coords.size.width,
+                                        pos.y + coords.size.height,
+                                    ),
+                                )
+                            }
+                        }
                         .clip(artShape)
                         .then(if (art == null) Modifier.background(colors.surface) else Modifier),
                     contentAlignment = Alignment.Center,
@@ -773,6 +810,7 @@ private fun WidePlayerLayout(
                                 val shrink = 1f - artShrink * 0.05f
                                 scaleX = shrink
                                 scaleY = shrink
+                                alpha = coverAlpha()
                             },
                         contentAlignment = Alignment.Center,
                     ) {
@@ -1225,6 +1263,7 @@ private fun SharedArtwork(
     sourceRect: Rect,
     targetRect: Rect,
     progress: () -> Float,
+    layerAlpha: () -> Float,
     modifier: Modifier = Modifier,
 ) {
     if (sourceRect.width <= 0f || sourceRect.height <= 0f || targetRect.width <= 0f) return
@@ -1259,6 +1298,7 @@ private fun SharedArtwork(
                 val s = (f.width / sourceRect.width).coerceAtLeast(0.01f)
                 scaleX = s
                 scaleY = s
+                alpha = layerAlpha()
                 transformOrigin = TransformOrigin(0f, 0f)
                 // 可见圆角从大封面圆角过渡到小封面 10dp（除以缩放，抵消图层缩放）
                 val visibleCornerPx = startCornerPx + (targetCornerPx - startCornerPx) * p
