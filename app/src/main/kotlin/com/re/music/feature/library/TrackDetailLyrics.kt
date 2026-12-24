@@ -62,14 +62,25 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 歌词页。
  *
- * 交互（v0.15.41）：
+ * 交互（v1.0.95 修订）：
  * - 上下滑只是**翻看歌词**，不改进度；浏览时暂停自动跟随，不会一松手就被弹回当前句。
- * - 想跳到某一句，就滑到它、再**点那一行**，进度直接跳过去。
+ * - 正在唱的那句始终保留主色字、主色竖条和浅底块；翻看时底块/竖条不跟视口中线跑。
+ * - 想跳到某一句，滑到它再**点那一行**：立即把进度锚点推到该行并退出浏览，直接滑到该行对齐跟随。
  * - 浏览期间右下给「回到当前」，点一下回到正在唱的那句。
  *
  * 排版：当前行最大（21sp），上下相邻依次缩小（17 / 15.5 / 14.5sp）并按距离淡出，
  * 字号与透明度都用 [animateFloatAsState] 过渡，滚过一句是连续缩放而不是硬切。
  */
+/**
+ * 给定进度对应的正在演唱行下标（空列表返回 0；进度早于首句也落到 0）。
+ * 纯函数独立出来，保证「点击某行后同步推进 smoothPosition」与派生状态用的是同一套换算。
+ */
+internal fun activeLyricIndex(lyrics: List<LyricLine>, positionMs: Long): Int =
+    if (lyrics.isEmpty()) 0 else lyrics.indexOfLast { it.timeMs <= positionMs }.coerceAtLeast(0)
+
+/** 歌词帧时钟共享锚点：点击行 seek 时可立即重置，不等下一帧采样粗进度。 */
+private class LyricClockAnchor(var anchorMs: Long = 0L, var anchorAt: Long = 0L)
+
 @Composable
 internal fun LyricsPanel(
     lyrics: List<LyricLine>,
@@ -91,6 +102,7 @@ internal fun LyricsPanel(
     // 初值不在组合期读 positionProvider()：那会让整个歌词面板订阅 500ms 一次的粗进度，
     // 即使一句都没换也每 500ms 重组一遍。先给 0，由下面的 LaunchedEffect 立刻对齐。
     var smoothPosition by remember { mutableLongStateOf(0L) }
+    val clockAnchor = remember { LyricClockAnchor() }
     // 用「歌词身份」而不是 positionMs 作 key：切歌（lyrics 变化）才重建锚，
     // positionMs 每 500ms 刷新只做漂移校准，不再把帧级时钟硬跳回去。
     LaunchedEffect(lyrics, isPlaying) {
@@ -99,22 +111,22 @@ internal fun LyricsPanel(
             snapshotFlow { positionProvider() }.collect { smoothPosition = it }
             return@LaunchedEffect
         }
-        var anchorMs = positionProvider()
-        var anchorAt = 0L
-        smoothPosition = anchorMs
-        var lastCoarse = anchorMs
+        clockAnchor.anchorMs = positionProvider()
+        clockAnchor.anchorAt = 0L
+        smoothPosition = clockAnchor.anchorMs
+        var lastCoarse = clockAnchor.anchorMs
         while (true) {
             val now = withFrameNanos { it }
-            if (anchorAt == 0L) anchorAt = now
-            smoothPosition = anchorMs + (now - anchorAt) / 1_000_000L
+            if (clockAnchor.anchorAt == 0L) clockAnchor.anchorAt = now
+            smoothPosition = clockAnchor.anchorMs + (now - clockAnchor.anchorAt) / 1_000_000L
             // 粗进度刷新：只在差异大到一帧时才重设锚（校准漂移），日常采样抖动不理会
             val coarse = positionProvider()
             if (coarse != lastCoarse) {
                 lastCoarse = coarse
                 val drift = coarse - smoothPosition
                 if (kotlin.math.abs(drift) > 40L) {
-                    anchorMs = coarse
-                    anchorAt = now
+                    clockAnchor.anchorMs = coarse
+                    clockAnchor.anchorAt = now
                     smoothPosition = coarse
                 }
             }
@@ -123,10 +135,7 @@ internal fun LyricsPanel(
     // 当前句只在「跨过某句的 timeMs」时才会变：derivedStateOf 把每帧写入的 smoothPosition
     // 收敛成每句一次状态变化。否则播放时整个面板连同可见歌词行每秒重组约 60 次。
     val currentIndex by remember(lyrics) {
-        derivedStateOf {
-            if (lyrics.isEmpty()) 0
-            else lyrics.indexOfLast { it.timeMs <= smoothPosition }.coerceAtLeast(0)
-        }
+        derivedStateOf { activeLyricIndex(lyrics, smoothPosition) }
     }
     val listState = rememberLazyListState()
 
@@ -280,13 +289,11 @@ internal fun LyricsPanel(
                     },
             ) {
                 itemsIndexed(lyrics, key = { index, _ -> index }) { index, line ->
-                    // 放大的是“视线焦点”：正常跟随播放行，浏览歌词时跟视口中线
+                    // 浏览时只让「文字大小/透明度」给视口中线行阅读辅助；
+                    // 灰底阴影块、左侧竖条、主色字全部只锁正在演唱的 isPlayingLine，不再跟着手指跑。
                     val dist = abs(index - shownIndex)
-                    val active = dist == 0
                     val isPlayingLine = index == currentIndex
 
-                    // 字号与透明度按距离分级，animateFloatAsState 让它连续过渡
-                    // v0.15.42 整体再放大一档：当前行 24sp，相邻 19/17sp，其余 15.5sp
                     val targetSp = when (dist) {
                         0 -> 24f
                         1 -> 19f
@@ -304,11 +311,7 @@ internal fun LyricsPanel(
                     // lab15：整段距离模糊全删。用户两轮都说「糊、丑」，且 blurEffect 是 RenderEffect，
                     // 和这套机器上的着色器崩是同一类风险；层次改由字号 + 透明度承担。
                     val barHeight by animateDpAsState(
-                        when {
-                            isPlayingLine -> 30.dp
-                            active -> 18.dp
-                            else -> 0.dp
-                        },
+                        if (isPlayingLine) 30.dp else 0.dp,
                         tween(240),
                         label = "lyricBar",
                     )
@@ -321,16 +324,21 @@ internal fun LyricsPanel(
                             .padding(vertical = 4.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(
-                                if (active) colors.onBackgroundVariant.copy(alpha = 0.08f)
+                                if (isPlayingLine) colors.onBackgroundVariant.copy(alpha = 0.08f)
                                 else Color.Transparent,
                             )
-                            // 点这一行 = 进度跳到这里；顺带退出浏览模式，恢复自动跟随
+                            // 点这一行 = 立即把进度锚点与 smoothPosition 推到该行并 seek，
+                            // 同步让 currentIndex 变成该行，避免自动跟随先用旧 currentIndex 把列表拉回旧行。
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
                             ) {
+                                val targetMs = line.timeMs
+                                latestSeek(targetMs)
+                                clockAnchor.anchorMs = targetMs
+                                clockAnchor.anchorAt = 0L
+                                smoothPosition = targetMs
                                 browsing = false
-                                latestSeek(line.timeMs)
                                 alignTick++
                             },
                         verticalAlignment = Alignment.CenterVertically,
@@ -341,11 +349,7 @@ internal fun LyricsPanel(
                                 .height(barHeight)
                                 .clip(RoundedCornerShape(2.dp))
                                 .background(
-                                    when {
-                                        isPlayingLine -> colors.primary
-                                        active -> colors.primary.copy(alpha = 0.35f)
-                                        else -> Color.Transparent
-                                    },
+                                    if (isPlayingLine) colors.primary else Color.Transparent,
                                 ),
                         )
                         Column(
@@ -353,11 +357,11 @@ internal fun LyricsPanel(
                                 .padding(horizontal = 10.dp, vertical = 2.dp),
                         ) {
                             // v-1.0.19：逐字变色撤掉——正在唱的那句整行主色，其余按距离透明度。
-                            // 字号分级、双语整句透明度、帧级进度锚点全部保留，只去掉逐字上色。
+                            // v-1.0.95：字号/透明度可随浏览中线辅助阅读，但底块、竖条、主色与 SemiBold 只属正在唱的一句。
                             Text(
                                 text = line.text,
                                 fontSize = fontSp.sp,
-                                fontWeight = if (active || isPlayingLine) FontWeight.SemiBold else FontWeight.Normal,
+                                fontWeight = if (isPlayingLine) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (isPlayingLine) {
                                     colors.primary
                                 } else {

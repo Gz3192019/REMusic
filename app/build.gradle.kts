@@ -148,8 +148,11 @@ android {
     // 244 / v-1.0.94.MIUI：Halcyon/Megurine 第 3 口歌词格式解析扩展——单遍识别 LRC/ELRC/TTML/KRC/YRC/QRC/Lyricify，
     // HTML 解包与实体解码，修复 ELRC 词文本均分 bug；KRC XOR+zlib 本地解密；酷狗在线歌词优先 KRC 回退 LRC；
     // 本地旁挂支持 .krc/.qrc/.ttml。不改歌词页上色策略。
-    versionCode = 244
-    versionName = "v-1.0.94.MIUI"
+    // 245 / v-1.0.95.MIUI：歌词浏览体验修复——灰底阴影块、左侧竖条、主色字只锁正在演唱行，
+    // 手动上下翻看时不再跟视口中线跑；点击某行 seek 同步重置帧时钟锚点与 smoothPosition，
+    // currentIndex 立即变目标行，直接滑到该行对齐，不再先跳回旧播放行。
+    versionCode = 245
+    versionName = "v-1.0.95.MIUI"
     }
 
     lint {
