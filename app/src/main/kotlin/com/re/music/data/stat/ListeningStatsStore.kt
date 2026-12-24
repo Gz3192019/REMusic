@@ -248,6 +248,64 @@ object ListeningStatsStore {
         }
     }
 
+    /** 最近 [dayCount] 个自然日（含今天）的常听曲目，按播放次数优先排序（首页推荐用）。 */
+    fun recentTopTracks(dayCount: Int, nowMillis: Long, limit: Int = 50): List<TrackStat> {
+        if (dayCount <= 0 || limit <= 0) return emptyList()
+        synchronized(this) {
+            val keys = recentDayKeys(nowMillis, dayCount).toHashSet()
+            val tracks = HashMap<String, TrackStat>()
+            days.forEach { (day, bucket) ->
+                if (day !in keys) return@forEach
+                bucket.tracks.values.forEach { t ->
+                    val old = tracks[t.key]
+                    tracks[t.key] = if (old == null) t else t.copy(
+                        listenMs = old.listenMs + t.listenMs,
+                        plays = old.plays + t.plays,
+                    )
+                }
+            }
+            return tracks.values
+                .filter { it.plays > 0 || it.listenMs > 0L }
+                .sortedWith(
+                    compareByDescending<TrackStat> { it.plays }
+                        .thenByDescending { it.listenMs }
+                        .thenBy { it.title },
+                )
+                .take(limit)
+        }
+    }
+
+    /** 每首歌最后一次有播放/收听记录的本地自然日 key（yyyyMMdd）；没有记录的曲目不在表里。 */
+    fun lastPlayedDays(): Map<String, Int> {
+        synchronized(this) {
+            val out = HashMap<String, Int>()
+            days.forEach { (day, bucket) ->
+                bucket.tracks.forEach { (key, t) ->
+                    if (t.plays <= 0 && t.listenMs <= 0L) return@forEach
+                    val old = out[key]
+                    if (old == null || day > old) out[key] = day
+                }
+            }
+            return out.toMap()
+        }
+    }
+
+    /** 从 [nowMillis] 往前数 [days] 个自然日（含今天）的 dayKey。 */
+    fun recentDayKeys(nowMillis: Long, days: Int): List<Int> {
+        if (days <= 0) return emptyList()
+        val cal = Calendar.getInstance()
+        cal.timeInMillis = nowMillis
+        cal.set(Calendar.HOUR_OF_DAY, 12)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        return (0 until days).map {
+            val key = dayKey(cal.timeInMillis)
+            cal.add(Calendar.DAY_OF_YEAR, -1)
+            key
+        }
+    }
+
     fun hasData(): Boolean = synchronized(this) { days.values.any { it.listenMs > 0L || it.plays > 0 } }
 
     private fun aggregateBy(tracks: Collection<TrackStat>, key: (TrackStat) -> String): List<NamedStat> {

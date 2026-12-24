@@ -32,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -52,6 +53,8 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.shell.rememberAlbumArt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -82,6 +85,11 @@ fun LibraryPage(
     recent: List<Track> = emptyList(),
     mostPlayed: List<ListeningStatsStore.TrackStat> = emptyList(),
     weekStats: ListeningStatsStore.PeriodStats = ListeningStatsStore.PeriodStats(),
+    favoriteIds: Set<Long> = emptySet(),
+    recentLocalIds: List<Long> = emptyList(),
+    recentTopTracks: List<ListeningStatsStore.TrackStat> = emptyList(),
+    allTimeTopTracks: List<ListeningStatsStore.TrackStat> = emptyList(),
+    lastPlayedDays: Map<String, Int> = emptyMap(),
 ) {
     val colors = MiuixTheme.colorScheme
     // 本地曲库为空但「最近在听」里还有在线歌曲时，不整页退化成空状态
@@ -100,11 +108,49 @@ fun LibraryPage(
             }
         }.distinctBy { it.id }.take(10)
     }
-    // 首页推荐板块（v1.0.68，参考 Melox）：从本地曲库纯随机挑几首；「换一批」重新抽。
+    // 首页推荐板块（v1.0.91，参考 YumaPlayer）：遗忘收藏 + 近两周常听 + 探索。
+    // 首帧先用同种子随机兜底避免推荐栏晚一帧出现，个性化结果在 Default 线程算完替换。
     var recommendSeed by rememberSaveable { mutableIntStateOf(Random.nextInt()) }
-    val recommended = remember(tracks, recommendSeed) {
-        if (tracks.isEmpty()) emptyList() else tracks.shuffled(Random(recommendSeed)).take(minOf(12, tracks.size))
+    val fallbackRecommended = remember(tracks, recommendSeed) {
+        HomeRecommendations.fallback(tracks, recommendSeed)
     }
+    var recommendState by remember { mutableStateOf<Pair<Int, HomeRecommendations.Result>?>(null) }
+    var previousRecommendedIds by remember { mutableStateOf<Set<Long>>(emptySet()) }
+    var previousSeed by remember { mutableIntStateOf(recommendSeed) }
+    // 只把「播放次数」变化当成统计变化；播放中每 5 秒增长的 listenMs 不触发重算。
+    val recentPlaysKey = remember(recentTopTracks) { recentTopTracks.map { it.localTrackId to it.plays } }
+    val allTimePlaysKey = remember(allTimeTopTracks) { allTimeTopTracks.map { it.localTrackId to it.plays } }
+    LaunchedEffect(
+        tracks,
+        favoriteIds,
+        recentLocalIds,
+        recentPlaysKey,
+        allTimePlaysKey,
+        lastPlayedDays,
+        recommendSeed,
+    ) {
+        val seedChanged = recommendSeed != previousSeed
+        val previous = if (seedChanged) previousRecommendedIds else emptySet()
+        val result = withContext(Dispatchers.Default) {
+            HomeRecommendations.recommend(
+                tracks = tracks,
+                favoriteIds = favoriteIds,
+                recentLocalIds = recentLocalIds,
+                recentTopTracks = recentTopTracks,
+                allTimeTopTracks = allTimeTopTracks,
+                lastPlayedDays = lastPlayedDays,
+                nowMillis = System.currentTimeMillis(),
+                seed = recommendSeed,
+                previousIds = previous,
+            )
+        }
+        recommendState = recommendSeed to result
+        previousRecommendedIds = result.tracks.map { it.id }.toSet()
+        previousSeed = recommendSeed
+    }
+    val currentRecommendation = recommendState?.takeIf { it.first == recommendSeed }?.second
+    val recommended = currentRecommendation?.tracks ?: fallbackRecommended
+    val recommendationPersonalized = currentRecommendation?.personalized ?: false
     val recommendPager = rememberPagerState(pageCount = { recommended.size })
     LaunchedEffect(recommendSeed, recommended.size) {
         if (recommended.isNotEmpty()) recommendPager.scrollToPage(0)
@@ -143,7 +189,11 @@ fun LibraryPage(
             item(key = "recommend-header") {
                 SectionHeader(
                     title = "为你推荐",
-                    subtitle = "从曲库随机挑的 ${recommended.size} 首",
+                    subtitle = if (recommendationPersonalized) {
+                        "按收藏与最近常听挑的 ${recommended.size} 首"
+                    } else {
+                        "从曲库随机挑的 ${recommended.size} 首"
+                    },
                     action = "换一批",
                     onAction = { recommendSeed = Random.nextInt() },
                 )

@@ -724,9 +724,9 @@ private fun AppShell() {
             myPlaylists = withContext(Dispatchers.IO) { MyPlaylistStore.all() }
         }
     }
-    val favoriteTracks = remember(tracks, favoriteTick) {
-        val ids = settings.favorites()
-        tracks.filter { it.id in ids }
+    val favoriteIds = remember(tracks, favoriteTick) { settings.favorites() }
+    val favoriteTracks = remember(tracks, favoriteIds) {
+        tracks.filter { it.id in favoriteIds }
     }
     // 在线收藏快照（v1.0.64）：本地收藏仍走正 id 集合，在线收藏走 SettingsStore 的 JSON 快照
     val onlineFavorites = remember(favoriteTick) { settings.onlineFavorites() }
@@ -1079,9 +1079,21 @@ private fun AppShell() {
             com.re.music.data.stat.ListeningStatsStore.weekKeys(System.currentTimeMillis()),
         )
     }
-    val mostPlayedStats = remember(statsTick) {
-        com.re.music.data.stat.ListeningStatsStore.allTimeTopTracks(10)
+    val recentTopStats = remember(statsTick) {
+        com.re.music.data.stat.ListeningStatsStore.recentTopTracks(
+            dayCount = 14,
+            nowMillis = System.currentTimeMillis(),
+            limit = 50,
+        )
     }
+    val allTimeTopStats = remember(statsTick) {
+        com.re.music.data.stat.ListeningStatsStore.allTimeTopTracks(20)
+    }
+    val mostPlayedStats = remember(allTimeTopStats) { allTimeTopStats.take(10) }
+    val lastPlayedDays = remember(statsTick) {
+        com.re.music.data.stat.ListeningStatsStore.lastPlayedDays()
+    }
+    val recentLocalIds = remember(recentsTick) { settings.recents() }
     // 账号登录摘要（「我的」顶部卡片）
     var accountSummary by remember { mutableStateOf("未登录 · 点击绑定网易云 / QQ 等平台") }
     var accountAvatarUrl by remember { mutableStateOf<String?>(null) }
@@ -1703,6 +1715,11 @@ private fun AppShell() {
                                 recent = recentTracks,
                                 mostPlayed = mostPlayedStats,
                                 weekStats = weekStats,
+                                favoriteIds = favoriteIds,
+                                recentLocalIds = recentLocalIds,
+                                recentTopTracks = recentTopStats,
+                                allTimeTopTracks = allTimeTopStats,
+                                lastPlayedDays = lastPlayedDays,
                                 onTrackLongPress = {
                                     // 在线最近条目只有快照、没有本地文件，长按菜单里的本地播放/队列动作会走错分支
                                     val onlineOnly = it.onlineId.isNotBlank() &&
