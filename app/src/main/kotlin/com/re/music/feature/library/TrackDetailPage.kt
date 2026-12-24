@@ -133,6 +133,7 @@ fun TrackDetailPage(
     hasNext: Boolean,
     hasPrevious: Boolean,
     lyrics: List<LyricLine> = emptyList(),
+    lyricsLoading: Boolean = false,
     currentIndex: Int = 0,
     favorite: Boolean = false,
     shuffle: Boolean = false,
@@ -319,6 +320,7 @@ fun TrackDetailPage(
                 hasNext = hasNext,
                 hasPrevious = hasPrevious,
                 lyrics = lyrics,
+                lyricsLoading = lyricsLoading,
                 favorite = favorite,
                 shuffle = shuffle,
                 repeatMode = repeatMode,
@@ -495,6 +497,7 @@ fun TrackDetailPage(
 
                     else -> LyricsPanel(
                         lyrics = lyrics,
+                        loading = lyricsLoading,
                         positionProvider = positionMs,
                         isPlaying = isPlaying,
                         onSeek = onSeek,
@@ -650,6 +653,7 @@ private fun WidePlayerLayout(
     hasNext: Boolean,
     hasPrevious: Boolean,
     lyrics: List<LyricLine>,
+    lyricsLoading: Boolean,
     favorite: Boolean,
     shuffle: Boolean,
     repeatMode: Int,
@@ -856,6 +860,7 @@ private fun WidePlayerLayout(
         ) {
             LyricsPanel(
                 lyrics = lyrics,
+                loading = lyricsLoading,
                 positionProvider = positionProvider,
                 isPlaying = isPlaying,
                 onSeek = onSeek,

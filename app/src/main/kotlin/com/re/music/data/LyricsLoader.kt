@@ -60,11 +60,31 @@ object LyricsLoader {
         if (path.isBlank()) return emptyList()
         return withContext(Dispatchers.IO) {
             // 同目录同名 .lrc，找不到就按「歌手 - 歌名」/「歌名」做变体匹配
-            findLocalLrc(path, title, artist)?.let { lrc ->
-                runCatching { parse(lrc.readText()) }
-                    .getOrDefault(emptyList())
-                    .takeIf { it.isNotEmpty() }
-            } ?: emptyList()
+            val sidecar = findLocalLrc(path, title, artist)
+                ?.let { lrc -> runCatching { parse(lrc.readText()) }.getOrDefault(emptyList()) }
+                .orEmpty()
+            // v1.0.87：旁挂 .lrc 之外再读音频内嵌歌词；两份都有时优先时间轴更全的那份
+            val embedded = EmbeddedLyricsExtractor.extract(path)
+                ?.let { raw -> runCatching { parse(raw) }.getOrDefault(emptyList()) }
+                .orEmpty()
+            chooseRicherLyrics(sidecar, embedded)
+        }
+    }
+
+    /**
+     * 旁挂 .lrc 与内嵌歌词都拿到时选信息更全的一份：
+     * 先比带词级时间的行数（逐字/逐词歌词更值钱），再比总行数；完全打平保持旁挂优先。
+     */
+    internal fun chooseRicherLyrics(sidecar: List<LyricLine>, embedded: List<LyricLine>): List<LyricLine> {
+        if (sidecar.isEmpty()) return embedded
+        if (embedded.isEmpty()) return sidecar
+        val sidecarWords = sidecar.count { it.words.isNotEmpty() }
+        val embeddedWords = embedded.count { it.words.isNotEmpty() }
+        return when {
+            embeddedWords > sidecarWords -> embedded
+            embeddedWords < sidecarWords -> sidecar
+            embedded.size > sidecar.size -> embedded
+            else -> sidecar
         }
     }
 

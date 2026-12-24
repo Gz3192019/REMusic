@@ -3,6 +3,9 @@ package com.re.music.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkRequest
 import android.os.Build
 import androidx.activity.BackEventCompat
 import androidx.activity.compose.BackHandler
@@ -70,6 +73,7 @@ import androidx.compose.ui.unit.dp
 import com.re.music.PlayerOpenRequest
 import com.re.music.data.LyricLine
 import com.re.music.data.LyricsLoader
+import com.re.music.data.LyricsPreloadManager
 import com.re.music.data.M3u8Codec
 import com.re.music.data.MediaStoreScanner
 import com.re.music.data.MusicFolder
@@ -1143,6 +1147,43 @@ private fun AppShell() {
 
     // 歌词：只在播放页加载，切换曲目时重新读同名 .lrc
     var lyrics by remember { mutableStateOf<List<LyricLine>>(emptyList()) }
+    // v1.0.87：加载状态机，避免取词过程中把「暂无歌词」空态闪出来
+    var lyricsLoading by remember { mutableStateOf(false) }
+    var lyricsFailedFor by remember { mutableStateOf<Long?>(null) }
+    // 网络从不可用恢复到可用时 +1，驱动当前失败曲目重试一次
+    var networkTick by remember { mutableIntStateOf(0) }
+    DisposableEffect(context) {
+        val cm = runCatching { context.getSystemService(ConnectivityManager::class.java) }.getOrNull()
+        if (cm == null) {
+            onDispose { }
+        } else {
+            var available = runCatching { cm.activeNetwork != null }.getOrDefault(true)
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    if (!available) {
+                        available = true
+                        scope.launch(Dispatchers.Main.immediate) { networkTick++ }
+                    }
+                }
+                override fun onLost(network: Network) {
+                    available = false
+                }
+            }
+            val request = NetworkRequest.Builder().build()
+            val registered = runCatching {
+                cm.registerNetworkCallback(request, callback)
+                true
+            }.getOrDefault(false)
+            onDispose {
+                if (registered) {
+                    try {
+                        cm.unregisterNetworkCallback(callback)
+                    } catch (_: Throwable) {
+                    }
+                }
+            }
+        }
+    }
     // v1.0.80：用户手动换源得到的歌词（曲目 id → 歌词）；重新获取或切歌后自然失效
     var manualLyric by remember { mutableStateOf<Pair<Long, List<LyricLine>>?>(null) }
 
@@ -1371,12 +1412,30 @@ private fun AppShell() {
         return LyricsLoader.load(context, track.path, track.title, track.artist)
     }
 
+    // v1.0.87：队列后 3 首歌词预取（内存 LRU，最多 2 路并发）
+    val lyricsPreload = remember {
+        LyricsPreloadManager(scope = scope, loader = { track -> loadLyricsFor(track, false) })
+    }
+
     fun refreshTrackLyrics(track: Track) {
         scope.launch {
             if (manualLyric?.first == track.id) manualLyric = null
-            val lines = runCatching { loadLyricsFor(track, true) }.getOrDefault(emptyList())
             val routeId = (pushRoute as? PushRoute.TrackPage)?.track?.id
-            if (routeId == track.id) lyrics = lines
+            if (routeId == track.id) {
+                lyricsLoading = true
+                lyricsFailedFor = null
+            }
+            val lines = runCatching { loadLyricsFor(track, true) }.getOrDefault(emptyList())
+            if (lines.isNotEmpty()) {
+                lyricsPreload.put(track.id, lines)
+            } else {
+                lyricsPreload.remove(track.id)
+            }
+            if (routeId == track.id) {
+                lyrics = lines
+                lyricsLoading = false
+                lyricsFailedFor = if (lines.isEmpty()) track.id else null
+            }
             android.widget.Toast.makeText(
                 context,
                 if (lines.isEmpty()) "没有找到歌词" else "歌词已重新获取",
@@ -1407,7 +1466,11 @@ private fun AppShell() {
             }
             manualLyric = track.id to lines
             val routeId = (pushRoute as? PushRoute.TrackPage)?.track?.id
-            if (routeId == track.id) lyrics = lines
+            if (routeId == track.id) {
+                lyrics = lines
+                lyricsLoading = false
+                lyricsFailedFor = null
+            }
             android.widget.Toast.makeText(
                 context,
                 "已切换到${source.label}歌词",
@@ -1416,23 +1479,62 @@ private fun AppShell() {
         }
     }
 
+    // 队列/当前曲变化时预取后 3 首；离开播放页不取消，切歌时由管理器内部取消旧任务
+    LaunchedEffect(player.current?.id, player.queue) {
+        lyricsPreload.onCurrentChanged(player.queue, player.currentIndex)
+    }
+    DisposableEffect(Unit) {
+        onDispose { lyricsPreload.cancel() }
+    }
+
     // 播放页显示的曲目变了就换歌词：
-    // 在线曲目走源接口；本地曲目先读同名 .lrc，没有则用联网匹配到的歌词（缓存优先、在线兜底）。
-    // key 用曲目 id（不是整个 pushRoute）：匹配回填会重建 pushRoute，但同一首不该重复取词
+    // 在线曲目走源接口；本地曲目先读同名 .lrc / 内嵌歌词，没有则用联网匹配到的歌词。
+    // key 用曲目 id（不是整个 pushRoute）：匹配回填会重建 pushRoute，但同一首不该重复取词。
+    // v1.0.87：先查预取缓存，未命中进入加载态；网络恢复时对失败曲目自动重试一轮。
     val lyricTrackId = (pushRoute as? PushRoute.TrackPage)?.track?.id ?: -1L
-    LaunchedEffect(lyricTrackId, metaMatchTick) {
+    var lastNetworkTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(lyricTrackId, metaMatchTick, networkTick) {
+        val networkRetry = networkTick != lastNetworkTick
+        lastNetworkTick = networkTick
         val route = pushRoute
-        lyrics = if (route is PushRoute.TrackPage) {
-            // 用曲库里的最新副本：匹配回填后 onlineId/封面可能刚写入，route.track 还是旧的
-            val track = tracks.firstOrNull { it.id == route.track.id } ?: route.track
-            val manual = manualLyric
-            if (manual != null && manual.first == track.id) {
-                manual.second
-            } else {
-                runCatching { loadLyricsFor(track, false) }.getOrDefault(emptyList())
-            }
+        if (route !is PushRoute.TrackPage) {
+            lyrics = emptyList()
+            lyricsLoading = false
+            lyricsFailedFor = null
+            return@LaunchedEffect
+        }
+        // 用曲库里的最新副本：匹配回填后 onlineId/封面可能刚写入，route.track 还是旧的
+        val track = tracks.firstOrNull { it.id == route.track.id } ?: route.track
+        // 只有当前曲上一次确实没取到词，才因为网络恢复而重试
+        if (networkRetry && lyricsFailedFor != track.id) return@LaunchedEffect
+        val manual = manualLyric
+        if (manual != null && manual.first == track.id) {
+            lyrics = manual.second
+            lyricsLoading = false
+            lyricsFailedFor = null
+            return@LaunchedEffect
+        }
+        val preloaded = lyricsPreload.cached(track.id)
+        if (preloaded != null && preloaded.isNotEmpty()) {
+            lyrics = preloaded
+            lyricsLoading = false
+            lyricsFailedFor = null
+            return@LaunchedEffect
+        }
+        lyrics = emptyList()
+        lyricsLoading = true
+        lyricsFailedFor = null
+        val lines = runCatching { loadLyricsFor(track, false) }.getOrDefault(emptyList())
+        // 异步回来时用户可能已经切歌：只在还是同一首时回写，防串词
+        val stillCurrent = (pushRoute as? PushRoute.TrackPage)?.track?.id == track.id
+        if (!stillCurrent) return@LaunchedEffect
+        lyrics = lines
+        lyricsLoading = false
+        if (lines.isNotEmpty()) {
+            lyricsPreload.put(track.id, lines)
+            lyricsFailedFor = null
         } else {
-            emptyList()
+            lyricsFailedFor = track.id
         }
     }
 
@@ -1947,6 +2049,7 @@ private fun AppShell() {
                         player = player,
                         tracks = tracks,
                         lyrics = lyrics,
+                        lyricsLoading = lyricsLoading,
                         settings = settings,
                         favoriteTick = favoriteTick,
                         sleepMinutes = sleepRemainingMinutes,

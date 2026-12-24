@@ -100,6 +100,7 @@ internal fun TrackDetailHost(
     player: PlaybackController,
     tracks: List<Track>,
     lyrics: List<LyricLine>,
+    lyricsLoading: Boolean,
     settings: SettingsStore,
     favoriteTick: Int,
     sleepMinutes: Int,
@@ -121,6 +122,7 @@ internal fun TrackDetailHost(
         hasNext = player.hasNext,
         hasPrevious = player.hasPrevious,
         lyrics = lyrics,
+        lyricsLoading = lyricsLoading,
         currentIndex = if (player.queue.isEmpty()) {
             // 组合期求值的参数：原来每次重组都对整库 O(N) 扫一遍 indexOfFirst。
             // 队列为空只在没播放时出现；tracks / 曲目 id 变了才需要重查。
