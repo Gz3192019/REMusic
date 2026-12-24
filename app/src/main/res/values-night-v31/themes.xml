@@ -3,7 +3,7 @@
     <style name="Theme.REmusic" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@drawable/splash_window_background_night</item>
         <item name="android:windowSplashScreenBackground">#0B0B0E</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/ic_splash</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_blank</item>
         <item name="android:windowSplashScreenIconBackgroundColor">@android:color/transparent</item>
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>

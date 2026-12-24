@@ -96,6 +96,12 @@ internal val FastOutExtraSlowIn: Easing = run {
 /** 跟手到底时卡片的最小缩放。 */
 internal const val BACK_MIN_SCALE = 0.68f
 
+/** 跟手/松手/滑入时顶层卡片的圆角（拉满时最大）。 */
+internal val BACK_CARD_CORNER = 24.dp
+
+/** 按推开程度插值圆角：全屏时保持直角，缩成卡片后四角圆起来。 */
+internal fun backCardCorner(spread: Float) = BACK_CARD_CORNER * spread.coerceIn(0f, 1f)
+
 /** 跟手到底时卡片沿手势方向的推开量（占屏宽比例）。 */
 internal const val BACK_FOLLOW_WIDTH_RATIO = 0.26f
 

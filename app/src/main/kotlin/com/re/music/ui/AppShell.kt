@@ -17,6 +17,7 @@ import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -365,9 +366,14 @@ private fun AppShell() {
         }
     }
 
+    // 根页（曲库 / 发现 / 我的）的预测性返回：跟手把 pager 从当前页拉回曲库。
+    // 跟手期间不能把中间页同步成 selected，否则顶栏标题和右上角按钮会跟着乱跳。
+    var rootBackScrubbing by remember { mutableStateOf(false) }
+    var rootBackStartPage by remember { mutableIntStateOf(0) }
+
     // 点击 / 程序翻页期间以乐观选中态为准；只有手指滑动或落位后才用真实页同步
     LaunchedEffect(pagerState.currentPage) {
-        pagerNav.syncPage(pagerState.currentPage)
+        if (!rootBackScrubbing) pagerNav.syncPage(pagerState.currentPage)
     }
 
     val listStates = remember { List(items.size) { LazyListState() } }
@@ -437,13 +443,47 @@ private fun AppShell() {
                 resetGesture()
             }
         }
+        // 根标签页的预测性返回：和二级页一样跟手，只是用根 pager 平移回曲库。
+        PredictiveBackHandler(enabled = !pushVisible && selected != 0 && !queueOpen) { backEvents ->
+            var startPage = pagerNav.selectedPage.coerceIn(1, items.lastIndex)
+            var primed = false
+            try {
+                backEvents.collect { ev ->
+                    if (!primed) {
+                        primed = true
+                        startPage = pagerNav.selectedPage.coerceIn(1, items.lastIndex)
+                        rootBackStartPage = startPage
+                        rootBackScrubbing = true
+                    }
+                    val progress = ev.progress.coerceIn(0f, 1f)
+                    val position = (startPage * (1f - progress)).coerceIn(0f, startPage.toFloat())
+                    val page = position.roundToInt().coerceIn(0, items.lastIndex)
+                    val offset = (position - page).coerceIn(-0.5f, 0.5f)
+                    pagerState.scrollToPage(page, offset)
+                }
+                // 松手提交：交给 RootPagerState 更新选中态并播放落位动画
+                rootBackScrubbing = false
+                pagerNav.animateToPage(0)
+            } catch (e: CancellationException) {
+                // 中途取消：用同一条根页弹簧退回原标签页
+                try {
+                    pagerState.animateScrollToPage(startPage, animationSpec = pageSpring)
+                } finally {
+                    rootBackScrubbing = false
+                    pagerNav.syncPage(pagerState.currentPage)
+                }
+            } finally {
+                rootBackScrubbing = false
+                rootBackStartPage = 0
+            }
+        }
     } else {
         BackHandler(enabled = pushVisible && !queueOpen) {
             closePush()
         }
-    }
-    BackHandler(enabled = !pushVisible && selected != 0 && !queueOpen) {
-        goToTab(0)
+        BackHandler(enabled = !pushVisible && selected != 0 && !queueOpen) {
+            goToTab(0)
+        }
     }
     // 队列弹层压在一切之上：开着就先收它（后注册的 handler 优先级更高）
     BackHandler(enabled = queueOpen) {
@@ -1570,21 +1610,19 @@ private fun AppShell() {
             // 但预测性返回时顶层卡片自己就在缩，下层再跟着缩/松手后弹回 1.0，
             // 屏幕上同时有两套缩放在动，看着很别扭（用户反馈："下面的也会跟着缩放，好不舒服"）。
             // 现在跟 Miuix 默认导航一致：下层只做 0.25 屏宽的左移视差（旧页左移、新页从右盖上来），
-            // 不参与缩放；预测返回跟手时下层按手势进度回到原位。
+            // 不参与缩放；预测返回跟手期间下层固定满屏，不再跟着手势挪动（各页面观感统一）。
             val horizontalPush = pushRoute != null && pushRoute !is PushRoute.TrackPage
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val parallax = if (!horizontalPush) {
-                            0f
-                        } else {
-                            when {
-                                gestureCommitting ->
-                                    commitStartRemain * (1f - FastOutExtraSlowIn.transform(gestureCommit.coerceIn(0f, 1f)))
-                                gestureProgress >= 0f -> 1f - backSpread(gestureProgress.coerceIn(0f, 1f))
-                                else -> pushProgress.value.coerceIn(0f, 1f)
-                            }
+                        val parallax = when {
+                            // 预测返回预览：底下那一页固定满屏，只让顶层圆角卡片跟手缩开
+                            gestureCommitting || gestureProgress >= 0f -> 0f
+                            !horizontalPush -> 0f
+                            // 已经盖满后归零（此时下层不可见），预返回起手才不会突然跳一下
+                            pushVisible && pushProgress.value >= 0.999f -> 0f
+                            else -> pushProgress.value.coerceIn(0f, 1f)
                         }.coerceIn(0f, 1f)
                         translationX = -size.width * 0.25f * parallax
                     },
@@ -1949,6 +1987,10 @@ private fun AppShell() {
                                                 marginPx = BACK_EDGE_MARGIN.toPx(),
                                             ) * (1f - t)
                                             alpha = ((1f - t) / 0.35f).coerceIn(0f, 1f)
+                                            shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                                                backCardCorner(1f - remain),
+                                            )
+                                            clip = true
                                         }
                                         // ---- 跟手：拉多少走多少（spread 0→1 线性映射到缩放与推开量）----
                                         gestureProgress >= 0f -> {
@@ -1972,6 +2014,11 @@ private fun AppShell() {
                                             )
                                             // 跟手期间恒不透明：上一版尾段淡出会在卡片还没滑出去时就变透明，看着像闪
                                             alpha = 1f
+                                            // 缩成卡片时四角一起圆起来，所有二级页 / 播放页统一
+                                            shape = androidx.compose.foundation.shape.RoundedCornerShape(
+                                                backCardCorner(spread),
+                                            )
+                                            clip = true
                                         }
                                         // ---- 静止 / 程序化进出 ----
                                         else -> {
@@ -1998,13 +2045,22 @@ private fun AppShell() {
                                                 )
                                                 clip = true
                                             } else {
-                                                // 照 Miuix 默认导航：新页整屏从右推入，同时从 0.9 淡入到 1。
+                                                // 照 Miuix 默认导航：新页整屏从右推入，同时从 0.9 淡入到 1；
+                                                // 滑入/滑出全程带圆角，和预测返回的圆角卡片接得上。
                                                 val cover = p.coerceIn(0f, 1f)
                                                 translationX = w * (1f - cover)
                                                 scaleX = 1f
                                                 scaleY = 1f
                                                 translationY = 0f
                                                 alpha = 1f - 0.10f * (1f - cover)
+                                                val corner = backCardCorner(1f - cover)
+                                                if (corner > 0.dp) {
+                                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(corner)
+                                                    clip = true
+                                                } else {
+                                                    shape = androidx.compose.ui.graphics.RectangleShape
+                                                    clip = false
+                                                }
                                             }
                                         }
                                     }

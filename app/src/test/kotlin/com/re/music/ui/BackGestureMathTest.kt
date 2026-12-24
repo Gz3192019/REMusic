@@ -213,6 +213,15 @@ class BackGestureMathTest {
         )
     }
 
+    @Test
+    fun backCardCorner_跟手程度插值并钳位() {
+        assertEquals(0f, backCardCorner(0f).value, eps)
+        assertEquals(BACK_CARD_CORNER.value * 0.5f, backCardCorner(0.5f).value, eps)
+        assertEquals(BACK_CARD_CORNER.value, backCardCorner(1f).value, eps)
+        assertEquals(0f, backCardCorner(-0.3f).value, eps)
+        assertEquals(BACK_CARD_CORNER.value, backCardCorner(1.4f).value, eps)
+    }
+
     // ---------------- 常量 ----------------
 
     @Test

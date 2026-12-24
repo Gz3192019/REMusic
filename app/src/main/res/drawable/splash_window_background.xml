@@ -8,12 +8,4 @@
                 android:endColor="#FFFFFF" />
         </shape>
     </item>
-    <item
-        android:width="96dp"
-        android:height="96dp"
-        android:gravity="center">
-        <bitmap
-            android:gravity="fill"
-            android:src="@mipmap/ic_launcher" />
-    </item>
-</layer-list>
+    </layer-list>
