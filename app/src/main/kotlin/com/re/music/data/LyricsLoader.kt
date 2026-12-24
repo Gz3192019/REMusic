@@ -46,11 +46,6 @@ data class LyricLine(
  */
 object LyricsLoader {
 
-    private val TIME_TAG = Regex("""\[(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?]""")
-    private val WORD_TAG = Regex("""<(\d{1,3}):(\d{1,2})(?:[.:](\d{1,3}))?>""")
-    private val OFFSET_TAG = Regex("""\[offset:\s*([+-]?\d+)]""", RegexOption.IGNORE_CASE)
-    private val META_TAG = Regex("""^\[[a-zA-Z]+:.*]$""")
-
     suspend fun load(
         context: Context,
         path: String,
@@ -59,11 +54,22 @@ object LyricsLoader {
     ): List<LyricLine> {
         if (path.isBlank()) return emptyList()
         return withContext(Dispatchers.IO) {
-            // 同目录同名 .lrc，找不到就按「歌手 - 歌名」/「歌名」做变体匹配
-            val sidecar = findLocalLrc(path, title, artist)
-                ?.let { lrc -> runCatching { parse(lrc.readText()) }.getOrDefault(emptyList()) }
-                .orEmpty()
-            // v1.0.87：旁挂 .lrc 之外再读音频内嵌歌词；两份都有时优先时间轴更全的那份
+            // 同目录旁挂歌词：除 .lrc 外也认 .krc / .qrc / .ttml（本地逐字歌词）；多份都有时选词时间更全的
+            val sidecars = findLocalLyricSidecars(path, title, artist)
+                .mapNotNull { f ->
+                    runCatching {
+                        val raw = if (f.extension.equals("krc", ignoreCase = true)) {
+                            val bytes = f.readBytes()
+                            // 加密 .krc 走 krc1 解码；外部工具导出的未加密明文 .krc 直接按文本读
+                            LyricFormatParser.decodeKrcBytes(bytes) ?: bytes.toString(Charsets.UTF_8)
+                        } else {
+                            f.readText(Charsets.UTF_8)
+                        }
+                        raw?.let { parse(it) }.orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+            val sidecar = sidecars.reduceOrNull { best, next -> chooseRicherLyrics(best, next) }.orEmpty()
+            // v1.0.87：旁挂歌词之外再读音频内嵌歌词；两份都有时优先时间轴更全的那份
             val embedded = EmbeddedLyricsExtractor.extract(path)
                 ?.let { raw -> runCatching { parse(raw) }.getOrDefault(emptyList()) }
                 .orEmpty()
@@ -88,136 +94,48 @@ object LyricsLoader {
         }
     }
 
-    /**
-     * 在同目录找同名 .lrc，找不到就按「歌手 - 歌名」/「歌名」做变体匹配。
-     *
-     * 很多下载包的歌词文件并不跟音频完全同名（比如歌名带「(Live)」、歌手前后缀、
-     * 全半角差异），单靠 `path 换后缀` 会漏。这里在同一目录下的 .lrc 里挑「文件名含歌名」
-     * 且「长度差最小」的那个，宁可多匹配，也不要只认死一个名字。
-     */
-    private fun findLocalLrc(path: String, title: String, artist: String): File? {
-        val dir = File(path).parentFile ?: return null
-        // 精确同名
-        val exact = File(path.substringBeforeLast('.') + ".lrc")
-        if (exact.isFile) return exact
-        // 变体：目录下所有 .lrc，按文件名是否含歌名/歌手打分
-        val candidates = dir.listFiles { f -> f.isFile && f.extension.equals("lrc", ignoreCase = true) }
-            ?: return null
-        if (candidates.isEmpty()) return null
+    private val SIDECAR_EXTENSIONS = listOf("lrc", "krc", "qrc", "ttml")
 
-        val t = title.trim()
-        val a = artist.trim()
-        if (t.isBlank() && a.isBlank()) return null
+    private fun findLocalLyricSidecars(path: String, title: String, artist: String): List<File> {
+        val dir = File(path).parentFile ?: return emptyList()
+        val baseName = path.substringAfterLast(File.separatorChar).substringBeforeLast('.')
+        val picked = linkedMapOf<String, File>()
 
-        fun scoreName(name: String): Int {
-            val base = name.substringBeforeLast('.').trim()
-            if (base.isEmpty()) return Int.MAX_VALUE
-            val hasTitle = t.isNotBlank() && base.contains(t, ignoreCase = true)
-            val hasArtist = a.isNotBlank() && base.contains(a, ignoreCase = true)
-            if (!hasTitle && !hasArtist) return Int.MAX_VALUE
-            // 命中歌手 + 歌名权重最高；长度差越小越像
-            val bonus = if (hasTitle && hasArtist) 0 else 1
-            return bonus * 1000 + kotlin.math.abs(base.length - t.length)
+        // 1) 精确同名优先（每种后缀最多挑一个，最终交给 chooseRicherLyrics 比逐字/行数）
+        for (ext in SIDECAR_EXTENSIONS) {
+            val exact = File(dir, "$baseName.$ext")
+            if (exact.isFile) picked[ext] = exact
         }
 
-        return candidates.minByOrNull { scoreName(it.name) }
-            ?.takeIf { scoreName(it.name) != Int.MAX_VALUE }
+        // 2) 变体匹配：文件名含歌名/歌手且长度最接近（未命中精确同名的后缀也补一份）
+        val candidates = dir.listFiles { f ->
+            f.isFile && f.extension.lowercase() in SIDECAR_EXTENSIONS
+        }.orEmpty()
+        val t = title.trim()
+        val a = artist.trim()
+        if ((t.isNotBlank() || a.isNotBlank()) && candidates.isNotEmpty()) {
+            fun scoreName(name: String): Int {
+                val base = name.substringBeforeLast('.').trim()
+                if (base.isEmpty()) return Int.MAX_VALUE
+                val hasTitle = t.isNotBlank() && base.contains(t, ignoreCase = true)
+                val hasArtist = a.isNotBlank() && base.contains(a, ignoreCase = true)
+                if (!hasTitle && !hasArtist) return Int.MAX_VALUE
+                val bonus = if (hasTitle && hasArtist) 0 else 1
+                return bonus * 1000 + kotlin.math.abs(base.length - t.length)
+            }
+            for (ext in SIDECAR_EXTENSIONS) {
+                if (picked.containsKey(ext)) continue
+                val best = candidates.filter { it.extension.equals(ext, ignoreCase = true) }
+                    .minByOrNull { scoreName(it.name) }
+                    ?.takeIf { scoreName(it.name) != Int.MAX_VALUE }
+                if (best != null) picked[ext] = best
+            }
+        }
+        return picked.values.toList()
     }
 
     internal fun parse(raw: String): List<LyricLine> = parseText(raw)
 
-    /** 在线歌词（接口直接给 LRC 文本）也走这一套解析。 */
-    fun parseText(raw: String): List<LyricLine> {
-        val offsetMs = OFFSET_TAG.find(raw)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
-
-        data class Entry(val ms: Long, val text: String, val words: List<Pair<Long, String>>)
-
-        val entries = mutableListOf<Entry>()
-        raw.lineSequence().forEach { rawLine ->
-            val line = rawLine.trim()
-            if (line.isEmpty() || META_TAG.matches(line)) return@forEach
-            val tags = TIME_TAG.findAll(line).toList()
-            if (tags.isEmpty()) return@forEach
-            val body = line.substring(tags.last().range.last + 1).trim()
-            // 一行多句：`\n` 是歌词里真实的换行转义，按时间分摊不了就整段保留成一句
-            val texts = if (body.contains("\\n")) body.split("\\n") else listOf(body)
-
-            tags.forEach { tag ->
-                val ms = tagTimeMs(tag.groupValues) + offsetMs
-                texts.forEach { text ->
-                    val wordMatches = WORD_TAG.findAll(text).toList()
-                    val clean = if (wordMatches.isEmpty()) {
-                        text
-                    } else {
-                        // 逐字标签在文本里是内联的，去掉标签后剩下的才是可见文字
-                        WORD_TAG.replace(text, "")
-                    }.trim()
-                    entries += Entry(
-                        ms = ms,
-                        text = clean,
-                        words = wordMatches.map { m ->
-                            tagTimeMs(m.groupValues) + offsetMs to ""
-                        },
-                    )
-                }
-            }
-        }
-
-        if (entries.isEmpty()) return emptyList()
-        entries.sortBy { it.ms }
-
-        // 行尾时间取自「下一个不同的时间点」，最后一个给 4 秒兜底。
-        // 用去重后的时间轴，否则双语那两条同时间戳的译文会把上一行的 endMs 压成 0。
-        val distinctTimes = entries.map { it.ms }.distinct().sorted()
-        val lines = mutableListOf<LyricLine>()
-        entries.forEachIndexed { index, entry ->
-            if (entry.text.isEmpty()) return@forEachIndexed
-            val nextTime = distinctTimes.firstOrNull { it > entry.ms }
-            val prev = lines.lastOrNull()
-            // 同时间戳的第二条文本 = 译文，挂到上一行，不再新增行
-            if (prev != null && prev.timeMs == entry.ms && prev.text != entry.text) {
-                lines[lines.lastIndex] = prev.copy(translation = entry.text)
-                return@forEachIndexed
-            }
-            lines += LyricLine(
-                timeMs = entry.ms,
-                text = entry.text,
-                endMs = nextTime ?: (entry.ms + 4_000L),
-                words = splitWords(entry.text, entry.words, nextTime ?: (entry.ms + 4_000L)),
-            )
-        }
-        // punctuation-only 行（"♪"、"…"）只当时长边界，不显示
-        return lines.filter { it.text.count { c -> c.isLetterOrDigit() } > 0 }
-    }
-
-    /** 逐字标签只给了每段的起点，按「下一段起点」补齐区间。 */
-    private fun splitWords(
-        text: String,
-        starts: List<Pair<Long, String>>,
-        lineEnd: Long,
-    ): List<LyricWord> {
-        if (starts.size < 2 || text.isEmpty()) return emptyList()
-        // 标签数通常比字数少（按词/句块打点），按标签顺序把文字均分给每一段
-        val segments = starts.size
-        val charsPer = text.length.toFloat() / segments
-        return starts.mapIndexed { index, (start, _) ->
-            val from = (charsPer * index).toInt().coerceIn(0, text.length)
-            val to = (charsPer * (index + 1)).toInt().coerceIn(from, text.length)
-            val end = starts.getOrNull(index + 1)?.first ?: lineEnd
-            LyricWord(text.substring(from, to), start, end)
-        }.filter { it.text.isNotEmpty() }
-    }
-
-    private fun tagTimeMs(groups: List<String>): Long {
-        val min = groups.getOrNull(1)?.toLongOrNull() ?: 0L
-        val sec = groups.getOrNull(2)?.toLongOrNull() ?: 0L
-        val frac = groups.getOrNull(3).orEmpty()
-        val millis = when (frac.length) {
-            0 -> 0L
-            1 -> frac.toLong() * 100
-            2 -> frac.toLong() * 10
-            else -> frac.take(3).toLong()
-        }
-        return min * 60_000 + sec * 1000 + millis
-    }
+    /** 统一歌词解析入口：单遍识别 LRC / ELRC / TTML / KRC / YRC / QRC / Lyricify 并回退标准 LRC。 */
+    fun parseText(raw: String): List<LyricLine> = LyricFormatParser.parse(raw)
 }

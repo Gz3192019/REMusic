@@ -3,6 +3,7 @@ package com.re.music.data.online
 import android.content.Context
 import android.util.Base64
 import com.re.music.data.AtomicWrite
+import com.re.music.data.LyricFormatParser
 import com.re.music.data.LyricLine
 import com.re.music.data.LyricsLoader
 import com.re.music.data.net.Http
@@ -695,8 +696,11 @@ object OnlineSearch {
 
     /**
      * 酷狗歌词分两步：`krcs.kugou.com/search` 拿候选（带 `id` + `accesskey`），
-     * 再用 `lyrics.kugou.com/download` 取回 **base64 编码的 LRC 文本**（`fmt=lrc&charset=utf8`）。
+     * 再用 `lyrics.kugou.com/download` 取回 base64 内容。
      * 两个接口都要求带 `hash` 与 `duration`（秒），不带就匹配不到同一首。
+     *
+     * v1.0.94：优先请求 `fmt=krc`（逐字歌词，本地 XOR+zlib 解密），解析为空或解密失败
+     * 自动回退 `fmt=lrc` 普通行歌词，保证取词成功率不退步。
      */
     private fun kugouLyrics(song: OnlineSong): List<LyricLine> {
         val keyword = URLEncoder.encode(song.title, "UTF-8")
@@ -713,17 +717,34 @@ object OnlineSearch {
         val id = first.optString("id")
         val accessKey = first.optString("accesskey")
         if (id.isBlank() || accessKey.isBlank()) return emptyList()
-        val payload = JSONObject(
-            httpGet(
-                "https://lyrics.kugou.com/download?ver=1&client=pc" +
-                    "&id=$id&accesskey=$accessKey&fmt=lrc&charset=utf8",
-                headers = headers,
-            ),
-        ).optString("content")
-        if (payload.isBlank()) return emptyList()
-        val text = String(Base64.decode(payload, Base64.DEFAULT), Charsets.UTF_8)
+
+        val krcLines = runCatching { downloadKugouLyricContent(id, accessKey, "krc", headers) }
+            .getOrNull()
+            ?.let { LyricFormatParser.decodeKrcBase64(it) }
+            ?.let { runCatching { LyricsLoader.parseText(it) }.getOrDefault(emptyList()) }
+            .orEmpty()
+        if (krcLines.isNotEmpty()) return krcLines
+
+        val lrcPayload = runCatching { downloadKugouLyricContent(id, accessKey, "lrc", headers) }
+            .getOrNull()
+            .orEmpty()
+        if (lrcPayload.isBlank()) return emptyList()
+        val text = String(Base64.decode(lrcPayload, Base64.DEFAULT), Charsets.UTF_8)
         return LyricsLoader.parseText(text)
     }
+
+    private fun downloadKugouLyricContent(
+        id: String,
+        accessKey: String,
+        fmt: String,
+        headers: Map<String, String>,
+    ): String = JSONObject(
+        httpGet(
+            "https://lyrics.kugou.com/download?ver=1&client=pc" +
+                "&id=$id&accesskey=$accessKey&fmt=$fmt&charset=utf8",
+            headers = headers,
+        ),
+    ).optString("content")
 
     /** 咪咕歌词就在取流响应的 `data.lrcUrl` 里，地址本身是 UTF-8 的 LRC 文本。 */    private fun miguLyrics(song: OnlineSong): List<LyricLine> {
         val parts = song.extra.split('|')

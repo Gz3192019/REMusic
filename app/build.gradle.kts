@@ -145,8 +145,11 @@ android {
     // 后台线程计算不阻塞首帧，无历史回落纯随机，「换一批」尽量避开上一批。
     // 243 / v-1.0.93.MIUI：借鉴 05 平板/横屏网格断点——平板判定与网格 2/4/4/6、列表 1/2/2/3 列；
     // 宽屏封面区由横滑切多列网格、收藏/歌单/歌单曲目列表切多列；平板页边距 64dp、手机横屏 16dp，手机竖屏原样不变。
-    versionCode = 243
-    versionName = "v-1.0.93.MIUI"
+    // 244 / v-1.0.94.MIUI：Halcyon/Megurine 第 3 口歌词格式解析扩展——单遍识别 LRC/ELRC/TTML/KRC/YRC/QRC/Lyricify，
+    // HTML 解包与实体解码，修复 ELRC 词文本均分 bug；KRC XOR+zlib 本地解密；酷狗在线歌词优先 KRC 回退 LRC；
+    // 本地旁挂支持 .krc/.qrc/.ttml。不改歌词页上色策略。
+    versionCode = 244
+    versionName = "v-1.0.94.MIUI"
     }
 
     lint {

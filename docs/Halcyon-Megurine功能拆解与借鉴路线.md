@@ -191,7 +191,7 @@
 | 本地曲库 | MediaStore 扫描、文件夹、全部音乐、搜索、加密解锁、扫描规则 | 两阶段扫描 + 持久化缓存、全标签搜索、重复检测、专辑艺术家合并、多列网格 | Halcyon |
 | 歌单/收藏 | 本地歌单、收藏页、在线收藏分类、QQ 同步开关 | 歌单导入导出、拖拽排序、歌手收藏、分组布局配置 | Halcyon + Megurine |
 | 在线源 | 五平台搜索、直链解析、LX QuickJS、源中心、插件市场、账号 Cookie | 统一智能换源评分/缓存/偏好、MusicFree 音源、官方元数据握手、源拖拽排序 | Megurine |
-| 歌词 | LRC、在线歌词跨源兜底/缓存、右下角重新获取/换源 | ELRC/TTML/Lyricify/KRC/QRC、逐字渲染、行滚动优化、Lyrico 插件、状态栏/超级岛歌词 | Halcyon + Megurine |
+| 歌词 | LRC、ELRC/KRC/YRC/QRC/TTML/Lyricify 统一解析（v1.0.94）、酷狗在线 KRC 逐字、本地多后缀旁挂、在线歌词跨源兜底/缓存、右下角重新获取/换源 | 逐字渲染与行滚动优化（第 2 口，v1.0.19 曾撤逐字变色待决策）、Lyrico 插件、状态栏/超级岛歌词 | Halcyon + Megurine |
 | 音效 | 系统 EQ、响度增强、Virtualizer、倍速、跳静音、ReplayGain | 自研参数 EQ/导入导出、交叉淡入淡出、卡拉 OK、FFmpeg 解码 | Halcyon + Megurine |
 | 下载 | 下载任务表、正在下载/已下载页、目录设置 | 命名模板、下载音质、自动写标签/歌词/封面 | Megurine + Halcyon |
 | 统计/扩展 | 听歌统计页、播放回传诊断 | 日历/格式/音质分布、Last.fm、备份恢复、超级岛、小组件 | Halcyon |
@@ -218,11 +218,22 @@
 - **不做**：翻译、罗马音、音译。
 - **预期**：解决“歌词有时候不对/跳动”，并把歌词观感拉到 Megurine 水平。
 
-### 第 3 口（P0）：歌词格式解析扩展
+### 第 3 口（P0）：歌词格式解析扩展（已完成：v1.0.94 / versionCode 244）
 - **来源**：Halcyon `LyricFormatDispatcher.kt`。
 - **做**：单遍识别 LRC / ELRC / TTML / KRC / YRC / QRC / Lyricify；处理 HTML 包装、实体解码、词标记消歧；未识别回退普通文本。
 - **配套**：补单测覆盖 `[start,duration]`、`<start,dur,param>`、`(start,dur)` 等易冲突格式。
 - **预期**：在线歌词命中率和逐字歌词可用性直接提升，是第 2 口的前置。
+- **落地记录（v1.0.94）**：
+  - 新增纯 JVM `data/LyricFormatParser.kt`（`LyricFormat` 枚举 + `detect` 单遍识别 + `parse` 统一产出 `LyricLine`），`LyricsLoader.parseText` 统一委托给它。
+  - 消歧：`<mm:ss.xx>` 判 ELRC；`[start,dur]` 行头内 `<a,b,c>` 优先 KRC、其次 `(a,b,c)` YRC、`文字(a,b)` QRC；KRC 正文里的普通括号 `(100,200)` 不误判；`[attr]文字(a,b)` 判 Lyricify；`<tt...>` 判 TTML；无时间纯文本按既有契约返回空。
+  - KRC：`<相对起点,时长,参数>` 换算 `wordStart = lineStart + relStart`；`[language:base64]` 只取 `type=1` 译文挂到对应源行（按源行序号对位），`type=0` 注音忽略；实现 `krc1` 魔数 + 16 字节 XOR + zlib 解压（纯 JDK `InflaterInputStream` + 自写纯 Kotlin Base64 解码兼容 minSdk 24，支持本地原始字节与接口 Base64 两种入口）。
+  - YRC/QRC/Lyricify：产出真实 `LyricWord(startMs, endMs, text)`，行 `endMs` 取行头 `start+dur`（QRC/Lyricify 按词区间），并保留英文词间空格。
+  - TTML：禁 DOCTYPE/ENTITY 与外部实体（防 XXE），支持 `h/ms/m/s/f/t` 偏移与 `hh:mm:ss.xxx` 时钟、帧率 `ttp:frameRate`；提取 `<span begin end>` 词级时间并保留词间空白；跳过 `x-bg` 背景声与 `x-roman`/`x-translation` 角色；坏 XML/DOCTYPE 回退 LRC（无时间轴则空）。
+  - ELRC 修复：旧 `splitWords` 按标签数均分文字导致词文本错位，改为按 `<mm:ss.xx>` 真实标签区间切片，单个标签也可产出词；同行号第二句译文逻辑保留。
+  - HTML/实体：`<br>` 转换行、去 `<style>/<script>` 与容器包装标签，解码常见命名实体、`&#123;` 与 `&#x41;`，`&amp;` 最后替换防二次解码；实体转义的 `&lt;00:10.00&gt;` 可恢复识别。
+  - 本地与在线接线：本地旁挂扩展为 `.lrc`/`.krc`/`.qrc`/`.ttml`（加密 `.krc` 自动解密，非 `krc1` 头按明文文本兜底），多份旁挂与内嵌歌词统一走 `chooseRicherLyrics`（逐字行多者优先）；酷狗在线歌词改先请求 `fmt=krc` 本地解密解析，失败/为空自动回退 `fmt=lrc`（`client=pc`）。
+  - 明确不做：QQ 加密 QRC 的 3DES 解密（官方 `nobase64=1` 已给明文 LRC；QRC 支持明文 `.qrc`/内嵌解析）；**不改动歌词页 UI 逐字上色**（v1.0.19 已明确撤掉逐字变色，尊重该决定）；不做 AI 翻译/罗马音/注音。
+  - 验证：单测 282 条全绿（新增 `LyricFormatParserTest` 15 条，原有 `LyricsParserTest` 9 条原样通过）；`lintDebug` 0 error（12 条既有 UseKtx 均在未改动文件中）、`lintVitalRelease` 无错误警告；`verify_release.py --expect-version 244 v-1.0.94.MIUI` 14/14。
 
 ### 第 4 口（P0）：在线智能换源
 - **来源**：Megurine `StreamResolver.kt`。
@@ -297,6 +308,6 @@
 
 1. **第 1 口：PlayerMorph 共享封面转场**（纯 UI，风险最低，立刻可见）。
 2. **第 2 口：LyricsView 滚动修复 + 词级高亮**（解决现有歌词问题）。
-3. **第 3 口：LyricFormatDispatcher 多格式解析**（给第 2 口供数据）。
+3. ~~**第 3 口：LyricFormatDispatcher 多格式解析**~~（已完成：v1.0.94 / 244，酷狗在线已出 KRC 逐字数据）。
 4. **第 4 口：StreamResolver 智能换源**（提升在线播放稳定性）。
 5. 后续按第 5–10 口逐项排期。
