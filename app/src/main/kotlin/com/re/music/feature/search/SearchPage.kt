@@ -32,6 +32,7 @@ import androidx.compose.foundation.text.input.KeyboardActionHandler
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -137,6 +138,10 @@ fun SearchPage(
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
     val s = session
+    // v1.0.88：进入搜索页就在后台预热搜索键，首次查询不再临时算全库拼音
+    LaunchedEffect(localTracks) {
+        withContext(Dispatchers.Default) { warmLocalSearchKeys(localTracks) }
+    }
     val mainSources = remember { Source.all.filter { it.gdRoot == null } }
     val gdSubSources = remember { Source.all.filter { it.gdRoot != null } }
 
