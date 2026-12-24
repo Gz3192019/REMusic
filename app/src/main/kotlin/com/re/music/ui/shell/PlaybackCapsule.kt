@@ -84,5 +84,6 @@ internal fun PlaybackCapsule(
         onOpenQueue = onQueue,
         backdrop = backdrop,
         modifier = modifier,
+        miniLyric = "",
     )
 }

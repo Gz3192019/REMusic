@@ -10,6 +10,7 @@ import com.re.music.data.Track
 import com.re.music.feature.library.TrackDetailPage
 import com.re.music.play.PlaybackController
 import com.re.music.ui.shell.MiniPlayer
+import com.re.music.ui.shell.rememberMiniLyricLine
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
 /**
@@ -32,6 +33,8 @@ internal fun PlayerDock(
     onExpandStart: () -> Unit,
     onExpandFraction: (Float) -> Unit,
     onExpandFinish: (Float) -> Unit,
+    miniLyricEnabled: Boolean,
+    lyricLoader: suspend (Track) -> List<LyricLine>,
 ) {
     // 滑动切歌时的目标预览：从队列里取当前曲目前后各一首。
     // 带 key 的派生值：队列或当前曲目不变时不再重扫 indexOfFirst。
@@ -54,6 +57,13 @@ internal fun PlayerDock(
     val favorite = remember(favoriteTick, current?.id, current?.onlineId) {
         current?.let { settings.isTrackFavorite(it) } ?: false
     }
+    val miniLyric = rememberMiniLyricLine(
+        track = current ?: tracks.firstOrNull() ?: SampleLibrary.nowPlaying,
+        enabled = miniLyricEnabled && current != null,
+        positionMs = { player.positionMs },
+        isPlaying = player.isPlaying,
+        loader = lyricLoader,
+    )
 
     MiniPlayer(
         track = current ?: tracks.firstOrNull() ?: SampleLibrary.nowPlaying,
@@ -84,6 +94,7 @@ internal fun PlayerDock(
         backdrop = backdrop,
         nextTrack = nextTrack,
         previousTrack = previousTrack,
+        miniLyric = miniLyric,
     )
 }
 
@@ -105,6 +116,7 @@ internal fun TrackDetailHost(
     favoriteTick: Int,
     sleepMinutes: Int,
     coverShape: Int,
+    progressGlow: Boolean,
     onSelectSleep: (Int) -> Unit,
     onFavoriteChanged: () -> Unit,
     onMore: () -> Unit,
@@ -154,6 +166,7 @@ internal fun TrackDetailHost(
         onOpenQueue = onOpenQueue,
         onOpenEq = onOpenEq,
         onBack = onBack,
+        progressGlow = progressGlow,
         modifier = modifier,
     )
 }

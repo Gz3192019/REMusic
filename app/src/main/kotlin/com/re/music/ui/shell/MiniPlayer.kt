@@ -132,6 +132,8 @@ fun MiniPlayer(
     onExpandFraction: (Float) -> Unit = {},
     /** 松手：传最终进度，< 0 表示手势被取消。 */
     onExpandFinish: (Float) -> Unit = {},
+    /** 播放栏副标题歌词行（第 5.1 口）：非空时替换歌手行并淡入淡出，为空回落歌手，不显示翻译行。 */
+    miniLyric: String,
 ) {
     val colors = MiuixTheme.colorScheme
     val shape = RoundedCornerShape(percent = 50)
@@ -387,10 +389,10 @@ fun MiniPlayer(
                 )
                 Spacer(Modifier.height(2.dp))
                 CrossFadeCaption(
-                    text = track.artist.ifBlank { "未知艺术家" },
+                    text = if (miniLyric.isNotBlank()) miniLyric else track.artist.ifBlank { "未知艺术家" },
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.Normal,
-                    color = colors.onBackgroundVariant,
+                    color = if (miniLyric.isNotBlank()) colors.primary else colors.onBackgroundVariant,
                 )
             }
 

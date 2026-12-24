@@ -245,7 +245,8 @@
 ### 第 5 口（P1）：播放页形态与细节动效
 - **来源**：Megurine `ImmersivePlayerLayout` / `PlayerPagesLayout` + Halcyon 进度条/液态玻璃。
 - **拆分**：
-  1. 辉光进度条 + 播放栏双行歌词（只做单行歌词，不做翻译）。
+  1. 辉光进度条 + 播放栏单行歌词（不做翻译）——**小步 1 已完成：v1.0.99 / versionCode 249**。
+     - 落地：纯 Compose `drawBehind` 辉光（`scrubGlowSpec` 已播段外发光 + 播放头径向光球，draw 阶段读取进度零重组，按下拖动增强，minSdk 24 可用，未用 API 33 RuntimeShader）；播放栏副标题单行原文歌词（`MiniLyricLine.kt` 复用 `LyricsPreloadManager` 缓存，仅播放中 350ms 采样且句变才重组，前奏/无词回落歌手，绝不取 `translation` 字段）；个性化「播放栏与进度」原生 miuix Switch 开关持久化。单测 303 绿，验收 14/14 通过。
   2. 封面翻转动画 + 长按编辑过渡。
   3. 沉浸封面/横屏/小窗形态（在现有平板分栏基础上扩展）。
   4. 液态折射底栏（借鉴 `Lens.kt` 的 SDF 折射思路，独立实现 shader，不拷代码）。

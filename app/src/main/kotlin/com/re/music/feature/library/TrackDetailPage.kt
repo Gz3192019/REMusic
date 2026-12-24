@@ -156,6 +156,7 @@ fun TrackDetailPage(
     onSelectSleep: (Int) -> Unit = {},
     /** 播放页大封面形状：0 默认（原比例）/ 1 圆角矩形 / 2 圆形。 */
     coverShape: Int = 0,
+    progressGlow: Boolean,
     onMore: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -329,6 +330,7 @@ fun TrackDetailPage(
                 coverAlpha = { if (coverMorph?.inFlight() == true) 0f else 1f },
                 isPlaying = isPlaying,
                 positionProvider = positionMs,
+                progressGlow = progressGlow,
                 durationMs = duration,
                 hasNext = hasNext,
                 hasPrevious = hasPrevious,
@@ -489,6 +491,7 @@ fun TrackDetailPage(
                 when (page) {
                     0 -> CoverFace(
                         positionProvider = positionMs,
+                        progressGlow = progressGlow,
                         durationMs = duration,
                         isPlaying = isPlaying,
                         hasNext = hasNext,
@@ -669,6 +672,7 @@ private fun WidePlayerLayout(
     coverAlpha: () -> Float,
     isPlaying: Boolean,
     positionProvider: () -> Long,
+    progressGlow: Boolean,
     durationMs: Long,
     hasNext: Boolean,
     hasPrevious: Boolean,
@@ -829,6 +833,7 @@ private fun WidePlayerLayout(
                 positionProvider = positionProvider,
                 durationMs = durationMs,
                 onSeek = onSeek,
+                glow = progressGlow,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(8.dp))
@@ -987,6 +992,7 @@ private fun WidePlayerLayout(
 @Composable
 private fun CoverFace(
     positionProvider: () -> Long,
+    progressGlow: Boolean,
     durationMs: Long,
     isPlaying: Boolean,
     hasNext: Boolean,
@@ -1049,6 +1055,7 @@ private fun CoverFace(
                     positionProvider = positionProvider,
                     durationMs = durationMs,
                     onSeek = onSeek,
+                    glow = progressGlow,
                     modifier = Modifier.fillMaxWidth(),
                 )
                 Spacer(Modifier.height(14.dp))

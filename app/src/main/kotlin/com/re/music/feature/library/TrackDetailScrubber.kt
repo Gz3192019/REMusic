@@ -1,37 +1,42 @@
 package com.re.music.feature.library
 
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.roundToLong
-import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
-import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
-import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.math.roundToLong
+import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 
 /**
@@ -42,12 +47,17 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * - 没有圆头滑块，整条就是指示器本体；
  * - 前景取主色 @60%，轨道取前景 @30%（同一色系的淡色，不是灰）；
  * - 触摸目标 24dp，按下即跳转，拖动跟手，松手才真的 seek。
+ *
+ * v1.0.99（借鉴第 5.1 口辉光进度条）：新增纯 Compose 辉光层——播放头径向光晕 + 已播段淡色外发光，
+ * 在 `drawBehind` 阶段读取 [progressProvider] 与 `barHeight`，不增加每帧重组，也不引入 API 33 专属 RuntimeShader；
+ * 按下拖动时光晕半径与亮度同步抬升，松手回落。`glow = false` 时与原 6dp/12dp 进度条完全一致。
  */
 @Composable
 internal fun ScrubBar(
     positionProvider: () -> Long,
     durationMs: Long,
     onSeek: (Long) -> Unit,
+    glow: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -118,7 +128,44 @@ internal fun ScrubBar(
                         backgroundColor = indicator.copy(alpha = 0.3f),
                     ),
                     height = barHeight,
-                    modifier = Modifier.width(trackWidth + barExpansion),
+                    modifier = Modifier
+                        .width(trackWidth + barExpansion)
+                        .drawBehind {
+                            if (!glow) return@drawBehind
+                            val spec = scrubGlowSpec(
+                                trackWidthPx = size.width,
+                                canvasHeightPx = size.height,
+                                barHeightPx = barHeight.toPx(),
+                                progress = progressProvider(),
+                                seeking = seeking,
+                            )
+                            if (spec.headAlpha <= 0f || spec.headX <= 0f) return@drawBehind
+                            val cx = spec.headX.coerceIn(0f, size.width)
+                            val cy = spec.centerY
+                            // 已播段外发光：比进度条略高、圆角更大的低透明色带
+                            val barGlowH = barHeight.toPx() * 1.8f
+                            drawRoundRect(
+                                color = indicator.copy(alpha = spec.barAlpha),
+                                topLeft = Offset(0f, cy - barGlowH / 2f),
+                                size = Size(cx, barGlowH),
+                                cornerRadius = CornerRadius(barGlowH / 2f, barGlowH / 2f),
+                            )
+                            // 播放头柔光球：多层径向渐变自然衰减，不依赖硬件加速模糊 API
+                            val center = Offset(cx, cy)
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colorStops = arrayOf(
+                                        0.0f to indicator.copy(alpha = spec.headAlpha),
+                                        0.4f to indicator.copy(alpha = spec.headAlpha * 0.55f),
+                                        1.0f to Color.Transparent,
+                                    ),
+                                    center = center,
+                                    radius = spec.haloRadiusPx,
+                                ),
+                                radius = spec.haloRadiusPx,
+                                center = center,
+                            )
+                        },
                 )
             }
         }
@@ -155,6 +202,37 @@ private fun ElapsedTimeText(
         text = trackDuration(ms),
         fontSize = 11.5.sp,
         color = color,
+    )
+}
+
+/** 进度条辉光几何与强度参数（纯 JVM 数据，单测安全）。 */
+internal data class ScrubGlowSpec(
+    val headX: Float,
+    val centerY: Float,
+    val haloRadiusPx: Float,
+    val headAlpha: Float,
+    val barAlpha: Float,
+)
+
+/**
+ * 辉光参数：播放头 x 按进度比例定位，光晕半径随条高放大（按下 12dp 时光晕约为静止 6dp 的 2 倍），
+ * 亮度在按下拖动时提升；进度为 0（未起播）时不画光球避免起点一团亮斑。
+ */
+internal fun scrubGlowSpec(
+    trackWidthPx: Float,
+    canvasHeightPx: Float,
+    barHeightPx: Float,
+    progress: Float,
+    seeking: Boolean,
+): ScrubGlowSpec {
+    val safeW = trackWidthPx.coerceAtLeast(0f)
+    val p = progress.coerceIn(0f, 1f)
+    return ScrubGlowSpec(
+        headX = safeW * p,
+        centerY = canvasHeightPx.coerceAtLeast(0f) / 2f,
+        haloRadiusPx = barHeightPx.coerceAtLeast(1f) * (if (seeking) 2.5f else 2.3f),
+        headAlpha = if (p <= 0f) 0f else if (seeking) 0.44f else 0.26f,
+        barAlpha = if (seeking) 0.18f else 0.09f,
     )
 }
 

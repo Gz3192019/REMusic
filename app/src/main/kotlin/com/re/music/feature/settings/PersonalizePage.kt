@@ -93,6 +93,10 @@ fun PersonalizePage(
     /** 播放页大封面形状：0 默认 / 1 圆角矩形 / 2 圆形（从设置页「外观」并入）。 */
     coverShape: Int = 0,
     onSelectCoverShape: (Int) -> Unit = {},
+    progressGlow: Boolean,
+    onToggleProgressGlow: (Boolean) -> Unit,
+    miniLyric: Boolean,
+    onToggleMiniLyric: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -213,7 +217,58 @@ fun PersonalizePage(
             // 6) 播放页大封面形状：从设置页「播放」组并进来，同属外观个性化
             GroupLabel("封面")
             CoverShapeCard(current = coverShape, onPick = onSelectCoverShape)
+
+            // 7) 播放页进度辉光与底部播放栏单行歌词（第 5.1 口，不做歌词翻译）
+            GroupLabel("播放栏与进度")
+            SectionCard(
+                title = "进度辉光与播放栏歌词",
+                subtitle = "播放页进度条光晕与胶囊副标题歌词，仅显示原文单行",
+            ) {
+                Spacer(Modifier.height(12.dp))
+                PlaybackSwitchRow(
+                    title = "进度条辉光",
+                    subtitle = "播放头柔光与已播段外发光，拖动时增强",
+                    checked = progressGlow,
+                    onCheckedChange = onToggleProgressGlow,
+                )
+                Spacer(Modifier.height(10.dp))
+                PlaybackSwitchRow(
+                    title = "播放栏歌词",
+                    subtitle = "底部播放条第二行显示正在唱的歌词，无词时显示歌手",
+                    checked = miniLyric,
+                    onCheckedChange = onToggleMiniLyric,
+                )
+            }
         }
+    }
+}
+
+@Composable
+private fun PlaybackSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = title, style = MiuixTheme.textStyles.body1, color = colors.onBackground)
+            Spacer(Modifier.height(2.dp))
+            Text(text = subtitle, style = MiuixTheme.textStyles.body2, color = colors.onBackgroundVariant)
+        }
+        Spacer(Modifier.width(12.dp))
+        top.yukonga.miuix.kmp.basic.Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+        )
     }
 }
 

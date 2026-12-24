@@ -241,6 +241,21 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_COVER_SHAPE, 0).coerceIn(0, 2)
         set(value) = prefs.edit().putInt(KEY_COVER_SHAPE, value.coerceIn(0, 2)).apply()
 
+    /** 播放页进度条辉光层（第 5.1 口，默认开启）。 */
+    var progressGlowEnabled: Boolean
+        get() = prefs.getBoolean(KEY_PROGRESS_GLOW, true)
+        set(value) = putBoolPref(KEY_PROGRESS_GLOW, value)
+
+    /** 底部播放栏副标题显示当前句歌词（无歌词时回落歌手，只显示原文单行不做翻译，默认开启）。 */
+    var miniLyricEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MINI_LYRIC, true)
+        set(value) = putBoolPref(KEY_MINI_LYRIC, value)
+
+    @android.annotation.SuppressLint("UseKtx")
+    private fun putBoolPref(key: String, value: Boolean) {
+        prefs.edit().putBoolean(key, value).apply()
+    }
+
     // ---------- 主页壁纸 ----------
 
     /** 用户选的主页壁纸本地路径（已复制进应用私有目录）；空 = 没设。 */
@@ -677,6 +692,8 @@ class SettingsStore(context: Context) {
         const val KEY_FONT_SHADOW_STRENGTH = "font_shadow_strength"
         const val KEY_FONT_SCALE = "font_scale"
         const val KEY_COVER_SHAPE = "player_cover_shape"
+        const val KEY_PROGRESS_GLOW = "player_progress_glow"
+        const val KEY_MINI_LYRIC = "mini_lyric_enabled"
         const val KEY_WALLPAPER_PATH = "home_wallpaper_path"
         const val KEY_WALLPAPER_BLUR = "home_wallpaper_blur"
         const val KEY_WALLPAPER_SCRIM = "home_wallpaper_scrim"
