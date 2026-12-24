@@ -434,6 +434,8 @@ internal fun QqPlaylistRow(
     entry: MyPlaylistStore.Entry,
     onClick: () -> Unit,
     onRemove: (() -> Unit)? = null,
+    horizontalPadding: androidx.compose.ui.unit.Dp = Insets.page,
+    coverSize: androidx.compose.ui.unit.Dp = 76.dp,
 ) {
     val colors = MiuixTheme.colorScheme
     val art = rememberRemoteArt(entry.cover)
@@ -441,12 +443,12 @@ internal fun QqPlaylistRow(
         Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = Insets.page, vertical = 9.dp),
+            .padding(horizontal = horizontalPadding, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(76.dp)
+                .size(coverSize)
                 .clip(RoundedCornerShape(18.dp))
                 .background(colors.surfaceVariant),
         ) {

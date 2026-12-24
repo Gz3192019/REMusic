@@ -34,6 +34,7 @@ import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.OnlineFavorite
@@ -41,8 +42,10 @@ import com.re.music.data.Track
 import com.re.music.data.online.MyPlaylistStore
 import com.re.music.data.online.Source
 import com.re.music.feature.online.QqPlaylistRow
+import com.re.music.ui.design.AdaptiveMultiColumn
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.UiStylePrefs
+import com.re.music.ui.design.rememberAdaptiveLayoutInfo
 import com.re.music.ui.shell.rememberAlbumArt
 import com.re.music.ui.shell.rememberRemoteArt
 import top.yukonga.miuix.kmp.basic.Card
@@ -101,6 +104,9 @@ fun MyPage(
         playlists.filter { it.origin == MyPlaylistStore.Origin.FAVORITE }
     }
     val currentPlaylists = if (playlistTab == 0) selfPlaylists else favoritePlaylists
+    val adaptive = rememberAdaptiveLayoutInfo()
+    // 单列（手机竖屏）保持 Insets.page 不变；多列或平板列表改用断点页边距（平板 64dp / 手机横屏 16dp）
+    val listHeaderMargin = if (adaptive.listColumns > 1 || adaptive.tablet) adaptive.pageMargin else Insets.page
 
     LazyColumn(
         state = listState,
@@ -170,6 +176,7 @@ fun MyPage(
                 selected = favTab,
                 onSelect = { favTab = it },
                 onExpand = { onOpenFavoritesTab(favTab) },
+                horizontalPadding = listHeaderMargin,
             )
         }
         if (favTab == 0) {
@@ -179,6 +186,22 @@ fun MyPage(
                         text = "还没有本地收藏，长按歌曲可加入收藏",
                         onClick = { onOpenFavoritesTab(0) },
                     )
+                }
+            } else if (adaptive.listColumns > 1) {
+                item(key = "fav-local-multi") {
+                    AdaptiveMultiColumn(
+                        items = localFavorites.take(3),
+                        columns = adaptive.listColumns,
+                        horizontalPadding = adaptive.pageMargin,
+                        verticalSpacing = 2.dp,
+                    ) { track ->
+                        FavoriteTrackPreviewRow(
+                            track = track,
+                            onClick = { onOpenFavoriteTrack(track) },
+                            horizontalPadding = 0.dp,
+                            coverSize = 52.dp,
+                        )
+                    }
                 }
             } else {
                 items(
@@ -198,6 +221,22 @@ fun MyPage(
                         text = "还没有网络收藏，去搜索页点 ♥ 收藏",
                         onClick = { onOpenFavoritesTab(1) },
                     )
+                }
+            } else if (adaptive.listColumns > 1) {
+                item(key = "fav-online-multi") {
+                    AdaptiveMultiColumn(
+                        items = onlineFavorites.take(3),
+                        columns = adaptive.listColumns,
+                        horizontalPadding = adaptive.pageMargin,
+                        verticalSpacing = 2.dp,
+                    ) { fav ->
+                        OnlineFavoritePreviewRow(
+                            fav = fav,
+                            onClick = { onOpenOnlineFavorite(fav) },
+                            horizontalPadding = 0.dp,
+                            coverSize = 52.dp,
+                        )
+                    }
                 }
             } else {
                 items(
@@ -224,6 +263,7 @@ fun MyPage(
                 onExpand = { onOpenMyPlaylistsTab(playlistTab) },
                 showPlus = true,
                 onPlus = onOpenImportPlaylist,
+                horizontalPadding = listHeaderMargin,
             )
         }
         if (currentPlaylists.isEmpty()) {
@@ -233,6 +273,22 @@ fun MyPage(
                     else "QQ 收藏歌单需在同步设置里主动开启",
                     onClick = { onOpenMyPlaylistsTab(playlistTab) },
                 )
+            }
+        } else if (adaptive.listColumns > 1) {
+            item(key = "mypl-multi-$playlistTab") {
+                AdaptiveMultiColumn(
+                    items = currentPlaylists.take(4),
+                    columns = adaptive.listColumns,
+                    horizontalPadding = adaptive.pageMargin,
+                    verticalSpacing = 4.dp,
+                ) { entry ->
+                    QqPlaylistRow(
+                        entry = entry,
+                        onClick = { onOpenPlaylist(entry.source, entry.id) },
+                        horizontalPadding = 0.dp,
+                        coverSize = 56.dp,
+                    )
+                }
             }
         } else {
             items(
@@ -264,12 +320,13 @@ private fun ExpandableTabsHeader(
     onExpand: () -> Unit,
     showPlus: Boolean = false,
     onPlus: () -> Unit = {},
+    horizontalPadding: Dp = Insets.page,
 ) {
     val colors = MiuixTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = Insets.page)
+            .padding(horizontal = horizontalPadding)
             .padding(top = 18.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -372,7 +429,12 @@ private fun SectionEmptyHint(text: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun FavoriteTrackPreviewRow(track: Track, onClick: () -> Unit) {
+private fun FavoriteTrackPreviewRow(
+    track: Track,
+    onClick: () -> Unit,
+    horizontalPadding: Dp = Insets.page,
+    coverSize: Dp = 64.dp,
+) {
     val colors = MiuixTheme.colorScheme
     val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl.ifBlank { track.matchedCoverUrl })
     PreviewTrackRow(
@@ -381,11 +443,18 @@ private fun FavoriteTrackPreviewRow(track: Track, onClick: () -> Unit) {
         art = art,
         fallbackTint = colors.onBackgroundVariant.copy(alpha = 0.4f),
         onClick = onClick,
+        horizontalPadding = horizontalPadding,
+        coverSize = coverSize,
     )
 }
 
 @Composable
-private fun OnlineFavoritePreviewRow(fav: OnlineFavorite, onClick: () -> Unit) {
+private fun OnlineFavoritePreviewRow(
+    fav: OnlineFavorite,
+    onClick: () -> Unit,
+    horizontalPadding: Dp = Insets.page,
+    coverSize: Dp = 64.dp,
+) {
     val colors = MiuixTheme.colorScheme
     val art = rememberRemoteArt(fav.coverUrl)
     PreviewTrackRow(
@@ -395,6 +464,8 @@ private fun OnlineFavoritePreviewRow(fav: OnlineFavorite, onClick: () -> Unit) {
         art = art,
         fallbackTint = colors.onBackgroundVariant.copy(alpha = 0.4f),
         onClick = onClick,
+        horizontalPadding = horizontalPadding,
+        coverSize = coverSize,
     )
 }
 
@@ -405,18 +476,20 @@ private fun PreviewTrackRow(
     art: androidx.compose.ui.graphics.ImageBitmap?,
     fallbackTint: Color,
     onClick: () -> Unit,
+    horizontalPadding: Dp = Insets.page,
+    coverSize: Dp = 64.dp,
 ) {
     val colors = MiuixTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = Insets.page, vertical = 7.dp),
+            .padding(horizontal = horizontalPadding, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             Modifier
-                .size(64.dp)
+                .size(coverSize)
                 .clip(RoundedCornerShape(15.dp))
                 .background(colors.surfaceVariant),
         ) {

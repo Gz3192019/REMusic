@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -37,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -48,11 +50,14 @@ import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
+import com.re.music.ui.design.AdaptiveLayout
+import com.re.music.ui.design.AdaptiveMultiColumn
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import com.re.music.ui.design.SoftButton
+import com.re.music.ui.design.rememberAdaptiveLayoutInfo
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
@@ -82,6 +87,9 @@ fun DiscoverPage(
 ) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
+    val adaptive = rememberAdaptiveLayoutInfo()
+    val sectionMargin = if (adaptive.wideCoverGrid) adaptive.pageMargin else Insets.page
+    val detailListMargin = if (adaptive.listColumns > 1 || adaptive.tablet) adaptive.pageMargin else Insets.page
 
     // v-1.0.56：改用 TextFieldState（value 版 Miuix TextField 已弃用）
     val inputField = rememberTextFieldState()
@@ -170,13 +178,32 @@ fun DiscoverPage(
                             text = page.note,
                             fontSize = 12.sp,
                             color = colors.onBackgroundVariant,
-                            modifier = Modifier.padding(horizontal = Insets.page, vertical = 4.dp),
+                            modifier = Modifier.padding(horizontal = detailListMargin, vertical = 4.dp),
                         )
                     }
                 }
-                itemsIndexed(page.tracks, key = { _, it -> "open-${it.source.name}-${it.id}" }) { index, song ->
-                    SongRow(song, busy = busyId == song.id) {
-                        play(page.tracks, index)
+                if (adaptive.listColumns > 1) {
+                    item(key = "tracks-multi") {
+                        AdaptiveMultiColumn(
+                            items = page.tracks.withIndex().toList(),
+                            columns = adaptive.listColumns,
+                            horizontalPadding = adaptive.pageMargin,
+                            verticalSpacing = 0.dp,
+                        ) { indexed ->
+                            SongRow(
+                                song = indexed.value,
+                                busy = busyId == indexed.value.id,
+                                horizontalPadding = 0.dp,
+                            ) {
+                                play(page.tracks, indexed.index)
+                            }
+                        }
+                    }
+                } else {
+                    itemsIndexed(page.tracks, key = { _, it -> "open-${it.source.name}-${it.id}" }) { index, song ->
+                        SongRow(song, busy = busyId == song.id, horizontalPadding = detailListMargin) {
+                            play(page.tracks, index)
+                        }
                     }
                 }
             }
@@ -254,13 +281,17 @@ fun DiscoverPage(
             // ---------- 推荐歌单 ----------
             items(sections, key = { "sec-${it.source.name}" }) { section ->
                 Column {
-                    SectionTitle("${section.title}推荐歌单")
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(section.lists, key = { "pl-${it.source.name}-${it.id}" }) { ref ->
-                            PlaylistCard(ref = ref) {
+                    SectionTitle("${section.title}推荐歌单", horizontalPadding = sectionMargin)
+                    if (adaptive.wideCoverGrid) {
+                        AdaptiveMultiColumn(
+                            items = section.lists,
+                            columns = adaptive.gridColumns,
+                            horizontalPadding = adaptive.pageMargin,
+                            cellMaxWidthDp = AdaptiveLayout.CoverCellMaxWidthDp,
+                            verticalSpacing = 12.dp,
+                            modifier = Modifier.padding(vertical = 4.dp),
+                        ) { ref ->
+                            PlaylistCard(ref = ref, fillWidth = true) {
                                 inputField.setTextAndPlaceCursorAtEnd(ref.id)
                                 message = ""
                                 opening = true
@@ -269,6 +300,25 @@ fun DiscoverPage(
                                         .onSuccess { opened = it }
                                         .onFailure { message = it.message ?: "打开失败" }
                                     opening = false
+                                }
+                            }
+                        }
+                    } else {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(section.lists, key = { "pl-${it.source.name}-${it.id}" }) { ref ->
+                                PlaylistCard(ref = ref) {
+                                    inputField.setTextAndPlaceCursorAtEnd(ref.id)
+                                    message = ""
+                                    opening = true
+                                    scope.launch {
+                                        runCatching { PlaylistHub.open(PlaylistHub.Target(ref.source, ref.id)) }
+                                            .onSuccess { opened = it }
+                                            .onFailure { message = it.message ?: "打开失败" }
+                                        opening = false
+                                    }
                                 }
                             }
                         }
@@ -326,6 +376,8 @@ private fun DailyRecommendSection(
     var loading by remember { mutableStateOf(false) }
     var reloadTick by remember { mutableIntStateOf(0) }
     var forceRefresh by remember { mutableStateOf(false) }
+    val adaptive = rememberAdaptiveLayoutInfo()
+    val dailyMargin = if (adaptive.wideCoverGrid) adaptive.pageMargin else Insets.page
 
     LaunchedEffect(source, reloadTick) {
         val refreshNow = forceRefresh
@@ -351,7 +403,7 @@ private fun DailyRecommendSection(
         Row(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Insets.page, vertical = 8.dp),
+                .padding(horizontal = dailyMargin, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -390,7 +442,7 @@ private fun DailyRecommendSection(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = Insets.page, vertical = 2.dp),
+                    .padding(horizontal = dailyMargin, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -415,7 +467,7 @@ private fun DailyRecommendSection(
         }
 
         if (dailyTracks.isEmpty()) {
-            Column(Modifier.padding(horizontal = Insets.page, vertical = 4.dp)) {
+            Column(Modifier.padding(horizontal = dailyMargin, vertical = 4.dp)) {
                 if (!loginHint && !loading) {
                     SoftButton(
                         text = "重试",
@@ -435,13 +487,32 @@ private fun DailyRecommendSection(
             }
         } else {
             val shown = remember(dailyTracks) { dailyTracks.take(20) }
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                itemsIndexed(shown, key = { _, it -> "daily-${it.source.name}-${it.id}" }) { index, song ->
-                    SongCard(song, busy = busyId == song.id) {
-                        onPlay(shown, index)
+            if (adaptive.wideCoverGrid) {
+                AdaptiveMultiColumn(
+                    items = shown.take(adaptive.gridColumns * 2).withIndex().toList(),
+                    columns = adaptive.gridColumns,
+                    horizontalPadding = dailyMargin,
+                    cellMaxWidthDp = AdaptiveLayout.CoverCellMaxWidthDp,
+                    verticalSpacing = 12.dp,
+                    modifier = Modifier.padding(vertical = 4.dp),
+                ) { indexed ->
+                    SongCard(
+                        song = indexed.value,
+                        busy = busyId == indexed.value.id,
+                        fillWidth = true,
+                    ) {
+                        onPlay(shown, indexed.index)
+                    }
+                }
+            } else {
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = dailyMargin, vertical = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    itemsIndexed(shown, key = { _, it -> "daily-${it.source.name}-${it.id}" }) { index, song ->
+                        SongCard(song, busy = busyId == song.id) {
+                            onPlay(shown, index)
+                        }
                     }
                 }
             }
@@ -450,29 +521,33 @@ private fun DailyRecommendSection(
 }
 
 @Composable
-private fun SectionTitle(title: String) {
+private fun SectionTitle(title: String, horizontalPadding: Dp = Insets.page) {
     Text(
         text = title,
         fontSize = 15.sp,
         fontWeight = FontWeight.SemiBold,
         color = MiuixTheme.colorScheme.onBackground,
-        modifier = Modifier.padding(horizontal = Insets.page, vertical = 8.dp),
+        modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 8.dp),
     )
 }
 
 @Composable
-private fun PlaylistCard(ref: PlaylistHub.ListRef, onClick: () -> Unit) {
+private fun PlaylistCard(
+    ref: PlaylistHub.ListRef,
+    fillWidth: Boolean = false,
+    onClick: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     Column(
         Modifier
-            .width(104.dp)
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(104.dp))
             .clickable(onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val art = rememberRemoteArt(ref.cover)
         Box(
             Modifier
-                .size(96.dp)
+                .then(if (fillWidth) Modifier.fillMaxWidth().aspectRatio(1f) else Modifier.size(96.dp))
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.surface),
         ) {
@@ -503,17 +578,22 @@ private fun PlaylistCard(ref: PlaylistHub.ListRef, onClick: () -> Unit) {
 }
 
 @Composable
-private fun SongCard(song: OnlineSong, busy: Boolean = false, onClick: () -> Unit) {
+private fun SongCard(
+    song: OnlineSong,
+    busy: Boolean = false,
+    fillWidth: Boolean = false,
+    onClick: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     Column(
         Modifier
-            .width(96.dp)
+            .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(96.dp))
             .clickable(onClick = onClick),
     ) {
         val art = rememberRemoteArt(song.coverUrl)
         Box(
             Modifier
-                .size(96.dp)
+                .then(if (fillWidth) Modifier.fillMaxWidth().aspectRatio(1f) else Modifier.size(96.dp))
                 .clip(RoundedCornerShape(12.dp))
                 .background(colors.surface),
         ) {
@@ -545,14 +625,19 @@ private fun SongCard(song: OnlineSong, busy: Boolean = false, onClick: () -> Uni
 }
 
 @Composable
-private fun SongRow(song: OnlineSong, busy: Boolean = false, onClick: () -> Unit) {
+private fun SongRow(
+    song: OnlineSong,
+    busy: Boolean = false,
+    horizontalPadding: Dp = Insets.page,
+    onClick: () -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
     val art = rememberRemoteArt(song.coverUrl)
     Row(
         Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = Insets.page, vertical = 8.dp),
+            .padding(horizontal = horizontalPadding, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -613,6 +698,8 @@ fun DiscoverTab(
     onPrependQueue: (List<Track>) -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
+    val adaptive = rememberAdaptiveLayoutInfo()
+    val sectionMargin = if (adaptive.wideCoverGrid) adaptive.pageMargin else Insets.page
     val scope = rememberCoroutineScope()
     val inputField = rememberTextFieldState()
     var message by remember { mutableStateOf("") }
@@ -742,14 +829,29 @@ fun DiscoverTab(
         // ---------- 推荐歌单 ----------
         items(sections, key = { "tab-sec-${it.source.name}" }) { section ->
             Column {
-                SectionTitle("${section.title}推荐歌单")
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(section.lists, key = { "tab-pl-${it.source.name}-${it.id}" }) { ref ->
-                        PlaylistCard(ref = ref) {
+                SectionTitle("${section.title}推荐歌单", horizontalPadding = sectionMargin)
+                if (adaptive.wideCoverGrid) {
+                    AdaptiveMultiColumn(
+                        items = section.lists,
+                        columns = adaptive.gridColumns,
+                        horizontalPadding = adaptive.pageMargin,
+                        cellMaxWidthDp = AdaptiveLayout.CoverCellMaxWidthDp,
+                        verticalSpacing = 12.dp,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) { ref ->
+                        PlaylistCard(ref = ref, fillWidth = true) {
                             onOpenOnlinePlaylist(ref.source, ref.id)
+                        }
+                    }
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(section.lists, key = { "tab-pl-${it.source.name}-${it.id}" }) { ref ->
+                            PlaylistCard(ref = ref) {
+                                onOpenOnlinePlaylist(ref.source, ref.id)
+                            }
                         }
                     }
                 }

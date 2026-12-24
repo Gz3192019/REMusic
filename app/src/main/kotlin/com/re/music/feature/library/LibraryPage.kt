@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -44,14 +45,18 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.data.online.Source
 import com.re.music.data.stat.ListeningStatsStore
+import com.re.music.ui.design.AdaptiveLayout
+import com.re.music.ui.design.AdaptiveMultiColumn
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.UiStylePrefs
+import com.re.music.ui.design.rememberAdaptiveLayoutInfo
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -92,6 +97,9 @@ fun LibraryPage(
     lastPlayedDays: Map<String, Int> = emptyMap(),
 ) {
     val colors = MiuixTheme.colorScheme
+    val adaptive = rememberAdaptiveLayoutInfo()
+    // 手机竖屏沿用 Insets.page 横滑 rail；平板/手机横屏切多列网格并应用断点页边距（平板 64dp / 横屏 16dp）
+    val sectionMargin = if (adaptive.wideCoverGrid) adaptive.pageMargin else Insets.page
     // 本地曲库为空但「最近在听」里还有在线歌曲时，不整页退化成空状态
     val empty = tracks.isEmpty() && recent.isEmpty()
     val trackIndex = remember(tracks) { tracks.associateBy { it.id } }
@@ -167,7 +175,7 @@ fun LibraryPage(
                     text = "正在扫描本地音乐…",
                     fontSize = 12.sp,
                     color = colors.onBackgroundVariant,
-                    modifier = Modifier.padding(horizontal = Insets.page, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = sectionMargin, vertical = 6.dp),
                 )
             }
         }
@@ -178,7 +186,7 @@ fun LibraryPage(
                     isScanning = isScanning,
                     onScan = onRequestPermission,
                     onOpenDiscover = onOpenDiscover,
-                    modifier = Modifier.padding(horizontal = Insets.page, vertical = 10.dp),
+                    modifier = Modifier.padding(horizontal = sectionMargin, vertical = 10.dp),
                 )
             }
             return@LazyColumn
@@ -196,6 +204,7 @@ fun LibraryPage(
                     },
                     action = "换一批",
                     onAction = { recommendSeed = Random.nextInt() },
+                    horizontalPadding = sectionMargin,
                 )
             }
             item(key = "recommend-rail") {
@@ -205,7 +214,7 @@ fun LibraryPage(
                         .fillMaxWidth()
                         .height(232.dp),
                     pageSize = PageSize.Fixed(184.dp),
-                    contentPadding = PaddingValues(horizontal = Insets.page),
+                    contentPadding = PaddingValues(horizontal = sectionMargin),
                     pageSpacing = 12.dp,
                     beyondViewportPageCount = 1,
                     key = { recommended[it].id },
@@ -227,26 +236,48 @@ fun LibraryPage(
                 subtitle = if (recent.isEmpty()) "播放过的歌会出现在这里" else null,
                 action = if (recent.isNotEmpty() && tracks.isNotEmpty()) "查看全部" else null,
                 onAction = onOpenAllMusic,
+                horizontalPadding = sectionMargin,
             )
         }
         if (recent.isNotEmpty()) {
-            item(key = "recent-rail") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = Insets.page),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(recent.take(12), key = { "recent-${it.id}" }) { track ->
-                        val sourceLabel = onlineSourceLabel(track)
+            if (adaptive.wideCoverGrid) {
+                item(key = "recent-grid") {
+                    AdaptiveMultiColumn(
+                        items = recent.take(12),
+                        columns = adaptive.gridColumns,
+                        horizontalPadding = adaptive.pageMargin,
+                        cellMaxWidthDp = AdaptiveLayout.CoverCellMaxWidthDp,
+                        verticalSpacing = 14.dp,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) { track ->
                         HomeTrackCard(
                             track = track,
-                            subtitle = if (sourceLabel != null) {
-                                "${track.artist} · $sourceLabel"
-                            } else {
-                                track.artist
-                            },
+                            subtitle = onlineSourceLabel(track)?.let { "${track.artist} · $it" } ?: track.artist,
                             onClick = { onTrackOpen(track) },
                             onLongClick = { onTrackLongPress(track) },
+                            fillWidth = true,
                         )
+                    }
+                }
+            } else {
+                item(key = "recent-rail") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = Insets.page),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(recent.take(12), key = { "recent-${it.id}" }) { track ->
+                            val sourceLabel = onlineSourceLabel(track)
+                            HomeTrackCard(
+                                track = track,
+                                subtitle = if (sourceLabel != null) {
+                                    "${track.artist} · $sourceLabel"
+                                } else {
+                                    track.artist
+                                },
+                                onClick = { onTrackOpen(track) },
+                                onLongClick = { onTrackLongPress(track) },
+                            )
+                        }
                     }
                 }
             }
@@ -259,14 +290,19 @@ fun LibraryPage(
                     title = "听得最多",
                     action = "听歌统计",
                     onAction = onOpenListeningStats,
+                    horizontalPadding = sectionMargin,
                 )
             }
-            item(key = "top-rail") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = Insets.page),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(topTracks, key = { "top-${it.id}" }) { track ->
+            if (adaptive.wideCoverGrid) {
+                item(key = "top-grid") {
+                    AdaptiveMultiColumn(
+                        items = topTracks,
+                        columns = adaptive.gridColumns,
+                        horizontalPadding = adaptive.pageMargin,
+                        cellMaxWidthDp = AdaptiveLayout.CoverCellMaxWidthDp,
+                        verticalSpacing = 14.dp,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) { track ->
                         val stat = mostPlayed.firstOrNull {
                             it.localTrackId == track.id || (it.title == track.title && it.artist == track.artist)
                         }
@@ -275,7 +311,27 @@ fun LibraryPage(
                             subtitle = stat?.let { "${it.plays} 次" } ?: track.artist,
                             onClick = { onTrackOpen(track) },
                             onLongClick = { onTrackLongPress(track) },
+                            fillWidth = true,
                         )
+                    }
+                }
+            } else {
+                item(key = "top-rail") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = Insets.page),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(topTracks, key = { "top-${it.id}" }) { track ->
+                            val stat = mostPlayed.firstOrNull {
+                                it.localTrackId == track.id || (it.title == track.title && it.artist == track.artist)
+                            }
+                            HomeTrackCard(
+                                track = track,
+                                subtitle = stat?.let { "${it.plays} 次" } ?: track.artist,
+                                onClick = { onTrackOpen(track) },
+                                onLongClick = { onTrackLongPress(track) },
+                            )
+                        }
                     }
                 }
             }
@@ -287,7 +343,7 @@ fun LibraryPage(
                 stats = weekStats,
                 onClick = onOpenListeningStats,
                 modifier = Modifier
-                    .padding(horizontal = Insets.page)
+                    .padding(horizontal = sectionMargin)
                     .padding(top = 14.dp),
             )
         }
@@ -299,20 +355,42 @@ fun LibraryPage(
                     title = "最近添加",
                     action = "全部音乐",
                     onAction = onOpenAllMusic,
+                    horizontalPadding = sectionMargin,
                 )
             }
-            item(key = "added-rail") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = Insets.page),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    items(recentAdded, key = { "added-${it.id}" }) { track ->
+            if (adaptive.wideCoverGrid) {
+                item(key = "added-grid") {
+                    AdaptiveMultiColumn(
+                        items = recentAdded,
+                        columns = adaptive.gridColumns,
+                        horizontalPadding = adaptive.pageMargin,
+                        cellMaxWidthDp = AdaptiveLayout.CoverCellMaxWidthDp,
+                        verticalSpacing = 14.dp,
+                        modifier = Modifier.padding(vertical = 4.dp),
+                    ) { track ->
                         HomeTrackCard(
                             track = track,
                             subtitle = track.artist,
                             onClick = { onTrackOpen(track) },
                             onLongClick = { onTrackLongPress(track) },
+                            fillWidth = true,
                         )
+                    }
+                }
+            } else {
+                item(key = "added-rail") {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = Insets.page),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(recentAdded, key = { "added-${it.id}" }) { track ->
+                            HomeTrackCard(
+                                track = track,
+                                subtitle = track.artist,
+                                onClick = { onTrackOpen(track) },
+                                onLongClick = { onTrackLongPress(track) },
+                            )
+                        }
                     }
                 }
             }
@@ -328,12 +406,13 @@ private fun SectionHeader(
     subtitle: String? = null,
     action: String? = null,
     onAction: () -> Unit = {},
+    horizontalPadding: Dp = Insets.page,
 ) {
     val colors = MiuixTheme.colorScheme
     Row(
         Modifier
             .fillMaxWidth()
-            .padding(horizontal = Insets.page)
+            .padding(horizontal = horizontalPadding)
             .padding(top = 14.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -452,17 +531,16 @@ private fun HomeTrackCard(
     subtitle: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    fillWidth: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
     val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl.ifBlank { track.matchedCoverUrl })
     Column(
-        Modifier
-            .width(108.dp)
+        modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(108.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
     ) {
         Box(
-            Modifier
-                .size(108.dp)
+            modifier = (if (fillWidth) Modifier.fillMaxWidth().aspectRatio(1f) else Modifier.size(108.dp))
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.surfaceVariant),
         ) {
