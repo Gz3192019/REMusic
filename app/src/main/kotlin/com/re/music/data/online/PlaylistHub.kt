@@ -5,6 +5,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
+import java.security.MessageDigest
 
 /**
  * 发现页的数据层（v0.15.6）：推荐歌单 + 每日推荐 + 歌单导入。
@@ -43,6 +45,9 @@ object PlaylistHub {
     data class Daily(
         val tracks: List<OnlineSong>,
         val message: String = "",
+        val source: Source = Source.NETEASE,
+        val loggedIn: Boolean = false,
+        val loginHint: Boolean = false,
     )
 
     data class Target(val source: Source, val id: String)
@@ -148,26 +153,383 @@ object PlaylistHub {
         }
     }
 
-    // ---------------- 每日推荐 ----------------
+    // ---------------- 每日推荐（多源） ----------------
 
     /**
-     * 只有网易云有「每日推荐」这个接口，且必须登录（未登录回 code 301）。
-     * 其它平台不编假数据：返回空 + 一句说明，界面引导去看推荐歌单。
+     * 多源每日推荐（v1.0.92）：
+     * - 网易云：官方 `api/discovery/recommend/songs`，需登录 Cookie；
+     * - 酷狗：官方移动端 `everyday_song_recommend`，**免登录也能返回 30 首日推**（带 Cookie 则按账号口味），
+     *   通过 `gateway.kugou.com` + `x-router` 避免 `everydayrec.service.kugou.com` 直连证书问题；
+     * - QQ：登录态先试官方「每日30首」（`dirid=202` 歌单），失败或未登录自动回落 QQ 私人雷达 `GetRadarSong`
+     *   （实测带 `zzc` 签名免登录可返回 `VecSongs` 推荐流）。
+     *
+     * 按「自然日 + 源 + Cookie 哈希」做 10 分钟内存缓存；[refresh] 为 true 时绕过缓存（QQ 雷达换一批）。
      */
-    suspend fun daily(): Daily = withContext(Dispatchers.IO) {
-        if (cookieOf(Source.NETEASE).isNullOrBlank()) {
-            return@withContext Daily(emptyList(), "登录网易云后才有「每日推荐」，现在可以先看下面的推荐歌单")
+    private const val DAILY_CACHE_TTL_MS = 10 * 60_000L
+    private const val KG_SIGN_SALT = "OIlwieks28dk2k092lksi2UIkp"
+    private const val KG_ANDROID_UA = "Android15-1070-11083-46-0-DiscoveryDRADProtocol-wifi"
+    private const val QQ_MOBILE_UA =
+        "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 (KHTML, like Gecko) " +
+            "Chrome/120.0 Mobile Safari/537.36"
+    private val dailyCache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Daily>>()
+
+    val dailySources: List<Source> = listOf(Source.NETEASE, Source.KUGOU, Source.QQ)
+
+    suspend fun daily(
+        source: Source = Source.NETEASE,
+        guestDfid: String = "",
+        guestMid: String = "",
+        refresh: Boolean = false,
+    ): Daily = withContext(Dispatchers.IO) {
+        val cookie = cookieOf(source).orEmpty()
+        val day = java.text.SimpleDateFormat("yyyyMMdd", java.util.Locale.US).format(java.util.Date())
+        val key = "$day:${source.name}:${cookie.hashCode()}"
+        if (!refresh) {
+            val hit = dailyCache[key]
+            if (hit != null && System.currentTimeMillis() - hit.first < DAILY_CACHE_TTL_MS) {
+                return@withContext hit.second
+            }
         }
-        runCatching {
+        val result = runCatching {
+            when (source) {
+                Source.NETEASE -> neteaseDaily()
+                Source.KUGOU -> kugouDaily(cookie, guestDfid, guestMid)
+                Source.QQ -> qqDaily(cookie)
+                else -> neteaseDaily()
+            }
+        }.getOrElse { e ->
+            Daily(
+                tracks = emptyList(),
+                message = "${source.label}推荐获取异常：${itMsg(e)}",
+                source = source,
+                loggedIn = cookie.isNotBlank(),
+                loginHint = source == Source.NETEASE,
+            )
+        }
+        // 空结果不写缓存，避免一次网络抖动把空态锁 10 分钟。
+        if (result.tracks.isNotEmpty()) dailyCache[key] = System.currentTimeMillis() to result
+        result
+    }
+
+    private fun itMsg(e: Throwable): String = e.message ?: e.javaClass.simpleName
+
+    private fun neteaseDaily(): Daily {
+        if (cookieOf(Source.NETEASE).isNullOrBlank()) {
+            return Daily(
+                tracks = emptyList(),
+                message = "网易云每日推荐需登录；也可直接切「酷狗」（免登录可用）或「QQ」",
+                source = Source.NETEASE,
+                loggedIn = false,
+                loginHint = true,
+            )
+        }
+        return runCatching {
             val raw = get(
                 "https://music.163.com/api/discovery/recommend/songs?csrf_token=",
                 Source.NETEASE,
                 mapOf("Referer" to "https://music.163.com/"),
             )
             val songs = JSONObject(raw).optJSONObject("data")?.optJSONArray("dailySongs")
-                ?: return@runCatching Daily(emptyList(), "网易云没返回每日推荐（Cookie 可能已过期）")
-            Daily(neteaseSongs(songs), "")
-        }.getOrElse { Daily(emptyList(), "每日推荐拉取失败：${it.message ?: "网络异常"}") }
+                ?: return Daily(emptyList(), "网易云没返回每日推荐（Cookie 可能已过期）", Source.NETEASE, true, true)
+            val tracks = neteaseSongs(songs)
+            Daily(tracks, "网易云每日推荐 · 今日 ${tracks.size} 首", Source.NETEASE, true)
+        }.getOrElse { Daily(emptyList(), "网易云日推拉取失败：${itMsg(it)}", Source.NETEASE, true, true) }
+    }
+
+    private fun kugouDaily(cookie: String, guestDfid: String, guestMid: String): Daily {
+        val loggedIn = cookie.isNotBlank()
+        val cookieMap = cookie.split(';').mapNotNull { part ->
+            val idx = part.indexOf('=')
+            if (idx <= 0) null else part.substring(0, idx).trim() to part.substring(idx + 1).trim()
+        }.toMap()
+        val clienttime = (System.currentTimeMillis() / 1000).toString()
+        val dfid = cookieMap["dfid"]?.takeIf { it.isNotBlank() } ?: guestDfid.ifBlank { "-" }
+        val mid = cookieMap["mid"]?.takeIf { it.isNotBlank() && it != "undefined" } ?: guestMid.ifBlank { "undefined" }
+        val params = mutableMapOf(
+            "appid" to "1005",
+            "clientver" to "20489",
+            "clienttime" to clienttime,
+            "dfid" to dfid,
+            "mid" to mid,
+            "uuid" to (cookieMap["uuid"]?.takeIf { it.isNotBlank() } ?: mid),
+            "platform" to "android",
+        )
+        cookieMap["userid"]?.takeIf { it.isNotBlank() }?.let { params["userid"] = it }
+        cookieMap["token"]?.takeIf { it.isNotBlank() }?.let { params["token"] = it }
+        val sig = kugouSign(params)
+        val qs = params.toSortedMap().entries.joinToString("&") { (k, v) ->
+            "${URLEncoder.encode(k, "UTF-8")}=${URLEncoder.encode(v, "UTF-8")}"
+        } + "&signature=$sig"
+        val headers = mapOf(
+            "x-router" to "everydayrec.service.kugou.com",
+            "dfid" to dfid,
+            "mid" to mid,
+            "clienttime" to clienttime,
+            "kg-rc" to "1",
+            "kg-thash" to "5d816a0",
+            "kg-rec" to "1",
+            "kg-rf" to "B9EDA08A64250DEFFBCADDEE00F8F25F",
+            "Cookie" to cookie.ifBlank { "mid=$mid" },
+        )
+        val resp = runCatching {
+            Http.execute(
+                "https://gateway.kugou.com/everyday_song_recommend?$qs",
+                method = "POST",
+                tier = Http.Tier.HUB,
+                ua = KG_ANDROID_UA,
+                headers = headers,
+                body = ByteArray(0),
+                contentType = "application/json;charset=utf-8",
+            )
+        }.getOrElse {
+            return Daily(emptyList(), "酷狗日推网络失败：${itMsg(it)}", Source.KUGOU, loggedIn)
+        }
+        if (resp.code != 200) {
+            return Daily(emptyList(), "酷狗日推请求失败 HTTP ${resp.code}，请稍后重试", Source.KUGOU, loggedIn)
+        }
+        val root = runCatching { JSONObject(resp.text) }.getOrNull()
+            ?: return Daily(emptyList(), "酷狗日推响应解析失败", Source.KUGOU, loggedIn)
+        val tracks = parseKugouDailySongs(root)
+        return if (tracks.isEmpty()) {
+            Daily(
+                tracks = emptyList(),
+                message = if (loggedIn) "酷狗日推为空或 Cookie 已过期，可重新登录或切其他源" else "酷狗日推暂时为空，可换一批重试或切其他源",
+                source = Source.KUGOU,
+                loggedIn = loggedIn,
+            )
+        } else {
+            val dateStr = root.optJSONObject("data")?.optString("creation_date").orEmpty()
+            val base = if (loggedIn) {
+                "酷狗每日推荐 · ${tracks.size} 首（已带酷狗登录态）"
+            } else {
+                "酷狗每日推荐 · ${tracks.size} 首（免登录源，登录酷狗更贴合你的口味）"
+            }
+            Daily(tracks, if (dateStr.length == 8) "$base · $dateStr" else base, Source.KUGOU, loggedIn)
+        }
+    }
+
+    private fun qqDaily(cookie: String): Daily {
+        val uin = Regex("(?:^|;\\s*)uin=o?0*(\\d{5,})").find(cookie)?.groupValues?.get(1) ?: "0"
+        val authst = Regex("(?:^|;\\s*)(?:qqmusic_key|qm_keyst)=([^;]+)").find(cookie)?.groupValues?.get(1).orEmpty()
+        val loggedIn = cookie.isNotBlank() && (uin != "0" || authst.isNotBlank())
+
+        if (loggedIn) {
+            val dailyData = qqMusicuCall(
+                module = "music.srfDissInfo.aiDissInfo",
+                method = "uniform_get_Dissinfo",
+                param = JSONObject().apply {
+                    put("dirid", 202)
+                    put("optype", 3)
+                    put("tag", 1)
+                    put("userinfo", 0)
+                    put("pic_dpi", 300)
+                },
+                cookie = cookie,
+                uin = uin,
+                authst = authst,
+            )
+            if (dailyData != null) {
+                val tracks = ArrayList<OnlineSong>()
+                for (key in listOf("songlist", "songs", "v_song_info")) {
+                    val arr = dailyData.optJSONArray(key) ?: continue
+                    for (i in 0 until arr.length()) {
+                        val s = arr.optJSONObject(i) ?: continue
+                        val mid = s.optString("mid")
+                        if (mid.isNotBlank()) tracks.add(qqSong(s, mid))
+                    }
+                    if (tracks.isNotEmpty()) break
+                }
+                val distinct = tracks.distinctBy { it.id }
+                if (distinct.size >= 10) {
+                    return Daily(
+                        tracks = distinct.take(30),
+                        message = "QQ 每日30首 · ${distinct.size.coerceAtMost(30)} 首（官方日推）",
+                        source = Source.QQ,
+                        loggedIn = true,
+                    )
+                }
+            }
+        }
+
+        // 兜底 / 免登录：QQ 私人雷达
+        val collected = ArrayList<OnlineSong>()
+        val seen = HashSet<String>()
+        for (page in 1..3) {
+            if (collected.size >= 30) break
+            val data = qqMusicuCall(
+                module = "music.recommend.TrackRelationServer",
+                method = "GetRadarSong",
+                param = JSONObject().apply {
+                    put("Page", page)
+                    put("ReqType", 0)
+                    put("FavSongs", JSONArray())
+                    put("EntranceSongs", JSONArray())
+                },
+                cookie = cookie,
+                uin = uin,
+                authst = authst,
+            ) ?: break
+            val (songs, hasMore) = parseQqRadarData(data)
+            for (song in songs) {
+                if (song.id.isNotBlank() && seen.add(song.id)) collected.add(song)
+            }
+            if (!hasMore || songs.isEmpty()) break
+        }
+        val tracks = collected.take(30)
+        return if (tracks.isEmpty()) {
+            Daily(
+                tracks = emptyList(),
+                message = "QQ 推荐暂时拉取失败，可点「换一批」重试或切其他源",
+                source = Source.QQ,
+                loggedIn = loggedIn,
+            )
+        } else {
+            val msg = if (loggedIn) {
+                "QQ 私人雷达 · ${tracks.size} 首（官方每日30首未开放，已切雷达推荐）"
+            } else {
+                "QQ 私人雷达 · ${tracks.size} 首（免登录源；登录 QQ 优先看官方每日30首）"
+            }
+            Daily(tracks, msg, Source.QQ, loggedIn)
+        }
+    }
+
+    private fun qqMusicuCall(
+        module: String,
+        method: String,
+        param: JSONObject,
+        cookie: String,
+        uin: String,
+        authst: String,
+    ): JSONObject? = runCatching {
+        val req = JSONObject().apply {
+            put("module", module)
+            put("method", method)
+            put("param", param)
+        }
+        val comm = JSONObject().apply {
+            put("ct", 24)
+            put("cv", 0)
+            put("format", "json")
+            put("uin", uin)
+            put("platform", "yqq")
+            put("chid", "0")
+            if (authst.isNotBlank()) put("authst", authst)
+        }
+        val body = JSONObject().apply {
+            put("comm", comm)
+            put("req", req)
+        }.toString()
+        val headers = mutableMapOf("Referer" to "https://y.qq.com/")
+        if (cookie.isNotBlank()) headers["Cookie"] = cookie
+        val resp = Http.execute(
+            QqZzcSign.url(body),
+            method = "POST",
+            tier = Http.Tier.HUB,
+            ua = QQ_MOBILE_UA,
+            headers = headers,
+            body = body.toByteArray(Charsets.UTF_8),
+            contentType = "application/json",
+        )
+        if (resp.code != 200) return null
+        val root = JSONObject(resp.text)
+        if (root.optInt("code", -1) != 0) return null
+        val reqObj = root.optJSONObject("req") ?: return null
+        if (reqObj.optInt("code", -1) != 0) return null
+        reqObj.optJSONObject("data")
+    }.getOrNull()
+
+    /** 酷狗 Android 协议签名：salt + 参数按 key 排序拼 `k=v`（无分隔符）+ body + salt，取 MD5。 */
+    internal fun kugouSign(params: Map<String, String>, body: String = ""): String {
+        val sorted = params.toSortedMap().entries.joinToString("") { (k, v) -> "$k=$v" }
+        return md5Hex("$KG_SIGN_SALT$sorted$body$KG_SIGN_SALT")
+    }
+
+    private fun md5Hex(text: String): String {
+        val digest = MessageDigest.getInstance("MD5").digest(text.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
+    internal fun parseKugouDailySongs(root: JSONObject): List<OnlineSong> {
+        val status = root.optInt("status", 0)
+        val errorCode = root.optInt("error_code", -1)
+        if (status != 1 && errorCode != 0) return emptyList()
+        val data = root.optJSONObject("data") ?: return emptyList()
+        val arr = data.optJSONArray("song_list")
+            ?: data.optJSONArray("songs")
+            ?: data.optJSONArray("list")
+            ?: return emptyList()
+        val out = ArrayList<OnlineSong>()
+        val seen = HashSet<String>()
+        for (i in 0 until arr.length()) {
+            val it = arr.optJSONObject(i) ?: continue
+            val info = it.optJSONObject("audio_info")
+            val hash = it.optString("hash").orEmpty().ifBlank { info?.optString("hash").orEmpty() }
+            val audioId = it.optLong("audio_id", info?.optLong("audio_id", 0L) ?: 0L)
+            val id = when {
+                hash.isNotBlank() -> hash
+                audioId > 0L -> audioId.toString()
+                else -> continue
+            }
+            if (!seen.add(id)) continue
+            val title = it.optString("songname").orEmpty()
+                .ifBlank { info?.optString("songname").orEmpty() }
+            if (title.isBlank()) continue
+            val artist = sequenceOf(
+                it.optString("author_name").orEmpty(),
+                it.optString("singername").orEmpty(),
+                info?.optString("singername").orEmpty(),
+            ).firstOrNull { s -> s.isNotBlank() }.orEmpty()
+                .ifBlank { it.optJSONArray("singerinfo")?.optJSONObject(0)?.optString("name").orEmpty() }
+            val album = it.optString("album_name").orEmpty()
+                .ifBlank { info?.optString("album_name").orEmpty() }
+            val rawDur = when {
+                it.has("time_length") -> it.optInt("time_length")
+                it.has("timelength") -> it.optInt("timelength")
+                info?.has("timelength") == true -> info.optInt("timelength")
+                else -> 0
+            }
+            val durationMs = (if (rawDur > 10000) rawDur else rawDur * 1000).coerceAtLeast(0).toLong()
+            val cover = sequenceOf(
+                it.optString("sizable_cover").orEmpty(),
+                it.optString("image").orEmpty(),
+                info?.optString("image").orEmpty(),
+                it.optString("album_sizable_cover").orEmpty(),
+                it.optJSONObject("trans_param")?.optString("union_cover").orEmpty(),
+            ).firstOrNull { s -> s.isNotBlank() }.orEmpty()
+                .replace("{size}", "400")
+                .replace("http://", "https://")
+            val albumId = it.optLong("album_id", 0L).takeIf { v -> v > 0 }
+                ?: info?.optLong("album_id", 0L)?.takeIf { v -> v > 0 }
+                ?: 0L
+            out.add(
+                OnlineSong(
+                    source = Source.KUGOU,
+                    id = id,
+                    title = title,
+                    artist = artist,
+                    album = album.ifBlank { "未知专辑" },
+                    durationMs = durationMs,
+                    coverUrl = cover,
+                    extra = if (albumId > 0) albumId.toString() else "",
+                ),
+            )
+        }
+        return out
+    }
+
+    /** 解析 QQ GetRadarSong 的 `data`：返回曲目（兼容 `{Track: {...}}` 包裹）与 `HasMore`。 */
+    internal fun parseQqRadarData(data: JSONObject): Pair<List<OnlineSong>, Boolean> {
+        val arr = data.optJSONArray("VecSongs") ?: return emptyList<OnlineSong>() to false
+        val out = ArrayList<OnlineSong>()
+        val seen = HashSet<String>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val s = obj.optJSONObject("Track") ?: obj
+            val mid = s.optString("mid")
+            if (mid.isBlank() || !seen.add(mid)) continue
+            out.add(qqSong(s, mid))
+        }
+        return out to data.optBoolean("HasMore", false)
     }
 
     // ---------------- 歌单导入 ----------------

@@ -111,6 +111,37 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_SEARCH_SOURCE, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_SEARCH_SOURCE, value).apply()
 
+    /** 每日推荐上次选中的源（NETEASE / KUGOU / QQ）；空串表示自动选择。 */
+    var lastDailySource: String
+        get() = prefs.getString(KEY_DAILY_SOURCE, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_DAILY_SOURCE, value).apply()
+
+    /**
+     * 酷狗免登录日推用的访客设备身份：持久化保证同一天多次进入拿到的是同一份日推。
+     * 有登录 Cookie 里的 dfid/mid 时接口侧优先用 Cookie，不会用到这两个值。
+     */
+    fun kugouGuestDevice(): Pair<String, String> {
+        var dfid = prefs.getString(KEY_KG_GUEST_DFID, "").orEmpty()
+        var mid = prefs.getString(KEY_KG_GUEST_MID, "").orEmpty()
+        if (dfid.length < 20 || mid.length != 32) {
+            val chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+            val rnd = java.security.SecureRandom()
+            dfid = buildString(24) { repeat(24) { append(chars[rnd.nextInt(chars.length)]) } }
+            val raw = buildString(32) { repeat(32) { append(chars[rnd.nextInt(chars.length)]) } }
+            mid = md5HexLocal(raw)
+            val editor = prefs.edit()
+            editor.putString(KEY_KG_GUEST_DFID, dfid)
+            editor.putString(KEY_KG_GUEST_MID, mid)
+            editor.apply()
+        }
+        return dfid to mid
+    }
+
+    private fun md5HexLocal(text: String): String {
+        val digest = java.security.MessageDigest.getInstance("MD5").digest(text.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
+
     /** 淡入淡出时长（毫秒），100..800。 */
     var fadeDurationMs: Int
         get() = prefs.getInt(KEY_FADE_MS, 200).coerceIn(100, 800)
@@ -626,6 +657,9 @@ class SettingsStore(context: Context) {
         const val KEY_SOUND_STYLE = "sound_style_id"
         const val KEY_SPEED = "playback_speed"
         const val KEY_SEARCH_SOURCE = "search_last_source"
+        const val KEY_DAILY_SOURCE = "daily_last_source"
+        const val KEY_KG_GUEST_DFID = "kg_guest_dfid"
+        const val KEY_KG_GUEST_MID = "kg_guest_mid"
         const val KEY_FADE = "fade_enabled"
         const val KEY_FADE_MS = "fade_ms"
         const val KEY_SKIP_SILENCE = "skip_silence"

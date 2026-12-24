@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,8 +40,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.platform.LocalContext
+import com.re.music.data.SettingsStore
 import com.re.music.data.Track
 import com.re.music.data.online.MyPlaylistStore
+import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.PlaylistHub
 import com.re.music.data.online.Source
@@ -91,8 +95,6 @@ fun DiscoverPage(
         onPrependQueue = onPrependQueue,
     )
 
-    var dailyTracks by remember { mutableStateOf<List<OnlineSong>>(emptyList()) }
-    var dailyNote by remember { mutableStateOf("正在拉取每日推荐…") }
     var sections by remember { mutableStateOf<List<RecommendSection>>(emptyList()) }
     var recommendLoaded by remember { mutableStateOf(false) }
 
@@ -108,9 +110,6 @@ fun DiscoverPage(
         }
         sections = recs
         recommendLoaded = true
-        val daily = PlaylistHub.daily()
-        dailyTracks = daily.tracks
-        dailyNote = daily.message
     }
 
     fun openTarget() {
@@ -245,32 +244,11 @@ fun DiscoverPage(
 
             // ---------- 每日推荐 ----------
             item {
-                SectionTitle("每日推荐")
-                if (dailyTracks.isEmpty()) {
-                    Column(Modifier.padding(horizontal = Insets.page)) {
-                        Text(
-                            text = dailyNote,
-                            fontSize = 12.5.sp,
-                            color = colors.onBackgroundVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        SoftButton(text = "去登录网易云", onClick = onOpenAccounts, small = true)
-                    }
-                } else {
-                    // v-1.0.44：`take(20)` 原来在 items 里和点击里各算一次，每次重组都新建一张列表；
-                    // 现在提成一个带 key 的值，点击直接用现成的下标。
-                    val shown = remember(dailyTracks) { dailyTracks.take(20) }
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        itemsIndexed(shown, key = { _, it -> "daily-${it.id}" }) { index, song ->
-                            SongCard(song, busy = busyId == song.id) {
-                                play(shown, index)
-                            }
-                        }
-                    }
-                }
+                DailyRecommendSection(
+                    busyId = busyId,
+                    onPlay = { list, index -> play(list, index) },
+                    onOpenAccounts = onOpenAccounts,
+                )
             }
 
             // ---------- 推荐歌单 ----------
@@ -306,6 +284,165 @@ fun DiscoverPage(
                         color = colors.onBackgroundVariant,
                         modifier = Modifier.padding(horizontal = Insets.page, vertical = 8.dp),
                     )
+                }
+            }
+        }
+    }
+}
+
+private val DAILY_SOURCES = listOf(Source.NETEASE, Source.KUGOU, Source.QQ)
+
+private fun dailyChipLabel(s: Source): String = when (s) {
+    Source.NETEASE -> "网易云"
+    Source.KUGOU -> "酷狗"
+    else -> "QQ"
+}
+
+/**
+ * 多源每日推荐区块（v1.0.92）：网易云 / 酷狗 / QQ 三个胶囊切换。
+ * - 默认源：记住上次选择；首次优先已登录网易云，否则酷狗（免登录也能出 30 首日推）。
+ * - 酷狗免登录可用（传持久化的访客 dfid/mid 保证同一天日推稳定），登录后自动带 Cookie。
+ * - QQ 已登录优先官方每日30首，未登录/接口未开放时用私人雷达兜底并支持「换一批」。
+ */
+@Composable
+private fun DailyRecommendSection(
+    busyId: String?,
+    onPlay: (List<OnlineSong>, Int) -> Unit,
+    onOpenAccounts: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val context = LocalContext.current
+    val settings = remember { SettingsStore(context) }
+    var source by remember {
+        mutableStateOf(
+            runCatching { Source.valueOf(settings.lastDailySource) }.getOrNull()
+                ?.takeIf { it in DAILY_SOURCES }
+                ?: if (OnlineSearch.cookieProvider(Source.NETEASE).isNullOrBlank()) Source.KUGOU else Source.NETEASE,
+        )
+    }
+    var dailyTracks by remember { mutableStateOf<List<OnlineSong>>(emptyList()) }
+    var dailyNote by remember { mutableStateOf("") }
+    var loginHint by remember { mutableStateOf(false) }
+    var loading by remember { mutableStateOf(false) }
+    var reloadTick by remember { mutableIntStateOf(0) }
+    var forceRefresh by remember { mutableStateOf(false) }
+
+    LaunchedEffect(source, reloadTick) {
+        val refreshNow = forceRefresh
+        forceRefresh = false
+        loading = true
+        loginHint = false
+        dailyNote = if (dailyTracks.isEmpty()) "正在拉取${dailyChipLabel(source)}推荐…" else dailyNote
+        val guest = settings.kugouGuestDevice()
+        val result = PlaylistHub.daily(
+            source = source,
+            guestDfid = guest.first,
+            guestMid = guest.second,
+            refresh = refreshNow,
+        )
+        // LaunchedEffect 切 key 会自动取消旧协程；结果回来只更新当前源的数据
+        dailyTracks = result.tracks
+        dailyNote = result.message
+        loginHint = result.loginHint
+        loading = false
+    }
+
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Insets.page, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "每日推荐",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.onBackground,
+                modifier = Modifier.weight(1f),
+            )
+            DAILY_SOURCES.forEachIndexed { index, s ->
+                if (index > 0) Spacer(Modifier.width(6.dp))
+                val selected = s == source
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (selected) colors.primary.copy(alpha = 0.14f) else colors.surface)
+                        .clickable {
+                            if (s != source) {
+                                source = s
+                                settings.lastDailySource = s.name
+                            }
+                        }
+                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                ) {
+                    Text(
+                        text = dailyChipLabel(s),
+                        fontSize = 11.5.sp,
+                        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                        color = if (selected) colors.primary else colors.onBackgroundVariant,
+                    )
+                }
+            }
+        }
+
+        if (dailyNote.isNotBlank() || (source == Source.QQ && dailyTracks.isNotEmpty())) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = dailyNote,
+                    fontSize = 11.5.sp,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                if (source == Source.QQ && !loading) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "换一批",
+                        fontSize = 11.5.sp,
+                        color = colors.primary,
+                        modifier = Modifier.clickable {
+                            forceRefresh = true
+                            reloadTick++
+                        },
+                    )
+                }
+            }
+        }
+
+        if (dailyTracks.isEmpty()) {
+            Column(Modifier.padding(horizontal = Insets.page, vertical = 4.dp)) {
+                if (!loginHint && !loading) {
+                    SoftButton(
+                        text = "重试",
+                        onClick = {
+                            forceRefresh = true
+                            reloadTick++
+                        },
+                        small = true,
+                    )
+                    if (source != Source.NETEASE) {
+                        Spacer(Modifier.height(6.dp))
+                        SoftButton(text = "去登录${dailyChipLabel(source)}", onClick = onOpenAccounts, small = true)
+                    }
+                } else if (loginHint) {
+                    SoftButton(text = "去登录网易云", onClick = onOpenAccounts, small = true)
+                }
+            }
+        } else {
+            val shown = remember(dailyTracks) { dailyTracks.take(20) }
+            LazyRow(
+                contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                itemsIndexed(shown, key = { _, it -> "daily-${it.source.name}-${it.id}" }) { index, song ->
+                    SongCard(song, busy = busyId == song.id) {
+                        onPlay(shown, index)
+                    }
                 }
             }
         }
@@ -490,8 +627,6 @@ fun DiscoverTab(
         onPrependQueue = onPrependQueue,
     )
 
-    var dailyTracks by remember { mutableStateOf<List<OnlineSong>>(emptyList()) }
-    var dailyNote by remember { mutableStateOf("正在拉取每日推荐…") }
     var sections by remember { mutableStateOf<List<RecommendSection>>(emptyList()) }
     var recommendLoaded by remember { mutableStateOf(false) }
 
@@ -504,9 +639,6 @@ fun DiscoverTab(
         }
         sections = recs
         recommendLoaded = true
-        val daily = PlaylistHub.daily()
-        dailyTracks = daily.tracks
-        dailyNote = daily.message
     }
 
     fun submitImport() {
@@ -587,7 +719,7 @@ fun DiscoverTab(
             }
         }
 
-        if (message.isNotBlank() && dailyTracks.isNotEmpty()) {
+        if (message.isNotBlank()) {
             item(key = "discover-message") {
                 Text(
                     text = message,
@@ -600,32 +732,11 @@ fun DiscoverTab(
 
         // ---------- 每日推荐 ----------
         item(key = "discover-daily") {
-            Column {
-                SectionTitle("每日推荐")
-                if (dailyTracks.isEmpty()) {
-                    Column(Modifier.padding(horizontal = Insets.page)) {
-                        Text(
-                            text = dailyNote,
-                            fontSize = 12.5.sp,
-                            color = colors.onBackgroundVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        SoftButton(text = "去登录网易云", onClick = onOpenAccounts, small = true)
-                    }
-                } else {
-                    val shown = remember(dailyTracks) { dailyTracks.take(20) }
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = Insets.page, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        itemsIndexed(shown, key = { _, it -> "tab-daily-${it.id}" }) { index, song ->
-                            SongCard(song, busy = busyId == song.id) {
-                                play(shown, index)
-                            }
-                        }
-                    }
-                }
-            }
+            DailyRecommendSection(
+                busyId = busyId,
+                onPlay = { list, index -> play(list, index) },
+                onOpenAccounts = onOpenAccounts,
+            )
         }
 
         // ---------- 推荐歌单 ----------
