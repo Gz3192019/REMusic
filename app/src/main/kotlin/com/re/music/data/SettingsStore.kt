@@ -170,6 +170,12 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_SOUND_TUNING, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_SOUND_TUNING, value).apply()
 
+    /** 参数均衡器 JSON（含开关/前级/频段），独立于图形风格快照。 */
+    @set:android.annotation.SuppressLint("UseKtx")
+    var paramEqJson: String
+        get() = prefs.getString(KEY_PARAM_EQ, "").orEmpty()
+        set(value) = prefs.edit().putString(KEY_PARAM_EQ, value).apply()
+
     /**
      * 明暗模式：0=跟随系统，1=始终亮色，2=始终暗色。
      * 只存整数，主题计算在 ThemePrefs；这里独立持久化，重启后仍在。
@@ -730,6 +736,7 @@ class SettingsStore(context: Context) {
         const val KEY_SKIP_SILENCE = "skip_silence"
     const val KEY_REPLAY_GAIN = "replay_gain"
         const val KEY_SOUND_TUNING = "sound_tuning"
+        const val KEY_PARAM_EQ = "param_eq_json"
         const val KEY_HIRES_PASSTHROUGH = "hires_passthrough"
         const val KEY_THEME_MODE = "theme_mode"
         const val KEY_ACCENT = "accent_id"

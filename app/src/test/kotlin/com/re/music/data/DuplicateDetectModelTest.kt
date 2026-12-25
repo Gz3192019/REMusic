@@ -55,11 +55,30 @@ class DuplicateDetectModelTest {
             t(3, "tiny", size = 200, path = "/music/tiny.mp3"),
             t(4, "tiny2", size = 200, path = "/music/tiny2.mp3"),
             t(-5, "online", size = 12_345_678, path = ""),
-            t(6, "online2", size = 12_345_678).copy(onlineId = "123"),
+            t(6, "online2", size = 12_345_678, path = "").copy(onlineId = "123", onlineSource = "netease", uri = ""),
         )
         val r = findDuplicateReport(list, DuplicateMode.SAME_SIZE)
         assertEquals(1, r.groups.size)
         assertEquals(setOf(1L, 2L), r.groups[0].tracks.map { it.id }.toSet())
+    }
+
+    @Test
+    fun matchedOnlineIdLocalTracksRemainDedupAndDeleteCandidates() {
+        // 本地文件联网匹配封面后 onlineId 非空但 path/uri 仍指向本地：必须纳入去重且允许删除
+        val localMatched = t(11, "晴天").copy(onlineId = "123456", onlineSource = "netease", uri = "content://media/external/audio/media/11")
+        val localCopy = t(12, "晴天").copy(onlineId = "123456", onlineSource = "netease", uri = "content://media/external/audio/media/12")
+        val pureOnline = t(13, "晴天", path = "").copy(onlineId = "123456", onlineSource = "netease", uri = "https://cdn.example.com/13.mp3")
+        val httpUriTrack = Track(14, "流媒体", "周杰伦", "叶惠美", 200_000L, "mp3", path = "", uri = "http://example.com/a.mp3", onlineId = "abc")
+
+        assertTrue(isLocalMediaFileTrack(localMatched))
+        assertTrue(MediaTrackDeleter.isDeletableLocalTrack(localMatched))
+        assertFalse(isLocalMediaFileTrack(pureOnline))
+        assertFalse(MediaTrackDeleter.isDeletableLocalTrack(pureOnline))
+        assertFalse(isLocalMediaFileTrack(httpUriTrack))
+
+        val r = findDuplicateReport(listOf(localMatched, localCopy, pureOnline), DuplicateMode.NAME_ARTIST_DURATION)
+        assertEquals(1, r.groups.size)
+        assertEquals(setOf(11L, 12L), r.groups[0].tracks.map { it.id }.toSet())
     }
 
     @Test

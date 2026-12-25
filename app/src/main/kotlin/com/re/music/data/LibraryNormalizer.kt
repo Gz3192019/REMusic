@@ -141,7 +141,10 @@ fun normalizeArtists(
             val k = name.lowercase()
             val list = buckets.getOrPut(k) { ArrayList() }
             if (list.none { it.id == t.id }) list.add(t)
-            if (displayNames[k] == null) displayNames[k] = name
+            val prevName = displayNames[k]
+            if (prevName == null || (prevName == prevName.lowercase() && name != name.lowercase())) {
+                displayNames[k] = name
+            }
         }
     }
     return buckets.entries.map { (k, list) ->

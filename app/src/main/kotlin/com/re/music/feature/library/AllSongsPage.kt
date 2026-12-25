@@ -80,7 +80,12 @@ fun AllSongsPage(
         normalizeAlbums(tracks, mergeByAlbumArtist)
             .sortedByDescending { it.tracks.size }
     }
-    val filteredBase = albumKey?.let { key -> albums.firstOrNull { it.key == key }?.tracks } ?: tracks
+    val selectedAlbum = albumKey?.let { key -> albums.firstOrNull { it.key == key } }
+    // 若合并开关切换或曲库变动导致当前选中的 album.key 已不存在，自动退回「全部」而不是留下空名提示
+    androidx.compose.runtime.LaunchedEffect(albums, albumKey) {
+        if (albumKey != null && selectedAlbum == null) albumKey = null
+    }
+    val filteredBase = selectedAlbum?.tracks ?: tracks
     // 第 6.2 口：页内搜索升级为全标签搜索（支持 歌手:xxx / format:flac / file:xxx 语法与拼音），后台计算不卡输入
     val filtered by produceState(initialValue = filteredBase, filteredBase, query) {
         if (query.isBlank()) {
@@ -89,7 +94,7 @@ fun AllSongsPage(
             value = withContext(Dispatchers.Default) { filterLocalTracks(filteredBase, query) }
         }
     }
-    val currentName = albumKey?.let { key -> albums.firstOrNull { it.key == key }?.title }
+    val currentName = selectedAlbum?.title
     val playCounts = remember(tracks) {
         ListeningStatsStore.allTimeTopTracks(5000).associateBy { it.key }
     }
@@ -254,23 +259,23 @@ fun AllSongsPage(
                     item(key = "filter-all") {
                         FilterChip(
                             label = "全部 · ${tracks.size}",
-                            selected = albumKey == null,
+                            selected = selectedAlbum == null,
                             onClick = { albumKey = null },
                         )
                     }
                     items(albums, key = { "filter-${it.key}" }) { album ->
                         FilterChip(
                             label = "${album.title} · ${album.tracks.size}",
-                            selected = albumKey == album.key,
-                            onClick = { albumKey = album.key },
+                            selected = selectedAlbum?.key == album.key,
+                            onClick = { albumKey = if (albumKey == album.key) null else album.key },
                         )
                     }
                 }
             }
-            if (albumKey != null) {
+            if (selectedAlbum != null) {
                 item(key = "album-hint") {
                     Text(
-                        text = "已筛选「${currentName ?: ""}」，点击曲目按这张专辑的顺序播放",
+                        text = "已筛选「${selectedAlbum.title}」，点击曲目按这张专辑的顺序播放",
                         fontSize = 11.5.sp,
                         color = colors.onBackgroundVariant,
                         modifier = Modifier.padding(horizontal = Insets.page, vertical = 8.dp),

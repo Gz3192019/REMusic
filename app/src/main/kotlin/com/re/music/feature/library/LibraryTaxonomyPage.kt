@@ -60,7 +60,7 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.SegmentedTabs
-import com.re.music.ui.design.SubPageCard
+import com.re.music.ui.design.MeloxCard
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -162,7 +162,7 @@ fun LibraryTaxonomyPage(
                 verticalArrangement = Arrangement.spacedBy(if (gridMode) 10.dp else 3.dp),
             ) {
                 item(key = "taxonomy-rules", span = { GridItemSpan(maxLineSpan) }) {
-                    SubPageCard {
+                    MeloxCard {
                         Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp)) {
                             Text("分组规则（只影响本页显示，不改歌曲文件标签）", fontSize = 12.sp, color = colors.primary)
                             Spacer(Modifier.height(8.dp))
@@ -458,7 +458,7 @@ private fun ArtistTile(
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(
-                    modifier = Modifier.size(88.dp).clip(CircleShape).background(colors.primary.copy(alpha = 0.10f)),
+                    modifier = Modifier.fillMaxWidth(0.78f).aspectRatio(1f).clip(CircleShape).background(colors.primary.copy(alpha = 0.10f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (art != null) {

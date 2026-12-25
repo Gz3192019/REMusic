@@ -119,6 +119,11 @@ class PlaybackService : MediaSessionService() {
             } else {
                 SoundProfile.restore(settings.soundStyleId)
             }
+            if (settings.paramEqJson.isNotBlank()) {
+                com.re.music.play.dsp.ParametricEqJson.decode(settings.paramEqJson)?.let { saved ->
+                    SoundProfile.setParamEq(saved, smooth = false)
+                }
+            }
         }
 
         // 高解析直通（v-1.0.30）。

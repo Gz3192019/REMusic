@@ -332,10 +332,14 @@ object MediaStoreScanner {
     }
 
     /** 读文件的 ReplayGain 增益（dB）；限幅到 [-24, +24] 防止标签写坏把音量推飞。 */
-    private fun readReplayGainDb(path: String): Float =
+    private fun readReplayGainDb(path: String): Float = try {
         ReplayGainTags.read(File(path))?.preferredDb?.let { db ->
             if (db.isFinite()) db.coerceIn(-24f, 24f) else 0f
         } ?: 0f
+    } catch (_: Exception) {
+        // 扫描期间文件被外部删除/移动或损坏：单条失败绝不能取消整个两阶段扫描
+        0f
+    }
 
     /** 列下标缓存：每条查询取一次，不在行循环里反复 `getColumnIndexOrThrow`。 */
     private class Cols(cursor: android.database.Cursor) {

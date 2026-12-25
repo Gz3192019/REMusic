@@ -304,10 +304,18 @@
 ### 第 7 口（P1）：参数均衡器与交叉淡入淡出
 - **来源**：Halcyon `ParametricEqMultiBand.kt`、`CrossfadePlaybackCoordinator.kt`；Megurine `PcmPlaybackProcessorChain`、`KaraokeAudioProcessor`。
 - **拆分**：
-  1. 自研参数 EQ：先做 Peak/Low Shelf/High Shelf + 前级 + JSON 导入导出，再考虑扩展 8 种滤波。
+  1. 自研参数 EQ：先做 Peak/Low Shelf/High Shelf + 前级 + JSON 导入导出，再考虑扩展 8 种滤波。（已完成：v1.0.107 / 257；8 种滤波扩展作为后续可选）
   2. 交叉淡入淡出：双播放器预热 + 等功率曲线；先关闭默认，作为开关。
   3. 卡拉 OK 人声消除与高级音效：独立 AudioProcessor，先验证延迟与兼容性。
 - **预期**：音质/玩法升级，且不破坏现有 Media3 播放链。
+
+
+### 落地记录：第 7.1 口自研参数均衡器（v1.0.107 / 257，2026-12-26）
+
+- **实现**：纯 JVM `play/dsp/ParametricEqModel.kt`（Peak / Low Shelf / High Shelf RBJ biquad 系数、前级 ±12dB、频响幅值计算、对数频率映射、`ParametricEqJson` 编解码与校验）+ 直接接入既有 `DspAudioProcessor` 追加段（不改 Media3 播放链、不新增竞争音效链，16/24bit/float 共用），`SoundProfile` / `SettingsStore.paramEqJson` 持久化并在 Service 与 App 冷启动恢复。
+- **交互**：音效广场新增「参数均衡器」卡（默认关闭），带总频响预览曲线、每段类型切换/开关/删除、滑杆跟手微调（不清状态）与点击精确输入（开关/增删/导入走状态复位 + 3ms 淡入）、最多 10 段、SAF JSON 导入导出（`wt` 截断覆盖、坏文件安全拒收）。与系统效果链严格互斥：开启参数 EQ 自动旁路系统链，动系统链或「全部旁路」参数 EQ 让位但保留配置。
+- **同轮专项修复（6.1–6.4 操作逻辑与适配审计）**：修复 Android 10（API 29）删除分支死路（区分 API 30 `createDeleteRequest` 与 API ≤29 直删并即时刷新内存列表）；修复联网匹配过封面（带 `onlineId`）的本地歌被误排除在去重与长按删除之外；修复两阶段扫描 Stage 2 批次富化因 `hasNewVisible` 不触发列表刷新及 O(64N) 查找；补 `readReplayGainDb` 单文件异常兜底；修复「全部音乐」选中专辑分组键失效后的空名提示与状态错位（自动回全部 + 胶囊再点取消）；修复「专辑歌手」规则卡双重水平边距与 4 列窄屏 88dp 歌手头像溢出；歌手同名大小写归并显示优化与收藏读写同步。
+- **质量**：单测 358 全绿（新增 12 条），非基线 lint 13 warnings、lintVitalRelease 0/0，发布验收 14/14。剩余第 7 口：7.2 交叉淡入淡出、7.3 卡拉 OK / 高级音效。
 
 ### 第 8 口（P1）：曲目编辑与歌单管理
 - **来源**：Halcyon 标签编辑器 / 歌单导入导出；Megurine 下载命名/元数据。

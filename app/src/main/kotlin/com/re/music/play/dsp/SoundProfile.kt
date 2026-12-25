@@ -211,6 +211,24 @@ object SoundProfile {
     var replayGainDb: Float = 0f
         private set
 
+    /** 参数均衡器配置（不可变对象整体替换，音频线程读取安全）。 */
+    @Volatile
+    private var paramEqRef: ParametricEqConfig = ParametricEqConfig()
+
+    val paramEq: ParametricEqConfig get() = paramEqRef
+
+    /**
+     * 更新参数均衡器。[smooth] = true 时按微调处理（只重算系数、不清滤波器状态）；
+     * false 时按结构变化处理（清状态 + 3ms 淡入），适合总开关/增删段/导入预设。
+     */
+    fun setParamEq(config: ParametricEqConfig, smooth: Boolean = true) {
+        val next = config.sanitized()
+        if (next == paramEqRef) return
+        paramEqRef = next
+        tuningOnly = smooth
+        revision++
+    }
+
     /** 设置当前曲目的 ReplayGain 增益；带 3ms 淡入避免切歌瞬间电平跳变。 */
     fun setReplayGain(db: Float) {
         val next = if (db.isFinite()) db.coerceIn(-24f, 24f) else 0f

@@ -44,8 +44,8 @@ import kotlin.math.sqrt
  */
 class DspAudioProcessor : AudioProcessor {
 
-    /** 10 段 EQ + 低音搁架 + 清晰度峰值。 */
-    private val sectionCount = DSP_BANDS.size + 2
+    /** 10 段图形 EQ + 低音搁架 + 清晰度峰值 + 参数均衡器段。 */
+    private val sectionCount = DSP_BANDS.size + 2 + MAX_PARAM_BANDS
 
     private var sampleRate = 0
     private var channelCount = 0
@@ -507,7 +507,8 @@ class DspAudioProcessor : AudioProcessor {
      *
      * ReplayGain 在「原声」下也要跑——此时 EQ 系数全是单位增益，只施加增益与限制器。
      */
-    private fun dspActive(): Boolean = SoundProfile.enabled || SoundProfile.replayGainDb != 0f
+    private fun dspActive(): Boolean =
+        SoundProfile.enabled || SoundProfile.replayGainDb != 0f || SoundProfile.paramEq.isProcessingActive
 
     /** 按当前声道数与参数决定要不要跑空间处理。 */
     private fun updateSpatialFlags() {
@@ -608,6 +609,26 @@ class DspAudioProcessor : AudioProcessor {
         writeLowShelf(s, 120.0, SoundProfile.bassDb.toDouble(), fs)
         s++
         writePeaking(s, 2800.0.coerceAtMost(fs * 0.45), SoundProfile.clarityDb.toDouble(), 1.0, fs)
+        s++
+
+        // 参数均衡器（第 7.1 口）：追加在图形 EQ 之后，未启用/空位写单位 biquad（输出严格直通）。
+        val peq = SoundProfile.paramEq
+        val peqOn = peq.enabled
+        for (i in 0 until MAX_PARAM_BANDS) {
+            val band = if (peqOn && i < peq.bands.size) peq.bands[i] else null
+            if (band == null) {
+                writeUnity(s)
+            } else {
+                val bc = designParametricBiquad(band, sampleRate)
+                val k = s * 5
+                coef[k] = bc.b0
+                coef[k + 1] = bc.b1
+                coef[k + 2] = bc.b2
+                coef[k + 3] = bc.a1
+                coef[k + 4] = bc.a2
+            }
+            s++
+        }
 
         width = SoundProfile.width.toDouble().coerceIn(0.5, MAX_WIDTH.toDouble())
         widthComp = 1.0 / sqrt(max(1.0, width))
@@ -619,8 +640,9 @@ class DspAudioProcessor : AudioProcessor {
         val maxBand = (gains.maxOrNull() ?: 0f).toDouble()
         val maxBoost = max(0.0, max(maxBand, SoundProfile.bassDb.toDouble())) +
             max(0.0, min(maxBand, SoundProfile.bassDb.toDouble())) * 0.5
+        val paramPreampDb = if (peqOn) peq.preampDb.toDouble() else 0.0
         preGain = Math.pow(10.0, -maxBoost * 0.5 / 20.0) *
-            Math.pow(10.0, SoundProfile.replayGainDb.toDouble() / 20.0)
+            Math.pow(10.0, (SoundProfile.replayGainDb.toDouble() + paramPreampDb) / 20.0)
 
         // 换风格：清滤波器状态，再淡入 3ms。
         // 不清的话新系数配旧状态会冲出非常大的第一下 —— 切风格「炸一下」就是这么来的。

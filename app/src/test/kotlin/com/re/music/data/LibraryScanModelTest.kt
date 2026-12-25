@@ -101,6 +101,24 @@ class LibraryScanModelTest {
     }
 
     @Test
+    fun partialEnrichBatchUpdatesExistingIdsOnlyAndKeepsOthers() {
+        val a = t(1)
+        val b = t(2)
+        val c = t(3)
+        val base = listOf(a, b, c)
+        val bEnriched = b.copy(replayGainDb = -4.5f)
+        val merged = mergeTrackBatch(base, listOf(bEnriched))
+        assertEquals(3, merged.size)
+        assertEquals(a, merged[0])
+        assertEquals(bEnriched, merged[1])
+        assertEquals(c, merged[2])
+        // 批次里夹带列表中尚未上屏的新 id 时也应保留原有全部项
+        val d = t(4)
+        val mergedWithNew = mergeTrackBatch(base, listOf(d))
+        assertEquals(listOf(1L, 2L, 3L, 4L), mergedWithNew.map { it.id })
+    }
+
+    @Test
     fun cacheFlushThrottlePolicy() {
         assertTrue(shouldFlushScanCache(dirtyCount = 0, elapsedSinceFlushMs = 999_999, force = true))
         assertFalse(shouldFlushScanCache(dirtyCount = 0, elapsedSinceFlushMs = 999_999, force = false))

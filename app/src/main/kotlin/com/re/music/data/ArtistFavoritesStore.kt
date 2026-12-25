@@ -36,6 +36,7 @@ object ArtistFavoritesStore {
         initialized = true
     }
 
+    @Synchronized
     fun isFavorite(name: String): Boolean {
         val k = name.trim().lowercase(Locale.ROOT)
         return records.any { it.key == k }
@@ -47,6 +48,7 @@ object ArtistFavoritesStore {
 
     /** 切换收藏状态并持久化，返回切换后是否为收藏。 */
     @SuppressLint("UseKtx")
+    @Synchronized
     fun toggle(context: Context, name: String): Boolean {
         init(context)
         val (next, isFav) = toggledArtistFavorites(records, name, System.currentTimeMillis(), MAX_ENTRIES)

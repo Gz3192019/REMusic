@@ -51,6 +51,7 @@ import com.re.music.play.PresetEq
 import com.re.music.play.SpatialPresets
 import com.re.music.play.VendorSound
 import com.re.music.play.dsp.DSP_BANDS
+import com.re.music.play.dsp.ParametricEqConfig
 import com.re.music.play.dsp.DspAudioProcessor
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.play.dsp.SoundStyle
@@ -108,6 +109,8 @@ fun SoundEffectsPage(
     /** 全部旁路：DSP 关掉 + 系统 effect 句柄释放。 */
     onBypassAll: () -> Unit,
     onBack: () -> Unit,
+    /** 参数均衡器变更：调用方负责落 SoundProfile、处理与系统链互斥并持久化。第二参为 smooth（滑杆微调=true）。 */
+    onParamEqChange: (ParametricEqConfig, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     /** true 时去掉沉浸顶栏/返回键，作为播放页「播放与音效」抽屉的正文（v1.0.74）。 */
     embedded: Boolean = false,
@@ -144,6 +147,8 @@ fun SoundEffectsPage(
         width = SoundProfile.width
         space = SoundProfile.space
     }
+
+    var paramEqConfig by remember { mutableStateOf(SoundProfile.paramEq) }
 
     val style = SoundStyles.byId(currentStyleId)
     val dspOn = currentStyleId != SoundStyles.OFF_ID
@@ -273,6 +278,18 @@ fun SoundEffectsPage(
                     },
                 )
             }
+        }
+
+        // ---- 参数均衡器（第 7.1 口：自研 DSP 内追加 Peak/Low Shelf/High Shelf） ----
+        item { GroupLabel("参数均衡器", icon = { GroupIcon(MiuixIcons.Symbol.Filter) }) }
+        item {
+            ParametricEqSection(
+                config = paramEqConfig,
+                onChange = { next, smooth ->
+                    paramEqConfig = next
+                    onParamEqChange(next, smooth)
+                },
+            )
         }
 
         // ---- 系统均衡器（另一条链） ----

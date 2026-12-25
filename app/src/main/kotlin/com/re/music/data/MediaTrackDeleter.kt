@@ -18,10 +18,7 @@ import kotlinx.coroutines.withContext
  */
 object MediaTrackDeleter {
 
-    fun isDeletableLocalTrack(t: Track): Boolean {
-        if (t.id <= 0L || t.onlineId.isNotBlank()) return false
-        return t.uri.startsWith("content://media") || t.path.isNotBlank()
-    }
+    fun isDeletableLocalTrack(t: Track): Boolean = isLocalMediaFileTrack(t)
 
     fun mediaUriOf(t: Track): Uri =
         if (t.uri.startsWith("content://media")) {
@@ -43,18 +40,18 @@ object MediaTrackDeleter {
         }
     }
 
-    /** 仅 API 29 及以下直接删除（API 29 非本应用创建的音频可能被系统权限拦截）；返回成功删除的文件个数。 */
-    suspend fun directDeleteLegacy(context: Context, tracks: List<Track>): Int = withContext(Dispatchers.IO) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return@withContext 0
-        var ok = 0
+    /** 仅 API 29 及以下直接删除（API 29 非本应用创建的音频可能被系统权限拦截）；返回成功删除的 MediaStore id 集合。 */
+    suspend fun directDeleteLegacy(context: Context, tracks: List<Track>): Set<Long> = withContext(Dispatchers.IO) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) return@withContext emptySet()
+        val okIds = LinkedHashSet<Long>()
         for (t in tracks.filter(::isDeletableLocalTrack)) {
             try {
                 val n = context.contentResolver.delete(mediaUriOf(t), null, null)
-                if (n > 0) ok++
+                if (n > 0) okIds.add(t.id)
             } catch (e: Exception) {
                 DiagLog.event("scan", "删除失败（${t.title}）：${e.javaClass.simpleName}: ${e.message}")
             }
         }
-        ok
+        okIds
     }
 }

@@ -32,10 +32,18 @@ data class DuplicateReport(
 
 private val LOSSLESS_FORMATS = setOf("FLAC", "APE", "WAV", "ALAC", "TTA", "DSF", "DFF")
 
-private fun isLocalDedupCandidate(t: Track): Boolean {
-    if (t.id <= 0L || t.onlineId.isNotBlank()) return false
-    return t.path.isNotBlank() || t.uri.startsWith("content://media")
+/**
+ * 是否属于有本地文件实体的 MediaStore 曲目（正 id）。
+ * 注意：本地歌联网匹配封面后 onlineId/onlineSource 也会非空，只要 path 或 content://media uri 还在，
+ * 它就是本地文件，不能被误判成纯在线歌排除在去重/删除之外。
+ */
+fun isLocalMediaFileTrack(t: Track): Boolean {
+    if (t.id <= 0L) return false
+    if (t.path.isNotBlank()) return true
+    return t.uri.startsWith("content://media")
 }
+
+private fun isLocalDedupCandidate(t: Track): Boolean = isLocalMediaFileTrack(t)
 
 private fun normalizeDupText(raw: String): String =
     raw.lowercase().replace(Regex("[\\s\\p{Punct}（）【】、，。；：]+"), "")

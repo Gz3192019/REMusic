@@ -138,6 +138,7 @@ import com.re.music.feature.search.SearchSession
 import com.re.music.feature.unlock.UnlockPage as UnlockScreen
 import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
+import com.re.music.play.dsp.ParametricEqJson
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.play.dsp.SoundStyles
 import com.re.music.ui.design.AdaptiveLayout
@@ -690,6 +691,10 @@ private fun AppShell() {
         // 把 DSP 也关掉就变成「两头都空」，比双层染色更糟。
         if (eq.available) {
             SoundProfile.disable()
+            if (SoundProfile.paramEq.enabled) {
+                SoundProfile.setParamEq(SoundProfile.paramEq.copy(enabled = false), smooth = false)
+                settings.paramEqJson = ParametricEqJson.encode(SoundProfile.paramEq)
+            }
             settings.soundStyleId = SoundStyles.OFF_ID
             soundStyleId = SoundStyles.OFF_ID
         }
@@ -776,6 +781,11 @@ private fun AppShell() {
         } else {
             SoundProfile.restore(settings.soundStyleId)
         }
+        if (settings.paramEqJson.isNotBlank()) {
+            ParametricEqJson.decode(settings.paramEqJson)?.let { saved ->
+                SoundProfile.setParamEq(saved, smooth = false)
+            }
+        }
         soundStyleId = settings.soundStyleId
 
         // 系统 effect 与 DSP 只能留一条链（v-1.0.1）。
@@ -784,7 +794,7 @@ private fun AppShell() {
         // 升级过来的用户 SharedPreferences 里可能还留着 loudnessMb=200（全景声那档），
         // 冷启动一恢复就是「明明关了音效还有电流声」。所以这里以 DSP 为准做一次收敛：
         // 只要选了任何 DSP 风格，系统那套一律旁路掉。
-        if (settings.soundStyleId != SoundStyles.OFF_ID) {
+        if (settings.soundStyleId != SoundStyles.OFF_ID || SoundProfile.paramEq.isProcessingActive) {
             eq.bypass()
             settings.loudnessMb = 0
             settings.virtualizerOn = false
@@ -913,9 +923,24 @@ private fun AppShell() {
                 settings.loudnessMb = mb
                 eq.setLoudness(mb)
             },
+            onParamEqChange = { cfg, smooth ->
+                // 参数 EQ 跑在自研 DSP 内：开启/编辑时先释放系统效果句柄，遵循「一条链」互斥约定
+                if (cfg.isProcessingActive) {
+                    eq.bypass()
+                    settings.loudnessMb = 0
+                    settings.virtualizerOn = false
+                    settings.eqEnabled = false
+                }
+                SoundProfile.setParamEq(cfg, smooth = smooth)
+                settings.paramEqJson = ParametricEqJson.encode(SoundProfile.paramEq)
+            },
             // 兜底：出问题时一键把所有处理（含系统句柄）真关掉
             onBypassAll = {
                 SoundProfile.disable()
+                if (SoundProfile.paramEq.enabled) {
+                    SoundProfile.setParamEq(SoundProfile.paramEq.copy(enabled = false), smooth = false)
+                    settings.paramEqJson = ParametricEqJson.encode(SoundProfile.paramEq)
+                }
                 settings.soundStyleId = SoundStyles.OFF_ID
                 settings.soundTuning = ""
                 soundStyleId = SoundStyles.OFF_ID
@@ -1370,7 +1395,8 @@ private fun AppShell() {
             .filter { com.re.music.data.MediaTrackDeleter.isDeletableLocalTrack(it) }
             .distinctBy { it.id }
         if (targets.isEmpty()) return
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        // MediaStore.createDeleteRequest 要求 API 30（R）+；API 29 走下方兼容分支，不能卡在 Q 判空死路
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val sender = com.re.music.data.MediaTrackDeleter.createSystemDeleteSender(context, targets)
             if (sender == null) {
                 android.widget.Toast.makeText(context, "无法调起系统删除授权", android.widget.Toast.LENGTH_SHORT).show()
@@ -1382,9 +1408,14 @@ private fun AppShell() {
             )
         } else {
             scope.launch {
-                val ok = com.re.music.data.MediaTrackDeleter.directDeleteLegacy(context, targets)
-                scanTick++
+                val okIds = com.re.music.data.MediaTrackDeleter.directDeleteLegacy(context, targets)
                 withContext(Dispatchers.Main) {
+                    if (okIds.isNotEmpty()) {
+                        tracks = tracks.filterNot { it.id in okIds }
+                        folders = MediaStoreScanner.foldersOf(tracks.filter { it.id > 0L })
+                    }
+                    scanTick++
+                    val ok = okIds.size
                     android.widget.Toast.makeText(
                         context,
                         if (ok == targets.size) "已删除 $ok 个音频文件" else "已删除 $ok / ${targets.size} 个文件（部分被系统权限拦截）",
@@ -1436,10 +1467,10 @@ private fun AppShell() {
                     onEnrichBatch = { batch ->
                         withContext(Dispatchers.Main) {
                             val withOverrides = TrackOverrideStore.applyAll(context, batch)
-                            val hasNewVisible = withOverrides.any { nb -> tracks.none { it.id == nb.id } }
-                            if (hasNewVisible) {
-                                tracks = com.re.music.data.mergeTrackBatch(tracks, withOverrides)
-                            }
+                            // 部分批次是对已上屏曲目补 ReplayGain/验密文头，不新增 id 也必须原位合并刷新 UI；
+                            // mergeTrackBatch 只原位替换批内 id、不误删未列出曲目，内容无变化时返回原引用。
+                            val merged = com.re.music.data.mergeTrackBatch(tracks, withOverrides)
+                            if (merged !== tracks) tracks = merged
                             withOverrides.forEach { player.applyTrackMeta(it) }
                         }
                     },
