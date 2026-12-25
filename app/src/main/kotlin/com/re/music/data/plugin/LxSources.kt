@@ -273,8 +273,8 @@ object LxDiscovery {
      * 顺手把仓库的最近提交日期与星数带出去，界面上能看出它是不是活的。
      */
     suspend fun find(repoLimit: Int = 8): List<LxCandidate> = withContext(Dispatchers.IO) {
-        val since = java.time.LocalDate.now().minusDays(LxCatalog.ACTIVE_DAYS.toLong())
-        val repos = runCatching { searchRepos(repoLimit, since.toString()) }.getOrDefault(emptyList())
+        val since = PluginDates.activeSinceDate(LxCatalog.ACTIVE_DAYS)
+        val repos = runCatching { searchRepos(repoLimit, since) }.getOrDefault(emptyList())
         val found = mutableListOf<LxCandidate>()
         for (repo in repos) {
             val files = runCatching { rootScripts(repo.fullName) }.getOrDefault(emptyList())
@@ -332,10 +332,8 @@ object LxDiscovery {
     }
 
     /** `pushed_at` 是否在近 [LxCatalog.ACTIVE_DAYS] 天内；解析不了就当活跃，别误杀。 */
-    private fun recentEnough(pushedAt: String): Boolean = runCatching {
-        val at = java.time.Instant.parse(pushedAt)
-        java.time.Duration.between(at, java.time.Instant.now()).toDays() <= LxCatalog.ACTIVE_DAYS
-    }.getOrDefault(true)
+    private fun recentEnough(pushedAt: String): Boolean =
+        PluginDates.isRecentPush(pushedAt, LxCatalog.ACTIVE_DAYS)
 
     private fun looksLikePlayer(fullName: String): Boolean {
         val name = fullName.lowercase()

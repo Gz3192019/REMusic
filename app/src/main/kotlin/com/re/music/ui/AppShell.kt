@@ -165,6 +165,7 @@ import com.re.music.ui.shell.WallpaperCropOverlay
 import com.re.music.ui.shell.rememberGlassBackdrop
 import com.re.music.ui.shell.rememberHomeWallpaperPicker
 import com.re.music.quietly
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
@@ -255,6 +256,8 @@ private fun AppShell() {
     )
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
+    // 参数 EQ 持久化防抖 Job：滑杆每帧只更新 DSP，停止拖动 250ms 后再写一次设置；只写不读不触发重组
+    var paramEqSaveJob by remember { mutableStateOf<Job?>(null) }
     val pagerNav = remember(pagerState, scope) { RootPagerState(pagerState, scope) }
     val selected = pagerNav.selectedPage
     val goToTab: (Int) -> Unit = { index -> pagerNav.animateToPage(index) }
@@ -339,15 +342,15 @@ private fun AppShell() {
     // 注意：这些必须包在 remember 里。直接写 `by mutableStateOf(...)` 每次重组都会新建
     // state 对象、值退回初值 —— 手势途中有任何重组（播放进度每秒都在更新）就会把进度冲掉，
     // 表现是卡片「卡在半空不动」或「突然弹回原位」。
-    var gestureProgress by remember { mutableStateOf(-1f) }
-    var gestureStartY by remember { mutableStateOf(0f) }
-    var gestureTouchY by remember { mutableStateOf(0f) }
+    var gestureProgress by remember { mutableFloatStateOf(-1f) }
+    var gestureStartY by remember { mutableFloatStateOf(0f) }
+    var gestureTouchY by remember { mutableFloatStateOf(0f) }
     var gestureEdge by remember { mutableStateOf(BackEventCompat.EDGE_LEFT) }
     // 松手提交阶段：committing=true 时几何走“滑行到站”分支，commit 是线性时间比 0..1，
     // commitStartRemain 记住松手瞬间的「页面剩余度」，保证接续处不跳。
     var gestureCommitting by remember { mutableStateOf(false) }
-    var commitStartRemain by remember { mutableStateOf(1f) }
-    var gestureCommit by remember { mutableStateOf(0f) }
+    var commitStartRemain by remember { mutableFloatStateOf(1f) }
+    var gestureCommit by remember { mutableFloatStateOf(0f) }
 
     fun resetGesture() {
         gestureProgress = -1f
@@ -758,7 +761,7 @@ private fun AppShell() {
     }
 
     // 收藏读写：SettingsStore 落盘，这里加个计数触发重组
-    var favoriteTick by remember { mutableStateOf(0) }
+    var favoriteTick by remember { mutableIntStateOf(0) }
     // 「我的歌单」快照（v1.0.69）：「我的」页直接平铺前几条，需要完整条目而非条数。
     // 首次读取与返回主页/切到「我的」时放 IO 刷新，避免 JSON 读盘压进首帧主线程。
     var myPlaylists by remember { mutableStateOf<List<MyPlaylistStore.Entry>>(emptyList()) }
@@ -931,15 +934,24 @@ private fun AppShell() {
                 eq.setLoudness(mb)
             },
             onParamEqChange = { cfg, smooth ->
-                // 参数 EQ 跑在自研 DSP 内：开启/编辑时先释放系统效果句柄，遵循「一条链」互斥约定
+                // 参数 EQ 跑在自研 DSP 内：开启/编辑时先释放系统效果句柄，遵循「一条链」互斥约定。
+                // 互斥开关只在值非默认时写盘，避免拖滑杆每帧重复 SharedPreferences.apply()。
                 if (cfg.isProcessingActive) {
                     eq.bypass()
-                    settings.loudnessMb = 0
-                    settings.virtualizerOn = false
-                    settings.eqEnabled = false
+                    if (settings.loudnessMb != 0) settings.loudnessMb = 0
+                    if (settings.virtualizerOn) settings.virtualizerOn = false
+                    if (settings.eqEnabled) settings.eqEnabled = false
                 }
                 SoundProfile.setParamEq(cfg, smooth = smooth)
-                settings.paramEqJson = ParametricEqJson.encode(SoundProfile.paramEq)
+                paramEqSaveJob?.cancel()
+                if (smooth) {
+                    paramEqSaveJob = scope.launch {
+                        delay(250)
+                        settings.paramEqJson = ParametricEqJson.encode(SoundProfile.paramEq)
+                    }
+                } else {
+                    settings.paramEqJson = ParametricEqJson.encode(SoundProfile.paramEq)
+                }
             },
             // 兜底：出问题时一键把所有处理（含系统句柄）真关掉
             onBypassAll = {

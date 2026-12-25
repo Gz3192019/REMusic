@@ -16,7 +16,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.net.HttpURLConnection
 import java.security.MessageDigest
-import java.util.Base64
+import com.re.music.data.unlock.B64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.Collections
 
@@ -184,7 +184,7 @@ object ScriptEngine {
                         .joinToString("") { "%02x".format(it) }
 
                 override fun base64(text: String): String =
-                    Base64.getEncoder().encodeToString(text.toByteArray())
+                    B64.encode(text.toByteArray())
 
                 override fun now(): Double = System.currentTimeMillis().toDouble()
             })
