@@ -70,32 +70,31 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  */
 @Composable
 fun MyPage(
+    actions: MyPageCallbacks,
+    
     listState: LazyListState,
+    
     contentPadding: PaddingValues,
+    
     trackCount: Int,
+    
     totalDurationMs: Long,
+    
     accountSummary: String,
-    accountAvatarUrl: String? = null,
+    
     folderCount: Int,
+    
     downloadActive: Int,
+    
     downloadDone: Int,
+    
+    accountAvatarUrl: String? = null,
+    
     localFavorites: List<Track> = emptyList(),
+    
     onlineFavorites: List<OnlineFavorite> = emptyList(),
+    
     playlists: List<MyPlaylistStore.Entry> = emptyList(),
-    onOpenAccounts: () -> Unit,
-    onOpenAllMusic: () -> Unit,
-    onOpenDuplicates: () -> Unit = {},
-    onOpenTaxonomy: () -> Unit = {},
-    onOpenFolders: () -> Unit,
-    onOpenFavoritesTab: (Int) -> Unit = {},
-    onOpenMyPlaylistsTab: (Int) -> Unit = {},
-    onOpenImportPlaylist: () -> Unit = {},
-    onOpenFavoriteTrack: (Track) -> Unit = {},
-    onOpenOnlineFavorite: (OnlineFavorite) -> Unit = {},
-    onOpenPlaylist: (Source, String) -> Unit = { _, _ -> },
-    onOpenDownloads: () -> Unit,
-    onPlayAll: () -> Unit = {},
-    onShuffleAll: () -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
     var favTab by rememberSaveable { mutableIntStateOf(0) }
@@ -124,7 +123,7 @@ fun MyPage(
                     .padding(horizontal = Insets.page)
                     .padding(top = 8.dp),
             ) {
-                MyAccountCard(accountSummary, accountAvatarUrl, onOpenAccounts)
+                MyAccountCard(accountSummary, accountAvatarUrl, actions.onOpenAccounts)
             }
         }
         item(key = "my-grid") {
@@ -140,7 +139,7 @@ fun MyPage(
                     subtitle = if (folderCount > 0) "$folderCount 个目录" else "按目录浏览",
                     icon = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
                     modifier = Modifier.weight(1f),
-                    onClick = onOpenFolders,
+                    onClick = actions.onOpenFolders,
                 )
                 MyGridCard(
                     title = "下载",
@@ -148,7 +147,7 @@ fun MyPage(
                     else "$downloadDone 首已下载",
                     icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
                     modifier = Modifier.weight(1f),
-                    onClick = onOpenDownloads,
+                    onClick = actions.onOpenDownloads,
                 )
             }
         }
@@ -162,9 +161,9 @@ fun MyPage(
                 AllMusicCard(
                     trackCount = trackCount,
                     totalDurationMs = totalDurationMs,
-                    onOpen = onOpenAllMusic,
-                    onPlayAll = onPlayAll,
-                    onShuffleAll = onShuffleAll,
+                    onOpen = actions.onOpenAllMusic,
+                    onPlayAll = actions.onPlayAll,
+                    onShuffleAll = actions.onShuffleAll,
                 )
             }
         }
@@ -182,14 +181,14 @@ fun MyPage(
                     subtitle = "重复文件安全清理",
                     icon = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
                     modifier = Modifier.weight(1f),
-                    onClick = onOpenDuplicates,
+                    onClick = actions.onOpenDuplicates,
                 )
                 MyGridCard(
                     title = "专辑歌手",
                     subtitle = "合并与拆分浏览",
                     icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                     modifier = Modifier.weight(1f),
-                    onClick = onOpenTaxonomy,
+                    onClick = actions.onOpenTaxonomy,
                 )
             }
         }
@@ -203,7 +202,7 @@ fun MyPage(
                 ),
                 selected = favTab,
                 onSelect = { favTab = it },
-                onExpand = { onOpenFavoritesTab(favTab) },
+                onExpand = { actions.onOpenFavoritesTab(favTab) },
                 horizontalPadding = listHeaderMargin,
             )
         }
@@ -212,7 +211,7 @@ fun MyPage(
                 item(key = "fav-empty-local") {
                     SectionEmptyHint(
                         text = "还没有本地收藏，长按歌曲可加入收藏",
-                        onClick = { onOpenFavoritesTab(0) },
+                        onClick = { actions.onOpenFavoritesTab(0) },
                     )
                 }
             } else if (adaptive.listColumns > 1) {
@@ -225,7 +224,7 @@ fun MyPage(
                     ) { track ->
                         FavoriteTrackPreviewRow(
                             track = track,
-                            onClick = { onOpenFavoriteTrack(track) },
+                            onClick = { actions.onOpenFavoriteTrack(track) },
                             horizontalPadding = 0.dp,
                             coverSize = 52.dp,
                         )
@@ -238,7 +237,7 @@ fun MyPage(
                 ) { track ->
                     FavoriteTrackPreviewRow(
                         track = track,
-                        onClick = { onOpenFavoriteTrack(track) },
+                        onClick = { actions.onOpenFavoriteTrack(track) },
                     )
                 }
             }
@@ -247,7 +246,7 @@ fun MyPage(
                 item(key = "fav-empty-online") {
                     SectionEmptyHint(
                         text = "还没有网络收藏，去搜索页点 ♥ 收藏",
-                        onClick = { onOpenFavoritesTab(1) },
+                        onClick = { actions.onOpenFavoritesTab(1) },
                     )
                 }
             } else if (adaptive.listColumns > 1) {
@@ -260,7 +259,7 @@ fun MyPage(
                     ) { fav ->
                         OnlineFavoritePreviewRow(
                             fav = fav,
-                            onClick = { onOpenOnlineFavorite(fav) },
+                            onClick = { actions.onOpenOnlineFavorite(fav) },
                             horizontalPadding = 0.dp,
                             coverSize = 52.dp,
                         )
@@ -273,7 +272,7 @@ fun MyPage(
                 ) { fav ->
                     OnlineFavoritePreviewRow(
                         fav = fav,
-                        onClick = { onOpenOnlineFavorite(fav) },
+                        onClick = { actions.onOpenOnlineFavorite(fav) },
                     )
                 }
             }
@@ -288,9 +287,9 @@ fun MyPage(
                 ),
                 selected = playlistTab,
                 onSelect = { playlistTab = it },
-                onExpand = { onOpenMyPlaylistsTab(playlistTab) },
+                onExpand = { actions.onOpenMyPlaylistsTab(playlistTab) },
                 showPlus = true,
-                onPlus = onOpenImportPlaylist,
+                onPlus = actions.onOpenImportPlaylist,
                 horizontalPadding = listHeaderMargin,
             )
         }
@@ -299,7 +298,7 @@ fun MyPage(
                 SectionEmptyHint(
                     text = if (playlistTab == 0) "还没有歌单，登录账号同步或点 ＋ 导入"
                     else "QQ 收藏歌单需在同步设置里主动开启",
-                    onClick = { onOpenMyPlaylistsTab(playlistTab) },
+                    onClick = { actions.onOpenMyPlaylistsTab(playlistTab) },
                 )
             }
         } else if (adaptive.listColumns > 1) {
@@ -312,7 +311,7 @@ fun MyPage(
                 ) { entry ->
                     QqPlaylistRow(
                         entry = entry,
-                        onClick = { onOpenPlaylist(entry.source, entry.id) },
+                        onClick = { actions.onOpenPlaylist(entry.source, entry.id) },
                         horizontalPadding = 0.dp,
                         coverSize = 56.dp,
                     )
@@ -325,7 +324,7 @@ fun MyPage(
             ) { entry ->
                 QqPlaylistRow(
                     entry = entry,
-                    onClick = { onOpenPlaylist(entry.source, entry.id) },
+                    onClick = { actions.onOpenPlaylist(entry.source, entry.id) },
                 )
             }
         }
@@ -335,6 +334,27 @@ fun MyPage(
         }
     }
 }
+/**
+ * 「我的」页回调集合：只封装纯函数回调、不封装易变业务状态。
+ *  * 调用方每次组合自然创建新实例，语义与原逐个 lambda 参数完全一致。
+ */
+class MyPageCallbacks(
+    val onOpenAccounts: () -> Unit,
+    val onOpenAllMusic: () -> Unit,
+    val onOpenDuplicates: () -> Unit = {},
+    val onOpenTaxonomy: () -> Unit = {},
+    val onOpenFolders: () -> Unit,
+    val onOpenFavoritesTab: (Int) -> Unit = {},
+    val onOpenMyPlaylistsTab: (Int) -> Unit = {},
+    val onOpenImportPlaylist: () -> Unit = {},
+    val onOpenFavoriteTrack: (Track) -> Unit = {},
+    val onOpenOnlineFavorite: (OnlineFavorite) -> Unit = {},
+    val onOpenPlaylist: (Source, String) -> Unit = { _, _ -> },
+    val onOpenDownloads: () -> Unit,
+    val onPlayAll: () -> Unit = {},
+    val onShuffleAll: () -> Unit = {},
+)
+
 
 /**
  * 「收藏 / 歌单」分区页头：左侧是 QQ 音乐同款页签（选中项加粗放大 + 数量），

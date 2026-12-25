@@ -144,6 +144,9 @@ object NeteaseApi {
     suspend fun playlistTracks(id: String): List<OnlineSong> =
         runCatching { playlistInfo(id).tracks }.getOrDefault(emptyList())
 
+    /** 一批 50：再大 URL 会长到被 WAF 掐，实测 50 稳定回 50。 */
+    private const val BATCH = 50
+
     /** 按 id 批量取详情；`api/song/detail` 与 `playlist.tracks` 的字段名不一样，交给 [songOf] 兼容。 */
     private fun tracksByIds(ids: List<Long>): List<OnlineSong> = ids.chunked(BATCH).flatMap { chunk ->
         val got = runCatching {
@@ -197,9 +200,6 @@ object NeteaseApi {
             coverUrl = album?.optString("picUrl").orEmpty().replace("http://", "https://"),
         )
     }
-
-    /** 一批 50：再大 URL 会长到被 WAF 掐，实测 50 稳定回 50。 */
-    private const val BATCH = 50
 
     private fun get(url: String): String {
         val headers = buildMap {

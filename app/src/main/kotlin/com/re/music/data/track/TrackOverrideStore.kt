@@ -14,6 +14,7 @@ import org.json.JSONObject
 object TrackOverrideStore {
 
     private const val PREFS = "remusic_track_overrides"
+
     private const val KEY_OVERRIDES = "overrides_json"
 
     data class Override(
@@ -29,36 +30,6 @@ object TrackOverrideStore {
     ) {
         val isEmpty: Boolean
             get() = title.isBlank() && artist.isBlank() && album.isBlank() && albumArtist.isBlank()
-    }
-
-    private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
-    private fun load(context: Context): MutableMap<Long, Override> {
-        val out = HashMap<Long, Override>()
-        val raw = prefs(context).getString(KEY_OVERRIDES, "") ?: return out
-        if (raw.isBlank()) return out
-        try {
-            val root = JSONObject(raw)
-            val keys = root.keys()
-            while (keys.hasNext()) {
-                val id = keys.next().toLongOrNull() ?: continue
-                val o = root.optJSONObject(id.toString()) ?: continue
-                out[id] = Override(
-                    title = o.optString("title", ""),
-                    artist = o.optString("artist", ""),
-                    album = o.optString("album", ""),
-                    albumArtist = o.optString("albumArtist", ""),
-                    origTitle = o.optString("origTitle", ""),
-                    origArtist = o.optString("origArtist", ""),
-                    origAlbum = o.optString("origAlbum", ""),
-                    origAlbumArtist = o.optString("origAlbumArtist", ""),
-                    origMatchedAlbum = o.optString("origMatchedAlbum", ""),
-                )
-            }
-        } catch (_: Throwable) {
-        }
-        return out
     }
 
     fun hasOverride(context: Context, trackId: Long): Boolean = load(context).containsKey(trackId)
@@ -125,6 +96,36 @@ object TrackOverrideStore {
         val map = load(context)
         if (map.isEmpty()) return tracks
         return tracks.map { t -> map[t.id]?.let { overlay(t, it) } ?: t }
+    }
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun load(context: Context): MutableMap<Long, Override> {
+        val out = HashMap<Long, Override>()
+        val raw = prefs(context).getString(KEY_OVERRIDES, "") ?: return out
+        if (raw.isBlank()) return out
+        try {
+            val root = JSONObject(raw)
+            val keys = root.keys()
+            while (keys.hasNext()) {
+                val id = keys.next().toLongOrNull() ?: continue
+                val o = root.optJSONObject(id.toString()) ?: continue
+                out[id] = Override(
+                    title = o.optString("title", ""),
+                    artist = o.optString("artist", ""),
+                    album = o.optString("album", ""),
+                    albumArtist = o.optString("albumArtist", ""),
+                    origTitle = o.optString("origTitle", ""),
+                    origArtist = o.optString("origArtist", ""),
+                    origAlbum = o.optString("origAlbum", ""),
+                    origAlbumArtist = o.optString("origAlbumArtist", ""),
+                    origMatchedAlbum = o.optString("origMatchedAlbum", ""),
+                )
+            }
+        } catch (_: Throwable) {
+        }
+        return out
     }
 
     private fun overlay(track: Track, o: Override): Track = track.copy(

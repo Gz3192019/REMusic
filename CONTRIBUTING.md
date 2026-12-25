@@ -1,0 +1,249 @@
+# REmusic 开发者接手与工程操作说明
+
+> **给第一次打开本文件夹的程序员或 AI 助手**：这一份文件就是本工程的「接手地图」。
+> 读完「目录地图」「核心架构与数据流」「构建与验收」「数据与代码修改禁区」「发版与文档流程」这五节，你就能独立改功能、修 Bug 并正确发版，不需要靠猜。
+> 全程交流、注释与文档使用**中文**。
+
+---
+
+## 1. 项目是什么
+
+- **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
+- **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
+- **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
+- **当前版本**（撰写本文时）：`versionCode = 265`，`versionName = "v-1.0.115.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
+- **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
+- **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
+
+---
+
+## 2. 根目录与源码目录地图
+
+### 2.1 项目根目录
+
+| 路径 | 职责 | 注意事项 |
+|---|---|---|
+| `app/` | 唯一 Android 应用模块（`build.gradle.kts` 含 R8 / Lint / 版本配置，`proguard-rules.pro` 是混淆规则） | 改版本号只改这里；R8 开启 |
+| `app/lint-baseline.xml` | Lint 基线文件（当前 **204** 条 `<issue>`） | 改函数归属/包路径时要同步 `<location file>`（`src/main/kotlin/...` 前缀） |
+| `scripts/verify_release.py` | Release 包产物验收脚本（14 项 PASS） | **打包 Release 后必跑**，不过不能交付 |
+| `build.ps1` | PowerShell 构建入口（`pwsh` 7 运行，支持 `assembleDebug` / `assembleRelease` / `release`） | 部分机器缺 aapt2 参数时需直接用本文 §5 的离线 `java` 命令 |
+| `docs/` | 规划、回归清单、借鉴路线、发布规则与截图 | 部分文档被 gitignore（见 §8） |
+| `.toolchain/gradle-9.6.0/` | 本地内置的 Gradle 9.6.0（不入库） | 离线启动 `GradleMain` 靠它，勿删 |
+| `.gradle-home/` | 工程独立的 `GRADLE_USER_HOME` 缓存（不入库） | 不指向系统默认 `~/.gradle` |
+| `archive/apk/vX.Y.Z/` | 历史版本 APK 本地归档（不入库） | 只移入归档，正式/历史包不乱删 |
+| `CONTRIBUTING.md` | **本文件（开发者接手说明书）** | 新增约定、踩新坑后回来同步更新 |
+
+### 2.2 源码包结构（v1.0.114 完成物理归包，v1.0.115 继续拆分大文件）
+
+源码根：`app/src/main/kotlin/com/re/music/`。找文件按「功能域」找，不要按界面名词瞎猜：
+
+| 包路径（相对 `com/re/music`） | 职责与关键文件 |
+|---|---|
+| 根目录（7 个） | `MainActivity.kt`（入口）、`CrashActivity.kt` / `CrashReport.kt`（崩溃捕获与崩溃页）、`ShortcutActionModel.kt` / `ShortcutLaunchRequest.kt` / `PlayerOpenRequest.kt`（桌面长按快捷方式：全部音乐/搜索/随机播放的路由与决策）、`Quiet.kt` |
+| `data/`（根目录只留 2 个） | `Models.kt`（`Track` 等全局核心数据类）、`SettingsStore.kt`（全局设置持久化中心，prefs 读写）——**其它 `data` 类一律放进子包，禁止再往 `data/` 根目录平铺新文件** |
+| `data/library/`（8） | 曲库扫描与整理：`MediaStoreScanner`（两阶段扫描与增量缓存）、`LibraryScanModel`、`LibraryNormalizer`、`DuplicateDetectModel`、`AudioQuality`、`ReplayGainTags`、`RecentHistory`、`ArtistFavoritesStore` |
+| `data/lyrics/`（4） | 歌词解析与加载：`LyricFormatParser`、`LyricsLoader`、`LyricsPreloadManager`、`EmbeddedLyricsExtractor` |
+| `data/online/`（20） | 在线音乐与账号：`OnlineSearch`（对外搜索/取流门面）、`OnlineLyricCache`（内存/磁盘歌词缓存与各源歌词抓取，v1.0.115 从 `OnlineSearch` 拆出）、`OnlineSearchSupport`（HTTP/JSON/QQ 鉴权/解析惩罚辅助，同版拆出）、`Resolve`（在线解析/换源）、`SourceHealth` / `SourceProbe`（源健康与熔断）、`StreamPolicy`（播放策略）、`NeteaseApi`、`GdMusic`、`QqEkey`、`QqZzcSign`、`AccountStore`、`QrLogin`、`OnlineFavorite`（在线收藏）、`MyPlaylistStore` / `PlaylistHub` / `OnlinePlaylist` 模型、`LocalMatcher` / `SourceUrlCache` |
+| `data/plugin/`（7） | 洛雪音源脚本引擎与运行时：`ScriptEngine`（QuickJS 执行 + `*Bridge` 接口）、`LxRuntime`（LX 运行时与 `HttpBridge`/`HostBridge` 接口）、`LxSources`（内置源与源管理）、`ScriptPlugin`、`PluginMarket`、`PluginDates`、`ScriptStore` |
+| `data/track/`（9） | 单曲信息与操作：`TrackOverrideStore`（元信息本地覆盖层）、`TrackMetaModel`（元信息读取/编辑模型）、`TrackActionModel`（**曲目长按/更多菜单纯决策层**：决定显示哪些菜单项、什么动作）、`TrackShareModel` / `TrackShareLauncher`（分享）、`TrackText`、`CoverOverrideStore` / `CoverImageActions`（自定义封面与保存）、`MediaTrackDeleter`（本地文件删除） |
+| `data/download/`（1） | `DownloadManager`（在线下载任务与目录管理） |
+| `data/unlock/`（20） | 加密音乐解锁（NCM/KGM/QMC/XM 等格式解密、Ekey 获取与恢复、全文件权限扫描）：`UnlockRepository` 为对外协调入口 |
+| `data/util/`（3） | `AtomicWrite`（防半写坏原子落盘）、`DiagLog`（诊断日志环形缓冲）、`M3u8Codec`（歌单导入导出编码） |
+| `data/net/`、`data/stat/`、`data/report/` | `Http` 网络封装、`ListeningStatsStore` 听歌统计、`Scrobble` / `ScrobbleReporter` / `ReportQueue` / `ReportChannels` 播放上报与 Last.fm 类 Scrobble |
+| `play/`（7）+ `play/dsp/`（3） | 播放内核：`PlaybackController`（播放队列、当前曲、播放状态、队列操作如 `prependAll` 等）、`PlaybackService`（Media3 前台播放服务）、`RemusicAudioSink`（自定义音频输出挂接 DSP）、`PresetEq` / `ParametricEqModel` / `SoundProfile` / `DspAudioProcessor`（音效、参数均衡器、声场链路）、`VendorSound`（厂商音效接口） |
+| `ui/`（根 8 个） | **应用外壳与导航**：`AppShell.kt`（单一大外壳，所有一级/二级页组合与导航调度中心）、`PushRoute.kt`（二级页 sealed 路由）、`PushStackMath.kt`（push 栈操作数学纯函数）、`BackGestureMath.kt`（预测性返回手势几何）、`RootPagerState.kt`（底栏三主页 pager 状态）、`Theme.kt`、`ColorPicker.kt`、`AppPlayerHosts.kt` |
+| `ui/shell/`（17） | 外壳视觉件：底栏胶囊与液态折射（`PlaybackCapsule.kt` 内含 `BottomCapsuleBox`、`LiquidLens`、`LiquidNavBarModel`）、悬浮底栏 `FloatingNavBar` / `GlassNavBar`、顶栏 `GlassTopBar`、迷你播放条 `MiniPlayer` / `MiniLyricLine`、封面共享飞行状态 `PlayerCoverMorph`、开屏海报 `SplashPoster`、壁纸 `HomeWallpaper` / `WallpaperCrop`、玻璃实验室 `GlassLab` / `Glass` |
+| `ui/design/`（20） | 设计系统与通用件：`Tokens`（间距/圆角/字号 Token，如 `Insets.page`）、`ImmersiveSubPage` / `SubPage`（二级页防透底/状态栏容器）、`GlassKit` / `GlassMotion` / `GlassPrefs`（玻璃材质与参数）、`ComponentKit`、`ResponsiveGrid`、`AlphabetSideBar`、`SleepTimerDialog` 等 |
+| `ui/playback/`（2） | 播放页动态流背景 `DynamicFlowBackground` 与抖动绘制器 |
+| `feature/library/`（12） | 曲库主页「曲库/我的」及曲库子页：`LibraryPage`、`MyPage`（含同文件内 `MyPageCallbacks`）、`AllSongsPage`、`FavoritesPage`、`DuplicatesPage`（重复歌曲去重）、`LibraryTaxonomyPage`、`ListeningStatsPage`、`TrackActionSheet`（长按歌曲菜单 UI 壳）、`FolderTracksPage` 等 |
+| `feature/player/`（12） | 播放详情页全家桶（v1.0.115 从 2146 行的 `TrackDetailPage.kt` 拆为 5 个实现文件 + 原 7 个组件文件）：主文件 `TrackDetailPage.kt`（主 `TrackDetailPage` 函数与 Activity 查找），布局拆分 `WidePlayerLayout.kt`（平板分栏）/ `LandscapePlayerLayout.kt`（手机横屏 + 封面页）/ `PlayerArtwork.kt`（封面羽化/共享飞行封面/翻转封面）/ `PlayerControls.kt`（底栏图标按钮/顶栏行/时长格式化），另有 `TrackDetailLyrics`（滚动歌词、阴影条与 5 秒无滑动自动回正）、`TrackDetailScrubber`（辉光进度条）、`PlayerDrawers`（队列/音效/更多抽屉）、`QueuePage`、`PlayerFormModel`（手机竖屏/横屏/平板/小窗形态判定）、`CoverFlipLogic`、`CoverEditOverlay` |
+| `feature/settings/`（7） | 设置与各子设置页：`SettingsPage.kt`（含 `SettingsCallbacks`）、`PersonalizePage`（壁纸/字体阴影/底栏切换等个性化）、`SoundEffectsPage`、`ParametricEqSection`（参数均衡器频段编辑）、`ScanRulesPage`、`AboutPage`（含关于页鎏光与版本彩蛋）、`ReportPage` |
+| `feature/online/`（6）、`feature/search/`（3）、`feature/plugin/`（3） | 发现/榜单/网络歌单（`DiscoverPage` 等）、本地/全标签搜索（`SearchPage`/`LocalSearchRanker`/`LibraryTagQuery`）、源中心与插件页（`SourcesPage`/`PluginsPage`/`SourceWidgets`） |
+| `feature/account/`、`feature/download/`、`feature/eq/`、`feature/folders/`、`feature/unlock/` | 各对应独立功能页（账号登录、下载管理、音效主页、文件夹浏览、加密解锁页） |
+
+测试目录：`app/src/test/kotlin/`（当前 **66** 个测试文件、共 **391** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
+
+---
+
+## 3. 核心架构与关键数据流（改代码前先看懂这几条线）
+
+### 3.1 UI 外壳与导航（`AppShell` + `PushRoute`）
+
+- 整个 App 的主框架是 `ui/AppShell.kt` 里的 **`AppShell()`** 一个大 `@Composable` 函数（约 3000 行级别），通过 `when` 分支渲染当前 push 的二级页面，悬浮底栏/顶栏/全局曲目菜单在壳里统一挂载。
+- **为防误改，`AppShell()` 正文顶部有 ①～⑧ 分区注释横幅**（① 导航栈与返回手势 / ② 音效面板 / ③ 睡眠定时与外部请求 / ④ 曲库扫描与删除 / ⑤ 元数据与封面 / ⑥ 歌词获取同步 / ⑦ Scaffold 与二级页 `when` / ⑧ 全局底部弹层）。改哪块功能先去对应分区找，**不要按自己喜好重排 `AppShell()` 内部代码行**——局部变量存在「先声明后使用」顺序约束，乱挪声明顺序会直接编译报错或触发组合状态错位。
+- **路由一致性铁律**：
+  1. 新增二级页时，在 `ui/PushRoute.kt` 的 `sealed interface PushRoute` 中新增子类型，并在 `AppShell.kt` 第 ⑦ 分区的 `when (route)` 中补上对应分支（分支顺序与 `PushRoute.kt` 声明顺序保持一致的阅读约定，且 `when` 必须穷尽所有分支）。
+  2. 返回与转场走 `openPush` / `closePush` 与 `PushStackMath`（纯栈数学），预返回/返回动画走 `BackGestureMath`（缩放 0.68、推 26% 屏宽、尾部 35% 才淡出等参数已在其中固化），不要自造第二套返回动画。
+  3. 桌面快捷方式（全部音乐 / 搜索 / 随机播放）由 `MainActivity` 接收 Intent → `ShortcutLaunchRequest` / `ShortcutActionModel` → `AppShell` 中外部请求监听消费；改快捷方式行为先读这三个文件。
+- **深页状态保留**：既有返回机制会让上一页常驻组合（用 alpha/显隐控制而不销毁组合），所以页面里的 `remember` 状态与滚动位置在返回后保留——**改页面切换逻辑时不要破坏这一约定**，也不要把 `remember` 状态提升到跨页面单例造成泄漏。
+
+### 3.2 Compose 状态与重组纪律
+
+- **`remember` 位置不可乱跨作用域搬移**：拆大文件（如本次把 `TrackDetailPage` 拆成 5 个文件）时只拆独立顶层函数/组件，主函数体内 `remember(...)` 的相对调用顺序必须保持不变，否则重组时状态槽位错位。
+- **回调打包只放函数，不放易变状态**：
+  - `SettingsPage(actions: SettingsCallbacks, ...)`、`MyPage(actions: MyPageCallbacks, ...)`（v1.0.115 起）。
+  - `SettingsCallbacks` / `MyPageCallbacks` 类**只包含 `val` 回调函数属性，绝不能往里面塞 `trackCount`、`skipSilence` 这类会变的业务状态**——否则状态变化不会触发重组，UI 显示旧值！易变状态继续作为页面自身的普通参数传递。
+  - 调用处每次组合自然构造新实例（`actions = SettingsCallbacks(...)`），**不要包一层 `remember {}` 不传 key**，否则 lambda 捕获旧值形成 stale closure（点了按钮执行旧闭包）。
+- 性能习惯：组合期不要直接做磁盘 stat/IO（放 `LaunchedEffect`/协程或预取层）；`LazyColumn` 列表项给稳定 `key`；歌词进度读取尽量走 `derivedStateOf`/layer 阶段读而非每帧重组整棵子树。
+
+### 3.3 播放与在线取流链路
+
+- 播放状态与队列的唯一事实源在 `play/PlaybackController.kt`（由 `PlaybackService` 保持后台存活）。改队列逻辑（插播、后加、随机、下一首自动重解析）优先改 `PlaybackController` 及可纯测的队列辅助函数，不要在页面里各写一套队列算法。
+- 在线歌曲点击播放/取流：走 `data/online/OnlinePlayback.kt`（UI 侧触发）与 `Resolve.kt` / `StreamPolicy.kt` / `SourceHealth.kt`（多源解析、失败自动重解析或换源、源熔断与冷却）。改源逻辑必须考虑洛雪脚本源与内置源两条路径，别只修一条。
+- 歌词：`LyricsLoader` / `LyricFormatParser`（本地与格式解析）、`OnlineLyricCache.kt`（在线歌词缓存与跨源兜底抓取，由 `OnlineSearch` 同包顶层函数调用）。歌词面板 `TrackDetailLyrics.kt` 已实现「手动滑动不跟阴影条跳、5 秒无操作自动回正当前行」，别退回旧逻辑。
+
+### 3.4 曲目菜单纯决策层（`TrackActionModel`）
+
+- 长按歌曲与播放页「更多」菜单显示哪些按钮（分享、编辑元信息、删除等），其**纯判断逻辑在 `data/track/TrackActionModel.kt`**，UI 侧（`TrackActionSheet`、播放页抽屉）只负责把决策结果画出来、把点击转成 `AppShell` 副作用。
+- 新增菜单项时：**先改 `TrackActionModel` 纯逻辑并加/改单测，再改薄 UI 壳**，保持决策可测、UI 无业务判断屎山。
+
+---
+
+## 4. 数据与代码修改禁区（红线，碰了必出真机事故）
+
+1. **绝不直接写入用户原始音频文件的标签**（不改源 MP3/FLAC 的 ID3/Vorbis 元数据文件字节）！用户对歌名/歌手/封面等的修改一律走本地覆盖层 `TrackOverrideStore` / `CoverOverrideStore`。真机原始音频文件归用户所有。
+2. **删除本地音乐文件必须走 `MediaStore.createDeleteRequest` 系统确认弹窗**（经 `MediaTrackDeleter` 封装），禁止在后台悄悄 `File.delete()` 抹掉用户文件。
+3. **QuickJS `*Bridge` 接口形状绝不能破坏**：
+   - `LxRuntime.HttpBridge` / `LxRuntime.HostBridge` / `ScriptEngine.HttpBridge` / `ScriptEngine.HostBridge` 在 dex 中**必须保持 `interface`**（不能为了「简洁」改成普通 `class` 或合并掉）。
+   - `proguard-rules.pro` **严禁添加 `-keep,includedescriptorclasses`**（此前实测会引入 NPE）；桥接口靠现有精确 keep 规则与 `@Keep`/接口保护保住。
+   - 原因：v1.0.35 曾出现 R8 把桥接口合并后 debug 正常、release 脚本源全部失败的线上事故，因此 `scripts/verify_release.py` 强制检查这 4 个接口在 dex 与 R8 usage.txt 中的存在性。
+4. **不主动做大爆炸式架构重写**（用户已明确否决或暂缓的方向，除非用户重新点名）：
+   - 不把 `SettingsStore` 整体改成 StateFlow 架构（改动面大、回归风险高，收益不成比例）。
+   - 不把 `AppShell()` 核心 2900 行闭包硬拆成几十个跨文件函数（局部状态依赖极深，拆散只会制造跨文件参数地狱）。
+   - 不硬抽「万能多选公共骨架」：实测 `AllSongsPage` 是手动多选模式、`DuplicatesPage` 是按建议默认勾选（无多选开关）、`DownloadsPage` 只有 tab 选中——三者语义不同，硬抽会造出带一堆布尔开关的上帝组件。三页各自维护自己的多选/选中状态即可。
+   - 旧待拍板小尾巴（未获用户明确指令前保持原状）：①歌词逐字变色；②第 4 口「源优先级拖拽排序」UI；③曲库列表卡片同步显示 `CoverOverrideStore` 自定义封面；④桌面快捷方式从深层 push 页冷启动进入时是「清栈直达」还是「叠栈可返回」。
+5. **UI 与视觉对齐 miuix 源码**：写新组件优先复用 miuix 原生组件与 `ui/design/` 下的 `Tokens`、`SubPage` / `ImmersiveSubPage`、`GlassKit`；图标从 `MiuixIcons` / `Symbol` / `MaterialGlyphs` 取，别乱用系统默认灰色边框卡片或 emoji 图标。
+6. **Windows / Git / Shell 环境坑（在本机实测踩过）**：
+   - 工作区规则文档在 `D:\Github\工作区域说明书.md`，动手前先读；本工程只允许改 `workhome\REmusic-Compose` 内文件。
+   - 沙箱里 `git` 偶发残留 `.git/*.lock`（如 `index.lock`）：先 `tasklist /FI "IMAGENAME eq git.exe"` 确认没有正在运行的 git 进程，再删 `.lock`。
+   - Windows 上批量 `git checkout` 偶发 `unable to create file ...: File exists`（文件句柄 delete-pending）：改用 `open(path, "r+b")` 覆写字节恢复，不要用 Python `text=True` 拼含 `\"` 的多行 `python -c` 命令（在宿主 shell 里引号会被吞），复杂脚本写到 `%TEMP%` 的 `.py` 文件再执行。
+   - 用脚本改 Kotlin 源码时：**字符串/注释先掩码**、括号配对跳过参数默认值 `= {}`、替换标识符用单遍正则偏移拼装（不要正序改列表长度），且**每个改造阶段单独编译验证**，别一口气混改五个结构再一起调试。
+
+---
+
+## 5. 本地构建完整步骤（已实测通过）
+
+### 5.1 环境事实（本机路径）
+
+- JDK 22：`D:\files\JAVA\jdk-22.0.2`（`JAVA_HOME` 必须指向它）
+- Gradle 9.6.0 launcher：`工程根\.toolchain\gradle-9.6.0\lib\gradle-launcher-9.6.0.jar`
+- `GRADLE_USER_HOME`：`工程根\.gradle-home`（离线/独立缓存目录）
+- aapt2 覆盖参数（本机编译必须带，否则 aapt2 解析失败）：`-Pandroid.aapt2FromMavenOverride=D:/Github/worktool/android-tools/build-tools/36.0.0/aapt2.exe`
+
+### 5.2 复制即用的命令行构建方式（推荐）
+
+PowerShell（或 Python 脚本里调 `subprocess.run`）在工程根目录执行：
+
+```powershell
+$env:JAVA_HOME = "D:\files\JAVA\jdk-22.0.2"
+$env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
+
+# 1) 快速编译主代码 + 单测代码（改完代码先跑这个看语法与类型错误）
+& "$env:JAVA_HOME\bin\java.exe" -Xmx3g -cp ".toolchain\gradle-9.6.0\lib\gradle-launcher-9.6.0.jar" `
+  org.gradle.launcher.GradleMain :app:compileDebugKotlin :app:compileDebugUnitTestKotlin `
+  --console=plain "-Pandroid.aapt2FromMavenOverride=D:/Github/worktool/android-tools/build-tools/36.0.0/aapt2.exe"
+
+# 2) 跑全量单元测试
+# 把上面两个 compile 任务替换为 :app:testDebugUnitTest 即可
+
+# 3) 打正式包与调试包（正式包开 R8）
+# 任务替换为 :app:assembleRelease :app:assembleDebug
+```
+
+若使用根目录 `build.ps1`：请在 **PowerShell 7（`pwsh`）** 下运行 `pwsh -NoProfile -File .\build.ps1 -Task assembleDebug`；若提示找不到 aapt2，改用上面带 `-Pandroid.aapt2FromMavenOverride` 的命令。
+
+### 5.3 版本号怎么改
+
+在 `app/build.gradle.kts` 的 `defaultConfig` 中：
+
+1. `versionCode` 每次发版 **+1**（如 265 → 266），用于避免同版本号覆盖安装问题；
+2. `versionName` 改为 `"v-1.0.116.MIUI"`（保持 `v-1.0.x.MIUI` 格式）；
+3. 其它地方不需要改版本号，`verify_release.py` 与关于页都会读构建产物里的真实版本。
+
+---
+
+## 6. 测试与质量验收（发版前必须全过）
+
+### 6.1 全量验收五任务
+
+```text
+:app:testDebugUnitTest :app:lintDebug :app:lintVitalRelease :app:assembleRelease :app:assembleDebug
+```
+
+本机全套约 3～4 分钟。如果终端超时限制为 5 分钟，分两次跑：先 `testDebugUnitTest + lintDebug + lintVitalRelease`，再 `assembleRelease + assembleDebug`。
+
+验收基线（v1.0.115 实测值，后续每加一条测试把预期总数同步往上加）：
+
+| 项目 | 达标标准 | 怎么核对 |
+|---|---|---|
+| 单元测试 | **391 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
+| `lintDebug` 非基线 | **13 warnings，0 errors**（非基线 txt 报告在 `app/build/reports/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数 |
+| `lint-baseline.xml` | **204 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
+| `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
+| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 265 v-1.0.115.MIUI`（两个数字/串改成当次版本） |
+
+### 6.2 Lint 基线与自定义规则维护
+
+- **什么时候允许更新 `lint-baseline.xml` 的 `<location file>`**：当你搬移了文件路径（改包名）或把函数原封不动拆到另一个新文件，AGP 按 `id + message + file` 匹配基线，原基线条目的 `file` 路径失配就会暴露成「非基线 warning」。
+  - **正确做法**：从 `lint-results-debug.txt` 找出这些「非新增、只是换了文件位置」的条目，到 `app/lint-baseline.xml` 里把对应 `<issue>` 的 `file` 更新为新路径（行号 `line=` 偏差 AGP 有容差，或同步修正为新行号），使基线条目数仍保持 204、非基线仍回到 13。
+  - **错误做法**：为了让 lint 通过，把新引入的真 Error 直接塞进 baseline 充数——禁止这么做。新写的代码必须 0 lint error。
+- **自定义 Lint 规则 `ModifierParameter`**：项目 lint 检查要求**带默认值的参数不能排在无默认值参数前面**（常见出现在 `modifier: Modifier = Modifier` 之后跟了没默认值的参数）。新增页面参数时：所有无默认值参数放前面，`modifier` 和其它带默认值参数放后面。
+  - 例如 `SettingsPage(actions: SettingsCallbacks, ...)` 中 `actions` **故意不加默认值**且放在签名最前，既符合该规则，又强制所有调用处显式传入回调包。
+
+---
+
+## 7. 代码风格与结构治理约定（v1.0.111～v1.0.115 一路收拢下来的规矩）
+
+1. **import 卫生**：禁止通配 import（`import xxx.*`）；新增或移动类后，用 `compileDebugKotlin --rerun-tasks` 看编译器 `w: ... Unused import` 警告，清到 **Unused import = 0**；import 块按字母序排序去重（块与 `package` 之间空一行，块与类声明之间空一行）。
+2. **目录摆放按职责归位**：`data/` 根目录只留 `Models.kt` 和 `SettingsStore.kt`；新数据类放进 `data/library|lyrics|online|track|download|unlock|util|net|stat|report|plugin` 对应子包；播放器组件进 `feature/player/`，纯曲库页进 `feature/library/`，避免哪个文件夹都塞爆。
+3. **包内声明顺序**：
+   - `AppShell()` 保持 ①～⑧ 分区注释，不跨分区挪动局部状态声明；
+   - 类/对象内部成员保持「属性/companion/公开函数在前，`private fun` 私有实现函数统一归拢在类的后部」的习惯；移动 `private fun` 时必须连同它上方的 KDoc 与 `@注解` 整块一起搬，不拆散注释与函数。
+4. **注释与命名说人话**：关键非显然逻辑写简短中文 KDoc 说明「为什么这么做」和踩过的坑（像 `TrackDetailLyrics` 的 5 秒回正、QuickJS 桥接接口保护），不写「定义一个函数用来设置数据」这种废话注释。提交信息用 `类型: 中文摘要 (v1.0.x)`（如 `refactor: ...`、`feat: ...`、`fix: ...`）。
+
+---
+
+## 8. 发版、APK 归档与文档同步流程（每次发版照此走一遍）
+
+### 8.1 APK 命名与归档（铁律）
+
+- 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
+  - `REmusic-v1.0.115.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.115.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.115.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.115 发版时把 v1.0.114 三件移到 `archive/apk/v1.0.114/`），**不要删除历史正式版 APK**。
+
+### 8.2 需要同步更新的 5 份文档
+
+以下文档每次发版都更新，日期用当天日期（注意其中 3 份被 gitignore 仅本地保留，2 份入 git 仓库）：
+
+| 文件 | 是否入 git | 追加内容与格式 |
+|---|---|---|
+| `docs/策划案.md` | 否（gitignore） | 在末尾追加一行 6 列表格：`| <versionCode> | <versionName> | 本次改动摘要 | 待真机回归项 | 无 | 后续待办 |`（原文件末尾换行先 `.rstrip("\r\n")` 再补 `\n\n`） |
+| `docs/回归清单.md` | 否（gitignore） | 末尾追加 `## vX.Y.Z.MIUI 回归清单` 小节：按本次改动点列「重点回归路径」（哪些页面要点、预期表现是什么），方便用户拿真机逐项核对 |
+| `docs/优化待办清单.md` | 是 | 末尾追加 `### vX.Y.Z（<versionCode>）标题完成记录（YYYY-MM-DD）`：记录用户拍板了什么、做了什么、明确没做/放弃什么及原因、验收数据与 sha256 |
+| `docs/Halcyon-Megurine功能拆解与借鉴路线.md` | 是 | 末尾追加 `### 补充记录：...（vX.Y.Z / <versionCode>，YYYY-MM-DD）`：记录本轮对 UI/功能借鉴路线的影响（纯工程治理也说明「无交互变化」） |
+| `docs/会话压缩稿.md` | 否（gitignore） | 给下一会话看的交接快照：写清本轮完成项、关键事实、未拍板禁做项、本地 commit 占位 `__COMMIT_HASH__`；commit 后用 `git rev-parse --short HEAD` 的真实哈希替换该占位符 |
+
+另外根目录 `README.md` 顶部保留了指向本 `CONTRIBUTING.md` 的入口链接；对外 Release 说明若需撰写，按「优化/增加/修改」简明列点，不写 AI 腔长段套话（可参考 GitHub `Gz3192019` 下本仓库既有发布格式）。
+
+### 8.3 Git 提交流程（默认只本地 commit，不 push）
+
+- **用户明确要求推送前，只在本地 `git commit`，绝不自动 `git push` 到 GitHub**（仓库 GitHub 同步历史上也有用 `gh` API 推送的方式，未经要求不动远端）。
+- 提交步骤：
+
+```powershell
+$git = "D:\Github\worktool\开发环境\PortableGit\cmd\git.exe"
+# 若报 .git/*.lock 存在，先确认无 git.exe 进程再删锁
+& $git add -A
+& $git -c gc.auto=0 commit -m "refactor: 你的本次摘要 (v1.0.xxx)"
+```
+
+- commit 成功后：取 `git rev-parse --short HEAD` 哈希回填 `docs/会话压缩稿.md` 里的 `__COMMIT_HASH__`；执行 `git status -sb` 应为干净的 `## main`（`docs/会话压缩稿.md` 是 gitignore 文件，改它不会让工作区变脏）。
+
+---
+
+## 9. 一句话工作流总结
+
+> **接任务先读说明书/工作区规则 → 定位对应功能包（别在 `data/` 根堆文件）→ 逻辑下沉纯函数并写单测 → 用 §5.2 的离线 `java` 命令编译与跑全量测试/lint → 改版本号打包并跑 `verify_release.py` → 归档上一版 APK 三件并放新版三件 → 更新 5 份文档与本说明书 → 本地 commit 回填哈希 → 交付 APK 给用户真机自测。**

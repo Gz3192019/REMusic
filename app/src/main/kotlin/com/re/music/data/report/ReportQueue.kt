@@ -19,6 +19,7 @@ import org.json.JSONArray
 class ReportQueue(context: Context) {
 
     private val file = File(context.applicationContext.filesDir, FILE_NAME)
+
     private val lock = Any()
 
     fun size(): Int = synchronized(lock) { load().size }
@@ -77,6 +78,14 @@ class ReportQueue(context: Context) {
         synchronized(lock) { quietly { file.delete() } }
     }
 
+    private companion object {
+        const val FILE_NAME = "report_queue.json"
+        const val CAPACITY = 300
+        const val BATCH = 20
+        const val MAX_ATTEMPTS = 3
+        const val DEDUPE_WINDOW_MS = 60_000L
+    }
+
     private fun load(): List<Scrobble> {
         if (!file.exists()) return emptyList()
         val raw = runCatching { file.readText() }.getOrNull() ?: return emptyList()
@@ -93,13 +102,5 @@ class ReportQueue(context: Context) {
         val arr = JSONArray()
         list.forEach { arr.put(it.toJson()) }
         quietly { AtomicWrite.text(file, arr.toString()) }
-    }
-
-    private companion object {
-        const val FILE_NAME = "report_queue.json"
-        const val CAPACITY = 300
-        const val BATCH = 20
-        const val MAX_ATTEMPTS = 3
-        const val DEDUPE_WINDOW_MS = 60_000L
     }
 }

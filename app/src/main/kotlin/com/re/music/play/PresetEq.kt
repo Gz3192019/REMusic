@@ -92,9 +92,13 @@ object SpatialPresets {
 class PresetEq {
 
     private var equalizer: Equalizer? = null
+
     private var loudness: LoudnessEnhancer? = null
+
     private var virtualizer: Virtualizer? = null
+
     private var bass: BassBoost? = null
+
     private var reverb: PresetReverb? = null
 
     var enabled by mutableStateOf(false)
@@ -160,10 +164,6 @@ class PresetEq {
      * 开关亮着但句柄早被 bypass 释放干净。落盘之后两者才不会再打架。
      */
     var onSpatialChanged: (() -> Unit)? = null
-
-    private fun notifySpatial() {
-        onSpatialChanged?.invoke()
-    }
 
     /** 当前音效包 id，`custom` 表示手动调过。 */
     var presetId by mutableStateOf("off")
@@ -482,136 +482,6 @@ class PresetEq {
             readBandsInto(probe)
         } finally {
             quietly { probe.release() }
-        }
-    }
-
-    /** 把 [eq] 的频段读进 [bands]；读失败置为不可用。 */
-    private fun readBandsInto(eq: Equalizer) {
-        val range = runCatching { eq.bandLevelRange }.getOrNull()
-        if (range == null) {
-            available = false
-            bands = emptyList()
-            return
-        }
-        val min = range[0].toFloat()
-        val max = range[1].toFloat()
-        val count = runCatching { eq.numberOfBands.toInt() }.getOrDefault(0)
-        bands = buildList {
-            for (b in 0 until count) {
-                val freqHz = runCatching { eq.getCenterFreq(b.toShort()) / 1000 }.getOrDefault(0)
-                val level = runCatching { eq.getBandLevel(b.toShort()).toFloat() }.getOrDefault(min)
-                add(
-                    EqBand(
-                        index = b,
-                        freqHz = freqHz,
-                        label = freqLabel(freqHz),
-                        ratio = if (max > min) ((level - min) / (max - min)).coerceIn(0f, 1f) else 0.5f,
-                        db = level / 100f,
-                        minDb = min / 100f,
-                        maxDb = max / 100f,
-                    ),
-                )
-            }
-        }
-        available = bands.isNotEmpty()
-    }
-
-    /** 10 段曲线按设备频段数线性插值，5 段设备也不会变成台阶。 */
-    private fun writeGains(eq: Equalizer, gains: List<Double>) {
-        val range = runCatching { eq.bandLevelRange }.getOrNull() ?: return
-        val min = range[0].toFloat()
-        val max = range[1].toFloat()
-        val count = runCatching { eq.numberOfBands.toInt() }.getOrDefault(0)
-        if (count <= 0 || gains.isEmpty()) return
-        for (b in 0 until count) {
-            val db = if (count == 1) {
-                gains[gains.size / 2]
-            } else {
-                interpolate(gains, b * (gains.size - 1).toDouble() / (count - 1))
-            }
-            val mB = (db * 100).toInt().coerceIn(min.toInt(), max.toInt())
-            quietly { eq.setBandLevel(b.toShort(), mB.toShort()) }
-        }
-    }
-
-    private fun interpolate(values: List<Double>, pos: Double): Double {
-        val lo = pos.toInt().coerceIn(0, values.lastIndex)
-        val hi = (lo + 1).coerceAtMost(values.lastIndex)
-        val frac = pos - lo
-        return values[lo] + (values[hi] - values[lo]) * frac
-    }
-
-    private fun freqLabel(freqHz: Int): String = when {
-        freqHz <= 0 -> "-"
-        freqHz < 1000 -> "$freqHz"
-        else -> {
-            val k = freqHz / 1000f
-            if (k % 1f == 0f) "${k.toInt()}K" else String.format("%.1fK", k)
-        }
-    }
-
-    private fun ensureCreated() {
-        if (equalizer != null) return
-        probed = true
-        runCatching {
-            val eq = Equalizer(0, 0)
-            if (eq.numberOfPresets > 0) {
-                eq.usePreset(0)
-            }
-            equalizer = eq
-            available = true
-            com.re.music.data.util.DiagLog.event("eq", "Equalizer 在 session 0 上创建成功")
-        }.onFailure {
-            available = false
-            equalizer = null
-            com.re.music.data.util.DiagLog.event("eq", "Equalizer 创建失败：${it.message}")
-        }
-    }
-
-    private fun ensureLoudness() {
-        if (loudness != null) return
-        runCatching { loudness = LoudnessEnhancer(0) }.onFailure {
-            loudness = null
-            loudnessMb = 0
-        }
-    }
-
-    private fun ensureVirtualizer() {
-        if (virtualizer != null) return
-        runCatching { virtualizer = Virtualizer(0, 0) }.onFailure {
-            virtualizer = null
-            virtualizerEnabled = false
-        }
-        // 能建出来就说明这台机器允许 App 在 session 0 上挂全局效果。
-        // 不把 available 置真的话，[com.re.music.ui.AppShell] 的 closeDspStyle()
-        // 会以为「系统那层没挂上」而不让 DSP 退出，两条链同时染同一段频谱 = 削波。
-        if (virtualizer != null) {
-            available = true
-            probed = true
-        }
-    }
-
-    private fun ensureBass() {
-        if (bass != null) return
-        runCatching { bass = BassBoost(0, 0) }.onFailure {
-            bass = null
-            bassStrength = 0
-        }
-        if (bass != null) {
-            available = true
-            probed = true
-        }
-    }
-
-    private fun ensureReverb() {
-        if (reverb != null) return
-        runCatching { reverb = PresetReverb(0, 0) }.onFailure {
-            reverb = null
-            reverbPreset = 0
-        }
-        if (reverb != null) {
-            available = true
-            probed = true
         }
     }
 
@@ -976,6 +846,140 @@ class PresetEq {
                 loudness = 1.0,
             ),
         )
+    }
+
+    private fun notifySpatial() {
+        onSpatialChanged?.invoke()
+    }
+
+    /** 把 [eq] 的频段读进 [bands]；读失败置为不可用。 */
+    private fun readBandsInto(eq: Equalizer) {
+        val range = runCatching { eq.bandLevelRange }.getOrNull()
+        if (range == null) {
+            available = false
+            bands = emptyList()
+            return
+        }
+        val min = range[0].toFloat()
+        val max = range[1].toFloat()
+        val count = runCatching { eq.numberOfBands.toInt() }.getOrDefault(0)
+        bands = buildList {
+            for (b in 0 until count) {
+                val freqHz = runCatching { eq.getCenterFreq(b.toShort()) / 1000 }.getOrDefault(0)
+                val level = runCatching { eq.getBandLevel(b.toShort()).toFloat() }.getOrDefault(min)
+                add(
+                    EqBand(
+                        index = b,
+                        freqHz = freqHz,
+                        label = freqLabel(freqHz),
+                        ratio = if (max > min) ((level - min) / (max - min)).coerceIn(0f, 1f) else 0.5f,
+                        db = level / 100f,
+                        minDb = min / 100f,
+                        maxDb = max / 100f,
+                    ),
+                )
+            }
+        }
+        available = bands.isNotEmpty()
+    }
+
+    /** 10 段曲线按设备频段数线性插值，5 段设备也不会变成台阶。 */
+    private fun writeGains(eq: Equalizer, gains: List<Double>) {
+        val range = runCatching { eq.bandLevelRange }.getOrNull() ?: return
+        val min = range[0].toFloat()
+        val max = range[1].toFloat()
+        val count = runCatching { eq.numberOfBands.toInt() }.getOrDefault(0)
+        if (count <= 0 || gains.isEmpty()) return
+        for (b in 0 until count) {
+            val db = if (count == 1) {
+                gains[gains.size / 2]
+            } else {
+                interpolate(gains, b * (gains.size - 1).toDouble() / (count - 1))
+            }
+            val mB = (db * 100).toInt().coerceIn(min.toInt(), max.toInt())
+            quietly { eq.setBandLevel(b.toShort(), mB.toShort()) }
+        }
+    }
+
+    private fun interpolate(values: List<Double>, pos: Double): Double {
+        val lo = pos.toInt().coerceIn(0, values.lastIndex)
+        val hi = (lo + 1).coerceAtMost(values.lastIndex)
+        val frac = pos - lo
+        return values[lo] + (values[hi] - values[lo]) * frac
+    }
+
+    private fun freqLabel(freqHz: Int): String = when {
+        freqHz <= 0 -> "-"
+        freqHz < 1000 -> "$freqHz"
+        else -> {
+            val k = freqHz / 1000f
+            if (k % 1f == 0f) "${k.toInt()}K" else String.format("%.1fK", k)
+        }
+    }
+
+    private fun ensureCreated() {
+        if (equalizer != null) return
+        probed = true
+        runCatching {
+            val eq = Equalizer(0, 0)
+            if (eq.numberOfPresets > 0) {
+                eq.usePreset(0)
+            }
+            equalizer = eq
+            available = true
+            com.re.music.data.util.DiagLog.event("eq", "Equalizer 在 session 0 上创建成功")
+        }.onFailure {
+            available = false
+            equalizer = null
+            com.re.music.data.util.DiagLog.event("eq", "Equalizer 创建失败：${it.message}")
+        }
+    }
+
+    private fun ensureLoudness() {
+        if (loudness != null) return
+        runCatching { loudness = LoudnessEnhancer(0) }.onFailure {
+            loudness = null
+            loudnessMb = 0
+        }
+    }
+
+    private fun ensureVirtualizer() {
+        if (virtualizer != null) return
+        runCatching { virtualizer = Virtualizer(0, 0) }.onFailure {
+            virtualizer = null
+            virtualizerEnabled = false
+        }
+        // 能建出来就说明这台机器允许 App 在 session 0 上挂全局效果。
+        // 不把 available 置真的话，[com.re.music.ui.AppShell] 的 closeDspStyle()
+        // 会以为「系统那层没挂上」而不让 DSP 退出，两条链同时染同一段频谱 = 削波。
+        if (virtualizer != null) {
+            available = true
+            probed = true
+        }
+    }
+
+    private fun ensureBass() {
+        if (bass != null) return
+        runCatching { bass = BassBoost(0, 0) }.onFailure {
+            bass = null
+            bassStrength = 0
+        }
+        if (bass != null) {
+            available = true
+            probed = true
+        }
+    }
+
+    private fun ensureReverb() {
+        if (reverb != null) return
+        runCatching { reverb = PresetReverb(0, 0) }.onFailure {
+            reverb = null
+            reverbPreset = 0
+        }
+        if (reverb != null) {
+            available = true
+            probed = true
+        }
     }
 }
 

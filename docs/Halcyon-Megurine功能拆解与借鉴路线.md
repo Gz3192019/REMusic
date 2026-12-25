@@ -417,3 +417,9 @@
 - 新建 `feature/player/` 包收拢 8 个播放详情页/歌词面板/进度条/队列/封面翻转与编辑/播放弹层文件，与 `feature/library/`（12 个纯曲库页与菜单）职责分离。
 - `data/` 根目录只留 `Models.kt`（Track 核心模型）与 `SettingsStore.kt`，其余 25 个按职责归入 `data/library/`、`data/lyrics/`、`data/track/`、`data/util/`（另 `OnlineFavorite` 归入 `data/online/`）；`AppShell` 补充 8 段分区目录注释，9 个文件成员 private 函数归拢至公开接口之后。
 - 纯结构搬迁无 UI/交互变化：单测 388 全绿、非基线 lint 13 持平、基线 204 零 stale、verify 14/14。
+
+### 补充记录：播放页组件实现拆分与代码治理收口（工程治理，v1.0.115 / 265，2026-12-26）
+
+- 播放详情页 `TrackDetailPage.kt` 拆为 5 个文件（主详情 + 平板分栏 / 手机横屏与封面页 / 封面羽化与共享翻转层 / 底栏与标题控件），纯实现归位不改变 Melox 对标视觉与动效参数、不改变 `remember` 顺序；`OnlineSearch` 拆出歌词缓存与请求解析内部实现文件；`SettingsPage` / `MyPage` 回调按域打包。
+- 根目录新增 `CONTRIBUTING.md` 开发者接手说明书并在 `README.md` 挂入口，明确纯逻辑下沉 `*Model`/`*Math` 单测优先、UI 保持 miuix 原生组件与薄壳决策分离。
+- 纯工程治理零界面改动：单测 391 全绿、非基线 lint 13、基线 204、verify 14/14。

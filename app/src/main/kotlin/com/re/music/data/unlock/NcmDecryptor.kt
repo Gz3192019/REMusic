@@ -40,33 +40,6 @@ internal object NcmDecryptor {
         return true
     }
 
-    private fun le32(b: ByteArray, off: Int): Long =
-        (b[off].toLong() and 0xFF) or
-            ((b[off + 1].toLong() and 0xFF) shl 8) or
-            ((b[off + 2].toLong() and 0xFF) shl 16) or
-            ((b[off + 3].toLong() and 0xFF) shl 24)
-
-    /** 生成 256 字节 RC4 密钥流（网易云变体：状态仍是 256，但 PRGA 起点偏移 1）。 */
-    private fun keyStream(key: ByteArray): IntArray {
-        require(key.isNotEmpty()) { "NCM 主密钥不能为空" }
-        val s = IntArray(256) { it }
-        var j = 0
-        for (i in 0 until 256) {
-            j = (j + s[i] + (key[i % key.size].toInt() and 0xFF)) and 0xFF
-            val t = s[i]
-            s[i] = s[j]
-            s[j] = t
-        }
-        val ks = IntArray(256)
-        for (i in 1..256) {
-            val ii = i and 0xFF
-            val si = s[ii]
-            val sj = s[(ii + si) and 0xFF]
-            ks[i - 1] = s[(si + sj) and 0xFF]
-        }
-        return ks
-    }
-
     fun decrypt(data: ByteArray): Result {
         if (!looksLike(data)) throw IllegalArgumentException("不是 NCM 文件")
 
@@ -120,5 +93,32 @@ internal object NcmDecryptor {
         }
 
         return Result(audio, master, cover, metaJson)
+    }
+
+    private fun le32(b: ByteArray, off: Int): Long =
+        (b[off].toLong() and 0xFF) or
+            ((b[off + 1].toLong() and 0xFF) shl 8) or
+            ((b[off + 2].toLong() and 0xFF) shl 16) or
+            ((b[off + 3].toLong() and 0xFF) shl 24)
+
+    /** 生成 256 字节 RC4 密钥流（网易云变体：状态仍是 256，但 PRGA 起点偏移 1）。 */
+    private fun keyStream(key: ByteArray): IntArray {
+        require(key.isNotEmpty()) { "NCM 主密钥不能为空" }
+        val s = IntArray(256) { it }
+        var j = 0
+        for (i in 0 until 256) {
+            j = (j + s[i] + (key[i % key.size].toInt() and 0xFF)) and 0xFF
+            val t = s[i]
+            s[i] = s[j]
+            s[j] = t
+        }
+        val ks = IntArray(256)
+        for (i in 1..256) {
+            val ii = i and 0xFF
+            val si = s[ii]
+            val sj = s[(ii + si) and 0xFF]
+            ks[i - 1] = s[(si + sj) and 0xFF]
+        }
+        return ks
     }
 }

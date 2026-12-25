@@ -20,6 +20,7 @@ import java.nio.charset.StandardCharsets
 internal object XmDecryptor {
 
     private val STAGE1_KEY = "ximalayaximalayaximalayaximalaya".toByteArray(StandardCharsets.US_ASCII)
+
     const val KEY_PADDING = "123456781234567812345678"
 
     data class Result(val audio: ByteArray, val frames: Map<String, String>)
@@ -37,6 +38,40 @@ internal object XmDecryptor {
     }
 
     private class Id3(val frames: Map<String, String>, val totalSize: Int)
+
+    fun decrypt(data: ByteArray): Result {
+        val id3 = readId3(data)
+        val frames = id3.frames
+        val tsiz = frames["TSIZ"]?.trim()?.toIntOrNull()
+        if (tsiz == null || tsiz <= 0) throw IllegalArgumentException("XM 缺少 TSIZ（密文长度）")
+        if (id3.totalSize + tsiz > data.size) throw IllegalArgumentException("XM 密文长度越界")
+
+        val enc = data.copyOfRange(id3.totalSize, id3.totalSize + tsiz)
+        val rest = data.copyOfRange(id3.totalSize + tsiz, data.size)
+
+        val iv1 = ivFromHex(frames["TSRC"] ?: frames["TENC"] ?: "")
+        val stage1 = Aes.cbcDecryptNoPadding(STAGE1_KEY, iv1, enc)
+        val printable = printablePrefix(stage1)
+        if (printable.isEmpty()) {
+            throw IllegalArgumentException("XM 第一阶段解密结果不是 base64 文本（IV 可能不对）")
+        }
+
+        val stage2In = b64(String(printable, StandardCharsets.US_ASCII))
+        val trackId = (frames["TRCK"] ?: "").trim()
+        if (trackId.isEmpty()) throw IllegalArgumentException("XM 缺少 TRCK（音轨号）")
+        val trackKey = trackKey(trackId)
+        val stage2 = Aes.pkcs7Unpad(
+            Aes.cbcDecryptNoPadding(trackKey, trackKey.copyOfRange(0, 16), stage2In),
+        )
+
+        val combined = (frames["TSSE"] ?: "") + String(stage2, StandardCharsets.ISO_8859_1)
+        val audio = b64(combined)
+
+        val out = ByteArray(audio.size + rest.size)
+        System.arraycopy(audio, 0, out, 0, audio.size)
+        System.arraycopy(rest, 0, out, audio.size, rest.size)
+        return Result(out, frames)
+    }
 
     private fun syncSafe(b: ByteArray, off: Int): Int {
         for (i in 0 until 4) {
@@ -140,40 +175,6 @@ internal object XmDecryptor {
     }
 
     private fun b64(text: String): ByteArray = B64.decode(text)
-
-    fun decrypt(data: ByteArray): Result {
-        val id3 = readId3(data)
-        val frames = id3.frames
-        val tsiz = frames["TSIZ"]?.trim()?.toIntOrNull()
-        if (tsiz == null || tsiz <= 0) throw IllegalArgumentException("XM 缺少 TSIZ（密文长度）")
-        if (id3.totalSize + tsiz > data.size) throw IllegalArgumentException("XM 密文长度越界")
-
-        val enc = data.copyOfRange(id3.totalSize, id3.totalSize + tsiz)
-        val rest = data.copyOfRange(id3.totalSize + tsiz, data.size)
-
-        val iv1 = ivFromHex(frames["TSRC"] ?: frames["TENC"] ?: "")
-        val stage1 = Aes.cbcDecryptNoPadding(STAGE1_KEY, iv1, enc)
-        val printable = printablePrefix(stage1)
-        if (printable.isEmpty()) {
-            throw IllegalArgumentException("XM 第一阶段解密结果不是 base64 文本（IV 可能不对）")
-        }
-
-        val stage2In = b64(String(printable, StandardCharsets.US_ASCII))
-        val trackId = (frames["TRCK"] ?: "").trim()
-        if (trackId.isEmpty()) throw IllegalArgumentException("XM 缺少 TRCK（音轨号）")
-        val trackKey = trackKey(trackId)
-        val stage2 = Aes.pkcs7Unpad(
-            Aes.cbcDecryptNoPadding(trackKey, trackKey.copyOfRange(0, 16), stage2In),
-        )
-
-        val combined = (frames["TSSE"] ?: "") + String(stage2, StandardCharsets.ISO_8859_1)
-        val audio = b64(combined)
-
-        val out = ByteArray(audio.size + rest.size)
-        System.arraycopy(audio, 0, out, 0, audio.size)
-        System.arraycopy(rest, 0, out, audio.size, rest.size)
-        return Result(out, frames)
-    }
 
     /** trackKey = 用 "123456781234567812345678" 补到 24 字节（AES-192）。 */
     private fun trackKey(trackId: String): ByteArray {

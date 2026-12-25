@@ -28,18 +28,11 @@ object QqEkey {
     data class Result(val ekey: String, val filename: String, val endpoint: String)
 
     private val traceLock = Any()
+
     private val trace = mutableListOf<String>()
 
     /** 最近一次换钥的过程记录（最多 40 行）；UI 的「换钥日志」直接读它。 */
     fun lastTrace(): List<String> = synchronized(traceLock) { trace.toList() }
-
-    private fun clearTrace() = synchronized(traceLock) {
-        trace.clear()
-    }
-
-    private fun note(line: String) = synchronized(traceLock) {
-        if (trace.size < 40) trace.add(line)
-    }
 
     /**
      * 取一首歌的 ekey。[mediaMid] 来自 STag 尾部，[songMid] 有就带上。
@@ -93,15 +86,6 @@ object QqEkey {
         "music.vkey.GetVkey" to "CgiGetVkey",
     )
 
-    private fun filenameCandidates(mediaMid: String): List<String> = buildList {
-        add("M800$mediaMid.flac")
-        add("M500$mediaMid.flac")
-        add("C400$mediaMid.m4a")
-        add("C400$mediaMid.mgg")
-        add("M800$mediaMid.mgg")
-        add("$mediaMid.flac")
-    }.distinct()
-
     internal fun buildRequest(
         module: String,
         method: String,
@@ -139,12 +123,6 @@ object QqEkey {
         }.toString()
     }
 
-    /** 从 cookie 里抠 QQ 号：`uin=o0123456789` 或 `uin=123456789`。 */
-    private fun uinOf(cookie: String): String? {
-        val match = Regex("(?:^|;\\s*)uin=o?0*(\\d{5,})").find(cookie) ?: return null
-        return match.groupValues[1]
-    }
-
     /** 从 cookie 里取 QQ 音乐票据（`qqmusic_key` / `qm_keyst`），补进 comm.authst。 */
     internal fun authstOf(cookie: String): String {
         val match = Regex("(?:^|;\\s*)(?:qqmusic_key|qm_keyst)=([^;]+)").find(cookie) ?: return ""
@@ -152,6 +130,35 @@ object QqEkey {
     }
 
     private data class ParsedEkey(val ekey: String, val filename: String)
+
+    /** 只有登录过 QQ 音乐才取得到密钥。 */
+    fun cookieOf(context: Context): String? =
+        AccountStore(context.applicationContext).cookie(Source.QQ)
+
+    fun autoAvailable(context: Context): Boolean = !cookieOf(context).isNullOrBlank()
+
+    private fun clearTrace() = synchronized(traceLock) {
+        trace.clear()
+    }
+
+    private fun note(line: String) = synchronized(traceLock) {
+        if (trace.size < 40) trace.add(line)
+    }
+
+    private fun filenameCandidates(mediaMid: String): List<String> = buildList {
+        add("M800$mediaMid.flac")
+        add("M500$mediaMid.flac")
+        add("C400$mediaMid.m4a")
+        add("C400$mediaMid.mgg")
+        add("M800$mediaMid.mgg")
+        add("$mediaMid.flac")
+    }.distinct()
+
+    /** 从 cookie 里抠 QQ 号：`uin=o0123456789` 或 `uin=123456789`。 */
+    private fun uinOf(cookie: String): String? {
+        val match = Regex("(?:^|;\\s*)uin=o?0*(\\d{5,})").find(cookie) ?: return null
+        return match.groupValues[1]
+    }
 
     /** 从响应里挑 ekey，兼容顶层 data、midurlinfo 数组与 result 三种结构。 */
     private fun parseEkey(raw: String, candidates: List<String>): ParsedEkey? {
@@ -224,10 +231,4 @@ object QqEkey {
         )
         if (!resp.ok) null else resp.text
     }.getOrNull()
-
-    /** 只有登录过 QQ 音乐才取得到密钥。 */
-    fun cookieOf(context: Context): String? =
-        AccountStore(context.applicationContext).cookie(Source.QQ)
-
-    fun autoAvailable(context: Context): Boolean = !cookieOf(context).isNullOrBlank()
 }

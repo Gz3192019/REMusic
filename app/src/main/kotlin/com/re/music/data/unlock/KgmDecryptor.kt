@@ -15,39 +15,10 @@ internal object KgmDecryptor {
 
     data class Result(val audio: ByteArray, val isVpr: Boolean)
 
-    private fun startsWith(data: ByteArray, prefix: IntArray): Boolean {
-        if (data.size < prefix.size) return false
-        for (i in prefix.indices) {
-            if ((data[i].toInt() and 0xFF) != prefix[i]) return false
-        }
-        return true
-    }
-
     fun looksLike(data: ByteArray): Boolean =
         startsWith(data, KgmTables.MAGIC) || startsWith(data, KgmTables.VPR_MAGIC)
 
     fun isVpr(data: ByteArray): Boolean = startsWith(data, KgmTables.VPR_MAGIC)
-
-    private fun le32(b: ByteArray, off: Int): Int =
-        (b[off].toInt() and 0xFF) or
-            ((b[off + 1].toInt() and 0xFF) shl 8) or
-            ((b[off + 2].toInt() and 0xFF) shl 16) or
-            ((b[off + 3].toInt() and 0xFF) shl 24)
-
-    /** maskV1：按每 8 位一段逐层异或两张表。 */
-    private fun maskV1(offset: Int): Int {
-        var o = offset
-        var v = 0
-        while (o >= 0x11) {
-            v = v xor KgmTables.TABLE1[o % KgmTables.SIZE]
-            o = o ushr 4
-            v = v xor KgmTables.TABLE2[o % KgmTables.SIZE]
-            o = o ushr 4
-        }
-        return v
-    }
-
-    private fun lowerHalfXor(x: Int): Int = x xor ((x and 0x0F) shl 4)
 
     /** KGM 版本解密。0 偏移是「音频数据的第一个字节」，不是文件绝对偏移。 */
     fun decrypt(data: ByteArray): Result {
@@ -86,4 +57,33 @@ internal object KgmDecryptor {
         }
         return Result(out, isVpr)
     }
+
+    private fun startsWith(data: ByteArray, prefix: IntArray): Boolean {
+        if (data.size < prefix.size) return false
+        for (i in prefix.indices) {
+            if ((data[i].toInt() and 0xFF) != prefix[i]) return false
+        }
+        return true
+    }
+
+    private fun le32(b: ByteArray, off: Int): Int =
+        (b[off].toInt() and 0xFF) or
+            ((b[off + 1].toInt() and 0xFF) shl 8) or
+            ((b[off + 2].toInt() and 0xFF) shl 16) or
+            ((b[off + 3].toInt() and 0xFF) shl 24)
+
+    /** maskV1：按每 8 位一段逐层异或两张表。 */
+    private fun maskV1(offset: Int): Int {
+        var o = offset
+        var v = 0
+        while (o >= 0x11) {
+            v = v xor KgmTables.TABLE1[o % KgmTables.SIZE]
+            o = o ushr 4
+            v = v xor KgmTables.TABLE2[o % KgmTables.SIZE]
+            o = o ushr 4
+        }
+        return v
+    }
+
+    private fun lowerHalfXor(x: Int): Int = x xor ((x and 0x0F) shl 4)
 }

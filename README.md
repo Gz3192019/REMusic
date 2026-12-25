@@ -1,5 +1,7 @@
 # REmusic
 
+> **开发者/新接手项目请先读 → [《开发者接手与工程操作说明》（CONTRIBUTING.md）](./CONTRIBUTING.md)**（含目录地图、架构数据流、离线构建命令、Lint/单测基线、修改禁区与发版流程）。
+
 > Kotlin + Compose Multiplatform 写的 Android 本地音乐播放器，界面对齐小米澎湃 OS（HyperOS）原生观感。
 > 曲库扫描、后台播放、滚动歌词、五平台在线搜索、加密音乐解锁、洛雪音源脚本，都在一个 APK 里。
 

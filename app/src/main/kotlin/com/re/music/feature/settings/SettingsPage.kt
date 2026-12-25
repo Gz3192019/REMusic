@@ -131,38 +131,39 @@ private data class Entry(
 
 @Composable
 fun SettingsPage(
-    onBack: () -> Unit,
+    actions: SettingsCallbacks,
+    
     trackCount: Int,
+    
     albumCount: Int,
+    
     folderCount: Int,
+    
     versionName: String,
-    onRescan: () -> Unit,
+    
     modifier: Modifier = Modifier,
+    
     /** 设置页主动触发的曲库扫描正在进行；只在这时用转圈图标。 */
     rescanning: Boolean = false,
-    onOpenUnlock: () -> Unit,
-    onOpenPlugins: () -> Unit = {},
-    onOpenSources: () -> Unit = {},
-    onOpenAbout: () -> Unit = {},
+    
     personalizeSummary: String = "跟随系统 · 默认",
-    onOpenPersonalize: () -> Unit = {},
-    /** 玻璃实验室：玻璃材质开关与液态玻璃效果对照。 */
-    onOpenGlassLab: () -> Unit = {},
+    
     scanRuleSummary: String = "不忽略短音频 · 未排除目录",
-    onOpenScanRules: () -> Unit = {},
+    
     unlockSummary: String = "NCM / KGM / XM / MFLAC 等，本地解密进私有目录后并入曲库",
+    
     allFilesLabel: String = "未授予",
-    onOpenAllFiles: () -> Unit = {},
+    
     soundStyleName: String = "原声",
-    onOpenSoundEffects: () -> Unit = {},
+    
     reportSummary: String = "默认关闭 · 只上报在线曲目",
-    onOpenReport: () -> Unit = {},
+    
     /** 跳过静音开关（v1.0.57）。 */
     skipSilence: Boolean = false,
-    onToggleSkipSilence: () -> Unit = {},
+    
     /** ReplayGain 响度均衡开关（v1.0.58）。 */
     replayGain: Boolean = false,
-    onToggleReplayGain: () -> Unit = {},
+    
     /** 玻璃材质：和迷你播放器同一块 backdrop，取不到就退成半透明 surface。 */
     backdrop: Backdrop? = null,
 ) {
@@ -213,7 +214,7 @@ fun SettingsPage(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                 title = "重新扫描曲库",
                 subtitle = "$trackCount 首 · $albumCount 张专辑 · $folderCount 个目录",
-                onClick = onRescan,
+                onClick = actions.onRescan,
                 showChevron = false,
                 busy = rescanning,
             ))
@@ -222,13 +223,13 @@ fun SettingsPage(
                 title = "解锁加密音乐",
                 subtitle = unlockSummary,
                 trailingText = allFilesLabel,
-                onClick = onOpenUnlock,
+                onClick = actions.onOpenUnlock,
             ))
             add(Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Filter),
                 title = "扫描规则",
                 subtitle = scanRuleSummary,
-                onClick = onOpenScanRules,
+                onClick = actions.onOpenScanRules,
             ))
             add(Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
@@ -257,7 +258,7 @@ fun SettingsPage(
                 title = "音效广场",
                 subtitle = "预设 · 均衡器 · 空间低音",
                 trailingText = soundStyleName,
-                onClick = onOpenSoundEffects,
+                onClick = actions.onOpenSoundEffects,
             ),
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
@@ -265,7 +266,7 @@ fun SettingsPage(
                 subtitle = "自动跳过歌曲头尾与间奏的静音段",
                 switchState = skipSilence,
                 showChevron = false,
-                onClick = onToggleSkipSilence,
+                onClick = actions.onToggleSkipSilence,
             ),
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
@@ -273,14 +274,14 @@ fun SettingsPage(
                 subtitle = "按曲目 / 专辑响度标签自动拉平音量",
                 switchState = replayGain,
                 showChevron = false,
-                onClick = onToggleReplayGain,
+                onClick = actions.onToggleReplayGain,
             ),
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                 title = "播放记录回传",
                 subtitle = "同步到各平台账号 · 可诊断",
                 trailingText = if (reportSummary.startsWith("默认关闭")) "关" else "开",
-                onClick = onOpenReport,
+                onClick = actions.onOpenReport,
             ),
         )),
         Section("外观", listOf(
@@ -297,7 +298,7 @@ fun SettingsPage(
                 title = "个性化",
                 subtitle = "颜色 · 字体 · 壁纸 · 封面形状",
                 trailingText = personalizeSummary,
-                onClick = onOpenPersonalize,
+                onClick = actions.onOpenPersonalize,
             ),
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Glasses),
@@ -308,7 +309,7 @@ fun SettingsPage(
                     com.re.music.ui.design.GlassPrefs.enabledValue -> "开"
                     else -> "关"
                 },
-                onClick = onOpenGlassLab,
+                onClick = actions.onOpenGlassLab,
             ),
         )),
         Section("在线音乐", listOf(
@@ -316,7 +317,7 @@ fun SettingsPage(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Link),
                 title = "源中心",
                 subtitle = "洛雪源 · 检测与一键安装",
-                onClick = onOpenSources,
+                onClick = actions.onOpenSources,
             ),
         )),
         Section("扩展", listOf(
@@ -324,7 +325,7 @@ fun SettingsPage(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Widget),
                 title = "脚本插件",
                 subtitle = "LX 式 JS · QuickJS 沙箱",
-                onClick = onOpenPlugins,
+                onClick = actions.onOpenPlugins,
             ),
         )),
         Section("关于", listOf(
@@ -333,7 +334,7 @@ fun SettingsPage(
                 title = "关于 REmusic",
                 subtitle = "版本信息 · 开源许可",
                 trailingText = versionName,
-                onClick = onOpenAbout,
+                onClick = actions.onOpenAbout,
             ),
         )),
     )
@@ -343,7 +344,7 @@ fun SettingsPage(
     }
     ImmersiveSubPage(
         title = "设置",
-        onBack = onBack,
+        onBack = actions.onBack,
         modifier = modifier,
     ) {
         if (wideSettings) {
@@ -415,6 +416,27 @@ fun SettingsPage(
         }
     }
 }
+/**
+ * 设置页回调集合：只封装纯函数回调、不封装易变业务状态。
+ *  * 调用方每次组合自然创建新实例（与原先逐个传 lambda 参数语义一致），避免 remember 固定闭包导致的旧闭包（stale closure）。
+ */
+class SettingsCallbacks(
+    val onBack: () -> Unit,
+    val onRescan: () -> Unit,
+    val onOpenUnlock: () -> Unit,
+    val onOpenPlugins: () -> Unit = {},
+    val onOpenSources: () -> Unit = {},
+    val onOpenAbout: () -> Unit = {},
+    val onOpenPersonalize: () -> Unit = {},
+    val onOpenGlassLab: () -> Unit = {},
+    val onOpenScanRules: () -> Unit = {},
+    val onOpenAllFiles: () -> Unit = {},
+    val onOpenSoundEffects: () -> Unit = {},
+    val onOpenReport: () -> Unit = {},
+    val onToggleSkipSilence: () -> Unit = {},
+    val onToggleReplayGain: () -> Unit = {},
+)
+
 
 /** 设置双栏左侧的分组入口。 */
 @Composable

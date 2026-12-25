@@ -13,8 +13,10 @@ import java.security.MessageDigest
 class ScriptStore(context: Context) {
 
     private val dir = File(context.applicationContext.filesDir, "plugins").apply { mkdirs() }
+
     private val prefs = context.applicationContext
         .getSharedPreferences("remusic_plugins", Context.MODE_PRIVATE)
+
     private val lock = Any()
 
     /** 插件列表内存缓存：搜索/取流每次都会问一遍，避免每首歌重扫描目录 + 读盘。 */
@@ -23,31 +25,6 @@ class ScriptStore(context: Context) {
 
     fun list(): List<ScriptPlugin> = synchronized(lock) {
         cached ?: load().also { cached = it }
-    }
-
-    private fun load(): List<ScriptPlugin> {
-        val disabled = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty()
-        return dir.listFiles { file -> file.isFile && file.name.endsWith(".js") }
-            .orEmpty()
-            .sortedBy { it.name }
-            .mapNotNull { file ->
-                val id = file.nameWithoutExtension
-                val code = runCatching { file.readText() }.getOrNull() ?: return@mapNotNull null
-                val (name, version, desc) = ScriptPlugin.parseHeader(code)
-                ScriptPlugin(
-                    id = id,
-                    name = name.ifBlank { id },
-                    version = version,
-                    desc = desc,
-                    code = code,
-                    enabled = id !in disabled,
-                    builtin = id in BUILTIN_IDS,
-                )
-            }
-    }
-
-    private fun invalidate() {
-        synchronized(lock) { cached = null }
     }
 
     fun enabled(): List<ScriptPlugin> = list().filter { it.enabled }
@@ -116,16 +93,10 @@ class ScriptStore(context: Context) {
         invalidate()
     }
 
-    private fun disabledIds(): Set<String> = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty()
-
     /** 市场索引地址：记在 prefs，下次打开自动带出来。 */
     var marketUrl: String
         get() = prefs.getString(KEY_MARKET, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_MARKET, value.trim()).apply()
-
-    private fun md5(text: String): String =
-        MessageDigest.getInstance("MD5").digest(text.toByteArray())
-            .joinToString("") { "%02x".format(it) }
 
     /** 随包内置的音源脚本。id 固定，方便「恢复内置」精确重写。 */
     data class Builtin(val id: String, val code: String, val version: Int = 1)
@@ -241,4 +212,35 @@ class ScriptStore(context: Context) {
         /** 首装展示用的示例：搜网易云、拿 enhance 直链，自定义源最简形态。 */
         val EXAMPLE: String = NETEASE_SCRIPT
     }
+
+    private fun load(): List<ScriptPlugin> {
+        val disabled = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty()
+        return dir.listFiles { file -> file.isFile && file.name.endsWith(".js") }
+            .orEmpty()
+            .sortedBy { it.name }
+            .mapNotNull { file ->
+                val id = file.nameWithoutExtension
+                val code = runCatching { file.readText() }.getOrNull() ?: return@mapNotNull null
+                val (name, version, desc) = ScriptPlugin.parseHeader(code)
+                ScriptPlugin(
+                    id = id,
+                    name = name.ifBlank { id },
+                    version = version,
+                    desc = desc,
+                    code = code,
+                    enabled = id !in disabled,
+                    builtin = id in BUILTIN_IDS,
+                )
+            }
+    }
+
+    private fun invalidate() {
+        synchronized(lock) { cached = null }
+    }
+
+    private fun disabledIds(): Set<String> = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty()
+
+    private fun md5(text: String): String =
+        MessageDigest.getInstance("MD5").digest(text.toByteArray())
+            .joinToString("") { "%02x".format(it) }
 }

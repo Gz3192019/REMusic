@@ -42,6 +42,19 @@ class MainActivity : ComponentActivity() {
         consumeShortcut(intent)
     }
 
+    companion object {
+        const val BOOT_OK_FILE = "boot_healthy"
+
+        /** 连续失败计数落在这个文件里，成功启动时归零。 */
+        const val BOOT_ATTEMPT_FILE = "boot_attempt"
+
+        /** 连续几次「没起完整」才认定是死循环并清壁纸。 */
+        private const val BAD_BOOT_STRIKES = 2
+
+        /** 通知栏点封面/标题时带上它，表示「进来直接看播放页」。 */
+        const val EXTRA_OPEN_PLAYER = "com.re.music.extra.OPEN_PLAYER"
+    }
+
     /**
      * 消费「打开播放页」意图。
      *
@@ -100,18 +113,5 @@ class MainActivity : ComponentActivity() {
             }
         }
         quietly { attempt.delete() }
-    }
-
-    companion object {
-        const val BOOT_OK_FILE = "boot_healthy"
-
-        /** 连续失败计数落在这个文件里，成功启动时归零。 */
-        const val BOOT_ATTEMPT_FILE = "boot_attempt"
-
-        /** 连续几次「没起完整」才认定是死循环并清壁纸。 */
-        private const val BAD_BOOT_STRIKES = 2
-
-        /** 通知栏点封面/标题时带上它，表示「进来直接看播放页」。 */
-        const val EXTRA_OPEN_PLAYER = "com.re.music.extra.OPEN_PLAYER"
     }
 }

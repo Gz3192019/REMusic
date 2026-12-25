@@ -84,20 +84,14 @@ object OnlineSearch {
     // 负缓存只在内存里留 10 分钟，避免反复对同一首无歌词曲目跨源搜索。
 
     private const val LYRIC_CACHE_DIR = "online_lyric_cache"
-    private const val LYRIC_MEM_MAX = 120
-    private const val LYRIC_CACHE_TTL_MS = 12L * 60L * 60L * 1000L
-    private const val LYRIC_NEG_TTL_MS = 10L * 60L * 1000L
+    internal const val LYRIC_MEM_MAX = 120
+    internal const val LYRIC_CACHE_TTL_MS = 12L * 60L * 60L * 1000L
+    internal const val LYRIC_NEG_TTL_MS = 10L * 60L * 1000L
 
     @Volatile
-    private var lyricCacheDir: File? = null
+    internal var lyricCacheDir: File? = null
 
-    private data class LyricCacheEntry(
-        val lines: List<LyricLine>,
-        val at: Long,
-        val negative: Boolean = false,
-    )
-
-    private val lyricMemory = object : LinkedHashMap<String, LyricCacheEntry>(16, 0.75f, true) {}
+    internal val lyricMemory = object : LinkedHashMap<String, LyricCacheEntry>(16, 0.75f, true) {}
 
     /** 由 AppShell 在启动时注入缓存目录；重复调用安全。 */
     fun initLyricsCache(context: Context) {
@@ -105,86 +99,6 @@ object OnlineSearch {
             lyricCacheDir = File(context.applicationContext.filesDir, LYRIC_CACHE_DIR)
                 .apply { quietly { if (!isDirectory) mkdirs() } }
         }
-    }
-
-    private fun lyricKey(song: OnlineSong): String =
-        "${song.source.name}:${song.id}:${song.title.lowercase(Locale.ROOT)}:${song.artist.lowercase(Locale.ROOT)}"
-
-    private fun lyricDiskFile(key: String): File? {
-        val dir = lyricCacheDir ?: return null
-        val hash = MessageDigest.getInstance("SHA-1").digest(key.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }.take(32)
-        return File(dir, "$hash.json")
-    }
-
-    private fun memoryLyric(key: String, now: Long): List<LyricLine>? = synchronized(lyricMemory) {
-        val entry = lyricMemory[key] ?: return@synchronized null
-        val ttl = if (entry.negative) LYRIC_NEG_TTL_MS else LYRIC_CACHE_TTL_MS
-        if (now - entry.at > ttl) {
-            lyricMemory.remove(key)
-            null
-        } else {
-            entry.lines
-        }
-    }
-
-    private fun putMemoryLyric(key: String, entry: LyricCacheEntry) {
-        synchronized(lyricMemory) {
-            lyricMemory[key] = entry
-            while (lyricMemory.size > LYRIC_MEM_MAX) {
-                val oldestKey = lyricMemory.keys.firstOrNull() ?: break
-                lyricMemory.remove(oldestKey)
-            }
-        }
-    }
-
-    private fun readDiskLyric(key: String, now: Long): List<LyricLine>? {
-        val file = lyricDiskFile(key) ?: return null
-        if (!file.isFile) return null
-        return runCatching {
-            val root = JSONObject(file.readText())
-            val at = root.optLong("at", 0L)
-            if (at <= 0L || now - at > LYRIC_CACHE_TTL_MS) {
-                quietly { file.delete() }
-                return@runCatching null
-            }
-            val arr = root.optJSONArray("lines") ?: return@runCatching null
-            val lines = buildList {
-                for (i in 0 until arr.length()) {
-                    val o = arr.optJSONObject(i) ?: continue
-                    add(LocalMatcher.lyricLineFromCache(o))
-                }
-            }
-            lines.takeIf { it.isNotEmpty() }
-        }.getOrNull()
-    }
-
-    private fun writeDiskLyric(key: String, lines: List<LyricLine>, now: Long) {
-        val file = lyricDiskFile(key) ?: return
-        quietly {
-            val arr = JSONArray()
-            lines.forEach { arr.put(LocalMatcher.lyricLineToCache(it)) }
-            val root = JSONObject().put("at", now).put("lines", arr)
-            AtomicWrite.text(file, root.toString())
-            // 简单上限：超过 400 个歌词文件时删掉最旧的一批，避免无限增长
-            val dir = file.parentFile
-            val files = dir?.listFiles()?.sortedBy { it.lastModified() }.orEmpty()
-            if (files.size > 400) files.take(files.size - 400).forEach { it.delete() }
-        }
-    }
-
-    private fun cacheOwnLyrics(key: String, lines: List<LyricLine>, now: Long) {
-        putMemoryLyric(key, LyricCacheEntry(lines, now, negative = false))
-        writeDiskLyric(key, lines, now)
-    }
-
-    private fun cookieOf(source: Source): String? =
-        runCatching { cookieProvider(source) }.getOrNull()?.takeIf { it.isNotBlank() }
-
-    private fun authHeaders(source: Source, extra: Map<String, String> = emptyMap()): Map<String, String> {
-        val out = extra.toMutableMap()
-        cookieOf(source)?.let { out["Cookie"] = it }
-        return out
     }
 
     /**
@@ -202,10 +116,10 @@ object OnlineSearch {
             "(KHTML, like Gecko) Version/16.6 Mobile/15E148 Safari/604.1"
 
     /** 酷狗的手机端接口与歌词接口都认这个 UA。 */
-    private const val KUGOU_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
+    internal const val KUGOU_UA = "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36"
 
     /** QQ cookie 里的 uin（`uin=o0123456` / `p_uin=o0123456`），每次请求都要取，编译一次即可。 */
-    private val QQ_UIN = Regex("""(?:^|;\s*)(?:p_)?uin=o?0*(\d+)""")
+    internal val QQ_UIN = Regex("""(?:^|;\s*)(?:p_)?uin=o?0*(\d+)""")
 
     /** 酷狗设备侧随机 id（`kg_mid`），网页版取流带上它更贴近前端行为。 */
     private val KUGOU_MID = Regex("""(?:^|;\s*)kg_mid=([^;]+)""")
@@ -216,7 +130,7 @@ object OnlineSearch {
      * vkey 接口把它当 `comm.authst` 传，才算「这是登录态」。
      * 只带 Cookie 头、不带 authst 时，会员曲的 purl 依旧为空——这就是「登录了还是播不了」的主因。
      */
-    private val QQ_AUTHST = Regex("""(?:^|;\s*)(?:qm_keyst|qqmusic_key)=([^;]+)""")
+    internal val QQ_AUTHST = Regex("""(?:^|;\s*)(?:qm_keyst|qqmusic_key)=([^;]+)""")
 
     /**
      * 取 QQ 的 `media_mid`：新版接口在 `file.media_mid`，老接口在 `strMediaMid` / `media_mid`，
@@ -326,28 +240,7 @@ object OnlineSearch {
         return songs.sortedByDescending { score(it) }
     }
 
-    /**
-     * 翻唱 / 伴奏 / 现场 / Remix / 营销前缀降权（v1.0.63）。
-     *
-     * 只在查询词本身不含该标记时扣分：用户搜「晴天 伴奏」时伴奏版不该被埋，
-     * 搜「晴天 周杰伦」时 `晴天 (原唱 周杰伦)` 这种翻唱标题才会沉到原版后面。
-     * 只扣分不删除，同分层内 `sortedByDescending` 保持平台原序稳定。
-     */
-    private fun noisePenalty(title: String, query: String): Int {
-        val t = title.trim()
-        if (t.isEmpty()) return 0
-        var penalty = 0
-        if (t.startsWith("【") || t.startsWith("[")) penalty += 10
-        for (marker in TITLE_NOISE_MARKERS) {
-            if (marker in t && marker !in query) {
-                penalty += 35
-                break
-            }
-        }
-        return penalty
-    }
-
-    private val TITLE_NOISE_MARKERS = listOf(
+    internal val TITLE_NOISE_MARKERS = listOf(
         "翻唱", "原唱", "cover", "伴奏", "钢琴版", "纯音乐", "live", "现场",
         "remix", "dj", "女声版", "男声版", "改编", "片段", "铃声",
     )
@@ -363,15 +256,6 @@ object OnlineSearch {
             }
         }.awaitAll().flatten()
     }
-
-    private fun OnlineSong.toScriptJson(): String = JSONObject()
-        .put("id", id.substringAfterLast('#'))
-        .put("title", title)
-        .put("artist", artist)
-        .put("album", album)
-        .put("duration", durationMs)
-        .put("source", source.name)
-        .toString()
 
     /**
      * 取可播放直链。
@@ -685,67 +569,6 @@ object OnlineSearch {
 
     private val UNKNOWN_ARTISTS = setOf("未知", "未知歌手", "未知艺术家", "<unknown>")
 
-    private fun neteaseLyrics(id: String): List<LyricLine> {
-        val raw = httpGet(
-            "https://music.163.com/api/song/lyric?id=$id&lv=-1&kv=-1&tv=-1",
-            headers = authHeaders(Source.NETEASE, mapOf("Referer" to "https://music.163.com/")),
-        )
-        val lrc = JSONObject(raw).optJSONObject("lrc")?.optString("lyric").orEmpty()
-        return LyricsLoader.parseText(lrc)
-    }
-
-    /**
-     * 酷狗歌词分两步：`krcs.kugou.com/search` 拿候选（带 `id` + `accesskey`），
-     * 再用 `lyrics.kugou.com/download` 取回 base64 内容。
-     * 两个接口都要求带 `hash` 与 `duration`（秒），不带就匹配不到同一首。
-     *
-     * v1.0.94：优先请求 `fmt=krc`（逐字歌词，本地 XOR+zlib 解密），解析为空或解密失败
-     * 自动回退 `fmt=lrc` 普通行歌词，保证取词成功率不退步。
-     */
-    private fun kugouLyrics(song: OnlineSong): List<LyricLine> {
-        val keyword = URLEncoder.encode(song.title, "UTF-8")
-        val duration = (song.durationMs / 1000L).toString()
-        val headers = mapOf("User-Agent" to KUGOU_UA)
-        val candidates = JSONObject(
-            httpGet(
-                "https://krcs.kugou.com/search?ver=1&man=yes&client=mobi" +
-                    "&keyword=$keyword&duration=$duration&hash=${song.id}",
-                headers = headers,
-            ),
-        ).optJSONArray("candidates") ?: return emptyList()
-        val first = candidates.optJSONObject(0) ?: return emptyList()
-        val id = first.optString("id")
-        val accessKey = first.optString("accesskey")
-        if (id.isBlank() || accessKey.isBlank()) return emptyList()
-
-        val krcLines = runCatching { downloadKugouLyricContent(id, accessKey, "krc", headers) }
-            .getOrNull()
-            ?.let { LyricFormatParser.decodeKrcBase64(it) }
-            ?.let { runCatching { LyricsLoader.parseText(it) }.getOrDefault(emptyList()) }
-            .orEmpty()
-        if (krcLines.isNotEmpty()) return krcLines
-
-        val lrcPayload = runCatching { downloadKugouLyricContent(id, accessKey, "lrc", headers) }
-            .getOrNull()
-            .orEmpty()
-        if (lrcPayload.isBlank()) return emptyList()
-        val text = String(Base64.decode(lrcPayload, Base64.DEFAULT), Charsets.UTF_8)
-        return LyricsLoader.parseText(text)
-    }
-
-    private fun downloadKugouLyricContent(
-        id: String,
-        accessKey: String,
-        fmt: String,
-        headers: Map<String, String>,
-    ): String = JSONObject(
-        httpGet(
-            "https://lyrics.kugou.com/download?ver=1&client=pc" +
-                "&id=$id&accesskey=$accessKey&fmt=$fmt&charset=utf8",
-            headers = headers,
-        ),
-    ).optString("content")
-
     /** 咪咕歌词就在取流响应的 `data.lrcUrl` 里，地址本身是 UTF-8 的 LRC 文本。 */    private fun miguLyrics(song: OnlineSong): List<LyricLine> {
         val parts = song.extra.split('|')
         val copyrightId = parts.getOrNull(0).orEmpty().ifBlank { song.id }
@@ -957,56 +780,6 @@ object OnlineSearch {
     }
 
     /**
-     * QQ 歌词：`c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg?songmid=&format=json&nobase64=1`。
-     *
-     * 不需要登录、不需要 vkey —— 播放地址要 vkey，但歌词是公开的。
-     * 必须带 `Referer: https://y.qq.com/portal/player.html`，不带会被拒。
-     */
-    private fun qqLyrics(mid: String): List<LyricLine> {
-        if (mid.isBlank()) return emptyList()
-        val raw = httpGet(
-            "https://c.y.qq.com/lyric/fcgi-bin/fcg_query_lyric_new.fcg" +
-                "?songmid=$mid&format=json&nobase64=1&g_tk=5381",
-            headers = mapOf(
-                "User-Agent" to DESKTOP_UA,
-                "Referer" to "https://y.qq.com/portal/player.html",
-            ),
-        )
-        val json = JSONObject(raw.substring(raw.indexOf('{').coerceAtLeast(0)))
-        val lyric = json.optString("lyric")
-        if (lyric.isBlank() || json.optInt("retcode", 0) != 0) return emptyList()
-        return LyricsLoader.parseText(lyric)
-    }
-
-    /**
-     * 酷我歌词：`m.kuwo.cn/newh5/singles/songinfoandlrc` 返回逐行 `{time, lineLyric}`（time 是秒）。
-     * 这里拼成标准 LRC 文本再交给统一的解析器，避免两套时间轴格式。
-     */
-    private fun kuwoLyrics(id: String): List<LyricLine> {
-        if (id.isBlank()) return emptyList()
-        val raw = httpGet(
-            "https://m.kuwo.cn/newh5/singles/songinfoandlrc?musicId=$id",
-            headers = mapOf(
-                "User-Agent" to KUGOU_UA,
-                "Referer" to "http://m.kuwo.cn/",
-            ),
-        )
-        val list = JSONObject(raw).optJSONObject("data")?.optJSONArray("lrclist")
-            ?: return emptyList()
-        val builder = StringBuilder()
-        for (i in 0 until list.length()) {
-            val line = list.optJSONObject(i) ?: continue
-            val seconds = line.optString("time").toDoubleOrNull() ?: continue
-            val minute = (seconds / 60).toInt()
-            val rest = seconds - minute * 60
-            builder.append(String.format(Locale.US, "[%02d:%05.2f]", minute, rest))
-                .append(line.optString("lineLyric"))
-                .append('\n')
-        }
-        return LyricsLoader.parseText(builder.toString())
-    }
-
-    /**
      * QQ 取流（v0.15.52 重做）。
      *
      * 旧实现只有一条老路（`music.vkey.GetVkey / UrlGetVkey`，只传 songmid），
@@ -1197,19 +970,6 @@ object OnlineSearch {
         return parseQqVkeyResponse(raw, "req")
     }
 
-    /** 从 musicu 响应取 `sip + purl`；两条协议的 key 分别是 `req_0` 与 `req`，都兼容。 */
-    private fun qqPickUrl(root: JSONObject, key: String): String? {
-        val node = root.optJSONObject(key) ?: root.optJSONObject("req") ?: root.optJSONObject("req_0")
-        val data = node?.optJSONObject("data") ?: return null
-        val info = data.optJSONArray("midurlinfo")?.optJSONObject(0) ?: return null
-        val purl = info.optString("purl")
-        if (purl.isBlank()) return null
-        val sip = data.optJSONArray("sip")?.optString(0).orEmpty()
-            .replace("http://", "https://")
-            .trimEnd('/')
-        return sip + purl
-    }
-
     // ---------- 各源实现 ----------
 
     private fun netease(keyword: String, q: String, limit: Int): List<OnlineSong> {
@@ -1250,7 +1010,6 @@ object OnlineSearch {
         }
         return result
     }
-
 
     /**
      * 搜索接口不给专辑图，得再查一次详情（`ids=[..]` 支持批量，一次请求搞定整页）。
@@ -1446,46 +1205,6 @@ object OnlineSearch {
         return emptyList()
     }
 
-    private fun parseQqSearch(raw: String): List<OnlineSong> {
-        val list = runCatching {
-            JSONObject(raw)
-                .optJSONObject("req")?.optJSONObject("data")?.optJSONObject("body")
-                ?.optJSONObject("song")?.optJSONArray("list")
-        }.getOrNull() ?: return emptyList()
-        return buildList {
-            for (i in 0 until list.length()) {
-                val s = list.optJSONObject(i) ?: continue
-                val mid = s.optString("mid").ifBlank { s.optString("songmid") }
-                if (mid.isBlank()) continue
-                val singers = s.optJSONArray("singer")
-                val artist = buildString {
-                    if (singers != null) {
-                        for (j in 0 until singers.length()) {
-                            if (isNotEmpty()) append(" / ")
-                            append(singers.optJSONObject(j)?.optString("name").orEmpty())
-                        }
-                    }
-                }.ifBlank { "未知歌手" }
-                val albumObj = s.optJSONObject("album")
-                val albumMid = albumObj?.optString("mid").orEmpty()
-                add(
-                    OnlineSong(
-                        source = Source.QQ,
-                        id = mid,
-                        title = s.optString("name").ifBlank { continue },
-                        artist = artist,
-                        album = albumObj?.optString("name").orEmpty().ifBlank { "未知专辑" },
-                        durationMs = s.optLong("interval") * 1000L,
-                        // QQ 的专辑图是公开规律地址，有 albumMid 就能直接拼出来，不用再请求
-                        coverUrl = if (albumMid.isBlank()) "" else
-                            "https://y.gtimg.cn/music/photo_new/T002R300x300M000$albumMid.jpg",
-                        mediaMid = qqMediaMidOf(s, mid),
-                    ),
-                )
-            }
-        }
-    }
-
     private fun migu(q: String, limit: Int): List<OnlineSong> {
         val switch = """{"song":1,"album":0,"singer":0,"tag":0,"mv":0,"playlist":0,"lyric":0,""" +
             """"user":0,"dj":0,"program":0,"radio":0,"video":0,"column":0,"friend":0,"recsong":0}"""
@@ -1532,22 +1251,6 @@ object OnlineSearch {
     }
 
     // ---------- 基础设施 ----------
-
-    /**
-     * 从 QQ 的 cookie 里抠 uin：`uin=o0123456` 或 `p_uin=o0123456`，
-     * 去掉前缀 o 和前导 0，接口要的是纯数字；没有就退化成 "0"（未登录）。
-     */
-    private fun qqUin(cookie: String?): String {
-        if (cookie.isNullOrBlank()) return "0"
-        val match = QQ_UIN.find(cookie) ?: return "0"
-        return match.groupValues[1].ifBlank { "0" }
-    }
-
-    /** 从 cookie 里取 `qqmusic_key`；取不到返回空串（调用方据此判断「登录了但没有票据」）。 */
-    private fun qqAuthst(cookie: String?): String {
-        if (cookie.isNullOrBlank()) return ""
-        return QQ_AUTHST.find(cookie)?.groupValues?.get(1).orEmpty().trim()
-    }
 
     /**
      * QQ 取流用的 cookie，缺 `qqmusic_key` 时做一次自愈。
@@ -1648,38 +1351,4 @@ object OnlineSearch {
         }
     }
 
-    /**
-     * 从搜索结果里的 JS 片段取 `'key':'value'`。
-     * 原来是 `Regex("'$key':'([^']*)'")`——每个候选每取一个字段就编译一次正则，
-     * 且 key 里带 `$`/`.` 时还会被当成元字符。改成纯字符串切片，快且无转义问题。
-     */
-    private fun field(chunk: String, key: String): String? {
-        val marker = "'$key':'"
-        val start = chunk.indexOf(marker)
-        if (start < 0) return null
-        val from = start + marker.length
-        val end = chunk.indexOf('\'', from)
-        return if (end < 0) null else chunk.substring(from, end)
-    }
-
-    private fun httpGet(url: String, headers: Map<String, String> = emptyMap()): String =
-        request(url, "GET", headers)
-
-    private fun httpPost(url: String, headers: Map<String, String> = emptyMap()): String =
-        request(url, "POST", headers)
-
-    private fun request(url: String, method: String, headers: Map<String, String>): String {
-        // disconnect 保持 false：读尽并 close 输入流后连接会回到系统连接池复用，
-        // 主动 disconnect 会丢弃 socket，下次请求又要重新 TLS 握手 ——
-        // 冷启动连续匹配几十首歌时这笔开销非常明显。
-        return Http.execute(
-            url = url,
-            method = method,
-            tier = Http.Tier.SLOW,
-            headers = buildMap {
-                put("Accept", "application/json, text/plain, */*")
-                putAll(headers)
-            },
-        ).requireOk().text
-    }
 }

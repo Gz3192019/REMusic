@@ -54,23 +54,6 @@ object LxCatalog {
     /** 仓库活跃度门槛：超过这个天数没提交就不再展示（用户要求「近半年活跃」）。 */
     const val ACTIVE_DAYS = 180
 
-    /**
-     * pdone/lx-music-source 的源（2026-12-12 按仓库根目录核对）。
-     *
-     * 旧清单里的 `sixyin` / `lx` / `ikun` 三个目录已经被仓库删掉，`latest.js` 回 404：
-     * 在源中心里表现为「检测一律不可用、安装一律失败」，看起来像功能坏了。
-     * 这里只保留真实存在的目录；以后再消失，检测会明确显示「下载失败」。
-     */
-    private fun pdone(dir: String, name: String, legacyId: String? = null) = LxCandidate(
-        id = legacyId ?: "pdone-$dir",
-        name = name,
-        url = "$RAW/$dir/latest.js",
-        repo = "pdone/lx-music-source",
-        group = LxGroup.BUILTIN,
-        updated = "2026-12-12",
-        stars = 11541,
-    )
-
     val entries: List<LxCandidate> = listOf(
         pdone("huibq", "Huibq", "huibq"),
         pdone("flower", "野花", "flower"),
@@ -132,6 +115,41 @@ object LxCatalog {
         ),
     )
 
+    /** 2026-12-12 按各仓库根目录核对（地址取自 GitHub contents 接口的 download_url）。 */
+    private val communityEntries: List<LxCandidate> = listOf(
+        community("dialen2/lx-music-source", "Dialen 音源", "lx-source.js", "2026-12-08", 14),
+        community("cdyUuu/lx-music-xinghai-source", "星海（cdyUuu 版）", "xinghai-music-source.js", "2026-11-26", 352),
+        community("wangxanshen/lx-music-source", "GD Studio", "gdstudio-source.js", "2026-06-24", 32),
+        community("Lingeng27/lx-music-1010-source", "1010 音源（手机版）", "1010-mobile.js", "2026-11-09", 21),
+        community("ZhonX07/lx-music-source-netease", "网易云专属源", "Script.js", "2026-09-06", 3),
+    )
+
+    /** 静态清单，不再走网络：省一次请求，也避免「清单源挂了整组都空」。 */
+    suspend fun repoEntries(): List<LxCandidate> = withContext(Dispatchers.IO) { communityEntries }
+
+    /** 下载脚本：raw 失败就走 gh-proxy 镜像（本机直连 GitHub 时好时坏）。 */
+    fun download(url: String): String {
+        val text = fetch(url)
+        return text.ifBlank { fetch("https://gh-proxy.com/$url") }
+    }
+
+    /**
+     * pdone/lx-music-source 的源（2026-12-12 按仓库根目录核对）。
+     *
+     * 旧清单里的 `sixyin` / `lx` / `ikun` 三个目录已经被仓库删掉，`latest.js` 回 404：
+     * 在源中心里表现为「检测一律不可用、安装一律失败」，看起来像功能坏了。
+     * 这里只保留真实存在的目录；以后再消失，检测会明确显示「下载失败」。
+     */
+    private fun pdone(dir: String, name: String, legacyId: String? = null) = LxCandidate(
+        id = legacyId ?: "pdone-$dir",
+        name = name,
+        url = "$RAW/$dir/latest.js",
+        repo = "pdone/lx-music-source",
+        group = LxGroup.BUILTIN,
+        updated = "2026-12-12",
+        stars = 11541,
+    )
+
     /**
      * 社区仓库（v1.0.36）。
      *
@@ -154,24 +172,6 @@ object LxCatalog {
             updated = updated,
             stars = stars,
         )
-
-    /** 2026-12-12 按各仓库根目录核对（地址取自 GitHub contents 接口的 download_url）。 */
-    private val communityEntries: List<LxCandidate> = listOf(
-        community("dialen2/lx-music-source", "Dialen 音源", "lx-source.js", "2026-12-08", 14),
-        community("cdyUuu/lx-music-xinghai-source", "星海（cdyUuu 版）", "xinghai-music-source.js", "2026-11-26", 352),
-        community("wangxanshen/lx-music-source", "GD Studio", "gdstudio-source.js", "2026-06-24", 32),
-        community("Lingeng27/lx-music-1010-source", "1010 音源（手机版）", "1010-mobile.js", "2026-11-09", 21),
-        community("ZhonX07/lx-music-source-netease", "网易云专属源", "Script.js", "2026-09-06", 3),
-    )
-
-    /** 静态清单，不再走网络：省一次请求，也避免「清单源挂了整组都空」。 */
-    suspend fun repoEntries(): List<LxCandidate> = withContext(Dispatchers.IO) { communityEntries }
-
-    /** 下载脚本：raw 失败就走 gh-proxy 镜像（本机直连 GitHub 时好时坏）。 */
-    fun download(url: String): String {
-        val text = fetch(url)
-        return text.ifBlank { fetch("https://gh-proxy.com/$url") }
-    }
 
     private fun fetch(url: String): String = runCatching {
         val resp = Http.execute(url, tier = Http.Tier.HUB, ua = Http.UA_BARE)
@@ -374,6 +374,7 @@ object LxDiscovery {
 class LxSourceStore(context: Context) {
 
     private val dir = File(context.applicationContext.filesDir, "lx-sources").apply { mkdirs() }
+
     private val prefs = context.applicationContext.getSharedPreferences("remusic_lx", Context.MODE_PRIVATE)
 
     /**
@@ -384,6 +385,7 @@ class LxSourceStore(context: Context) {
      * 现在脚本正文与启用状态缓存在内存里，只有安装 / 删除 / 启停才失效重读。
      */
     private val lock = Any()
+
     @Volatile
     private var cached: List<LxSource>? = null
 
@@ -399,29 +401,6 @@ class LxSourceStore(context: Context) {
     }
 
     fun enabled(): List<LxSource> = list().filter { it.enabled }
-
-    private fun load(): List<LxSource> {
-        val disabled = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty()
-        return dir.listFiles { f -> f.isFile && f.name.endsWith(".js") }
-            .orEmpty()
-            .sortedBy { it.name }
-            .map { file ->
-                val id = file.nameWithoutExtension
-                val code = runCatching { file.readText() }.getOrDefault("")
-                val (name, version, desc) = ScriptPlugin.parseHeader(code)
-                LxSource(id, name.ifBlank { id }, version, desc, code, id !in disabled, prefs.getString(KEY_URL + id, "").orEmpty())
-            }
-    }
-
-    private fun invalidate() = synchronized(lock) {
-        cached = null
-    }
-
-    /** 安装/覆盖/删除单个源后清掉它自己的平台声明缓存（内存 + prefs）。 */
-    private fun clearPlatforms(id: String) {
-        synchronized(lock) { platforms = platforms - id }
-        prefs.edit().remove(KEY_PLATFORMS + id).apply()
-    }
 
     fun install(candidate: LxCandidate, code: String): LxSource {
         require(code.isNotBlank()) { "脚本为空" }
@@ -499,39 +478,6 @@ class LxSourceStore(context: Context) {
             return@withContext it.second
         }
         null
-    }
-
-    /**
-     * 脚本声明的平台里有没有它；init 拿不到声明时按「支持」放行，别让过滤反而挡住兜底。
-     *
-     * v1.0.72（O-18）：平台声明同时缓存到 prefs（`lx_platforms_<id>`），冷启动后第一次取流
-     * 不再把所有已装源各跑一遍 4s 上限的 init；脚本覆盖/删除时按 id 清掉。
-     */
-    private suspend fun supports(source: LxSource, platform: String): Boolean {
-        val known = memoryPlatforms(source.id)
-            ?: prefsPlatforms(source.id)
-            ?: LxRuntime.init(source.code).sources.also { list ->
-                synchronized(lock) { platforms = platforms + (source.id to list) }
-                // 空列表多半是这次 init 网络探测超时，不落盘，下次还有机会重新问出来
-                if (list.isNotEmpty()) {
-                    prefs.edit().putString(KEY_PLATFORMS + source.id, JSONArray(list).toString()).apply()
-                }
-            }
-        return known.isEmpty() || platform in known
-    }
-
-    private fun memoryPlatforms(id: String): List<String>? =
-        synchronized(lock) { platforms[id] }
-
-    private fun prefsPlatforms(id: String): List<String>? {
-        val raw = prefs.getString(KEY_PLATFORMS + id, null) ?: return null
-        val list = runCatching {
-            val arr = JSONArray(raw)
-            List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
-        }.getOrNull()
-        if (list.isNullOrEmpty()) return null
-        synchronized(lock) { platforms = platforms + (id to list) }
-        return list
     }
 
     /**
@@ -616,5 +562,61 @@ class LxSourceStore(context: Context) {
             val lxSource = info.getString("source")
             return lxSource to info.toString()
         }
+    }
+
+    private fun load(): List<LxSource> {
+        val disabled = prefs.getStringSet(KEY_DISABLED, emptySet()).orEmpty()
+        return dir.listFiles { f -> f.isFile && f.name.endsWith(".js") }
+            .orEmpty()
+            .sortedBy { it.name }
+            .map { file ->
+                val id = file.nameWithoutExtension
+                val code = runCatching { file.readText() }.getOrDefault("")
+                val (name, version, desc) = ScriptPlugin.parseHeader(code)
+                LxSource(id, name.ifBlank { id }, version, desc, code, id !in disabled, prefs.getString(KEY_URL + id, "").orEmpty())
+            }
+    }
+
+    private fun invalidate() = synchronized(lock) {
+        cached = null
+    }
+
+    /** 安装/覆盖/删除单个源后清掉它自己的平台声明缓存（内存 + prefs）。 */
+    private fun clearPlatforms(id: String) {
+        synchronized(lock) { platforms = platforms - id }
+        prefs.edit().remove(KEY_PLATFORMS + id).apply()
+    }
+
+    /**
+     * 脚本声明的平台里有没有它；init 拿不到声明时按「支持」放行，别让过滤反而挡住兜底。
+     *
+     * v1.0.72（O-18）：平台声明同时缓存到 prefs（`lx_platforms_<id>`），冷启动后第一次取流
+     * 不再把所有已装源各跑一遍 4s 上限的 init；脚本覆盖/删除时按 id 清掉。
+     */
+    private suspend fun supports(source: LxSource, platform: String): Boolean {
+        val known = memoryPlatforms(source.id)
+            ?: prefsPlatforms(source.id)
+            ?: LxRuntime.init(source.code).sources.also { list ->
+                synchronized(lock) { platforms = platforms + (source.id to list) }
+                // 空列表多半是这次 init 网络探测超时，不落盘，下次还有机会重新问出来
+                if (list.isNotEmpty()) {
+                    prefs.edit().putString(KEY_PLATFORMS + source.id, JSONArray(list).toString()).apply()
+                }
+            }
+        return known.isEmpty() || platform in known
+    }
+
+    private fun memoryPlatforms(id: String): List<String>? =
+        synchronized(lock) { platforms[id] }
+
+    private fun prefsPlatforms(id: String): List<String>? {
+        val raw = prefs.getString(KEY_PLATFORMS + id, null) ?: return null
+        val list = runCatching {
+            val arr = JSONArray(raw)
+            List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
+        }.getOrNull()
+        if (list.isNullOrEmpty()) return null
+        synchronized(lock) { platforms = platforms + (id to list) }
+        return list
     }
 }

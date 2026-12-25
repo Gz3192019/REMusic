@@ -38,59 +38,10 @@ internal object QmcFooter {
     class ParseException(message: String) : Exception(message)
 
     private val STAG_TAG = intArrayOf(0x53, 0x54, 0x61, 0x67) // 'STag'
+
     private val QTAG_TAG = intArrayOf(0x51, 0x54, 0x61, 0x67) // 'QTag'
+
     private val MUSIC_EX_TAG = intArrayOf(0x6D, 0x75, 0x73, 0x69, 0x63, 0x65, 0x78, 0x00) // 'musicex\0'
-
-    private fun endsWith(data: ByteArray, suffix: IntArray): Boolean {
-        if (data.size < suffix.size) return false
-        val start = data.size - suffix.size
-        for (i in suffix.indices) {
-            if ((data[start + i].toInt() and 0xFF) != suffix[i]) return false
-        }
-        return true
-    }
-
-    private fun isBase64Text(s: ByteArray): Boolean {
-        for (raw in s) {
-            val c = raw.toInt() and 0xFF
-            val ok = (c in 0x41..0x5A) || (c in 0x61..0x7A) || (c in 0x30..0x39) ||
-                c == 0x2B || c == 0x2F || c == 0x2D || c == 0x5F ||
-                c == 0x3D || c == 0x20 || c == 0x0A || c == 0x0D
-            if (!ok) return false
-        }
-        return true
-    }
-
-    // Dart 的 int 是 64 位，读 32 位无符号数不会溢出成负数；这里必须用 Long，
-    // 否则 0x6E94xxxx 这类尾部长度会被读成负数，后面 copyOfRange 直接炸。
-    private fun be32(b: ByteArray, off: Int): Long =
-        ((b[off].toLong() and 0xFF) shl 24) or
-            ((b[off + 1].toLong() and 0xFF) shl 16) or
-            ((b[off + 2].toLong() and 0xFF) shl 8) or
-            (b[off + 3].toLong() and 0xFF)
-
-    private fun le32(b: ByteArray, off: Int): Long =
-        (b[off].toLong() and 0xFF) or
-            ((b[off + 1].toLong() and 0xFF) shl 8) or
-            ((b[off + 2].toLong() and 0xFF) shl 16) or
-            ((b[off + 3].toLong() and 0xFF) shl 24)
-
-    private fun readUtf16le(data: ByteArray): String {
-        val sb = StringBuilder()
-        var i = 0
-        while (i + 1 < data.size) {
-            if (data[i].toInt() == 0 && data[i + 1].toInt() == 0) break
-            val lo = data[i].toInt() and 0xFF
-            val hi = data[i + 1].toInt() and 0xFF
-            if (hi == 0 && lo in 1..127) {
-                sb.append(lo.toChar())
-            } else {
-                break
-            }
-            i += 2
-        }
-        return sb.toString()
-    }
 
     /** 解析文件尾片段（建议传入最后 1024 字节）。无法识别时返回 null。 */
     fun parse(tail: ByteArray): Info? {
@@ -183,5 +134,56 @@ internal object QmcFooter {
             type = Type.PC_V1_LEGACY,
             ekey = String(ekeyBytes, StandardCharsets.UTF_8),
         )
+    }
+
+    private fun endsWith(data: ByteArray, suffix: IntArray): Boolean {
+        if (data.size < suffix.size) return false
+        val start = data.size - suffix.size
+        for (i in suffix.indices) {
+            if ((data[start + i].toInt() and 0xFF) != suffix[i]) return false
+        }
+        return true
+    }
+
+    private fun isBase64Text(s: ByteArray): Boolean {
+        for (raw in s) {
+            val c = raw.toInt() and 0xFF
+            val ok = (c in 0x41..0x5A) || (c in 0x61..0x7A) || (c in 0x30..0x39) ||
+                c == 0x2B || c == 0x2F || c == 0x2D || c == 0x5F ||
+                c == 0x3D || c == 0x20 || c == 0x0A || c == 0x0D
+            if (!ok) return false
+        }
+        return true
+    }
+
+    // Dart 的 int 是 64 位，读 32 位无符号数不会溢出成负数；这里必须用 Long，
+    // 否则 0x6E94xxxx 这类尾部长度会被读成负数，后面 copyOfRange 直接炸。
+    private fun be32(b: ByteArray, off: Int): Long =
+        ((b[off].toLong() and 0xFF) shl 24) or
+            ((b[off + 1].toLong() and 0xFF) shl 16) or
+            ((b[off + 2].toLong() and 0xFF) shl 8) or
+            (b[off + 3].toLong() and 0xFF)
+
+    private fun le32(b: ByteArray, off: Int): Long =
+        (b[off].toLong() and 0xFF) or
+            ((b[off + 1].toLong() and 0xFF) shl 8) or
+            ((b[off + 2].toLong() and 0xFF) shl 16) or
+            ((b[off + 3].toLong() and 0xFF) shl 24)
+
+    private fun readUtf16le(data: ByteArray): String {
+        val sb = StringBuilder()
+        var i = 0
+        while (i + 1 < data.size) {
+            if (data[i].toInt() == 0 && data[i + 1].toInt() == 0) break
+            val lo = data[i].toInt() and 0xFF
+            val hi = data[i + 1].toInt() and 0xFF
+            if (hi == 0 && lo in 1..127) {
+                sb.append(lo.toChar())
+            } else {
+                break
+            }
+            i += 2
+        }
+        return sb.toString()
     }
 }

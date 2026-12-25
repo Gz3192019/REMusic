@@ -47,7 +47,9 @@ object ListeningStatsStore {
     )
 
     private const val FILE_NAME = "listening_stats.json"
+
     private const val MIN_PLAY_MS = 3_000L
+
     private const val KEEP_DAYS = 180
 
     private class DayBucket(
@@ -58,10 +60,15 @@ object ListeningStatsStore {
     )
 
     private val days = HashMap<Int, DayBucket>()
+
     private var loaded = false
+
     private var appContext: Context? = null
+
     private var dirty = false
+
     private var lastSaveAt = 0L
+
     @Volatile
     var revision: Int = 0
         private set
@@ -307,61 +314,7 @@ object ListeningStatsStore {
 
     fun hasData(): Boolean = synchronized(this) { days.values.any { it.listenMs > 0L || it.plays > 0 } }
 
-    private fun aggregateBy(tracks: Collection<TrackStat>, key: (TrackStat) -> String): List<NamedStat> {
-        val map = HashMap<String, Pair<Long, Int>>()
-        tracks.forEach { t ->
-            val name = key(t).ifBlank { "未知" }
-            val old = map[name] ?: (0L to 0)
-            map[name] = (old.first + t.listenMs) to (old.second + t.plays)
-        }
-        return map.map { (name, v) -> NamedStat(name, v.first, v.second) }
-            .sortedWith(compareByDescending<NamedStat> { it.listenMs }.thenByDescending { it.plays })
-            .take(5)
-    }
-
-    private fun bucketOf(day: Int): DayBucket =
-        days.getOrPut(day) { DayBucket(day) }
-
-    private fun touchLocked() {
-        dirty = true
-        revision++
-    }
-
-    private fun pruneLocked() {
-        if (days.size <= KEEP_DAYS) return
-        val keepFrom = days.keys.sorted().takeLast(KEEP_DAYS).firstOrNull() ?: return
-        days.keys.filter { it < keepFrom }.forEach(days::remove)
-    }
-
     private data class JsonSnapshot(val json: String)
-
-    private fun snapshotJsonLocked(): JsonSnapshot {
-        val arr = JSONArray()
-        days.values.sortedBy { it.day }.forEach { b ->
-            val tracks = JSONArray()
-            b.tracks.values.forEach { t ->
-                tracks.put(
-                    JSONObject()
-                        .put("key", t.key)
-                        .put("title", t.title)
-                        .put("artist", t.artist)
-                        .put("album", t.album)
-                        .put("coverUrl", t.coverUrl)
-                        .put("localTrackId", t.localTrackId)
-                        .put("listenMs", t.listenMs)
-                        .put("plays", t.plays),
-                )
-            }
-            arr.put(
-                JSONObject()
-                    .put("day", b.day)
-                    .put("listenMs", b.listenMs)
-                    .put("plays", b.plays)
-                    .put("tracks", tracks),
-            )
-        }
-        return JsonSnapshot(JSONObject().put("version", 1).put("days", arr).toString())
-    }
 
     /** 本地自然日 key：yyyyMMdd。 */
     fun dayKey(millis: Long): Int {
@@ -456,4 +409,58 @@ object ListeningStatsStore {
     fun todayKey(): Int = dayKey(System.currentTimeMillis())
 
     fun localTimeZone(): TimeZone = TimeZone.getDefault()
+
+    private fun aggregateBy(tracks: Collection<TrackStat>, key: (TrackStat) -> String): List<NamedStat> {
+        val map = HashMap<String, Pair<Long, Int>>()
+        tracks.forEach { t ->
+            val name = key(t).ifBlank { "未知" }
+            val old = map[name] ?: (0L to 0)
+            map[name] = (old.first + t.listenMs) to (old.second + t.plays)
+        }
+        return map.map { (name, v) -> NamedStat(name, v.first, v.second) }
+            .sortedWith(compareByDescending<NamedStat> { it.listenMs }.thenByDescending { it.plays })
+            .take(5)
+    }
+
+    private fun bucketOf(day: Int): DayBucket =
+        days.getOrPut(day) { DayBucket(day) }
+
+    private fun touchLocked() {
+        dirty = true
+        revision++
+    }
+
+    private fun pruneLocked() {
+        if (days.size <= KEEP_DAYS) return
+        val keepFrom = days.keys.sorted().takeLast(KEEP_DAYS).firstOrNull() ?: return
+        days.keys.filter { it < keepFrom }.forEach(days::remove)
+    }
+
+    private fun snapshotJsonLocked(): JsonSnapshot {
+        val arr = JSONArray()
+        days.values.sortedBy { it.day }.forEach { b ->
+            val tracks = JSONArray()
+            b.tracks.values.forEach { t ->
+                tracks.put(
+                    JSONObject()
+                        .put("key", t.key)
+                        .put("title", t.title)
+                        .put("artist", t.artist)
+                        .put("album", t.album)
+                        .put("coverUrl", t.coverUrl)
+                        .put("localTrackId", t.localTrackId)
+                        .put("listenMs", t.listenMs)
+                        .put("plays", t.plays),
+                )
+            }
+            arr.put(
+                JSONObject()
+                    .put("day", b.day)
+                    .put("listenMs", b.listenMs)
+                    .put("plays", b.plays)
+                    .put("tracks", tracks),
+            )
+        }
+        return JsonSnapshot(JSONObject().put("version", 1).put("days", arr).toString())
+    }
 }

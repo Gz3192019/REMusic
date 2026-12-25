@@ -77,6 +77,7 @@ object SourceHealth {
 
     /** 防抖落盘用；独立于调用方协程，调用方被取消也要把结果写完。 */
     private val saveScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private var saveJob: Job? = null
 
     /** 有未落盘的改动（只在持有本对象锁时读写）。 */
@@ -196,25 +197,6 @@ object SourceHealth {
     @Synchronized
     fun snapshot(): List<Status> = Source.entries.map { statuses[it] ?: Status(it) }
 
-    /**
-     * 合并落盘：只标记有改动、重置 400ms 防抖计时。
-     * 原来每次 record* 都整表编码 JSON + 写 SharedPreferences，跨源兜底一首歌
-     * 会触发十几次全量写盘。与 LocalMatcher.scheduleSave 同一套做法。
-     */
-    private fun schedulePersist() {
-        dirty = true
-        saveJob?.cancel()
-        saveJob = saveScope.launch {
-            delay(SAVE_DEBOUNCE_MS)
-            synchronized(this@SourceHealth) {
-                if (dirty) {
-                    dirty = false
-                    persistNow()
-                }
-            }
-        }
-    }
-
     /** 立即落盘待写状态（测试收尾 / 需要立刻持久化的场景）。没有待写内容时什么都不做。 */
     @Synchronized
     fun flush() {
@@ -223,22 +205,6 @@ object SourceHealth {
         if (!dirty) return
         dirty = false
         persistNow()
-    }
-
-    /** 把当前内存表整表写成持久化快照。调用方须持有本对象锁或处于同步方法内。 */
-    private fun persistNow() {
-        val records = statuses.map { (source, s) ->
-            source.name to Record(
-                failures = s.failures,
-                successes = s.successes,
-                total = s.total,
-                cooledUntil = s.cooledUntil,
-                lastReason = s.lastReason,
-                lastTestMs = s.lastTestMs,
-                testOk = s.testOk,
-            )
-        }.toMap()
-        quietly { store?.save(records) }
     }
 
     /** 给 SharedPreferences 适配器用的 JSON 编解码，避免数据层到处拼字符串。 */
@@ -279,5 +245,40 @@ object SourceHealth {
             }
             return out
         }
+    }
+
+    /**
+     * 合并落盘：只标记有改动、重置 400ms 防抖计时。
+     * 原来每次 record* 都整表编码 JSON + 写 SharedPreferences，跨源兜底一首歌
+     * 会触发十几次全量写盘。与 LocalMatcher.scheduleSave 同一套做法。
+     */
+    private fun schedulePersist() {
+        dirty = true
+        saveJob?.cancel()
+        saveJob = saveScope.launch {
+            delay(SAVE_DEBOUNCE_MS)
+            synchronized(this@SourceHealth) {
+                if (dirty) {
+                    dirty = false
+                    persistNow()
+                }
+            }
+        }
+    }
+
+    /** 把当前内存表整表写成持久化快照。调用方须持有本对象锁或处于同步方法内。 */
+    private fun persistNow() {
+        val records = statuses.map { (source, s) ->
+            source.name to Record(
+                failures = s.failures,
+                successes = s.successes,
+                total = s.total,
+                cooledUntil = s.cooledUntil,
+                lastReason = s.lastReason,
+                lastTestMs = s.lastTestMs,
+                testOk = s.testOk,
+            )
+        }.toMap()
+        quietly { store?.save(records) }
     }
 }

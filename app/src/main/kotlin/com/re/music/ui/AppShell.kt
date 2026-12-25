@@ -116,6 +116,7 @@ import com.re.music.feature.library.FolderTracksPage
 import com.re.music.feature.library.LibraryPage
 import com.re.music.feature.library.ListeningStatsPage
 import com.re.music.feature.library.MyPage
+import com.re.music.feature.library.MyPageCallbacks
 import com.re.music.feature.library.TrackActionSheet
 import com.re.music.feature.online.ChartsPage
 import com.re.music.feature.online.DiscoverPage
@@ -133,6 +134,7 @@ import com.re.music.feature.settings.AboutPage
 import com.re.music.feature.settings.PersonalizePage
 import com.re.music.feature.settings.ReportPage
 import com.re.music.feature.settings.ScanRulesPage
+import com.re.music.feature.settings.SettingsCallbacks
 import com.re.music.feature.settings.SettingsPage
 import com.re.music.feature.settings.SoundEffectsPage
 import com.re.music.feature.unlock.UnlockPage as UnlockScreen
@@ -2151,37 +2153,39 @@ private fun AppShell() {
                                 downloadDone = com.re.music.data.download.DownloadManager.jobs.count {
                                     it.state == com.re.music.data.download.DownloadManager.State.DONE
                                 },
-                                onOpenAccounts = { openPush(PushRoute.Accounts) },
-                                onOpenAllMusic = { openPush(PushRoute.AllSongs) },
-                                onOpenDuplicates = { openPush(PushRoute.Duplicates) },
-                                onOpenTaxonomy = { openPush(PushRoute.LibraryTaxonomy) },
-                                onOpenFolders = { openPush(PushRoute.Folders) },
-                                onOpenFavoritesTab = { openPush(PushRoute.Favorites(it)) },
-                                onOpenMyPlaylistsTab = { openPush(PushRoute.MyPlaylists(it)) },
-                                onOpenImportPlaylist = { goToTab(1) },
-                                onOpenFavoriteTrack = { track ->
-                                    val index = tracks.indexOfFirst { it.id == track.id }
-                                    player.playAll(tracks, if (index >= 0) index else 0)
-                                    openPush(PushRoute.TrackPage(track))
-                                },
-                                onOpenOnlineFavorite = openOnlineFavorite,
-                                onOpenPlaylist = { source, id ->
-                                    openPush(PushRoute.OnlinePlaylist(source, id))
-                                },
-                                onOpenDownloads = { openPush(PushRoute.Downloads) },
-                                onPlayAll = {
-                                    if (tracks.isNotEmpty()) {
-                                        player.playAll(tracks, 0)
-                                        openPush(PushRoute.TrackPage(tracks.first()))
-                                    }
-                                },
-                                onShuffleAll = {
-                                    if (tracks.isNotEmpty()) {
-                                        val shuffled = tracks.shuffled()
-                                        player.playAll(shuffled, 0)
-                                        openPush(PushRoute.TrackPage(shuffled.first()))
-                                    }
-                                },
+                                actions = MyPageCallbacks(
+                                    onOpenAccounts = { openPush(PushRoute.Accounts) },
+                                    onOpenAllMusic = { openPush(PushRoute.AllSongs) },
+                                    onOpenDuplicates = { openPush(PushRoute.Duplicates) },
+                                    onOpenTaxonomy = { openPush(PushRoute.LibraryTaxonomy) },
+                                    onOpenFolders = { openPush(PushRoute.Folders) },
+                                    onOpenFavoritesTab = { openPush(PushRoute.Favorites(it)) },
+                                    onOpenMyPlaylistsTab = { openPush(PushRoute.MyPlaylists(it)) },
+                                    onOpenImportPlaylist = { goToTab(1) },
+                                    onOpenFavoriteTrack = { track ->
+                                        val index = tracks.indexOfFirst { it.id == track.id }
+                                        player.playAll(tracks, if (index >= 0) index else 0)
+                                        openPush(PushRoute.TrackPage(track))
+                                    },
+                                    onOpenOnlineFavorite = openOnlineFavorite,
+                                    onOpenPlaylist = { source, id ->
+                                        openPush(PushRoute.OnlinePlaylist(source, id))
+                                    },
+                                    onOpenDownloads = { openPush(PushRoute.Downloads) },
+                                    onPlayAll = {
+                                        if (tracks.isNotEmpty()) {
+                                            player.playAll(tracks, 0)
+                                            openPush(PushRoute.TrackPage(tracks.first()))
+                                        }
+                                    },
+                                    onShuffleAll = {
+                                        if (tracks.isNotEmpty()) {
+                                            val shuffled = tracks.shuffled()
+                                            player.playAll(shuffled, 0)
+                                            openPush(PushRoute.TrackPage(shuffled.first()))
+                                        }
+                                    },
+                                ),
                             )
                         }
                             }
@@ -2987,54 +2991,31 @@ private fun AppShell() {
                     )
 
                     is PushRoute.Settings -> SettingsPage(
-                        onBack = { closePush() },
                         modifier = pageModifier,
                         backdrop = backdrop,
                         trackCount = tracks.size,
                         albumCount = albumCount,
                         folderCount = folders.size,
                         versionName = versionName,
-                        onRescan = { rescanRequested = true; scanTick++ },
                         rescanning = rescanRequested && scanning,
                         soundStyleName = SoundStyles.byId(soundStyleId)?.name ?: "原声",
-                        onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
                         reportSummary = if (reportOn) {
                             val last = settings.reportLastResult
                             if (last.isBlank()) "已开启 · 还没发过" else "已开启 · $last"
                         } else {
                             "默认关闭 · 只上报在线曲目"
                         },
-                        onOpenReport = { openPush(PushRoute.Report) },
                         skipSilence = skipSilenceOn,
-                        onToggleSkipSilence = {
-                            val next = !skipSilenceOn
-                            skipSilenceOn = next
-                            settings.skipSilence = next
-                            player.setSkipSilence(next)
-                        },
                         replayGain = replayGainOn,
-                        onToggleReplayGain = {
-                            val next = !replayGainOn
-                            replayGainOn = next
-                            settings.replayGain = next
-                            player.setReplayGain(next)
-                        },
-                        onOpenUnlock = { openPush(PushRoute.Unlock) },
-                        onOpenPlugins = { openPush(PushRoute.Plugins) },
-                        onOpenSources = { openPush(PushRoute.Sources) },
-                        onOpenAbout = { openPush(PushRoute.About) },
                         personalizeSummary = "${ThemePrefs.modeLabel()} · ${
                             if (ThemePrefs.sourceValue == 4) "#" + String.format(
                                 "%06X",
                                 ThemePrefs.customSeedValue and 0xFFFFFF
                             ) else ThemePrefs.presetLabel()
                         }",
-                        onOpenPersonalize = { openPush(PushRoute.Personalize) },
-                        onOpenGlassLab = { openPush(PushRoute.GlassLab) },
                         scanRuleSummary = remember(scanRuleTick, tracks.size) {
                             settings.scanRuleSummary()
                         },
-                        onOpenScanRules = { openPush(PushRoute.ScanRules) },
                         unlockSummary = remember(unlockTick, allFilesGranted, skippedEncrypted) {
                             if (skippedEncrypted > 0) {
                                 "曲库外有 $skippedEncrypted 个加密文件待解锁 · 点此处理"
@@ -3043,14 +3024,39 @@ private fun AppShell() {
                             }
                         },
                         allFilesLabel = if (allFilesGranted) "已授予" else "未授予",
-                        onOpenAllFiles = {
-                            quietly {
-                                context.startActivity(
-                                    AllFilesAccess.intent(context)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        },
+                        actions = SettingsCallbacks(
+                            onBack = { closePush() },
+                            onRescan = { rescanRequested = true; scanTick++ },
+                            onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
+                            onOpenReport = { openPush(PushRoute.Report) },
+                            onToggleSkipSilence = {
+                                val next = !skipSilenceOn
+                                skipSilenceOn = next
+                                settings.skipSilence = next
+                                player.setSkipSilence(next)
+                            },
+                            onToggleReplayGain = {
+                                val next = !replayGainOn
+                                replayGainOn = next
+                                settings.replayGain = next
+                                player.setReplayGain(next)
+                            },
+                            onOpenUnlock = { openPush(PushRoute.Unlock) },
+                            onOpenPlugins = { openPush(PushRoute.Plugins) },
+                            onOpenSources = { openPush(PushRoute.Sources) },
+                            onOpenAbout = { openPush(PushRoute.About) },
+                            onOpenPersonalize = { openPush(PushRoute.Personalize) },
+                            onOpenGlassLab = { openPush(PushRoute.GlassLab) },
+                            onOpenScanRules = { openPush(PushRoute.ScanRules) },
+                            onOpenAllFiles = {
+                                quietly {
+                                    context.startActivity(
+                                        AllFilesAccess.intent(context)
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                    )
+                                }
+                            },
+                        ),
                     )
 
                     is PushRoute.Report -> ReportPage(
