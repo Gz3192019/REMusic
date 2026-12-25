@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 静态快捷方式：安装/覆盖安装后即可长按桌面图标使用，不受动态更新频率限制。 -->
+    <shortcut
+        android:shortcutId="all_music_search"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
+        <intent
+            android:action="com.re.music.action.SHORTCUT_SEARCH_ALL"
+            android:targetPackage="com.re.music"
+            android:targetClass="com.re.music.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="shuffle_play"
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutShortLabel="@string/shortcut_shuffle_short"
+        android:shortcutLongLabel="@string/shortcut_shuffle_long">
+        <intent
+            android:action="com.re.music.action.SHORTCUT_SHUFFLE_PLAY"
+            android:targetPackage="com.re.music"
+            android:targetClass="com.re.music.MainActivity" />
+    </shortcut>
+
+</shortcuts>

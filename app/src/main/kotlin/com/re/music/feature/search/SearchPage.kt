@@ -41,8 +41,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import kotlinx.coroutines.delay
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -133,11 +137,27 @@ fun SearchPage(
     onPlayOnline: (OnlineSong, String) -> Unit,
     onDownload: (OnlineSong) -> Unit = {},
     onRememberOnlineSource: (Source) -> Unit = {},
+    /** 桌面「全部音乐搜索」快捷方式进入时自动聚焦弹键盘；普通进入默认 false。 */
+    autoFocus: Boolean = false,
+    onAutoFocusConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
     val scope = rememberCoroutineScope()
     val s = session
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    LaunchedEffect(autoFocus) {
+        if (!autoFocus) return@LaunchedEffect
+        // 等进场首帧布局完成再请求焦点，避免页面滑入动画期间焦点请求被吞
+        delay(150)
+        try {
+            searchFocusRequester.requestFocus()
+        } catch (_: Throwable) {
+        }
+        keyboardController?.show()
+        onAutoFocusConsumed()
+    }
     // v1.0.88：进入搜索页就在后台预热搜索键，首次查询不再临时算全库拼音
     LaunchedEffect(localTracks) {
         withContext(Dispatchers.Default) { warmLocalSearchKeys(localTracks) }
@@ -281,7 +301,7 @@ fun SearchPage(
                 lineLimits = TextFieldLineLimits.SingleLine,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 onKeyboardAction = KeyboardActionHandler { runSearch() },
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f).focusRequester(searchFocusRequester),
             )
             Spacer(Modifier.width(10.dp))
             // 不能用 enabled = !loading：Miuix 的禁用态就是一块灰底，搜索中整颗按钮变灰，

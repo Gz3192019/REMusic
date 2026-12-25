@@ -74,6 +74,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import com.re.music.PlayerOpenRequest
+import com.re.music.ShortcutActionModel
+import com.re.music.ShortcutLaunchRequest
 import com.re.music.ui.shell.LocalPlayerCoverMorph
 import com.re.music.ui.shell.PlayerCoverMorphOverlay
 import com.re.music.ui.shell.PlayerCoverMorphState
@@ -164,6 +166,8 @@ import com.re.music.ui.shell.rememberGlassBackdrop
 import com.re.music.ui.shell.rememberHomeWallpaperPicker
 import com.re.music.quietly
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 import androidx.compose.runtime.snapshotFlow
@@ -1074,6 +1078,55 @@ private fun AppShell() {
         // 已经在播放页就不重复压栈
         if (pushRoute is PushRoute.TrackPage) return@LaunchedEffect
         openPush(PushRoute.TrackPage(track))
+    }
+
+    // 桌面长按图标快捷方式（全部音乐搜索 / 随机播放全部音乐）：冷启动与后台热启动共用这里。
+    var searchShortcutAutoFocus by remember { mutableStateOf(false) }
+    var wantShortcutShuffle by remember { mutableStateOf(false) }
+    LaunchedEffect(ShortcutLaunchRequest.tick) {
+        if (ShortcutLaunchRequest.tick == 0) return@LaunchedEffect
+        when (ShortcutLaunchRequest.action) {
+            ShortcutActionModel.Action.ALL_MUSIC_SEARCH -> {
+                // 切到「本地」全部音乐搜索模式（清空上次在线源选择）
+                searchSession.selected = null
+                searchSession.localOnly = true
+                searchSession.online = emptyList()
+                searchSession.message = ""
+                searchShortcutAutoFocus = true
+                if (ShortcutActionModel.shouldOpenSearchPage(pushRoute is PushRoute.Search)) {
+                    openPush(PushRoute.Search)
+                }
+            }
+            ShortcutActionModel.Action.SHUFFLE_PLAY -> {
+                wantShortcutShuffle = true
+            }
+            null -> Unit
+        }
+    }
+    LaunchedEffect(wantShortcutShuffle) {
+        if (!wantShortcutShuffle) return@LaunchedEffect
+        // 冷启动时曲库缓存/权限扫描尚未回来先等，最多 8 秒；超时给明确提示而非静默没反应
+        val ready = withTimeoutOrNull(8_000L) {
+            snapshotFlow { tracks.isNotEmpty() }.first { it }
+        } ?: false
+        wantShortcutShuffle = false
+        if (!ready) {
+            android.widget.Toast.makeText(
+                context,
+                "曲库暂无音乐或尚未授予媒体权限",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+            return@LaunchedEffect
+        }
+        val shuffled = tracks.shuffled()
+        player.playAll(shuffled, 0)
+        val tp = pushRoute
+        if (ShortcutActionModel.shouldOpenPlayerPage(tp is PushRoute.TrackPage)) {
+            openPush(PushRoute.TrackPage(shuffled.first()))
+        } else {
+            // 已在播放页：直接更新显示曲目，不再叠一层播放页
+            pushRoute = PushRoute.TrackPage(shuffled.first())
+        }
     }
 
     // 最近在听：曲目一换就记一条历史，计数触发首页重组
@@ -2851,6 +2904,8 @@ private fun AppShell() {
                     is PushRoute.Search -> SearchScreen(
                         localTracks = tracks,
                         session = searchSession,
+                        autoFocus = searchShortcutAutoFocus,
+                        onAutoFocusConsumed = { searchShortcutAutoFocus = false },
                         onBack = { closePush() },
                         onPlayLocal = { track ->
                             val index = tracks.indexOfFirst { it.id == track.id }

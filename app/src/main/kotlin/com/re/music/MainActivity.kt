@@ -18,12 +18,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // 只有真正的冷启动才放开屏：重建（旋屏/进程恢复）跳过海报；通知栏直达播放页也跳过海报
         val fromNotification = intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true
+        // 快捷方式直达动作：跳过普通开屏海报（首次免责声明由 SplashPosterHost 独立保留仍会弹）
+        val fromShortcut = ShortcutActionModel.fromIntentAction(intent?.action) != null
         val coldStart = savedInstanceState == null
         setContent {
-            RemusicApp(coldStart = coldStart, skipPoster = fromNotification)
+            RemusicApp(coldStart = coldStart, skipPoster = fromNotification || fromShortcut)
         }
         // 冷启动：从通知栏点进来的，直接落到播放页
         consumeOpenPlayer(intent)
+        consumeShortcut(intent)
     }
 
     /**
@@ -36,6 +39,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         consumeOpenPlayer(intent)
+        consumeShortcut(intent)
     }
 
     /**
@@ -48,6 +52,17 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) != true) return
         intent.removeExtra(EXTRA_OPEN_PLAYER)
         PlayerOpenRequest.request()
+    }
+
+    /**
+     * 消费桌面长按图标快捷方式（全部音乐搜索 / 随机播放全部音乐）。
+     * action 不能像 extra 一样 remove，消费后改回 ACTION_MAIN，避免旋屏/进程恢复重建时重放动作。
+     */
+    private fun consumeShortcut(intent: Intent?) {
+        val target = intent ?: return
+        val action = ShortcutActionModel.fromIntentAction(target.action) ?: return
+        target.action = Intent.ACTION_MAIN
+        ShortcutLaunchRequest.request(action)
     }
 
     /**

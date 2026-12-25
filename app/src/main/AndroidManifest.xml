@@ -68,6 +68,11 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- 桌面长按图标快捷方式：全部音乐搜索、随机播放 -->
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
         </activity>
 
         <!-- 崩溃详情页：放独立进程，主进程被杀掉后这一屏还能留着看/截图 -->
