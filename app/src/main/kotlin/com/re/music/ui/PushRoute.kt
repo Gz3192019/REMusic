@@ -5,7 +5,7 @@ import com.re.music.data.Track
 import com.re.music.data.online.Source
 
 /**
- * push 页路由：播放页、文件夹内容页、解锁页、在线搜索页……共 23 个。
+ * push 页路由：播放页、文件夹、歌单、在线发现、设置等二级页，共 29 个（按下方 6 个功能域分组排序）。
  *
  * 抽出来只是为了给 AppShell 减负：路由表本身不含任何状态，
  * 而 AppShell 里对它的引用有 100 多处，分出去以后读路由定义不必再翻两千行。
@@ -14,61 +14,72 @@ import com.re.music.data.online.Source
  * 路由比较（`pushRoute == route`）才不会退化成引用比较。
  */
 internal sealed interface PushRoute {
+    // ── 1. 播放与音效（3 个） ──
     data class TrackPage(val track: Track) : PushRoute
-    data class FolderPage(val folder: MusicFolder) : PushRoute
+    /** 音效页（从播放页右上角调音图标进，v0.15.18）。 */
+    data object Eq : PushRoute
+    /** 音效中心：风格预设 + 设备杜比/DTS 探测（v0.15.57）。 */
+    data object SoundEffects : PushRoute
+
+    // ── 2. 曲库与本地管理（9 个） ──
     /** 文件夹列表（从「我的」进入）。 */
     data object Folders : PushRoute
-    /** 解锁加密音乐页。 */
-    data object Unlock : PushRoute
-    /** 在线搜索页。 */
-    data object Search : PushRoute
-    /** 账号登录页（D5）。 */
-    data object Accounts : PushRoute
-    /** 收藏；tab：0 本地 / 1 网络（v1.0.66 合并收藏）。 */
-    data class Favorites(val tab: Int = 0) : PushRoute
-    /** 脚本插件。 */
-    data object Plugins : PushRoute
-    /** 网络歌单（网易云账号）。 */
-    data object Playlists : PushRoute
-    /** 我的歌单：账号同步 + 发现页导入的合集（v0.15.47）；tab：0 自建 / 1 收藏（v1.0.69）。 */
-    data class MyPlaylists(val tab: Int = 0) : PushRoute
-    /** 下载队列。 */
-    data object Downloads : PushRoute
-    /** 排行榜。 */
-    data object Charts : PushRoute
-    /** 发现页：每日推荐 / 推荐歌单 / 歌单导入（v0.15.6）。 */
-    data object Discover : PushRoute
+    data class FolderPage(val folder: MusicFolder) : PushRoute
     /** 全部歌曲（含专辑筛选，v0.15.11）。 */
     data object AllSongs : PushRoute
-    /** 歌曲去重（第 6.2 口，从「我的」进入）。 */
-    data object Duplicates : PushRoute
     /** 第 6.3 口：专辑与歌手浏览页（合并/拆分规则配置 + 两个分类列表）。 */
     data object LibraryTaxonomy : PushRoute
     /** 归一化专辑详情曲目列表（mergeByAlbumArtist 随路由快照保存，保证详情与列表分组一致）。 */
     data class AlbumTracks(val key: String, val title: String, val mergeByAlbumArtist: Boolean) : PushRoute
     /** 拆分后的歌手曲目列表。 */
     data class ArtistTracks(val name: String, val splitEnabled: Boolean, val protectedRaw: String) : PushRoute
+    /** 歌曲去重（第 6.2 口，从「我的」进入）。 */
+    data object Duplicates : PushRoute
+    /** 下载队列。 */
+    data object Downloads : PushRoute
+    /** 解锁加密音乐页。 */
+    data object Unlock : PushRoute
+
+    // ── 3. 收藏、账号与歌单（4 个） ──
+    /** 收藏；tab：0 本地 / 1 网络（v1.0.66 合并收藏）。 */
+    data class Favorites(val tab: Int = 0) : PushRoute
+    /** 账号登录页（D5）。 */
+    data object Accounts : PushRoute
+    /** 网络歌单（网易云账号）。 */
+    data object Playlists : PushRoute
+    /** 我的歌单：账号同步 + 发现页导入的合集（v0.15.47）；tab：0 自建 / 1 收藏（v1.0.69）。 */
+    data class MyPlaylists(val tab: Int = 0) : PushRoute
+
+    // ── 4. 在线发现与搜索（4 个） ──
+    /** 发现页：每日推荐 / 推荐歌单 / 歌单导入（v0.15.6）。 */
+    data object Discover : PushRoute
+    /** 排行榜。 */
+    data object Charts : PushRoute
     /** 网络歌单详情（从曲库首页的「网络歌单」卡片进，v0.15.12）。 */
     data class OnlinePlaylist(val source: Source, val id: String) : PushRoute
+    /** 在线搜索页。 */
+    data object Search : PushRoute
+
+    // ── 5. 源与插件（2 个） ──
     /** 源中心：洛雪社区源的检测与安装（v0.15.7）。 */
     data object Sources : PushRoute
-    /** 音效页（从播放页右上角调音图标进，v0.15.18）。 */
-    data object Eq : PushRoute
-    /** 音效中心：风格预设 + 设备杜比/DTS 探测（v0.15.57）。 */
-    data object SoundEffects : PushRoute
+    /** 脚本插件。 */
+    data object Plugins : PushRoute
+
+    // ── 6. 个性化、统计与系统设置（7 个） ──
     /** 个性化调色台（自选颜色 / 染色强度 / 明暗 / 取色来源，v0.15.29）。 */
     data object Personalize : PushRoute
+    /** 玻璃实验室：玻璃材质开关与液态玻璃效果对照（正式功能）。 */
+    data object GlassLab : PushRoute
+    /** 听歌统计（曲库首页入口，v1.0.67）。 */
+    data object ListeningStats : PushRoute
     /** 扫描规则：忽略短音频 + 排除目录（v0.15.50）。 */
     data object ScanRules : PushRoute
+    /** 设置页：v1.0.67 从底栏改为「我的」右上角齿轮进入的二级页。 */
+    data object Settings : PushRoute
 
     /** 播放记录回传（v0.15.76）。 */
     data object Report : PushRoute
-    /** 设置页：v1.0.67 从底栏改为「我的」右上角齿轮进入的二级页。 */
-    data object Settings : PushRoute
-    /** 听歌统计（曲库首页入口，v1.0.67）。 */
-    data object ListeningStats : PushRoute
     /** 关于页：v1.0.67 起入口在设置页底部，不再挂顶栏。 */
     data object About : PushRoute
-    /** 玻璃实验室：玻璃材质开关与液态玻璃效果对照（正式功能）。 */
-    data object GlassLab : PushRoute
 }

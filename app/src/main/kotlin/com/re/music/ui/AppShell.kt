@@ -290,6 +290,13 @@ private fun AppShell() {
     // 二级页之上再进一层时的独立进场进度（初值 1 = 已落位）。和 pushProgress 相乘使用：
     // 从外壳进时 pushProgress 0→1、这里恒为 1；栈式进时 pushProgress 恒为 1、这里 0→1。
     val entryProgress = remember { Animatable(1f) }
+    // 跟踪栈式进场与播放页下滑退场协程：打断（重开 / 返回 / 预返回手势开始）时先取消旧动画并归位进度，
+    // 避免旧协程继续改 entryProgress/sheetProgress 或事后清掉手势正在用的 underRoute。
+    var entryAnimJob by remember { mutableStateOf<Job?>(null) }
+    var sheetCloseJob by remember { mutableStateOf<Job?>(null) }
+    // 播放页 sheet 的独立进度（lab19）：0 = 停在底部（等同迷你播放器位置），1 = 全屏。
+    // 跟手时拖多少就多少，松手再由 sheetSpring 收口；其它 push 页完全不看这个值。
+    val sheetProgress = remember { Animatable(1f) }
     // 进新页：把当前页压栈，返回时按栈回退
     // 分两种情况：
     // 1) 从外壳（首页/设置）进：pushVisible 由 false 变 true，靠下面的弹簧驱动整段进场。
@@ -298,14 +305,36 @@ private fun AppShell() {
     //    用 entryProgress 单独驱动一次 0→1 的滑入。
     val openPush: (PushRoute) -> Unit = { route ->
         val prev = pushRoute
-        if (prev == null) {
+        if (!pushVisible && prev != null) {
+            // 退场动画进行中重开：取消下滑/进场协程，按 PushStackMath 恢复正确返回栈，不重复压旧页
+            sheetCloseJob?.cancel()
+            sheetCloseJob = null
+            entryAnimJob?.cancel()
+            entryAnimJob = null
+            val next = PushStackMath.resolveOpenDuringClose(
+                route = route,
+                current = prev,
+                backStack = pushStack.toList(),
+                under = underRoute,
+            )
+            pushRoute = next.current
+            if (pushStack.toList() != next.backStack) {
+                pushStack.clear()
+                pushStack.addAll(next.backStack)
+            }
+            underRoute = next.under
+            snapToTop = next.snapToTop
+            pushVisible = next.visible
+            scope.launch { sheetProgress.snapTo(1f) }
+        } else if (prev == null) {
             pushRoute = route
             pushVisible = true
         } else {
+            entryAnimJob?.cancel()
             pushStack.add(prev)
             underRoute = prev
             pushRoute = route
-            scope.launch {
+            entryAnimJob = scope.launch {
                 entryProgress.snapTo(0f)
                 entryProgress.animateTo(1f, pushTween)
                 // 进场落位后撤掉底板：少一层页面持续重组，预返回仍从 pushStack 取目标页
@@ -314,9 +343,6 @@ private fun AppShell() {
         }
     }
     // 退一层：有上一级就把它放到底层，当前页滑出的同时它就露出来，一次滑到位
-    // 播放页 sheet 的独立进度（lab19）：0 = 停在底部（等同迷你播放器位置），1 = 全屏。
-    // 跟手时拖多少就多少，松手再由 sheetSpring 收口；其它 push 页完全不看这个值。
-    val sheetProgress = remember { Animatable(1f) }
     var sheetDragging by remember { mutableStateOf(false) }
     // 跟手期间的实时进度：直接写状态，不走 Animatable（每帧一次 snapTo 会排队、拖起来黏手）
     var sheetFollow by remember { mutableFloatStateOf(0f) }
@@ -328,13 +354,17 @@ private fun AppShell() {
         }
     }
     val closePush: () -> Unit = {
+        entryAnimJob?.cancel()
+        entryAnimJob = null
+        scope.launch { entryProgress.snapTo(1f) }
         if (pushStack.isNotEmpty()) {
             underRoute = pushStack.removeAt(pushStack.lastIndex)
         }
         // 播放页退出时进度也一起往下走，否则几何停在 1、页面会瞬间消失
         if (pushRoute is PushRoute.TrackPage) {
             sheetDragging = false
-            scope.launch { sheetProgress.animateTo(0f, sheetSpring) }
+            sheetCloseJob?.cancel()
+            sheetCloseJob = scope.launch { sheetProgress.animateTo(0f, sheetSpring) }
         }
         pushVisible = false
     }
@@ -419,6 +449,9 @@ private fun AppShell() {
                 backEvents.collect { ev ->
                     if (!primed) {
                         primed = true
+                        entryAnimJob?.cancel()
+                        entryAnimJob = null
+                        scope.launch { entryProgress.snapTo(1f) }
                         gestureStartY = ev.touchY
                         gestureEdge = ev.swipeEdge
                         // 跟手开始就把返回目标页放到底层，缩小时透出的正是它（如播放页），不是曲库
@@ -2385,6 +2418,7 @@ private fun AppShell() {
                         } else Modifier
                     )
 
+                // 分支顺序与 PushRoute.kt 的 6 域声明顺序一一对应；新增二级页路由请按所属功能域插入对应位置。
                 when (route) {
                     is PushRoute.TrackPage -> Box(
                         // lab24：下拉收起**只保留播放页自己那一套**（TrackDetailPage 的顶栏下拉，
@@ -2452,297 +2486,57 @@ private fun AppShell() {
                     }
                     }
 
-                    is PushRoute.Accounts -> AccountsPage(
-                        accountStore = accounts,
-                        onBack = { closePush() },
-                        modifier = pageModifier,
-                    )
-
-                    is PushRoute.Favorites -> FavoritesPage(
-                        tracks = favoriteTracks,
-                        online = onlineFavorites,
-                        initialTab = route.tab,
-                        onBack = { closePush() },
-                        onOpen = { track ->
-                            val index = tracks.indexOfFirst { it.id == track.id }
-                            player.playAll(tracks, if (index >= 0) index else 0)
-                            openPush(PushRoute.TrackPage(track))
-                        },
-                        onOpenOnline = openOnlineFavorite,
-                        onRemoveOnline = { fav ->
-                            settings.removeOnlineFavorite(fav.key)
-                            favoriteTick++
-                        },
-                        onExportM3u8 = { exportM3u8Launcher.launch("remusic-favorites.m3u8") },
-                        onImportM3u8 = { importM3u8Launcher.launch(arrayOf("*/*")) },
-                        modifier = pageModifier,
-                    )
-
-                    // 音效只有一个入口（v1.0.74）：设置里的「音效」落到整页音效广场；
-                    // 播放页的「播放与音效」是底部抽屉（TrackAudioSheet），两者共用 soundEffectsContent 正文。
                     is PushRoute.Eq, is PushRoute.SoundEffects -> soundEffectsContent(pageModifier, false)
 
-                    is PushRoute.Personalize -> PersonalizePage(
-                        onBack = { closePush() },
-                        onPickImage = pickImageColor,
-                        onPickWallpaper = pickWallpaperColor,
-                        onPickHomeWallpaper = pickHomeWallpaper,
-                        onPickSplashPoster = pickSplashPoster,
-                        coverShape = coverShape,
-                        onSelectCoverShape = { v ->
-                            coverShape = v
-                            settings.coverShape = v
-                        },
-                        progressGlow = progressGlow,
-                        onToggleProgressGlow = { on ->
-                            progressGlow = on
-                            settings.progressGlowEnabled = on
-                        },
-                        coverFlip = coverFlipOn,
-                        onToggleCoverFlip = { on ->
-                            coverFlipOn = on
-                            settings.coverFlipEnabled = on
-                        },
-                        immersiveCover = immersiveCoverOn,
-                        onToggleImmersiveCover = { on ->
-                            immersiveCoverOn = on
-                            settings.immersiveCoverEnabled = on
-                        },
-                        miniLyric = miniLyricOn,
-                        onToggleMiniLyric = { on ->
-                            miniLyricOn = on
-                            settings.miniLyricEnabled = on
-                        },
-                        modifier = pageModifier,
-                    )
-
-                    is PushRoute.Report -> ReportPage(
-                        enabled = reportOn,
-                        onToggle = { on ->
-                            reportOn = on
-                            settings.reportEnabled = on
-                            // 打开时立刻把积压的发出去，用户不用等下一首歌
-                            if (on) reporter.flush()
-                        },
-                        // 队列长度与「最近一次」都从偏好/队列现读，页面自己按秒轮询刷新
-                        pendingCount = { reporter.pendingCount() },
-                        lastResult = { settings.reportLastResult },
-                        lastAt = { settings.reportLastAt },
-                        reporter = reporter,
-                        currentTrack = player.current,
-                        onBack = { closePush() },
-                        modifier = pageModifier,
-                    )
-
-                    is PushRoute.About -> AboutPage(
-                        onBack = { closePush() },
-                        modifier = pageModifier,
-                    )
-
-                    is PushRoute.Settings -> SettingsPage(
-                        onBack = { closePush() },
-                        modifier = pageModifier,
-                        backdrop = backdrop,
-                        trackCount = tracks.size,
-                        albumCount = albumCount,
-                        folderCount = folders.size,
-                        versionName = versionName,
-                        onRescan = { rescanRequested = true; scanTick++ },
-                        rescanning = rescanRequested && scanning,
-                        soundStyleName = SoundStyles.byId(soundStyleId)?.name ?: "原声",
-                        onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
-                        reportSummary = if (reportOn) {
-                            val last = settings.reportLastResult
-                            if (last.isBlank()) "已开启 · 还没发过" else "已开启 · $last"
-                        } else {
-                            "默认关闭 · 只上报在线曲目"
-                        },
-                        onOpenReport = { openPush(PushRoute.Report) },
-                        skipSilence = skipSilenceOn,
-                        onToggleSkipSilence = {
-                            val next = !skipSilenceOn
-                            skipSilenceOn = next
-                            settings.skipSilence = next
-                            player.setSkipSilence(next)
-                        },
-                        replayGain = replayGainOn,
-                        onToggleReplayGain = {
-                            val next = !replayGainOn
-                            replayGainOn = next
-                            settings.replayGain = next
-                            player.setReplayGain(next)
-                        },
-                        onOpenUnlock = { openPush(PushRoute.Unlock) },
-                        onOpenPlugins = { openPush(PushRoute.Plugins) },
-                        onOpenSources = { openPush(PushRoute.Sources) },
-                        onOpenAbout = { openPush(PushRoute.About) },
-                        personalizeSummary = "${ThemePrefs.modeLabel()} · ${
-                            if (ThemePrefs.sourceValue == 4) "#" + String.format(
-                                "%06X",
-                                ThemePrefs.customSeedValue and 0xFFFFFF
-                            ) else ThemePrefs.presetLabel()
-                        }",
-                        onOpenPersonalize = { openPush(PushRoute.Personalize) },
-                        onOpenGlassLab = { openPush(PushRoute.GlassLab) },
-                        scanRuleSummary = remember(scanRuleTick, tracks.size) {
-                            settings.scanRuleSummary()
-                        },
-                        onOpenScanRules = { openPush(PushRoute.ScanRules) },
-                        unlockSummary = remember(unlockTick, allFilesGranted, skippedEncrypted) {
-                            if (skippedEncrypted > 0) {
-                                "曲库外有 $skippedEncrypted 个加密文件待解锁 · 点此处理"
-                            } else {
-                                settings.unlockSummary(allFilesGranted)
-                            }
-                        },
-                        allFilesLabel = if (allFilesGranted) "已授予" else "未授予",
-                        onOpenAllFiles = {
-                            quietly {
-                                context.startActivity(
-                                    AllFilesAccess.intent(context)
-                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                )
-                            }
-                        },
-                    )
-
-                    is PushRoute.ListeningStats -> Box(pageModifier) {
-                        ListeningStatsPage(
-                            tracks = tracks,
-                            onBack = { closePush() },
-                            onOpenTrack = { stat ->
-                                val track = if (stat.localTrackId != 0L) {
-                                    tracks.firstOrNull { it.id == stat.localTrackId }
-                                } else {
-                                    tracks.firstOrNull { it.title == stat.title && it.artist == stat.artist }
-                                }
-                                if (track != null) {
-                                    val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
-                                    player.playAll(tracks, idx)
-                                    openPush(PushRoute.TrackPage(track))
-                                } else {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "这首歌已不在本地曲库",
-                                        android.widget.Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            },
-                        )
-                    }
-
-                    is PushRoute.GlassLab -> GlassLabPage(
-                        onBack = { closePush() },
-                        modifier = pageModifier,
-                    )
-
-                    is PushRoute.ScanRules -> ScanRulesPage(
-                        minDurationSec = settings.minDurationSec,
-                        excludedFolders = settings.excludedFolders,
+                    is PushRoute.Folders -> FoldersListPage(
                         folders = folders,
-                        totalTracks = tracks.size,
                         onBack = { closePush() },
-                        onMinDurationChange = { seconds ->
-                            settings.minDurationSec = seconds
-                            scanRuleTick++
-                            scanTick++
-                        },
-                        onToggleFolder = { path ->
-                            val current = settings.excludedFolders
-                            settings.excludedFolders =
-                                if (path in current) current - path else current + path
-                            scanRuleTick++
-                            scanTick++
-                        },
-                        onClearExcluded = {
-                            // 一键把排除集清空：被挡掉的目录下次扫描都会重新收进来
-                            settings.excludedFolders = emptySet()
-                            scanRuleTick++
-                            scanTick++
-                        },
-                        onRescan = {
-                            closePush()
-                            scanTick++
-                        },
+                        onOpen = { folder -> openPush(PushRoute.FolderPage(folder)) },
+                        onOpenSearch = { openPush(PushRoute.Search) },
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.Plugins -> PluginsPage(
-                        store = scriptStore,
-                        onBack = { closePush() },
-                        modifier = pageModifier,
-                    )
-
-                    is PushRoute.Downloads -> DownloadsPage(
-                        onBack = { closePush() },
-                        modifier = pageModifier,
-                    )
-
-is PushRoute.Charts -> BottomCapsuleBox(
-                        player = player,
-                        settings = settings,
-                        backdrop = backdrop,
-                        favoriteTick = favoriteTick,
-                        onFavoriteChanged = { favoriteTick++ },
-                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
-                        onOpenQueue = { queueOpen = true },
-                        modifier = pageModifier,
-                    ) {
-                        ChartsPage(
+                    is PushRoute.FolderPage -> {
+                        // 目录页的曲目：带 key 缓存。原来是不带 key 的内联 filter，
+                        // 每次重组（包括播放进度 500ms 一次）都要重扫整库做字符串切分。
+                        val folderTracks = remember(tracks, route.folder.path) {
+                            tracks.filter { it.path.substringBeforeLast('/') == route.folder.path }
+                        }
+                        FolderTracksPage(
+                            folderName = route.folder.path.substringAfterLast('/')
+                                .ifBlank { route.folder.path },
+                            folderPath = route.folder.path,
+                            tracks = folderTracks,
                             onBack = { closePush() },
-                            onPlayTracks = { list, index -> player.playAll(list, index) },
-                            onAppendQueue = { player.appendToQueue(it) },
-                            onPrependQueue = player::prependAll,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
-
-is PushRoute.Discover -> BottomCapsuleBox(
-                        player = player,
-                        settings = settings,
-                        backdrop = backdrop,
-                        favoriteTick = favoriteTick,
-                        onFavoriteChanged = { favoriteTick++ },
-                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
-                        onOpenQueue = { queueOpen = true },
-                        modifier = pageModifier,
-                    ) {
-                        DiscoverPage(
-                            onBack = { closePush() },
-                            onOpenAccounts = {
-                                openPush(PushRoute.Accounts)
+                            onTrackOpen = { track ->
+                                val index = folderTracks.indexOf(track)
+                                player.playAll(folderTracks, if (index >= 0) index else 0)
+                                openPush(PushRoute.TrackPage(track))
                             },
-                            onPlayTracks = { list, index -> player.playAll(list, index) },
-                            onAppendQueue = { player.appendToQueue(it) },
-                            onPrependQueue = player::prependAll,
-                            modifier = Modifier.fillMaxSize(),
+                            onTrackLongPress = {
+                                sheetTrack = it
+                                sheetVisible = true
+                            },
+                            modifier = pageModifier,
                         )
                     }
 
-// 胶囊叠在底部：列表页点完歌不跳页，但播放状态和上/下一首要够得着
-                    is PushRoute.OnlinePlaylist -> BottomCapsuleBox(
-                        player = player,
-                        settings = settings,
-                        backdrop = backdrop,
-                        favoriteTick = favoriteTick,
-                        onFavoriteChanged = { favoriteTick++ },
-                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
-                        onOpenQueue = { queueOpen = true },
+                    is PushRoute.AllSongs -> AllSongsPage(
+                        tracks = tracks,
+                        mergeByAlbumArtist = settings.libraryMergeAlbumArtist,
+                        nowPlayingId = player.current?.id,
+                        onBack = { closePush() },
+                        onPlay = { list, index ->
+                            player.playAll(list, index)
+                            openPush(PushRoute.TrackPage(list[index]))
+                        },
+                        onLongPress = {
+                            sheetTrack = it
+                            sheetVisible = true
+                        },
+                        onEnqueue = { player.appendToQueue(it) },
                         modifier = pageModifier,
-                    ) {
-                        OnlinePlaylistPage(
-                            source = route.source,
-                            id = route.id,
-                            onBack = { closePush() },
-                            // 在线歌单点歌**不跳播放页**（v0.15.55）：留在列表里看「正在播放」，
-                            // 也不必每点一首就多压一层返回。队列由列表本身供给，上/下一首可用。
-                            onPlayTracks = { list, index -> player.playAll(list, index) },
-                            onAppendQueue = { player.appendToQueue(it) },
-                            onPrependQueue = player::prependAll,
-                            nowPlaying = player.current,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+                    )
 
                     is PushRoute.LibraryTaxonomy -> com.re.music.feature.library.LibraryTaxonomyPage(
                         tracks = tracks,
@@ -2819,60 +2613,10 @@ is PushRoute.Discover -> BottomCapsuleBox(
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.AllSongs -> AllSongsPage(
-                        tracks = tracks,
-                        mergeByAlbumArtist = settings.libraryMergeAlbumArtist,
-                        nowPlayingId = player.current?.id,
-                        onBack = { closePush() },
-                        onPlay = { list, index ->
-                            player.playAll(list, index)
-                            openPush(PushRoute.TrackPage(list[index]))
-                        },
-                        onLongPress = {
-                            sheetTrack = it
-                            sheetVisible = true
-                        },
-                        onEnqueue = { player.appendToQueue(it) },
-                        modifier = pageModifier,
-                    )
-
-                    is PushRoute.Sources -> SourcesPage(
-                        store = lxStore,
+                    is PushRoute.Downloads -> DownloadsPage(
                         onBack = { closePush() },
                         modifier = pageModifier,
                     )
-
-                    is PushRoute.MyPlaylists -> MyPlaylistsPage(
-                        initialTab = route.tab,
-                        onBack = { closePush() },
-                        onOpen = { source, id -> openPush(PushRoute.OnlinePlaylist(source, id)) },
-                        onOpenAccounts = { openPush(PushRoute.Accounts) },
-                        onOpenDiscover = {
-                            closePush()
-                            goToTab(1)
-                        },
-                        modifier = pageModifier,
-                    )
-
-is PushRoute.Playlists -> BottomCapsuleBox(
-                        player = player,
-                        settings = settings,
-                        backdrop = backdrop,
-                        favoriteTick = favoriteTick,
-                        onFavoriteChanged = { favoriteTick++ },
-                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
-                        onOpenQueue = { queueOpen = true },
-                        modifier = pageModifier,
-                    ) {
-                        PlaylistsPage(
-                            onBack = { closePush() },
-                            onPlayTracks = { list, index -> player.playAll(list, index) },
-                            onAppendQueue = { player.appendToQueue(it) },
-                            onPrependQueue = player::prependAll,
-                            nowPlaying = player.current,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
 
                     is PushRoute.Unlock -> UnlockScreen(
                         onBack = { closePush() },
@@ -2904,6 +2648,134 @@ is PushRoute.Playlists -> BottomCapsuleBox(
                         },
                         modifier = pageModifier,
                     )
+
+                    is PushRoute.Favorites -> FavoritesPage(
+                        tracks = favoriteTracks,
+                        online = onlineFavorites,
+                        initialTab = route.tab,
+                        onBack = { closePush() },
+                        onOpen = { track ->
+                            val index = tracks.indexOfFirst { it.id == track.id }
+                            player.playAll(tracks, if (index >= 0) index else 0)
+                            openPush(PushRoute.TrackPage(track))
+                        },
+                        onOpenOnline = openOnlineFavorite,
+                        onRemoveOnline = { fav ->
+                            settings.removeOnlineFavorite(fav.key)
+                            favoriteTick++
+                        },
+                        onExportM3u8 = { exportM3u8Launcher.launch("remusic-favorites.m3u8") },
+                        onImportM3u8 = { importM3u8Launcher.launch(arrayOf("*/*")) },
+                        modifier = pageModifier,
+                    )
+
+                    // 音效只有一个入口（v1.0.74）：设置里的「音效」落到整页音效广场；
+                    // 播放页的「播放与音效」是底部抽屉（TrackAudioSheet），两者共用 soundEffectsContent 正文。
+
+                    is PushRoute.Accounts -> AccountsPage(
+                        accountStore = accounts,
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Playlists -> BottomCapsuleBox(
+                        player = player,
+                        settings = settings,
+                        backdrop = backdrop,
+                        favoriteTick = favoriteTick,
+                        onFavoriteChanged = { favoriteTick++ },
+                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
+                        onOpenQueue = { queueOpen = true },
+                        modifier = pageModifier,
+                    ) {
+                        PlaylistsPage(
+                            onBack = { closePush() },
+                            onPlayTracks = { list, index -> player.playAll(list, index) },
+                            onAppendQueue = { player.appendToQueue(it) },
+                            onPrependQueue = player::prependAll,
+                            nowPlaying = player.current,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    is PushRoute.MyPlaylists -> MyPlaylistsPage(
+                        initialTab = route.tab,
+                        onBack = { closePush() },
+                        onOpen = { source, id -> openPush(PushRoute.OnlinePlaylist(source, id)) },
+                        onOpenAccounts = { openPush(PushRoute.Accounts) },
+                        onOpenDiscover = {
+                            closePush()
+                            goToTab(1)
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Discover -> BottomCapsuleBox(
+                        player = player,
+                        settings = settings,
+                        backdrop = backdrop,
+                        favoriteTick = favoriteTick,
+                        onFavoriteChanged = { favoriteTick++ },
+                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
+                        onOpenQueue = { queueOpen = true },
+                        modifier = pageModifier,
+                    ) {
+                        DiscoverPage(
+                            onBack = { closePush() },
+                            onOpenAccounts = {
+                                openPush(PushRoute.Accounts)
+                            },
+                            onPlayTracks = { list, index -> player.playAll(list, index) },
+                            onAppendQueue = { player.appendToQueue(it) },
+                            onPrependQueue = player::prependAll,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+// 胶囊叠在底部：列表页点完歌不跳页，但播放状态和上/下一首要够得着
+
+                    is PushRoute.Charts -> BottomCapsuleBox(
+                        player = player,
+                        settings = settings,
+                        backdrop = backdrop,
+                        favoriteTick = favoriteTick,
+                        onFavoriteChanged = { favoriteTick++ },
+                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
+                        onOpenQueue = { queueOpen = true },
+                        modifier = pageModifier,
+                    ) {
+                        ChartsPage(
+                            onBack = { closePush() },
+                            onPlayTracks = { list, index -> player.playAll(list, index) },
+                            onAppendQueue = { player.appendToQueue(it) },
+                            onPrependQueue = player::prependAll,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+
+                    is PushRoute.OnlinePlaylist -> BottomCapsuleBox(
+                        player = player,
+                        settings = settings,
+                        backdrop = backdrop,
+                        favoriteTick = favoriteTick,
+                        onFavoriteChanged = { favoriteTick++ },
+                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
+                        onOpenQueue = { queueOpen = true },
+                        modifier = pageModifier,
+                    ) {
+                        OnlinePlaylistPage(
+                            source = route.source,
+                            id = route.id,
+                            onBack = { closePush() },
+                            // 在线歌单点歌**不跳播放页**（v0.15.55）：留在列表里看「正在播放」，
+                            // 也不必每点一首就多压一层返回。队列由列表本身供给，上/下一首可用。
+                            onPlayTracks = { list, index -> player.playAll(list, index) },
+                            onAppendQueue = { player.appendToQueue(it) },
+                            onPrependQueue = player::prependAll,
+                            nowPlaying = player.current,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
 
                     is PushRoute.Search -> SearchScreen(
                         localTracks = tracks,
@@ -2962,38 +2834,202 @@ is PushRoute.Playlists -> BottomCapsuleBox(
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.Folders -> FoldersListPage(
-                        folders = folders,
+                    is PushRoute.Sources -> SourcesPage(
+                        store = lxStore,
                         onBack = { closePush() },
-                        onOpen = { folder -> openPush(PushRoute.FolderPage(folder)) },
-                        onOpenSearch = { openPush(PushRoute.Search) },
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.FolderPage -> {
-                        // 目录页的曲目：带 key 缓存。原来是不带 key 的内联 filter，
-                        // 每次重组（包括播放进度 500ms 一次）都要重扫整库做字符串切分。
-                        val folderTracks = remember(tracks, route.folder.path) {
-                            tracks.filter { it.path.substringBeforeLast('/') == route.folder.path }
-                        }
-                        FolderTracksPage(
-                            folderName = route.folder.path.substringAfterLast('/')
-                                .ifBlank { route.folder.path },
-                            folderPath = route.folder.path,
-                            tracks = folderTracks,
+                    is PushRoute.Plugins -> PluginsPage(
+                        store = scriptStore,
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Personalize -> PersonalizePage(
+                        onBack = { closePush() },
+                        onPickImage = pickImageColor,
+                        onPickWallpaper = pickWallpaperColor,
+                        onPickHomeWallpaper = pickHomeWallpaper,
+                        onPickSplashPoster = pickSplashPoster,
+                        coverShape = coverShape,
+                        onSelectCoverShape = { v ->
+                            coverShape = v
+                            settings.coverShape = v
+                        },
+                        progressGlow = progressGlow,
+                        onToggleProgressGlow = { on ->
+                            progressGlow = on
+                            settings.progressGlowEnabled = on
+                        },
+                        coverFlip = coverFlipOn,
+                        onToggleCoverFlip = { on ->
+                            coverFlipOn = on
+                            settings.coverFlipEnabled = on
+                        },
+                        immersiveCover = immersiveCoverOn,
+                        onToggleImmersiveCover = { on ->
+                            immersiveCoverOn = on
+                            settings.immersiveCoverEnabled = on
+                        },
+                        miniLyric = miniLyricOn,
+                        onToggleMiniLyric = { on ->
+                            miniLyricOn = on
+                            settings.miniLyricEnabled = on
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.GlassLab -> GlassLabPage(
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.ListeningStats -> Box(pageModifier) {
+                        ListeningStatsPage(
+                            tracks = tracks,
                             onBack = { closePush() },
-                            onTrackOpen = { track ->
-                                val index = folderTracks.indexOf(track)
-                                player.playAll(folderTracks, if (index >= 0) index else 0)
-                                openPush(PushRoute.TrackPage(track))
+                            onOpenTrack = { stat ->
+                                val track = if (stat.localTrackId != 0L) {
+                                    tracks.firstOrNull { it.id == stat.localTrackId }
+                                } else {
+                                    tracks.firstOrNull { it.title == stat.title && it.artist == stat.artist }
+                                }
+                                if (track != null) {
+                                    val idx = tracks.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+                                    player.playAll(tracks, idx)
+                                    openPush(PushRoute.TrackPage(track))
+                                } else {
+                                    android.widget.Toast.makeText(
+                                        context,
+                                        "这首歌已不在本地曲库",
+                                        android.widget.Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
                             },
-                            onTrackLongPress = {
-                                sheetTrack = it
-                                sheetVisible = true
-                            },
-                            modifier = pageModifier,
                         )
                     }
+
+                    is PushRoute.ScanRules -> ScanRulesPage(
+                        minDurationSec = settings.minDurationSec,
+                        excludedFolders = settings.excludedFolders,
+                        folders = folders,
+                        totalTracks = tracks.size,
+                        onBack = { closePush() },
+                        onMinDurationChange = { seconds ->
+                            settings.minDurationSec = seconds
+                            scanRuleTick++
+                            scanTick++
+                        },
+                        onToggleFolder = { path ->
+                            val current = settings.excludedFolders
+                            settings.excludedFolders =
+                                if (path in current) current - path else current + path
+                            scanRuleTick++
+                            scanTick++
+                        },
+                        onClearExcluded = {
+                            // 一键把排除集清空：被挡掉的目录下次扫描都会重新收进来
+                            settings.excludedFolders = emptySet()
+                            scanRuleTick++
+                            scanTick++
+                        },
+                        onRescan = {
+                            closePush()
+                            scanTick++
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.Settings -> SettingsPage(
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                        backdrop = backdrop,
+                        trackCount = tracks.size,
+                        albumCount = albumCount,
+                        folderCount = folders.size,
+                        versionName = versionName,
+                        onRescan = { rescanRequested = true; scanTick++ },
+                        rescanning = rescanRequested && scanning,
+                        soundStyleName = SoundStyles.byId(soundStyleId)?.name ?: "原声",
+                        onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
+                        reportSummary = if (reportOn) {
+                            val last = settings.reportLastResult
+                            if (last.isBlank()) "已开启 · 还没发过" else "已开启 · $last"
+                        } else {
+                            "默认关闭 · 只上报在线曲目"
+                        },
+                        onOpenReport = { openPush(PushRoute.Report) },
+                        skipSilence = skipSilenceOn,
+                        onToggleSkipSilence = {
+                            val next = !skipSilenceOn
+                            skipSilenceOn = next
+                            settings.skipSilence = next
+                            player.setSkipSilence(next)
+                        },
+                        replayGain = replayGainOn,
+                        onToggleReplayGain = {
+                            val next = !replayGainOn
+                            replayGainOn = next
+                            settings.replayGain = next
+                            player.setReplayGain(next)
+                        },
+                        onOpenUnlock = { openPush(PushRoute.Unlock) },
+                        onOpenPlugins = { openPush(PushRoute.Plugins) },
+                        onOpenSources = { openPush(PushRoute.Sources) },
+                        onOpenAbout = { openPush(PushRoute.About) },
+                        personalizeSummary = "${ThemePrefs.modeLabel()} · ${
+                            if (ThemePrefs.sourceValue == 4) "#" + String.format(
+                                "%06X",
+                                ThemePrefs.customSeedValue and 0xFFFFFF
+                            ) else ThemePrefs.presetLabel()
+                        }",
+                        onOpenPersonalize = { openPush(PushRoute.Personalize) },
+                        onOpenGlassLab = { openPush(PushRoute.GlassLab) },
+                        scanRuleSummary = remember(scanRuleTick, tracks.size) {
+                            settings.scanRuleSummary()
+                        },
+                        onOpenScanRules = { openPush(PushRoute.ScanRules) },
+                        unlockSummary = remember(unlockTick, allFilesGranted, skippedEncrypted) {
+                            if (skippedEncrypted > 0) {
+                                "曲库外有 $skippedEncrypted 个加密文件待解锁 · 点此处理"
+                            } else {
+                                settings.unlockSummary(allFilesGranted)
+                            }
+                        },
+                        allFilesLabel = if (allFilesGranted) "已授予" else "未授予",
+                        onOpenAllFiles = {
+                            quietly {
+                                context.startActivity(
+                                    AllFilesAccess.intent(context)
+                                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                )
+                            }
+                        },
+                    )
+
+                    is PushRoute.Report -> ReportPage(
+                        enabled = reportOn,
+                        onToggle = { on ->
+                            reportOn = on
+                            settings.reportEnabled = on
+                            // 打开时立刻把积压的发出去，用户不用等下一首歌
+                            if (on) reporter.flush()
+                        },
+                        // 队列长度与「最近一次」都从偏好/队列现读，页面自己按秒轮询刷新
+                        pendingCount = { reporter.pendingCount() },
+                        lastResult = { settings.reportLastResult },
+                        lastAt = { settings.reportLastAt },
+                        reporter = reporter,
+                        currentTrack = player.current,
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.About -> AboutPage(
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
                 }
             }
         }
