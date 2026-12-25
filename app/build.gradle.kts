@@ -158,8 +158,8 @@ android {
         // 正缓存 TTL 20 分钟、源级 5 分钟与整曲 EMPTY 90 秒负缓存、宽限收割替代纯竞速、失败轮换下一源并显示真实来源。
         // 249 / v-1.0.99.MIUI：借鉴第 5 口小步 1——纯 Compose 播放头/已播段辉光进度条（draw 阶段零重组）+
         // 播放栏副标题单行原文歌词（预取缓存复用、350ms 采样仅句变重组、前奏与无词回落歌手、个性化原生开关）。
-        versionCode = 250
-        versionName = "v-1.0.100.MIUI"
+        versionCode = 251
+        versionName = "v-1.0.101.MIUI"
     }
 
     lint {

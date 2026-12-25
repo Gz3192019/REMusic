@@ -118,6 +118,7 @@ internal fun TrackDetailHost(
     coverShape: Int,
     progressGlow: Boolean,
     coverFlip: Boolean,
+    immersiveCover: Boolean,
     onSelectSleep: (Int) -> Unit,
     onFavoriteChanged: () -> Unit,
     onMore: () -> Unit,
@@ -169,6 +170,7 @@ internal fun TrackDetailHost(
         onBack = onBack,
         progressGlow = progressGlow,
         coverFlip = coverFlip,
+        immersiveCover = immersiveCover,
         modifier = modifier,
     )
 }

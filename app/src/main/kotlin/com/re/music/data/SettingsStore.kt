@@ -256,6 +256,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_COVER_FLIP, true)
         set(value) = putBoolPref(KEY_COVER_FLIP, value)
 
+    /** 沉浸封面（第 5.3 口，默认关闭；开启后竖屏满屏出血上下羽化、手机横屏左侧出血右羽化）。 */
+    var immersiveCoverEnabled: Boolean
+        get() = prefs.getBoolean(KEY_IMMERSIVE_COVER, false)
+        set(value) = putBoolPref(KEY_IMMERSIVE_COVER, value)
+
     @android.annotation.SuppressLint("UseKtx")
     private fun putBoolPref(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()
@@ -700,6 +705,7 @@ class SettingsStore(context: Context) {
         const val KEY_PROGRESS_GLOW = "player_progress_glow"
         const val KEY_MINI_LYRIC = "mini_lyric_enabled"
         const val KEY_COVER_FLIP = "player_cover_flip"
+        const val KEY_IMMERSIVE_COVER = "player_immersive_cover"
         const val KEY_WALLPAPER_PATH = "home_wallpaper_path"
         const val KEY_WALLPAPER_BLUR = "home_wallpaper_blur"
         const val KEY_WALLPAPER_SCRIM = "home_wallpaper_scrim"

@@ -1,5 +1,13 @@
 package com.re.music.feature.library
 
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.animation.Crossfade
+import android.content.ContextWrapper
+import android.content.Context
+import android.app.Activity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -32,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -165,6 +174,7 @@ fun TrackDetailPage(
     coverShape: Int = 0,
     progressGlow: Boolean,
     coverFlip: Boolean,
+    immersiveCover: Boolean,
     onMore: () -> Unit = {},
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -172,8 +182,17 @@ fun TrackDetailPage(
     val colors = MiuixTheme.colorScheme
     // 平板横屏（≥840dp 且横向）：封面/控制与歌词左右分栏，不再用竖屏横滑 pager
     val configuration = com.re.music.ui.design.rememberAdaptiveWindowSize()
-    val widePlayer = configuration.widthDp >= AdaptiveLayout.PlayerSplitMinWidthDp &&
-        configuration.widthDp > configuration.heightDp
+    val formContext = LocalContext.current
+    val formActivity = remember(formContext) { formContext.findPlayerActivity() }
+    val inPlayerMultiWindow = formActivity?.isInMultiWindowMode == true || formActivity?.isInPictureInPictureMode == true
+    val form = resolvePlayerForm(
+        widthDp = configuration.widthDp,
+        heightDp = configuration.heightDp,
+        immersiveCoverSetting = immersiveCover,
+        inMultiWindow = inPlayerMultiWindow,
+    )
+    val compactWindow = form.kind == PlayerFormKind.COMPACT_WINDOW
+    val widePlayer = form.kind == PlayerFormKind.TABLET_SPLIT
     val duration = if (durationMs > 0) durationMs else track.durationMs
     val coverContext = LocalContext.current
     remember(coverContext) { CoverOverrideStore.init(coverContext); true }
@@ -399,6 +418,46 @@ fun TrackDetailPage(
                 onBack = onBack,
                 modifier = Modifier.fillMaxSize(),
             )
+        } else if (form.kind == PlayerFormKind.PHONE_LANDSCAPE) {
+            LandscapeFormLayout(
+                track = track,
+                art = art,
+                direction = flipDirection,
+                coverShape = coverShape,
+                flipEnabled = coverFlip,
+                progressGlow = progressGlow,
+                isPlaying = isPlaying,
+                positionProvider = positionMs,
+                durationMs = duration,
+                hasNext = hasNext,
+                hasPrevious = hasPrevious,
+                lyrics = lyrics,
+                lyricsLoading = lyricsLoading,
+                favorite = favorite,
+                shuffle = shuffle,
+                repeatMode = repeatMode,
+                sleepValue = sleepValue,
+                immersiveLandscape = form.immersiveLandscape,
+                onToggleFavorite = onToggleFavorite,
+                onTogglePlay = onTogglePlay,
+                onNext = onNext,
+                onPrevious = onPrevious,
+                onSeek = onSeek,
+                onOpenQueue = onOpenQueue,
+                onOpenEq = onOpenEq,
+                onCyclePlayMode = onCyclePlayMode,
+                onShowSleep = { showSleepPicker = true },
+                onMore = onMore,
+                onBack = onBack,
+                rootCoordinates = { rootCoordinates },
+                onArtworkSlotBounds = { rect ->
+                    coverSourceRect = rect
+                    coverMorph?.targetRestRect = rect
+                },
+                coverAlpha = { if (coverMorph?.inFlight() == true) 0f else 1f },
+                actions = coverActionHandlers,
+                modifier = Modifier.fillMaxSize(),
+            )
         } else {
         Column(Modifier.fillMaxSize()) {
             // 顶栏：左上标题 + 歌手/专辑，右上收藏；左右滑切歌、下拉收起。
@@ -409,7 +468,7 @@ fun TrackDetailPage(
             Box(
                 Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 56.dp)
+                    .heightIn(min = if (compactWindow) 46.dp else 56.dp)
                     .background(
                         // v1.0.80：顶栏下缘羽化护底，向下渐隐到透明，歌词/封面滚过来不会硬切
                         Brush.verticalGradient(
@@ -419,7 +478,7 @@ fun TrackDetailPage(
                         ),
                     )
                     .statusBarsPadding()
-                    .padding(top = 8.dp, bottom = 18.dp)
+                    .padding(top = 8.dp, bottom = if (compactWindow) 8.dp else 18.dp)
                     .then(dismissGesture)
                     .pointerInput(hasNext, hasPrevious) {
                         val thresholdPx = 48.dp.toPx()
@@ -536,6 +595,8 @@ fun TrackDetailPage(
                 }
                 when (page) {
                     0 -> CoverFace(
+                        compact = compactWindow,
+                        immersive = form.immersiveActive,
                         positionProvider = positionMs,
                         progressGlow = progressGlow,
                         durationMs = duration,
@@ -575,7 +636,8 @@ fun TrackDetailPage(
                 }
             }
 
-            // 底部细线图标栏（照 Melox：全部无文字；保留咱们自己的收藏用顶栏心形、歌词用词本键）
+            // 底部细线图标栏（照 Melox：全部无文字；保留咱们自己的收藏用顶栏心形、歌词用词本键；紧凑小窗收起）
+            if (form.showBottomIconBar) {
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -671,6 +733,7 @@ fun TrackDetailPage(
                     )
                 }
             }
+            }
         }
 
         // 共享封面层：盖在 pager 之上（跨页不被裁切），从大封面插值飞到顶栏小封面
@@ -678,7 +741,7 @@ fun TrackDetailPage(
             art = art,
             fallbackText = track.title.ifBlank { "音乐" }.take(1),
             direction = flipDirection,
-            flipEnabled = coverFlip,
+            flipEnabled = coverFlip && form.coverFlipEnabled,
             actions = coverActionHandlers,
             coverShape = coverShape,
             isPlaying = isPlaying,
@@ -688,6 +751,7 @@ fun TrackDetailPage(
                 (pagerState.currentPage + pagerState.currentPageOffsetFraction).coerceIn(0f, 1f)
             },
             layerAlpha = { if (coverMorph?.inFlight() == true) 0f else 1f },
+            immersive = form.immersiveActive,
         )
         }
 
@@ -1077,6 +1141,451 @@ private fun WidePlayerLayout(
     }
 }
 
+private fun playerVerticalFeatherBrush(feather: Float): Brush {
+    val stops = verticalFeatherStops(feather)
+    return Brush.verticalGradient(
+        *stops.map { (pos, alpha) -> pos to Color.Black.copy(alpha = alpha) }.toTypedArray(),
+    )
+}
+
+private fun playerRightFeatherBrush(): Brush {
+    val stops = rightFeatherStops(IMMERSIVE_LANDSCAPE_FEATHER)
+    return Brush.horizontalGradient(
+        *stops.map { (pos, alpha) -> pos to Color.Black.copy(alpha = alpha) }.toTypedArray(),
+    )
+}
+
+private tailrec fun Context.findPlayerActivity(): Activity? {
+    val self = this
+    if (self is Activity) return self
+    return if (self is ContextWrapper) self.baseContext.findPlayerActivity() else null
+}
+
+/**
+ * 手机横屏专属布局（第 5.3 口，参考 Megurine `LandscapePlayerLayout` 思路独立实现，不拷代码）：
+ * - 非沉浸：左侧大封面（点按切换右侧歌词 / 控制面板，长按呼出封面编辑层），右侧顶栏（返回/标题/收藏/切换）
+ *   + 中部歌词或完整控制面板 + 歌词态常驻迷你播放条；横屏高度小也能从容放下全部控制键。
+ * - 沉浸封面：封面以屏幕高度为边长在左侧满高出血、右缘 28% smoothstep 羽化融入背景，右侧叠歌词/控制。
+ */
+@Composable
+private fun LandscapeFormLayout(
+    track: Track,
+    art: ImageBitmap?,
+    direction: Int,
+    coverShape: Int,
+    flipEnabled: Boolean,
+    progressGlow: Boolean,
+    isPlaying: Boolean,
+    positionProvider: () -> Long,
+    durationMs: Long,
+    hasNext: Boolean,
+    hasPrevious: Boolean,
+    lyrics: List<LyricLine>,
+    lyricsLoading: Boolean,
+    favorite: Boolean,
+    shuffle: Boolean,
+    repeatMode: Int,
+    sleepValue: Int,
+    immersiveLandscape: Boolean,
+    onToggleFavorite: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onNext: () -> Unit,
+    onPrevious: () -> Unit,
+    onSeek: (Long) -> Unit,
+    onOpenQueue: () -> Unit,
+    onOpenEq: () -> Unit,
+    onCyclePlayMode: () -> Unit,
+    onShowSleep: () -> Unit,
+    onMore: () -> Unit,
+    onBack: () -> Unit,
+    rootCoordinates: () -> LayoutCoordinates?,
+    onArtworkSlotBounds: (Rect) -> Unit,
+    coverAlpha: () -> Float,
+    actions: CoverActionHandlers,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    val haptics = LocalHapticFeedback.current
+    var lyricsVisible by remember(track.id) { mutableStateOf(true) }
+    val artShape = when (coverShape) {
+        2 -> CircleShape
+        1 -> RoundedCornerShape(12.dp)
+        else -> RoundedCornerShape(18.dp)
+    }
+    val artScale = if (coverShape == 0 && !immersiveLandscape) ContentScale.Fit else ContentScale.Crop
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val screenHeightDp = maxHeight
+
+        if (immersiveLandscape) {
+            // 满高左出血封面：超出右侧主内容 12dp 处开始向右羽化（28% 宽渐变尾）
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .size(screenHeightDp)
+                    .graphicsLayer {
+                        compositingStrategy = CompositingStrategy.Offscreen
+                        alpha = coverAlpha()
+                    }
+                    .drawWithContent {
+                        drawContent()
+                        drawRect(
+                            brush = playerRightFeatherBrush(),
+                            blendMode = BlendMode.DstIn,
+                        )
+                    },
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(actions.visible) {
+                            detectTapGestures(
+                                onTap = {
+                                    if (actions.visible) {
+                                        actions.onToggle(false)
+                                    } else {
+                                        haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                        lyricsVisible = !lyricsVisible
+                                    }
+                                },
+                                onLongPress = { actions.onToggle(true) },
+                            )
+                        },
+                ) {
+                    FlippingArtwork(
+                        art = art,
+                        fallbackText = track.title.ifBlank { "音乐" }.take(1),
+                        direction = direction,
+                        flipEnabled = false,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+            }
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding()
+                .padding(horizontal = 22.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (immersiveLandscape) {
+                // 预留左封面出血占位（留出羽化过渡尾，让右栏文字落在实色羽化外区域）
+                Spacer(Modifier.width(screenHeightDp * 0.86f))
+            } else {
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .weight(0.42f)
+                        .fillMaxHeight(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    val side = minOf(maxWidth * 0.92f, maxHeight * 0.86f, 320.dp)
+                    Box(
+                        modifier = Modifier
+                            .size(side)
+                            .clip(artShape)
+                            .graphicsLayer { alpha = coverAlpha() }
+                            .onGloballyPositioned { coords ->
+                                val root = rootCoordinates()
+                                if (root != null) {
+                                    val pos = root.localPositionOf(coords, includeMotionFrameOfReference = false)
+                                    onArtworkSlotBounds(
+                                        Rect(pos.x, pos.y, pos.x + coords.size.width, pos.y + coords.size.height),
+                                    )
+                                }
+                            }
+                            .pointerInput(actions.visible) {
+                                detectTapGestures(
+                                    onTap = {
+                                        if (actions.visible) {
+                                            actions.onToggle(false)
+                                        } else {
+                                            haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                                            lyricsVisible = !lyricsVisible
+                                        }
+                                    },
+                                    onLongPress = { actions.onToggle(true) },
+                                )
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (art == null) {
+                            Box(Modifier.fillMaxSize().background(colors.surface))
+                        }
+                        FlippingArtwork(
+                            art = art,
+                            fallbackText = track.title.ifBlank { "音乐" }.take(1),
+                            direction = direction,
+                            flipEnabled = flipEnabled,
+                            contentScale = artScale,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+            }
+
+            Spacer(Modifier.width(if (immersiveLandscape) 8.dp else 20.dp))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight(),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(46.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PlayerIconButton(onClick = onBack, size = 40.dp) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
+                            contentDescription = "返回",
+                            modifier = Modifier.size(22.dp),
+                            tint = colors.onBackground,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier.weight(1f).padding(horizontal = 6.dp),
+                    ) {
+                        Text(
+                            text = track.title.ifBlank { "未知曲目" },
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = TrackText.artistAlbum(track).ifBlank { "未知艺术家" },
+                            fontSize = 12.sp,
+                            color = colors.onBackgroundVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    PlayerIconButton(
+                        onClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.GestureEnd)
+                            lyricsVisible = !lyricsVisible
+                        },
+                        size = 40.dp,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(
+                                if (lyricsVisible) MiuixIcons.Symbol.Tune else MiuixIcons.Symbol.NotesFill,
+                            ),
+                            contentDescription = if (lyricsVisible) "显示完整控制面板" else "显示歌词",
+                            modifier = Modifier.size(22.dp),
+                            tint = colors.primary,
+                        )
+                    }
+                    PlayerIconButton(onClick = onToggleFavorite, size = 40.dp) {
+                        Icon(
+                            painter = rememberSymbolPainter(
+                                if (favorite) MiuixIcons.Symbol.FavoritesFill else MiuixIcons.Symbol.Favorites,
+                            ),
+                            contentDescription = if (favorite) "取消收藏" else "收藏",
+                            modifier = Modifier.size(22.dp),
+                            tint = if (favorite) colors.primary else colors.onBackgroundVariant,
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f),
+                ) {
+                    Crossfade(
+                        targetState = lyricsVisible,
+                        animationSpec = tween(260, easing = FastOutSlowInEasing),
+                        label = "landscapeRightContent",
+                    ) { showLyrics ->
+                        if (showLyrics) {
+                            LyricsPanel(
+                                lyrics = lyrics,
+                                loading = lyricsLoading,
+                                positionProvider = positionProvider,
+                                isPlaying = isPlaying,
+                                onSeek = onSeek,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp),
+                                verticalArrangement = Arrangement.SpaceEvenly,
+                            ) {
+                                ScrubBar(
+                                    positionProvider = positionProvider,
+                                    durationMs = durationMs,
+                                    onSeek = onSeek,
+                                    glow = progressGlow,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    PlayerIconButton(onClick = onPrevious, enabled = hasPrevious, size = 56.dp) {
+                                        Icon(
+                                            imageVector = PlayerGlyphs.SkipPrevious,
+                                            contentDescription = "上一首",
+                                            modifier = Modifier.size(28.dp),
+                                            tint = colors.onBackground.copy(alpha = if (hasPrevious) 0.92f else 0.3f),
+                                        )
+                                    }
+                                    PlayerIconButton(onClick = onTogglePlay, size = 72.dp, pressScale = 0.92f) {
+                                        Icon(
+                                            imageVector = if (isPlaying) PlayerGlyphs.Pause else PlayerGlyphs.Play,
+                                            contentDescription = if (isPlaying) "暂停" else "播放",
+                                            modifier = Modifier.size(48.dp),
+                                            tint = colors.onBackground,
+                                        )
+                                    }
+                                    PlayerIconButton(onClick = onNext, enabled = hasNext, size = 56.dp) {
+                                        Icon(
+                                            imageVector = PlayerGlyphs.SkipNext,
+                                            contentDescription = "下一首",
+                                            modifier = Modifier.size(28.dp),
+                                            tint = colors.onBackground.copy(alpha = if (hasNext) 0.92f else 0.3f),
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    val modeIcon = when {
+                                        shuffle -> PlayerGlyphs.Shuffle
+                                        repeatMode == 1 -> PlayerGlyphs.RepeatOne
+                                        else -> PlayerGlyphs.Repeat
+                                    }
+                                    BottomPlayerButton(
+                                        onClick = onCyclePlayMode,
+                                        description = when {
+                                            shuffle -> "随机播放"
+                                            repeatMode == 1 -> "单曲循环"
+                                            else -> "列表循环"
+                                        },
+                                        active = shuffle || repeatMode != 0,
+                                    ) { tint ->
+                                        Icon(
+                                            imageVector = modeIcon,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp),
+                                            tint = tint,
+                                        )
+                                    }
+                                    BottomPlayerButton(
+                                        onClick = onShowSleep,
+                                        description = "定时关闭",
+                                        active = sleepValue > 0,
+                                    ) { tint ->
+                                        Icon(
+                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Timer),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp),
+                                            tint = tint,
+                                        )
+                                    }
+                                    BottomPlayerButton(
+                                        onClick = onOpenEq,
+                                        description = "播放与音效",
+                                        active = false,
+                                    ) { tint ->
+                                        Icon(
+                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp),
+                                            tint = tint,
+                                        )
+                                    }
+                                    BottomPlayerButton(
+                                        onClick = onOpenQueue,
+                                        description = "播放队列",
+                                        active = false,
+                                    ) { tint ->
+                                        Icon(
+                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp),
+                                            tint = tint,
+                                        )
+                                    }
+                                    BottomPlayerButton(
+                                        onClick = onMore,
+                                        description = "更多",
+                                        active = false,
+                                    ) { tint ->
+                                        Icon(
+                                            imageVector = PlayerGlyphs.MoreHoriz,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(24.dp),
+                                            tint = tint,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if (lyricsVisible) {
+                    // 歌词态常驻迷你播放条：看歌词时也能直接暂停/切歌/拖进度
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            ScrubBar(
+                                positionProvider = positionProvider,
+                                durationMs = durationMs,
+                                onSeek = onSeek,
+                                glow = progressGlow,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        PlayerIconButton(onClick = onPrevious, enabled = hasPrevious, size = 36.dp) {
+                            Icon(
+                                imageVector = PlayerGlyphs.SkipPrevious,
+                                contentDescription = "上一首",
+                                modifier = Modifier.size(22.dp),
+                                tint = colors.onBackgroundVariant,
+                            )
+                        }
+                        PlayerIconButton(onClick = onTogglePlay, size = 46.dp) {
+                            Icon(
+                                imageVector = if (isPlaying) PlayerGlyphs.Pause else PlayerGlyphs.Play,
+                                contentDescription = if (isPlaying) "暂停" else "播放",
+                                modifier = Modifier.size(28.dp),
+                                tint = colors.onBackground,
+                            )
+                        }
+                        PlayerIconButton(onClick = onNext, enabled = hasNext, size = 36.dp) {
+                            Icon(
+                                imageVector = PlayerGlyphs.SkipNext,
+                                contentDescription = "下一首",
+                                modifier = Modifier.size(22.dp),
+                                tint = colors.onBackgroundVariant,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        CoverActionOverlay(
+            handlers = actions,
+            onDismiss = { actions.onToggle(false) },
+            visibilityFraction = { 1f },
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
 /** 封面页：给共享封面留位 + 进度条 + 三颗主控制（标题与收藏已提到顶栏）。 */
 @Composable
 private fun CoverFace(
@@ -1092,6 +1601,8 @@ private fun CoverFace(
     onSeek: (Long) -> Unit,
     rootCoordinates: () -> LayoutCoordinates?,
     onArtworkSlotBounds: (Rect) -> Unit,
+    compact: Boolean,
+    immersive: Boolean,
     modifier: Modifier = Modifier,
     /** 0 = 封面页，1 = 歌词页；只读 pager 进度驱动控件淡出，不触发重组。 */
     pageProgress: () -> Float = { 0f },
@@ -1099,43 +1610,54 @@ private fun CoverFace(
     val colors = MiuixTheme.colorScheme
 
     BoxWithConstraints(modifier) {
-        // 封面取宽高里更小的那一档，小屏也不会把控件挤出屏幕
-        val side = minOf(maxWidth * 0.86f, maxHeight * 0.60f, 360.dp)
+        val side = when {
+            immersive -> maxWidth
+            compact -> minOf(maxWidth * 0.72f, maxHeight * 0.40f, 220.dp)
+            else -> minOf(maxWidth * 0.86f, maxHeight * 0.60f, 360.dp)
+        }
+        val slotModifier = (if (immersive) Modifier.fillMaxWidth() else Modifier.size(side))
+            .aspectRatio(1f)
+            .onGloballyPositioned { coords ->
+                val root = rootCoordinates()
+                if (root != null) {
+                    val pos = root.localPositionOf(coords, includeMotionFrameOfReference = false)
+                    onArtworkSlotBounds(
+                        Rect(pos.x, pos.y, pos.x + coords.size.width, pos.y + coords.size.height),
+                    )
+                }
+            }
+
+        if (immersive) {
+            // 底部渐隐护底：满屏封面上控制键保持可读，滑向歌词页时随 pager 进度淡出
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(230.dp)
+                    .graphicsLayer { alpha = (1f - pageProgress() * 1.4f).coerceIn(0f, 1f) }
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.55f to colors.background.copy(alpha = 0.55f),
+                            1f to colors.background.copy(alpha = 0.85f),
+                        ),
+                    ),
+            )
+        }
 
         Column(
             Modifier.fillMaxSize(),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Spacer(Modifier.weight(0.85f))
-            // 这里只留空位，真正的封面由共享封面层画（不随 pager 滚走）
-            Box(
-                Modifier
-                    .size(side)
-                    .aspectRatio(1f)
-                    .onGloballyPositioned { coords ->
-                        val root = rootCoordinates()
-                        if (root != null) {
-                            val pos = root.localPositionOf(
-                                coords,
-                                includeMotionFrameOfReference = false,
-                            )
-                            onArtworkSlotBounds(
-                                Rect(
-                                    pos.x,
-                                    pos.y,
-                                    pos.x + coords.size.width,
-                                    pos.y + coords.size.height,
-                                ),
-                            )
-                        }
-                    },
-            )
-            Spacer(Modifier.weight(0.55f))
+            Spacer(Modifier.weight(if (immersive) 0.42f else if (compact) 0.30f else 0.85f))
+            // 只留空位，真正封面由共享封面层画（跨页不被裁切、可飞入顶栏）
+            Box(slotModifier)
+            Spacer(Modifier.weight(if (immersive) 1f else if (compact) 0.28f else 0.55f))
 
             Column(
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp)
+                    .padding(horizontal = if (compact) 16.dp else 22.dp)
                     .graphicsLayer {
                         alpha = (1f - pageProgress() * 1.25f).coerceIn(0f, 1f)
                     },
@@ -1147,9 +1669,8 @@ private fun CoverFace(
                     glow = progressGlow,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(14.dp))
+                Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
 
-                // 主控制：上一首 / 纯图标播放键（无彩色圆底，照 Melox）/ 下一首
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -1158,18 +1679,18 @@ private fun CoverFace(
                     PlayerIconButton(
                         onClick = onPrevious,
                         enabled = hasPrevious,
-                        size = 64.dp,
+                        size = if (compact) 52.dp else 64.dp,
                     ) {
                         Icon(
                             imageVector = PlayerGlyphs.SkipPrevious,
                             contentDescription = "上一首",
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(if (compact) 26.dp else 32.dp),
                             tint = colors.onBackground.copy(alpha = if (hasPrevious) 0.92f else 0.3f),
                         )
                     }
                     PlayerIconButton(
                         onClick = onTogglePlay,
-                        size = 82.dp,
+                        size = if (compact) 66.dp else 82.dp,
                         pressScale = 0.92f,
                     ) {
                         AnimatedContent(
@@ -1186,7 +1707,7 @@ private fun CoverFace(
                             Icon(
                                 imageVector = if (playing) PlayerGlyphs.Pause else PlayerGlyphs.Play,
                                 contentDescription = if (playing) "暂停" else "播放",
-                                modifier = Modifier.size(54.dp),
+                                modifier = Modifier.size(if (compact) 44.dp else 54.dp),
                                 tint = colors.onBackground,
                             )
                         }
@@ -1194,23 +1715,22 @@ private fun CoverFace(
                     PlayerIconButton(
                         onClick = onNext,
                         enabled = hasNext,
-                        size = 64.dp,
+                        size = if (compact) 52.dp else 64.dp,
                     ) {
                         Icon(
                             imageVector = PlayerGlyphs.SkipNext,
                             contentDescription = "下一首",
-                            modifier = Modifier.size(32.dp),
+                            modifier = Modifier.size(if (compact) 26.dp else 32.dp),
                             tint = colors.onBackground.copy(alpha = if (hasNext) 0.92f else 0.3f),
                         )
                     }
                 }
                 Spacer(Modifier.height(4.dp))
             }
-            Spacer(Modifier.weight(0.18f))
+            Spacer(Modifier.weight(if (compact) 0.08f else 0.18f))
         }
     }
 }
-
 /** 底栏细线图标按钮：Melox 的按下缩放手感，激活态用主题色。 */
 @Composable
 private fun BottomPlayerButton(
@@ -1362,6 +1882,7 @@ private fun SharedArtwork(
     layerAlpha: () -> Float,
     flipEnabled: Boolean,
     actions: CoverActionHandlers,
+    immersive: Boolean,
     modifier: Modifier = Modifier,
 ) {
     if (sourceRect.width <= 0f || sourceRect.height <= 0f || targetRect.width <= 0f) return
@@ -1373,12 +1894,13 @@ private fun SharedArtwork(
         animationSpec = spring(dampingRatio = 0.6f, stiffness = 200f),
         label = "sharedArtShrink",
     )
-    val coverScale = if (coverShape == 0) ContentScale.Fit else ContentScale.Crop
+    val coverScale = if (immersive || coverShape != 0) ContentScale.Crop else ContentScale.Fit
     val sourceWidthDp = with(density) { sourceRect.width.toDp() }
     val sourceHeightDp = with(density) { sourceRect.height.toDp() }
-    val startCornerPx = when (coverShape) {
-        2 -> sourceRect.width / 2f
-        1 -> with(density) { 12.dp.toPx() }
+    val startCornerPx = when {
+        immersive -> 0f
+        coverShape == 2 -> sourceRect.width / 2f
+        coverShape == 1 -> with(density) { 12.dp.toPx() }
         else -> with(density) { 18.dp.toPx() }
     }
     val targetCornerPx = with(density) { 10.dp.toPx() }
@@ -1404,6 +1926,25 @@ private fun SharedArtwork(
                 shape = RoundedCornerShape((visibleCornerPx / s).toDp())
                 clip = true
             }
+            .then(
+                if (immersive) {
+                    Modifier
+                        .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                        .drawWithContent {
+                            drawContent()
+                            val p = progress().coerceIn(0f, 1f)
+                            val feather = IMMERSIVE_PORTRAIT_FEATHER * (1f - p)
+                            if (feather > 0.001f) {
+                                drawRect(
+                                    brush = playerVerticalFeatherBrush(feather),
+                                    blendMode = BlendMode.DstIn,
+                                )
+                            }
+                        }
+                } else {
+                    Modifier
+                },
+            )
             // 有封面时不垫 surface 底色：缩放/圆角裁剪抗锯齿会在图边漏出一圈白边
             .then(if (art == null) Modifier.background(colors.surface) else Modifier)
             .pointerInput(actions.visible) {
@@ -1431,7 +1972,7 @@ private fun SharedArtwork(
                 art = art,
                 fallbackText = fallbackText,
                 direction = direction,
-                flipEnabled = flipEnabled,
+                flipEnabled = flipEnabled && !immersive,
                 contentScale = coverScale,
                 modifier = Modifier.fillMaxSize(),
             )

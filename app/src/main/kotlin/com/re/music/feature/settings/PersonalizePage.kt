@@ -97,6 +97,8 @@ fun PersonalizePage(
     onToggleProgressGlow: (Boolean) -> Unit,
     coverFlip: Boolean,
     onToggleCoverFlip: (Boolean) -> Unit,
+    immersiveCover: Boolean,
+    onToggleImmersiveCover: (Boolean) -> Unit,
     miniLyric: Boolean,
     onToggleMiniLyric: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
@@ -230,6 +232,19 @@ fun PersonalizePage(
                     subtitle = "开启后支持快速切歌折返；关闭后改为淡入淡出",
                     checked = coverFlip,
                     onCheckedChange = onToggleCoverFlip,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            SectionCard(
+                title = "沉浸封面",
+                subtitle = "封面满屏出血铺底并向边缘羽化，开启时切歌自动用淡入淡出",
+            ) {
+                Spacer(Modifier.height(8.dp))
+                PlaybackSwitchRow(
+                    title = "沉浸封面形态",
+                    subtitle = "竖屏上下羽化、手机横屏左出血右羽化；小窗与平板分栏自动不叠加",
+                    checked = immersiveCover,
+                    onCheckedChange = onToggleImmersiveCover,
                 )
             }
 

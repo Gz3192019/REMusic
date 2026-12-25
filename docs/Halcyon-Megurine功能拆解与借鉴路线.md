@@ -248,7 +248,7 @@
   1. 辉光进度条 + 播放栏单行歌词（不做翻译）——**小步 1 已完成：v1.0.99 / versionCode 249**。
      - 落地：纯 Compose `drawBehind` 辉光（`scrubGlowSpec` 已播段外发光 + 播放头径向光球，draw 阶段读取进度零重组，按下拖动增强，minSdk 24 可用，未用 API 33 RuntimeShader）；播放栏副标题单行原文歌词（`MiniLyricLine.kt` 复用 `LyricsPreloadManager` 缓存，仅播放中 350ms 采样且句变才重组，前奏/无词回落歌手，绝不取 `translation` 字段）；个性化「播放栏与进度」原生 miuix Switch 开关持久化。单测 303 绿，验收 14/14 通过。
   2. ~~封面翻转动画 + 长按编辑过渡~~（已完成 v1.0.100 / versionCode 250：翻转连切折返与开关回落、长按保存/更换/还原封面动作层、本地覆盖不改原标签、相册与在线候选换封面；单测 309 绿）。
-  3. 沉浸封面/横屏/小窗形态（在现有平板分栏基础上扩展）。
+  3. ~~沉浸封面/横屏/小窗形态（在现有平板分栏基础上扩展）~~（已完成 v1.0.101 / versionCode 251：`PlayerFormModel` 四形态判定，竖屏复用 `SharedArtwork` 满宽沉浸封面 + Offscreen `DstIn` 上下羽化且与翻转互斥，手机横屏 `LandscapeFormLayout` 左封面/左出血右歌词或控制面板切换 + 歌词态迷你播放条，紧凑小窗收紧顶栏封面并隐藏底部图标栏；平板双栏不变；个性化「沉浸封面形态」开关默认关；单测 315 绿，验收 14/14）。
   4. 液态折射底栏（借鉴 `Lens.kt` 的 SDF 折射思路，独立实现 shader，不拷代码）。
 - **预期**：用户喜欢的“澎湃味”集中落地，每小步都可单独发版。
 
@@ -323,3 +323,8 @@
 
 - 新增 `ui/shell/PlayerCoverMorph.kt`：独立实现，未拷 Halcyon 代码；采用同一 `ImageBitmap` 的 Canvas 重绘替代 GraphicsLayer 录屏，不截 mini 标签/按钮；横纵分离液态插值（纵向 smoothstep 先走、横向滞后 6%）与圆角过渡全部做成纯 JVM 函数并配 4 条单测。
 - 接线仅触碰 `PlayerCoverMorph.kt`（新）+ `MiniPlayer.kt` + `TrackDetailPage.kt` + `AppShell.kt` 四个核心文件，不碰歌词/在线源/曲库；覆盖点击展开、上滑跟手展开、下拉/返回收起、平板宽屏槽位与非 sheet 入口自动回退。
+
+### 落地记录：第 5 口小步 3 沉浸封面 / 横屏 / 小窗（v1.0.101 / 251，2026-12-25）
+
+- 只学 Megurine 结构思路独立实现：复用既有 SharedArtwork 共享层加羽化遮罩而非另起封面层，保持歌词页小封面飞行与长按换封面一致。
+- 横屏右栏用 260ms Crossfade 在歌词与控制面板之间切换，歌词态保留底部 48dp 迷你播放条；沉浸封面仅在手机竖屏/横屏生效，平板不叠加、紧凑窗隐藏底部图标栏。
