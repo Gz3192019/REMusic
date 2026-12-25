@@ -90,6 +90,7 @@ import com.re.music.data.RecentEntry
 import com.re.music.data.SampleLibrary
 import com.re.music.data.SettingsStore
 import com.re.music.data.Track
+import com.re.music.data.TrackActionModel
 import com.re.music.data.TrackMetaModel
 import com.re.music.data.TrackOverrideStore
 import com.re.music.data.TrackShareLauncher
@@ -153,6 +154,8 @@ import com.re.music.ui.shell.GlassNavBar
 import com.re.music.ui.shell.GlassLabPage
 import com.re.music.ui.shell.GlassTopBar
 import com.re.music.ui.shell.MiniPlayerHeight
+import com.re.music.play.prependAll
+import com.re.music.ui.shell.BottomCapsuleBox
 import com.re.music.ui.shell.PlaybackCapsule
 import com.re.music.ui.shell.SpeedLevels
 import com.re.music.ui.shell.formatSpeedLabel
@@ -2050,7 +2053,7 @@ private fun AppShell() {
                                 },
                                 onPlayTracks = { list, index -> player.playAll(list, index) },
                                 onAppendQueue = { player.appendToQueue(it) },
-                                onPrependQueue = { list -> list.asReversed().forEach(player::prependToQueue) },
+                                onPrependQueue = player::prependAll,
                             )
                             else -> MyPage(
                                 listState = listStates[2],
@@ -2675,31 +2678,35 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.Charts -> Box(pageModifier) {
+is PushRoute.Charts -> BottomCapsuleBox(
+                        player = player,
+                        settings = settings,
+                        backdrop = backdrop,
+                        favoriteTick = favoriteTick,
+                        onFavoriteChanged = { favoriteTick++ },
+                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
+                        onOpenQueue = { queueOpen = true },
+                        modifier = pageModifier,
+                    ) {
                         ChartsPage(
                             onBack = { closePush() },
                             onPlayTracks = { list, index -> player.playAll(list, index) },
                             onAppendQueue = { player.appendToQueue(it) },
-                            onPrependQueue = { list -> list.asReversed().forEach(player::prependToQueue) },
+                            onPrependQueue = player::prependAll,
                             modifier = Modifier.fillMaxSize(),
-                        )
-                        PlaybackCapsule(
-                            player = player,
-                            settings = settings,
-                            backdrop = backdrop,
-                            favoriteTick = favoriteTick,
-                            onFavoriteChanged = { favoriteTick++ },
-                            onOpen = {
-                                player.current?.let { openPush(PushRoute.TrackPage(it)) }
-                            },
-                            onQueue = { queueOpen = true },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
                         )
                     }
 
-                    is PushRoute.Discover -> Box(pageModifier) {
+is PushRoute.Discover -> BottomCapsuleBox(
+                        player = player,
+                        settings = settings,
+                        backdrop = backdrop,
+                        favoriteTick = favoriteTick,
+                        onFavoriteChanged = { favoriteTick++ },
+                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
+                        onOpenQueue = { queueOpen = true },
+                        modifier = pageModifier,
+                    ) {
                         DiscoverPage(
                             onBack = { closePush() },
                             onOpenAccounts = {
@@ -2707,26 +2714,22 @@ private fun AppShell() {
                             },
                             onPlayTracks = { list, index -> player.playAll(list, index) },
                             onAppendQueue = { player.appendToQueue(it) },
-                            onPrependQueue = { list -> list.asReversed().forEach(player::prependToQueue) },
+                            onPrependQueue = player::prependAll,
                             modifier = Modifier.fillMaxSize(),
-                        )
-                        PlaybackCapsule(
-                            player = player,
-                            settings = settings,
-                            backdrop = backdrop,
-                            favoriteTick = favoriteTick,
-                            onFavoriteChanged = { favoriteTick++ },
-                            onOpen = {
-                                player.current?.let { openPush(PushRoute.TrackPage(it)) }
-                            },
-                            onQueue = { queueOpen = true },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
                         )
                     }
 
-                    is PushRoute.OnlinePlaylist -> Box(pageModifier) {
+// 胶囊叠在底部：列表页点完歌不跳页，但播放状态和上/下一首要够得着
+                    is PushRoute.OnlinePlaylist -> BottomCapsuleBox(
+                        player = player,
+                        settings = settings,
+                        backdrop = backdrop,
+                        favoriteTick = favoriteTick,
+                        onFavoriteChanged = { favoriteTick++ },
+                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
+                        onOpenQueue = { queueOpen = true },
+                        modifier = pageModifier,
+                    ) {
                         OnlinePlaylistPage(
                             source = route.source,
                             id = route.id,
@@ -2735,24 +2738,9 @@ private fun AppShell() {
                             // 也不必每点一首就多压一层返回。队列由列表本身供给，上/下一首可用。
                             onPlayTracks = { list, index -> player.playAll(list, index) },
                             onAppendQueue = { player.appendToQueue(it) },
-                            onPrependQueue = { list -> list.asReversed().forEach(player::prependToQueue) },
+                            onPrependQueue = player::prependAll,
                             nowPlaying = player.current,
                             modifier = Modifier.fillMaxSize(),
-                        )
-                        // 胶囊叠在底部：列表页点完歌不跳页，但播放状态和上/下一首要够得着
-                        PlaybackCapsule(
-                            player = player,
-                            settings = settings,
-                            backdrop = backdrop,
-                            favoriteTick = favoriteTick,
-                            onFavoriteChanged = { favoriteTick++ },
-                            onOpen = {
-                                player.current?.let { openPush(PushRoute.TrackPage(it)) }
-                            },
-                            onQueue = { queueOpen = true },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
                         )
                     }
 
@@ -2866,28 +2854,23 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.Playlists -> Box(pageModifier) {
+is PushRoute.Playlists -> BottomCapsuleBox(
+                        player = player,
+                        settings = settings,
+                        backdrop = backdrop,
+                        favoriteTick = favoriteTick,
+                        onFavoriteChanged = { favoriteTick++ },
+                        onOpenTrack = { openPush(PushRoute.TrackPage(it)) },
+                        onOpenQueue = { queueOpen = true },
+                        modifier = pageModifier,
+                    ) {
                         PlaylistsPage(
                             onBack = { closePush() },
                             onPlayTracks = { list, index -> player.playAll(list, index) },
                             onAppendQueue = { player.appendToQueue(it) },
-                            onPrependQueue = { list -> list.asReversed().forEach(player::prependToQueue) },
+                            onPrependQueue = player::prependAll,
                             nowPlaying = player.current,
                             modifier = Modifier.fillMaxSize(),
-                        )
-                        PlaybackCapsule(
-                            player = player,
-                            settings = settings,
-                            backdrop = backdrop,
-                            favoriteTick = favoriteTick,
-                            onFavoriteChanged = { favoriteTick++ },
-                            onOpen = {
-                                player.current?.let { openPush(PushRoute.TrackPage(it)) }
-                            },
-                            onQueue = { queueOpen = true },
-                            modifier = Modifier
-                                .align(Alignment.BottomCenter)
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
                         )
                     }
 
@@ -3104,61 +3087,45 @@ private fun AppShell() {
                     },
                     // v0.15.48：下面两项以前只关菜单、什么都不做
                     onPlayNext = { player.playNext(current) },
-                    onDownload = if (current.id < 0L && current.uri.startsWith("http")) {
-                        {
-                            DownloadManager.enqueue(
-                                context = context,
-                                url = current.uri,
-                                title = current.title,
-                                artist = current.artist,
-                                source = current.onlineSource.ifBlank { "在线" },
-                                song = if (current.onlineId.isNotBlank() && current.onlineSource.isNotBlank()) {
-                                    OnlineSong(
-                                        source = runCatching { Source.valueOf(current.onlineSource) }.getOrDefault(Source.NETEASE),
-                                        id = current.onlineId,
-                                        title = current.title,
-                                        artist = current.artist,
-                                        album = current.album,
-                                        durationMs = current.durationMs,
-                                        extra = current.onlineExtra,
-                                        coverUrl = current.coverUrl.ifBlank { current.matchedCoverUrl },
-                                        mediaMid = current.onlineMediaMid,
-                                    )
-                                } else {
-                                    null
-                                },
-                            )
+                    onDownload = run {
+                        val spec = TrackActionModel.downloadSpec(current)
+                        if (spec == null) {
+                            null
+                        } else {
+                            {
+                                DownloadManager.enqueue(
+                                    context = context,
+                                    url = spec.url,
+                                    title = spec.title,
+                                    artist = spec.artist,
+                                    source = spec.sourceLabel,
+                                    song = spec.song,
+                                )
+                            }
                         }
-                    } else {
-                        null
                     },
                     onRefreshLyrics = { refreshTrackLyrics(current) },
                     onPickLyricSource = { source -> changeTrackLyricSource(current, source) },
                     onEditMetadata = { title, artist, album, albumArtist ->
                         val base = tracks.firstOrNull { it.id == current.id } ?: current
-                        if (base.id > 0L) {
-                            val updated = TrackOverrideStore.save(context, base, title, artist, album, albumArtist)
-                            applyMeta(updated)
-                            val cleared = !TrackOverrideStore.hasOverride(context, base.id)
-                            android.widget.Toast.makeText(
-                                context,
-                                if (cleared) "已恢复原标签" else "已保存歌曲信息（不改动原文件）",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                        } else {
-                            val orig = sessionMetaOriginals.getOrPut(base.id) { TrackMetaModel.of(base) }
-                            val res = TrackMetaModel.resolve(
-                                TrackMetaModel.Fields(title, artist, album, albumArtist),
-                                orig,
-                            )
-                            val updated = TrackMetaModel.applyResolution(base, res)
-                            applyMeta(updated)
-                            android.widget.Toast.makeText(
-                                context,
-                                if (res.isNoOverride) "已恢复原标签" else "已更新本次显示信息（在线曲目）",
-                                android.widget.Toast.LENGTH_SHORT,
-                            ).show()
-                        }
+                        val outcome = TrackActionModel.resolveMetadataEdit(
+                            base = base,
+                            input = TrackMetaModel.Fields(title, artist, album, albumArtist),
+                            sessionOriginal = sessionMetaOriginals[base.id],
+                            localSave = { target, fields ->
+                                val saved = TrackOverrideStore.save(
+                                    context, target, fields.title, fields.artist, fields.album, fields.albumArtist,
+                                )
+                                saved to !TrackOverrideStore.hasOverride(context, target.id)
+                            },
+                        )
+                        outcome.sessionOriginalToCache?.let { sessionMetaOriginals[base.id] = it }
+                        applyMeta(outcome.updated)
+                        android.widget.Toast.makeText(
+                            context,
+                            outcome.toastText,
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
                     },
                     editMetaPersistent = current.id > 0L,
                     onShare = { TrackShareLauncher.share(context, current) },

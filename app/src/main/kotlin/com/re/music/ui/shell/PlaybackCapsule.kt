@@ -1,9 +1,15 @@
 package com.re.music.ui.shell
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import com.re.music.data.SettingsStore
+import com.re.music.data.Track
 import com.re.music.play.PlaybackController
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 
@@ -86,4 +92,41 @@ internal fun PlaybackCapsule(
         modifier = modifier,
         miniLyric = "",
     )
+}
+
+/**
+ * 带底部悬浮音乐胶囊的 push 页容器。
+ *
+ * 把原先在榜单 / 发现 / 在线歌单 / 歌单页重复 4 份的 Box + PlaybackCapsule 参数模板收口到这里；
+ * 内容照常放进同一个 Box 布局，胶囊仍对齐 BottomCenter，行为与原实现一致。
+ */
+@Composable
+internal fun BottomCapsuleBox(
+    player: PlaybackController,
+    settings: SettingsStore,
+    backdrop: LayerBackdrop?,
+    favoriteTick: Int,
+    onFavoriteChanged: () -> Unit,
+    onOpenTrack: (Track) -> Unit,
+    onOpenQueue: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable BoxScope.() -> Unit,
+) {
+    Box(modifier = modifier) {
+        content()
+        PlaybackCapsule(
+            player = player,
+            settings = settings,
+            backdrop = backdrop,
+            favoriteTick = favoriteTick,
+            onFavoriteChanged = onFavoriteChanged,
+            onOpen = {
+                player.current?.let { onOpenTrack(it) }
+            },
+            onQueue = onOpenQueue,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+        )
+    }
 }

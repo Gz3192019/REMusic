@@ -903,3 +903,11 @@ class PlaybackController(private val context: Context) {
         const val MAX_FAILURE_SKIPS = 3
     }
 }
+
+/**
+ * 批量「下一首播放 / 插到队首」：把整批按逆序逐个 [PlaybackController.prependToQueue]，
+ * 保证最终播放顺序与传入列表顺序一致（替代各页面重复写的 `list.asReversed().forEach(...)`）。
+ */
+fun PlaybackController.prependAll(tracks: List<Track>) {
+    tracks.asReversed().forEach { prependToQueue(it) }
+}

@@ -401,3 +401,8 @@
 
 - 修参数 EQ 滑杆每帧多次写 SharedPreferences 问题（互斥去重 + JSON 配置 250ms 防抖落盘），滑杆微调只更新 DSP 不反复刷配置存储。
 - 清理 minSdk 24 下残留的 API 26 `java.util.Base64` / `java.time` 调用（统一纯 JVM 实现 + 6 条 JVM 单测），精简 43 条失效 lint 基线。
+
+### 补充记录：代码体检第二批「消复制模板」（工程治理，v1.0.112 / 262，2026-12-26）
+
+- 把榜单 / 发现 / 在线歌单 / 歌单页底部重复的 4 份音乐胶囊容器收口为 `BottomCapsuleBox`，5 处队列前置闭包收口为 `PlaybackController.prependAll`。
+- 新增纯 JVM `TrackActionModel` 承接曲目菜单的元数据编辑与下载参数决策（+7 条单测，总计 383 绿），不改变任何界面表现。
