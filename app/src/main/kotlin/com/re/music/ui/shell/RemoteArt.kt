@@ -15,6 +15,10 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import com.re.music.data.net.Http
 import com.re.music.quietly
+import java.io.File
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
@@ -24,10 +28,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 在线封面加载（三级缓存，零第三方依赖）。
@@ -84,9 +84,6 @@ object RemoteArtCache {
     private val bytesSinceTrim = AtomicLong(0)
     private val lastTrimAt = AtomicLong(0)
 
-    private fun memoryBudget(): Int =
-        (Runtime.getRuntime().maxMemory() / 8L).coerceIn(8L * 1024 * 1024, 24L * 1024 * 1024).toInt()
-
     /** 必须在任何 load 之前调一次；重复调用无副作用。 */
     fun init(context: Context) {
         val app = context.applicationContext
@@ -119,6 +116,25 @@ object RemoteArtCache {
         }
     }
 
+
+    // ---------- 磁盘层 ----------
+
+
+
+
+
+
+
+
+
+
+
+    private const val DISK_DIR = "artcache"
+
+    private fun memoryBudget(): Int =
+        (Runtime.getRuntime().maxMemory() / 8L).coerceIn(8L * 1024 * 1024, 24L * 1024 * 1024).toInt()
+
+
     /** 真正的取图：读盘 → 下载；只有真失败才写负缓存。 */
     private suspend fun fetch(url: String): Bitmap? {
         var result: Bitmap? = null
@@ -138,8 +154,6 @@ object RemoteArtCache {
         inflight.remove(url)
         return result
     }
-
-    // ---------- 磁盘层 ----------
 
     /** 写盘位置固定在新目录（filesDir）；读的时候再兼容旧的 cacheDir。 */
     private fun writeFile(url: String): File? = appContext?.let { ctx ->
@@ -262,8 +276,6 @@ object RemoteArtCache {
         url.contains("migu.cn") || url.contains("music.migu.cn") -> "https://music.migu.cn/"
         else -> "https://music.163.com/"
     }
-
-    private const val DISK_DIR = "artcache"
 }
 
 /** 给一行封面用：先给缓存，再异步补，拿不到就返回 null 交给调用方画占位。 */

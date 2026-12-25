@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,11 +49,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.ThemePrefs
+import com.re.music.ui.design.AdaptiveLayout
 import com.re.music.ui.design.ExpandableSection
 import com.re.music.ui.design.GlassMath
 import com.re.music.ui.design.GlassPrefs
 import com.re.music.ui.design.ImmersiveTopBar
-import com.re.music.ui.design.AdaptiveLayout
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.PopupSurface
 import com.re.music.ui.design.SegmentedTabs
@@ -61,6 +61,7 @@ import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.SubPageCard
 import com.re.music.ui.design.TopBarMetrics
 import com.re.music.ui.isInDarkTheme
+import java.io.File
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Switch
@@ -82,7 +83,6 @@ import top.yukonga.miuix.kmp.material.GlassMaterials
 import top.yukonga.miuix.kmp.material.GlassShape
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.io.File
 
 /**
  * 玻璃实验室（v1.0.50 重构）。

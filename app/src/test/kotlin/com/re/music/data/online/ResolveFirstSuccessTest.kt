@@ -1,12 +1,12 @@
 package com.re.music.data.online
 
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * v1.0.65（O-09）：跨源兜底取最先成功地址，而不是按源顺序等待。

@@ -2,6 +2,9 @@ package com.re.music.data.online
 
 import com.re.music.data.net.Http
 import com.re.music.quietly
+import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -13,9 +16,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import java.net.HttpURLConnection
-import java.net.SocketTimeoutException
-import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * 统一取流入口（v0.15.7 → v0.15.50 重做 → v0.15.52 换序）。

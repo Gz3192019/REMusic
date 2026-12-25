@@ -2,7 +2,6 @@ package com.re.music.data.download
 
 import android.content.ContentValues
 import android.content.Context
-import androidx.core.net.toUri
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
@@ -10,15 +9,20 @@ import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.net.toUri
 import androidx.documentfile.provider.DocumentFile
-import com.re.music.data.AtomicWrite
 import com.re.music.data.SettingsStore
-import com.re.music.data.DiagLog
 import com.re.music.data.net.Http
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Resolve
 import com.re.music.data.online.Source
+import com.re.music.data.util.AtomicWrite
+import com.re.music.data.util.DiagLog
 import com.re.music.quietly
+import java.io.File
+import java.net.HttpURLConnection
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -31,10 +35,6 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.net.HttpURLConnection
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
 
 /**
  * 在线曲目下载（下载到系统音乐库，不是应用私有目录）。

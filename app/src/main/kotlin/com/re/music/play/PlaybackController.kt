@@ -16,20 +16,21 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
 import com.re.music.data.Track
-import com.re.music.data.stat.ListeningStatsStore
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Resolve
 import com.re.music.data.online.Source
 import com.re.music.data.report.Scrobble
 import com.re.music.data.report.ScrobbleReporter
+import com.re.music.data.stat.ListeningStatsStore
+import com.re.music.data.util.DiagLog
 import com.re.music.quietly
+import java.util.concurrent.Executor
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.concurrent.Executor
 
 /**
  * UI 侧遥控器：连 [PlaybackService] 里的 MediaSession，把播放状态翻成 Compose State。
@@ -200,7 +201,7 @@ class PlaybackController(private val context: Context) {
             // 诊断日志：把错误码、原因类型、当前曲目一起记下来。
             // 光看 Toast 那句「Unexpected runtime error」分不出是 AudioTrack 被抢占
             // 还是直链打不开，这几项才够定位。
-            com.re.music.data.DiagLog.event(
+            com.re.music.data.util.DiagLog.event(
                 "player",
                 "onPlayerError code=${error.errorCodeName} detail=$detail " +
                     "cause=${error.cause?.javaClass?.simpleName ?: "null"} " +
@@ -236,7 +237,7 @@ class PlaybackController(private val context: Context) {
                 current = connectedController.currentMediaItem?.mediaId?.let { tracksById[it] }
                 if (current == null && connectedController.mediaItemCount > 0) {
                     // 控制器里已经有内容、本地却查不到 Track：快照也缺字段时的最后兜底诊断
-                    com.re.music.data.DiagLog.event(
+                    com.re.music.data.util.DiagLog.event(
                         "player",
                         "连上控制器时当前曲目查不到（count=${connectedController.mediaItemCount}）",
                     )

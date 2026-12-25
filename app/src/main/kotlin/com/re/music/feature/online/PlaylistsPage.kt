@@ -38,8 +38,8 @@ import com.re.music.data.Track
 import com.re.music.data.online.NeteaseApi
 import com.re.music.data.online.OnlineSong
 import com.re.music.ui.design.ImmersiveSubPage
-import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text

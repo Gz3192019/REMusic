@@ -1,10 +1,10 @@
 package com.re.music.data.unlock
 
+import java.security.MessageDigest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.security.MessageDigest
 
 /**
  * 解密核心的回归测试。

@@ -7,7 +7,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.audio.ForwardingAudioSink
-import com.re.music.data.DiagLog
+import com.re.music.data.util.DiagLog
 import com.re.music.play.dsp.DspAudioProcessor
 import com.re.music.quietly
 import java.nio.ByteBuffer

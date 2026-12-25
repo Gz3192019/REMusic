@@ -1,5 +1,10 @@
 package com.re.music.feature.library
 
+import com.re.music.feature.player.PlayerFormKind
+import com.re.music.feature.player.immersiveSmoothstep
+import com.re.music.feature.player.resolvePlayerForm
+import com.re.music.feature.player.rightFeatherStops
+import com.re.music.feature.player.verticalFeatherStops
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

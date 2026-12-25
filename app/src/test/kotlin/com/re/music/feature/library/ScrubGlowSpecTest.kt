@@ -1,5 +1,6 @@
 package com.re.music.feature.library
 
+import com.re.music.feature.player.scrubGlowSpec
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

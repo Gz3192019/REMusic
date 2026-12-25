@@ -31,11 +31,11 @@ import com.re.music.data.MusicFolder
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 文件夹列表二级页：从「我的」进入，带返回顶栏。 */

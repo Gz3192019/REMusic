@@ -1,5 +1,10 @@
 package com.re.music.data
 
+import com.re.music.data.library.matchesArtist
+import com.re.music.data.library.normalizeAlbums
+import com.re.music.data.library.normalizeArtists
+import com.re.music.data.library.parseProtectedArtistNames
+import com.re.music.data.library.splitArtistNames
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue

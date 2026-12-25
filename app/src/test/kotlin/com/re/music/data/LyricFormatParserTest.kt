@@ -1,10 +1,13 @@
 package com.re.music.data
 
+import com.re.music.data.lyrics.LyricFormat
+import com.re.music.data.lyrics.LyricFormatParser
+import com.re.music.data.lyrics.LyricsLoader
+import java.util.Base64
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.Base64
 
 /** 第 3 口：多格式歌词单遍识别、词时间、解密与消歧回归。 */
 class LyricFormatParserTest {

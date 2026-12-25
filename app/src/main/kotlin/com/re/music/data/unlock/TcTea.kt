@@ -17,6 +17,64 @@ internal object TcTea {
 
     private const val M32 = 0xFFFFFFFFL
 
+
+
+
+
+    /**
+     * tc_tea CBC 解密，返回去掉头尾 padding 的明文。
+     * [key16] 必须是 16 字节；[cipher] 长度需为 8 的倍数且不少于 10。
+     */
+    fun cbcDecrypt(cipher: ByteArray, key16: ByteArray): ByteArray {
+        require(key16.size == 16) { "TEA key 必须是 16 字节，实际 ${key16.size}" }
+        require(cipher.size % 8 == 0 && cipher.size >= 10) { "TEA 密文长度非法: ${cipher.size}" }
+
+        val k = LongArray(4) { i ->
+            ((key16[i * 4].toLong() and 0xFF) shl 24) or
+                ((key16[i * 4 + 1].toLong() and 0xFF) shl 16) or
+                ((key16[i * 4 + 2].toLong() and 0xFF) shl 8) or
+                (key16[i * 4 + 3].toLong() and 0xFF)
+        }
+
+        var iv1 = ByteArray(8)
+        var iv2 = ByteArray(8)
+        val out = ByteArray(cipher.size)
+
+        var off = 0
+        while (off < cipher.size) {
+            val block = cipher.copyOfRange(off, off + 8)
+            val result = xor8(block, iv2)
+            val nextIv2 = decryptBlock(result, k)
+            val plain = xor8(nextIv2, iv1)
+            System.arraycopy(plain, 0, out, off, 8)
+            iv1 = block
+            iv2 = nextIv2
+            off += 8
+        }
+
+        val padSize = out[0].toInt() and 0x07
+        val start = 1 + padSize + QmcConstants.TEA_SALT_LEN
+        val end = cipher.size - QmcConstants.TEA_ZERO_LEN
+        require(start <= end) { "TEA padding 非法" }
+        for (i in end until out.size) {
+            require(out[i].toInt() == 0) { "TEA 尾部校验失败（不是 0 填充）" }
+        }
+        return out.copyOfRange(start, end)
+    }
+
+
+    val simpleKey: IntArray by lazy {
+        val step = f32(0.1)
+        val out = IntArray(8)
+        for (i in 0 until 8) {
+            var v = f32(106.0 + f32(i * step))
+            v = f32(abs(tan(v)))
+            v = f32(v * 100.0)
+            out[i] = v.toInt().coerceIn(0, 255)
+        }
+        out
+    }
+
     private fun round(value: Long, s: Long, k1: Long, k2: Long): Long {
         val left = (((value shl 4) and M32) + k1) and M32
         val right = ((value ushr 5) + k2) and M32
@@ -62,61 +120,8 @@ internal object TcTea {
     }
 
     /**
-     * tc_tea CBC 解密，返回去掉头尾 padding 的明文。
-     * [key16] 必须是 16 字节；[cipher] 长度需为 8 的倍数且不少于 10。
-     */
-    fun cbcDecrypt(cipher: ByteArray, key16: ByteArray): ByteArray {
-        require(key16.size == 16) { "TEA key 必须是 16 字节，实际 ${key16.size}" }
-        require(cipher.size % 8 == 0 && cipher.size >= 10) { "TEA 密文长度非法: ${cipher.size}" }
-
-        val k = LongArray(4) { i ->
-            ((key16[i * 4].toLong() and 0xFF) shl 24) or
-                ((key16[i * 4 + 1].toLong() and 0xFF) shl 16) or
-                ((key16[i * 4 + 2].toLong() and 0xFF) shl 8) or
-                (key16[i * 4 + 3].toLong() and 0xFF)
-        }
-
-        var iv1 = ByteArray(8)
-        var iv2 = ByteArray(8)
-        val out = ByteArray(cipher.size)
-
-        var off = 0
-        while (off < cipher.size) {
-            val block = cipher.copyOfRange(off, off + 8)
-            val result = xor8(block, iv2)
-            val nextIv2 = decryptBlock(result, k)
-            val plain = xor8(nextIv2, iv1)
-            System.arraycopy(plain, 0, out, off, 8)
-            iv1 = block
-            iv2 = nextIv2
-            off += 8
-        }
-
-        val padSize = out[0].toInt() and 0x07
-        val start = 1 + padSize + QmcConstants.TEA_SALT_LEN
-        val end = cipher.size - QmcConstants.TEA_ZERO_LEN
-        require(start <= end) { "TEA padding 非法" }
-        for (i in end until out.size) {
-            require(out[i].toInt() == 0) { "TEA 尾部校验失败（不是 0 填充）" }
-        }
-        return out.copyOfRange(start, end)
-    }
-
-    /**
      * Rust 侧 `make_simple_key::<8>()` 的等价实现。
      * 用 Float 中转复现 Rust f32 的舍入，最终应得 [105, 86, 70, 56, 43, 32, 21, 11]。
      */
     private fun f32(v: Double): Double = v.toFloat().toDouble()
-
-    val simpleKey: IntArray by lazy {
-        val step = f32(0.1)
-        val out = IntArray(8)
-        for (i in 0 until 8) {
-            var v = f32(106.0 + f32(i * step))
-            v = f32(abs(tan(v)))
-            v = f32(v * 100.0)
-            out[i] = v.toInt().coerceIn(0, 255)
-        }
-        out
-    }
 }

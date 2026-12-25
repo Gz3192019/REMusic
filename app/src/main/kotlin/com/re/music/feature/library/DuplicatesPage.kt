@@ -28,11 +28,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.re.music.data.DuplicateGroup
-import com.re.music.data.DuplicateMode
 import com.re.music.data.Track
-import com.re.music.data.findDuplicateReport
-import com.re.music.data.formatBytesShort
+import com.re.music.data.library.DuplicateGroup
+import com.re.music.data.library.DuplicateMode
+import com.re.music.data.library.findDuplicateReport
+import com.re.music.data.library.formatBytesShort
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset

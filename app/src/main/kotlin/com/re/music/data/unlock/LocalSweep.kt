@@ -1,11 +1,11 @@
 package com.re.music.data.unlock
 
 import android.os.Environment
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * 整机扫描：拿到「所有文件访问权限」后，用 `java.io.File` 直接走一遍外部存储，

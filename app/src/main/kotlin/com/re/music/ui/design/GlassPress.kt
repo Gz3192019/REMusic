@@ -14,9 +14,9 @@ import androidx.compose.ui.node.requireDensity
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
+import kotlin.math.min
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlin.math.min
 
 /**
  * 玻璃表面的按压反馈：按下去整块缩进，松手弹回，不铺 ripple。

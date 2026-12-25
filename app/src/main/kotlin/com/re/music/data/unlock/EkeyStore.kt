@@ -17,9 +17,6 @@ object EkeyStore {
     private const val KEY_MANUAL = "manual"
     private const val PREFIX_MID = "mid_"
 
-    private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
     /** 用户手填的 ekey；没填过返回 null。 */
     fun manual(context: Context): String? =
         prefs(context).getString(KEY_MANUAL, null)?.trim()?.takeIf { it.isNotEmpty() }
@@ -50,4 +47,8 @@ object EkeyStore {
     fun clearAll(context: Context) {
         prefs(context).edit().clear().apply()
     }
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
 }

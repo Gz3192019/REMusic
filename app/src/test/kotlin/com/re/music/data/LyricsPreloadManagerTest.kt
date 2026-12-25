@@ -1,5 +1,7 @@
 package com.re.music.data
 
+import com.re.music.data.lyrics.LyricLine
+import com.re.music.data.lyrics.LyricsPreloadManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout

@@ -58,7 +58,6 @@ object AllFilesAccess {
         return candidates.firstOrNull { pm(context).resolveActivity(it, 0) != null } ?: candidates.last()
     }
 
-    private fun pm(context: Context) = context.packageManager
 
     /** 直接跳系统设置；调用方要在回到前台时重新读 [granted]。 */
     fun request(context: Context): Boolean {
@@ -74,4 +73,6 @@ object AllFilesAccess {
         granted() -> "已授予"
         else -> "未授予"
     }
+
+    private fun pm(context: Context) = context.packageManager
 }

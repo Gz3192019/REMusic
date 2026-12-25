@@ -1,5 +1,6 @@
 package com.re.music.data
 
+import com.re.music.data.track.TrackShareModel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull

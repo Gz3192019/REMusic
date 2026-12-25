@@ -1,10 +1,10 @@
 package com.re.music.data.report
 
 import android.content.Context
-import com.re.music.data.AtomicWrite
+import com.re.music.data.util.AtomicWrite
 import com.re.music.quietly
-import org.json.JSONArray
 import java.io.File
+import org.json.JSONArray
 
 /**
  * 上报队列的磁盘持久化。

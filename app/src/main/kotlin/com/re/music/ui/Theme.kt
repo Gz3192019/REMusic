@@ -11,9 +11,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.lerp as lerpC
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -24,8 +24,8 @@ import com.re.music.ui.design.AccentPresets
 import com.re.music.ui.design.UiStylePrefs
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.theme.defaultTextStyles
 import top.yukonga.miuix.kmp.theme.darkColorScheme
+import top.yukonga.miuix.kmp.theme.defaultTextStyles
 import top.yukonga.miuix.kmp.theme.lightColorScheme
 
 /**
@@ -127,14 +127,6 @@ object ThemePrefs {
         }
     }
 
-    /** 0.15.27 用 accentId(0..5) 存颜色；升级后首次按索引迁到对应 preset id。 */
-    private fun migratePresetId(s: SettingsStore): String {
-        val saved = s.accentPresetId
-        if (saved != AccentPresets.DEFAULT_ID) return saved
-        val legacy = s.accentId
-        return if (legacy in 1..5) AccentPresets.all.getOrElse(legacy) { AccentPresets.all.first() }.id
-        else AccentPresets.DEFAULT_ID
-    }
 
     fun setMode(value: Int) {
         val v = value.coerceIn(0, 2)
@@ -283,6 +275,15 @@ object ThemePrefs {
         }
         4 -> if (customSeedValue != 0) Color(customSeedValue) else Accent.BRAND_SEED
         else -> AccentPresets.byId(presetIdValue).seed
+    }
+
+    /** 0.15.27 用 accentId(0..5) 存颜色；升级后首次按索引迁到对应 preset id。 */
+    private fun migratePresetId(s: SettingsStore): String {
+        val saved = s.accentPresetId
+        if (saved != AccentPresets.DEFAULT_ID) return saved
+        val legacy = s.accentId
+        return if (legacy in 1..5) AccentPresets.all.getOrElse(legacy) { AccentPresets.all.first() }.id
+        else AccentPresets.DEFAULT_ID
     }
 }
 

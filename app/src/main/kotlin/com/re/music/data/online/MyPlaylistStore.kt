@@ -1,11 +1,11 @@
 package com.re.music.data.online
 
 import android.content.Context
-import com.re.music.data.AtomicWrite
+import com.re.music.data.util.AtomicWrite
 import com.re.music.quietly
+import java.io.File
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /**
  * 「我的歌单」本地台账（v0.15.47）。

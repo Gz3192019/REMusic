@@ -2,11 +2,11 @@ package com.re.music.data.report
 
 import com.re.music.data.net.Http as NetHttp
 import com.re.music.data.online.Source
+import java.net.URLEncoder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.net.URLEncoder
 
 /**
  * 一次上报的结果。[detail] 直接展示给用户，所以写人话：

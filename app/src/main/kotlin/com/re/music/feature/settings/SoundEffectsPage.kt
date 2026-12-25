@@ -39,33 +39,31 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.data.SettingsStore
 import com.re.music.feature.eq.BandRow
 import com.re.music.feature.eq.BandValueDialog
 import com.re.music.feature.eq.ChoiceChip
 import com.re.music.feature.eq.MiniSwitch
 import com.re.music.feature.eq.SectionCard
-import com.re.music.data.SettingsStore
 import com.re.music.play.EqBand
 import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
 import com.re.music.play.SpatialPresets
 import com.re.music.play.VendorSound
 import com.re.music.play.dsp.DSP_BANDS
-import com.re.music.play.dsp.ParametricEqConfig
 import com.re.music.play.dsp.DspAudioProcessor
+import com.re.music.play.dsp.ParametricEqConfig
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.play.dsp.SoundStyle
 import com.re.music.play.dsp.SoundStyles
 import com.re.music.play.kEqPresets
 import com.re.music.ui.design.ImmersiveSubPage
-import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
+import kotlin.math.log10
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlin.math.log10
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
@@ -75,6 +73,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Speaker
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**

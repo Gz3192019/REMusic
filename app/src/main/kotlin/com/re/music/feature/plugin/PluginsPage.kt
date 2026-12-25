@@ -32,8 +32,8 @@ import com.re.music.data.plugin.PluginMarket
 import com.re.music.data.plugin.ScriptEngine
 import com.re.music.data.plugin.ScriptStore
 import com.re.music.ui.design.ImmersiveSubPage
-import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.SubPageCard
 import com.re.music.ui.design.SubPageEmpty

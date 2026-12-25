@@ -1,9 +1,9 @@
 package com.re.music.ui
 
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import kotlin.math.abs
 
 /**
  * 预返回手势几何的回归测试。

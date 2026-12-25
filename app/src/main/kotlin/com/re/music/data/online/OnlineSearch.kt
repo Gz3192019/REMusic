@@ -2,14 +2,19 @@ package com.re.music.data.online
 
 import android.content.Context
 import android.util.Base64
-import com.re.music.data.AtomicWrite
-import com.re.music.data.LyricFormatParser
-import com.re.music.data.LyricLine
-import com.re.music.data.LyricsLoader
+import com.re.music.data.lyrics.LyricFormatParser
+import com.re.music.data.lyrics.LyricLine
+import com.re.music.data.lyrics.LyricsLoader
 import com.re.music.data.net.Http
 import com.re.music.data.plugin.ScriptEngine
 import com.re.music.data.plugin.ScriptPlugin
+import com.re.music.data.util.AtomicWrite
 import com.re.music.quietly
+import java.io.File
+import java.net.URLEncoder
+import java.security.MessageDigest
+import java.util.Locale
+import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -18,11 +23,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.net.URLEncoder
-import java.security.MessageDigest
-import java.util.Locale
-import kotlin.random.Random
 
 /**
  * 多平台搜索聚合（D1）。

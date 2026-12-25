@@ -1,11 +1,11 @@
 package com.re.music.data.online
 
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * `searchAll` 并行聚合的回归测试（v-1.0.46）。

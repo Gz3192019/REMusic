@@ -1,8 +1,9 @@
 package com.re.music.data.online
 
-import com.re.music.data.LyricLine
-import com.re.music.data.LyricsLoader
+import com.re.music.data.lyrics.LyricLine
+import com.re.music.data.lyrics.LyricsLoader
 import com.re.music.data.net.Http
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -11,7 +12,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.util.Locale
 
 /**
  * GD 音乐台（`music.gdstudio.org`）音源（v-1.0.60 → v-1.0.61）。

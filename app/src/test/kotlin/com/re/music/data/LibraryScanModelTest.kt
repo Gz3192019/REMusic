@@ -1,5 +1,15 @@
 package com.re.music.data
 
+import com.re.music.data.library.AudioFingerprint
+import com.re.music.data.library.LibraryDelta
+import com.re.music.data.library.TrackReusePlan
+import com.re.music.data.library.computeLibraryDelta
+import com.re.music.data.library.mergeTrackBatch
+import com.re.music.data.library.migrateMetaFields
+import com.re.music.data.library.planTrackReuse
+import com.re.music.data.library.sameAudioFile
+import com.re.music.data.library.shouldFlushScanCache
+import com.re.music.data.library.shouldRunMetaMatchAfterScan
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertSame

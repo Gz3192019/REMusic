@@ -1,6 +1,10 @@
 package com.re.music.data
 
 import android.content.Context
+import com.re.music.data.library.RecentEntry
+import com.re.music.data.library.RecentHistory
+import com.re.music.data.online.OnlineFavorite
+import com.re.music.data.online.OnlineFavoriteJson
 
 /**
  * 极轻量设置存储：SharedPreferences 就够，不引 DataStore。

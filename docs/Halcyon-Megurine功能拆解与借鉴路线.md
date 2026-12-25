@@ -411,3 +411,9 @@
 
 - `PushRoute` 29 个路由按 6 个功能域分组声明，`AppShell` 的 `when (route)` 分支严格按同一顺序排列，修正 3 处缩进与「23 个」过期注释。
 - 修复播放页退场未播完重开时旧下滑协程继续拉低进度、旧页重复压栈，以及进场协程与预返回手势抢 `underRoute` 的竞态（`PushStackMath` 纯模型 + 5 条单测，总单测 388 绿）。
+
+### 补充记录：播放器与数据层包职责物理归位（工程治理，v1.0.114 / 264，2026-12-26）
+
+- 新建 `feature/player/` 包收拢 8 个播放详情页/歌词面板/进度条/队列/封面翻转与编辑/播放弹层文件，与 `feature/library/`（12 个纯曲库页与菜单）职责分离。
+- `data/` 根目录只留 `Models.kt`（Track 核心模型）与 `SettingsStore.kt`，其余 25 个按职责归入 `data/library/`、`data/lyrics/`、`data/track/`、`data/util/`（另 `OnlineFavorite` 归入 `data/online/`）；`AppShell` 补充 8 段分区目录注释，9 个文件成员 private 函数归拢至公开接口之后。
+- 纯结构搬迁无 UI/交互变化：单测 388 全绿、非基线 lint 13 持平、基线 204 零 stale、verify 14/14。

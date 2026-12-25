@@ -1,12 +1,12 @@
 package com.re.music.data.plugin
 
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
 
 class PluginDatesTest {
 

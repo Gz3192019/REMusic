@@ -8,9 +8,9 @@ import androidx.documentfile.provider.DocumentFile
 import com.re.music.data.Track
 import com.re.music.data.online.QqEkey
 import com.re.music.quietly
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * 加密音乐的落地：扫描目录 → 解密 → 写进应用私有缓存 → 变成可播放的 Track。

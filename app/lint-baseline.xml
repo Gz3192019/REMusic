@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <issues format="6.0">
     <issue id="DefaultLocale" message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead" errorLine1="            return if (k % 1.0 == 0.0) k.toInt().toString() else String.format(&quot;%.1f&quot;, k)" errorLine2="                                                                 ~~~~~~~~~~~~~~~~~~~~~~~~">
-            <location file="src/main/kotlin/com/re/music/data/AudioQuality.kt" line="49" column="66" />
+            <location file="src/main/kotlin/com/re/music/data/library/AudioQuality.kt" line="49" column="66" />
         </issue>
     <issue id="DefaultLocale" message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead" errorLine1="        &quot;${String.format(&quot;%.1f&quot;, band.freqHz / 1000f)}kHz&quot;" errorLine2="           ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~">
             <location file="src/main/kotlin/com/re/music/feature/eq/EqPage.kt" line="192" column="12" />
@@ -172,7 +172,7 @@
             <location file="src/main/kotlin/com/re/music/ui/design/SubPage.kt" line="58" column="5" />
         </issue>
     <issue id="ModifierParameter" message="Modifier parameter should be the first optional parameter" errorLine1="    modifier: Modifier = Modifier," errorLine2="    ~~~~~~~~">
-            <location file="src/main/kotlin/com/re/music/feature/library/TrackDetailPage.kt" line="180" column="5" />
+            <location file="src/main/kotlin/com/re/music/feature/player/TrackDetailPage.kt" line="180" column="5" />
         </issue>
     <issue id="UnrememberedMutableState" message="Creating a state object during composition without using `remember`" errorLine1="    val themeSource by derivedStateOf { ThemePrefs.sourceValue }" errorLine2="                       ~~~~~~~~~~~~~~">
             <location file="src/main/kotlin/com/re/music/ui/AppShell.kt" line="1184" column="24" />

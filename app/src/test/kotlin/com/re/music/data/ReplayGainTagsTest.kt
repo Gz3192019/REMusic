@@ -1,5 +1,6 @@
 package com.re.music.data
 
+import com.re.music.data.library.ReplayGainTags
 import java.io.ByteArrayOutputStream
 import java.io.File
 import org.junit.Assert.assertEquals

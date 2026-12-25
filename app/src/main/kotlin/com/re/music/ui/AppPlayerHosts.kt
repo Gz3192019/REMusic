@@ -3,11 +3,11 @@ package com.re.music.ui
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import com.re.music.data.LyricLine
 import com.re.music.data.SampleLibrary
 import com.re.music.data.SettingsStore
 import com.re.music.data.Track
-import com.re.music.feature.library.TrackDetailPage
+import com.re.music.data.lyrics.LyricLine
+import com.re.music.feature.player.TrackDetailPage
 import com.re.music.play.PlaybackController
 import com.re.music.ui.shell.MiniPlayer
 import com.re.music.ui.shell.rememberMiniLyricLine

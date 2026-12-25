@@ -37,9 +37,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.re.music.data.OnlineFavorite
 import com.re.music.data.Track
 import com.re.music.data.online.MyPlaylistStore
+import com.re.music.data.online.OnlineFavorite
 import com.re.music.data.online.Source
 import com.re.music.feature.online.QqPlaylistRow
 import com.re.music.ui.design.AdaptiveMultiColumn

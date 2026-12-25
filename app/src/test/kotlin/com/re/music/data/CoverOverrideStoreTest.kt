@@ -1,5 +1,9 @@
 package com.re.music.data
 
+import com.re.music.data.track.CoverOverrideMap
+import com.re.music.data.track.computeCoverSampleSize
+import com.re.music.data.track.coverOverrideKey
+import com.re.music.data.track.dedupeCoverUrls
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

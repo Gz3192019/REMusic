@@ -1,5 +1,8 @@
 package com.re.music.data
 
+import com.re.music.data.library.MediaStoreScanner
+import com.re.music.data.lyrics.LyricLine
+import com.re.music.data.lyrics.LyricWord
 import com.re.music.data.online.LocalMatcher
 import org.json.JSONObject
 import org.junit.Assert.assertEquals

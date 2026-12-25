@@ -1,9 +1,9 @@
 package com.re.music.data.online
 
+import java.net.SocketTimeoutException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
-import java.net.SocketTimeoutException
 
 /** v1.0.89：接口报错最多重试一次、超时/空结果不重试、预算不足直接按超时归类。 */
 class ResolveRetryTest {

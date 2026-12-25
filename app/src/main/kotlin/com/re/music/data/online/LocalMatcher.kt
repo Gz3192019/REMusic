@@ -1,12 +1,16 @@
 package com.re.music.data.online
 
 import android.content.Context
-import com.re.music.data.AtomicWrite
-import com.re.music.data.DiagLog
-import com.re.music.data.LyricLine
-import com.re.music.data.LyricWord
 import com.re.music.data.Track
+import com.re.music.data.lyrics.LyricLine
+import com.re.music.data.lyrics.LyricWord
+import com.re.music.data.util.AtomicWrite
+import com.re.music.data.util.DiagLog
 import com.re.music.quietly
+import java.io.File
+import java.security.MessageDigest
+import java.util.Locale
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -16,10 +20,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.security.MessageDigest
-import java.util.Locale
-import kotlin.math.abs
 
 /**
  * 本地曲目的联网元数据匹配：封面 + 歌词。

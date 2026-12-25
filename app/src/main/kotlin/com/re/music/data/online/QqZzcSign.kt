@@ -51,6 +51,13 @@ object QqZzcSign {
         return ("zzc$part1$part2$part3").lowercase()
     }
 
+
+    private const val B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+    /** 把签名附加到 musicu.fcg 的 URL 上。 */
+    fun url(payload: String): String =
+        "https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&sign=${sign(payload)}"
+
     /**
      * 标准字母表、不换行的 Base64。
      *
@@ -89,10 +96,4 @@ object QqZzcSign {
         }
         return sb.toString()
     }
-
-    private const val B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-
-    /** 把签名附加到 musicu.fcg 的 URL 上。 */
-    fun url(payload: String): String =
-        "https://u.y.qq.com/cgi-bin/musicu.fcg?format=json&sign=${sign(payload)}"
 }

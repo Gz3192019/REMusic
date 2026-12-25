@@ -1,12 +1,15 @@
 package com.re.music.data
 
+import com.re.music.data.lyrics.EmbeddedLyricsExtractor
+import com.re.music.data.lyrics.LyricLine
+import com.re.music.data.lyrics.LyricsLoader
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.charset.StandardCharsets
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import java.io.ByteArrayOutputStream
-import java.io.File
-import java.nio.charset.StandardCharsets
 
 /**
  * v1.0.87 内嵌歌词抽取测试。

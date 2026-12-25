@@ -1,6 +1,6 @@
 package com.re.music.data.unlock
 
-import com.re.music.data.DiagLog
+import com.re.music.data.util.DiagLog
 
 /**
  * 从解密后的字节流嗅探真实音频格式。

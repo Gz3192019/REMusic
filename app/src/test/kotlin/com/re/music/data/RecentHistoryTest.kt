@@ -1,5 +1,8 @@
 package com.re.music.data
 
+import com.re.music.data.library.RecentEntry
+import com.re.music.data.library.RecentHistory
+import com.re.music.data.online.OnlineFavorite
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

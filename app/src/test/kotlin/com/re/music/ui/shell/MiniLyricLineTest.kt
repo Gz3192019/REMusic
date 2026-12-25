@@ -1,6 +1,6 @@
 package com.re.music.ui.shell
 
-import com.re.music.data.LyricLine
+import com.re.music.data.lyrics.LyricLine
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

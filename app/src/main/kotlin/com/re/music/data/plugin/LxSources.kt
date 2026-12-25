@@ -1,10 +1,12 @@
 package com.re.music.data.plugin
 
+
 import android.content.Context
 import com.re.music.data.net.Http
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Resolve
 import com.re.music.data.online.Source
+import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -15,7 +17,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 
 /** 一个 LX 社区源：文件落在 `filesDir/lx-sources`，和搜索脚本（plugins）分开放。 */
 data class LxSource(

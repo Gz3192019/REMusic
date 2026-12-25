@@ -1,6 +1,7 @@
 package com.re.music.data
 
-import com.re.music.data.MediaStoreScanner.Reuse
+import com.re.music.data.library.MediaStoreScanner
+import com.re.music.data.library.MediaStoreScanner.Reuse
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

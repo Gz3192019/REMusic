@@ -1,6 +1,8 @@
 package com.re.music.feature.library
 
-import com.re.music.data.LyricLine
+import com.re.music.data.lyrics.LyricLine
+import com.re.music.feature.player.activeLyricIndex
+import com.re.music.feature.player.nextLyricBrowseIdleMs
 import org.junit.Assert.assertEquals
 import org.junit.Test
 

@@ -1,4 +1,5 @@
 package com.re.music.play.dsp
+import com.re.music.data.util.DiagLog
 
 /**
  * 音效风格：**只描述 DSP 这一层**。
@@ -267,7 +268,7 @@ object SoundProfile {
         space = style.space.coerceIn(0f, 1f)
         tuningOnly = false
         revision++
-        com.re.music.data.DiagLog.event("dsp", "切换风格 → ${style.name}（${style.id}）")
+        com.re.music.data.util.DiagLog.event("dsp", "切换风格 → ${style.name}（${style.id}）")
     }
 
     fun disable() {
@@ -280,7 +281,7 @@ object SoundProfile {
         space = 0f
         tuningOnly = false
         revision++
-        com.re.music.data.DiagLog.event("dsp", "DSP 退回原声")
+        com.re.music.data.util.DiagLog.event("dsp", "DSP 退回原声")
     }
 
     fun restore(id: String) {

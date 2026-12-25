@@ -1,5 +1,6 @@
 package com.re.music.data.online
 
+import com.re.music.quietly
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -7,7 +8,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
-import com.re.music.quietly
 
 /**
  * 内置音源健康度 / 自动熔断（v-1.0.19）。

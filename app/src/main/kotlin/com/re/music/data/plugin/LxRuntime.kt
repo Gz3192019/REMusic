@@ -4,11 +4,8 @@ import android.util.Base64
 import android.util.Log
 import app.cash.quickjs.QuickJs
 import com.re.music.data.net.Http
+import com.re.music.data.util.DiagLog
 import com.re.music.quietly
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.job
-import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -25,6 +22,10 @@ import java.util.zip.Inflater
 import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.job
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
 
 /**
  * 洛雪（LX）用户 API 运行时（v0.15.9）。
@@ -607,7 +608,7 @@ object LxRuntime {
                     readInit(raw, error)
                 }
             }.getOrElse {
-                com.re.music.data.DiagLog.event("lx", "脚本加载失败：${(it.message ?: "未知异常").take(160)}")
+                com.re.music.data.util.DiagLog.event("lx", "脚本加载失败：${(it.message ?: "未知异常").take(160)}")
                 Init(emptyList(), "", "", it.message ?: "脚本初始化异常")
             }
         } finally {
@@ -651,7 +652,7 @@ object LxRuntime {
                         if (error.isNotBlank()) {
                             // 落到诊断日志里：用户抓日志就能看到是哪个脚本、因为什么失败，
                             // 不用再靠「全部检测」逐条猜
-                            com.re.music.data.DiagLog.event("lx", "解析失败（$source）：${error.take(160)}")
+                            com.re.music.data.util.DiagLog.event("lx", "解析失败（$source）：${error.take(160)}")
                             return@use Resolved(null, error)
                         }
                         if (System.currentTimeMillis() >= deadline) break
@@ -660,7 +661,7 @@ object LxRuntime {
                     }
                     val error = (js.evaluate("String(globalThis.__lxError || '')") as? String).orEmpty()
                     val reason = error.ifBlank { "脚本在 ${RESOLVE_TIMEOUT_MS / 1000}s 内没有返回直链" }
-                    com.re.music.data.DiagLog.event("lx", "解析超时（$source）：$reason")
+                    com.re.music.data.util.DiagLog.event("lx", "解析超时（$source）：$reason")
                     Resolved(null, reason)
                 }
             }.getOrElse { Resolved(null, it.message ?: "脚本执行异常") }

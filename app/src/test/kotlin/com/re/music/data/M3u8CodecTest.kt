@@ -1,5 +1,7 @@
 package com.re.music.data
 
+import com.re.music.data.util.M3u8Codec
+import com.re.music.data.util.M3u8Entry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

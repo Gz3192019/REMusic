@@ -55,6 +55,7 @@ import com.re.music.readCrashLog
 import com.re.music.ui.ThemePrefs
 import com.re.music.ui.design.AboutEffectBackground
 import com.re.music.ui.design.meloxGlass
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
@@ -66,7 +67,6 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
-import java.io.File
 
 /**
  * 开屏海报 + 首次免责声明（v1.0.85）。

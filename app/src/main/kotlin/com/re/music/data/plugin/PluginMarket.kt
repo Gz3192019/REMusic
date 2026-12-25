@@ -1,10 +1,10 @@
 package com.re.music.data.plugin
 
 import com.re.music.data.net.Http
-import org.json.JSONArray
-import org.json.JSONObject
 import java.net.URL
 import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
 
 /**
  * 脚本市场（D3 第二版）。

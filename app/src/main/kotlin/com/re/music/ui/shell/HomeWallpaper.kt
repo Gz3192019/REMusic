@@ -23,11 +23,11 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
-import com.re.music.ui.ThemePrefs
 import com.re.music.quietly
+import com.re.music.ui.ThemePrefs
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.File
 
 /**
  * 主页壁纸：曲库 / 文件夹 / 设置三页共用一张用户自选图。

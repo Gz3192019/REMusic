@@ -1,5 +1,6 @@
 package com.re.music.data.online
 
+import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -14,7 +15,6 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.fail
 import org.junit.Test
-import java.util.concurrent.atomic.AtomicInteger
 
 /** v1.0.89：并发单飞去重、调用方取消隔离、失败清理与强制重试 forget。 */
 class SourceSingleFlightTest {

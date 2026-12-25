@@ -1,8 +1,8 @@
 package com.re.music.data.net
 
+import com.re.music.quietly
 import java.net.HttpURLConnection
 import java.net.URL
-import com.re.music.quietly
 
 /**
  * 全 App 唯一的 HTTP 出口（v1.0.42）。

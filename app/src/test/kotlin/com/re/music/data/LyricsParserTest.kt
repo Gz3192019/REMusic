@@ -1,5 +1,6 @@
 package com.re.music.data
 
+import com.re.music.data.lyrics.LyricsLoader
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

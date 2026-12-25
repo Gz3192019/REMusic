@@ -11,13 +11,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.graphics.toArgb
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.re.music.quietly
 import com.re.music.ui.design.Accent
 import com.re.music.ui.shell.AlbumArtCache
 import com.re.music.ui.shell.RemoteArtCache
-import com.re.music.quietly
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * 主题取色的三个入口，集中放这里避免 AppShell 膨胀。

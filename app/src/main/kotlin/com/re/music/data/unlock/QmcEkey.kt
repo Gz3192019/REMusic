@@ -13,25 +13,7 @@ import java.nio.charset.StandardCharsets
  */
 internal object QmcEkey {
 
-    private fun b64decode(s: String): ByteArray = B64.decode(s)
 
-    private fun ekeyV1(ekey: String): ByteArray {
-        val raw = b64decode(ekey)
-        if (raw.size < 8) throw IllegalArgumentException("EKey 解码后不足 8 字节")
-        val header = raw.copyOfRange(0, 8)
-        val cipher = raw.copyOfRange(8, raw.size)
-        val teaKey = ByteArray(16)
-        val simple = TcTea.simpleKey
-        for (i in 0 until 8) {
-            teaKey[i * 2] = simple[i].toByte()
-            teaKey[i * 2 + 1] = header[i]
-        }
-        val plain = TcTea.cbcDecrypt(cipher, teaKey)
-        val out = ByteArray(header.size + plain.size)
-        System.arraycopy(header, 0, out, 0, 8)
-        System.arraycopy(plain, 0, out, 8, plain.size)
-        return out
-    }
 
     /** 解密 EKey 得到主密钥。支持 V1 与 "QQMusic EncV2,Key:" 前缀的 V2。 */
     fun decrypt(ekey: String): ByteArray {
@@ -58,5 +40,25 @@ internal object QmcEkey {
             return ekeyV1(String(payload, StandardCharsets.ISO_8859_1))
         }
         return ekeyV1(e)
+    }
+
+    private fun b64decode(s: String): ByteArray = B64.decode(s)
+
+    private fun ekeyV1(ekey: String): ByteArray {
+        val raw = b64decode(ekey)
+        if (raw.size < 8) throw IllegalArgumentException("EKey 解码后不足 8 字节")
+        val header = raw.copyOfRange(0, 8)
+        val cipher = raw.copyOfRange(8, raw.size)
+        val teaKey = ByteArray(16)
+        val simple = TcTea.simpleKey
+        for (i in 0 until 8) {
+            teaKey[i * 2] = simple[i].toByte()
+            teaKey[i * 2 + 1] = header[i]
+        }
+        val plain = TcTea.cbcDecrypt(cipher, teaKey)
+        val out = ByteArray(header.size + plain.size)
+        System.arraycopy(header, 0, out, 0, 8)
+        System.arraycopy(plain, 0, out, 8, plain.size)
+        return out
     }
 }

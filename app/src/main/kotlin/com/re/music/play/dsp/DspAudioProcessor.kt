@@ -2,7 +2,7 @@ package com.re.music.play.dsp
 
 import androidx.media3.common.C
 import androidx.media3.common.audio.AudioProcessor
-import com.re.music.data.DiagLog
+import com.re.music.data.util.DiagLog
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.ShortBuffer

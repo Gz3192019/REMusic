@@ -1,9 +1,9 @@
 package com.re.music
 
-import com.re.music.data.OnlineFavorite
 import com.re.music.data.Track
 import com.re.music.data.download.DownloadManager
 import com.re.music.data.online.MyPlaylistStore
+import com.re.music.data.online.OnlineFavorite
 import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Source

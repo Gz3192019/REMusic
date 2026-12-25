@@ -16,30 +16,21 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.yield
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyListState
@@ -50,17 +41,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -71,128 +63,144 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.foundation.layout.size
 import androidx.compose.ui.unit.dp
 import com.re.music.PlayerOpenRequest
 import com.re.music.ShortcutActionModel
 import com.re.music.ShortcutLaunchRequest
-import com.re.music.ui.shell.LocalPlayerCoverMorph
-import com.re.music.ui.shell.PlayerCoverMorphOverlay
-import com.re.music.ui.shell.PlayerCoverMorphState
-import com.re.music.data.LyricLine
-import com.re.music.data.LyricsLoader
-import com.re.music.data.LyricsPreloadManager
-import com.re.music.data.M3u8Codec
-import com.re.music.data.MediaStoreScanner
+import com.re.music.clearCrashLog
 import com.re.music.data.MusicFolder
-import com.re.music.data.OnlineFavorite
-import com.re.music.data.RecentEntry
 import com.re.music.data.SampleLibrary
 import com.re.music.data.SettingsStore
 import com.re.music.data.Track
-import com.re.music.data.TrackActionModel
-import com.re.music.data.TrackMetaModel
-import com.re.music.data.TrackOverrideStore
-import com.re.music.data.TrackShareLauncher
+import com.re.music.data.download.DownloadManager
+import com.re.music.data.library.MediaStoreScanner
+import com.re.music.data.library.RecentEntry
+import com.re.music.data.library.albumGroupKeyOf
+import com.re.music.data.library.isLocalTaxonomyTrack
+import com.re.music.data.library.matchesArtist
+import com.re.music.data.library.mergeTrackBatch
+import com.re.music.data.library.parseProtectedArtistNames
+import com.re.music.data.library.shouldRunMetaMatchAfterScan
+import com.re.music.data.lyrics.LyricLine
+import com.re.music.data.lyrics.LyricsLoader
+import com.re.music.data.lyrics.LyricsPreloadManager
 import com.re.music.data.online.AccountStore
 import com.re.music.data.online.LocalMatcher
 import com.re.music.data.online.MyPlaylistStore
+import com.re.music.data.online.OnlineFavorite
 import com.re.music.data.online.OnlineSearch
+import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.OnlineTracks
 import com.re.music.data.online.Resolve
+import com.re.music.data.online.Source
 import com.re.music.data.online.SourceHealth
 import com.re.music.data.online.StreamSourcePreferences
-import com.re.music.data.download.DownloadManager
-import com.re.music.data.online.OnlineSong
-import com.re.music.data.online.Source
 import com.re.music.data.plugin.LxSourceStore
 import com.re.music.data.plugin.ScriptStore
 import com.re.music.data.report.ScrobbleReporter
+import com.re.music.data.track.MediaTrackDeleter
+import com.re.music.data.track.TrackActionModel
+import com.re.music.data.track.TrackMetaModel
+import com.re.music.data.track.TrackOverrideStore
+import com.re.music.data.track.TrackShareLauncher
 import com.re.music.data.unlock.AllFilesAccess
 import com.re.music.data.unlock.UnlockRepository
-import com.re.music.clearCrashLog
-import com.re.music.readCrashLog
+import com.re.music.data.util.DiagLog
+import com.re.music.data.util.M3u8Codec
 import com.re.music.feature.account.AccountsPage
+import com.re.music.feature.download.DownloadsPage
 import com.re.music.feature.folders.FoldersListPage
 import com.re.music.feature.library.AllSongsPage
+import com.re.music.feature.library.FavoritesPage
 import com.re.music.feature.library.FolderTracksPage
 import com.re.music.feature.library.LibraryPage
 import com.re.music.feature.library.ListeningStatsPage
 import com.re.music.feature.library.MyPage
-import com.re.music.feature.download.DownloadsPage
-import com.re.music.feature.library.FavoritesPage
-import com.re.music.feature.library.QueuePage
 import com.re.music.feature.library.TrackActionSheet
-import com.re.music.feature.library.TrackAudioSheet
 import com.re.music.feature.online.ChartsPage
 import com.re.music.feature.online.DiscoverPage
 import com.re.music.feature.online.DiscoverTab
 import com.re.music.feature.online.MyPlaylistsPage
 import com.re.music.feature.online.OnlinePlaylistPage
 import com.re.music.feature.online.PlaylistsPage
+import com.re.music.feature.player.QueuePage
+import com.re.music.feature.player.TrackAudioSheet
 import com.re.music.feature.plugin.PluginsPage
 import com.re.music.feature.plugin.SourcesPage
+import com.re.music.feature.search.SearchPage as SearchScreen
+import com.re.music.feature.search.SearchSession
 import com.re.music.feature.settings.AboutPage
 import com.re.music.feature.settings.PersonalizePage
 import com.re.music.feature.settings.ReportPage
 import com.re.music.feature.settings.ScanRulesPage
 import com.re.music.feature.settings.SettingsPage
 import com.re.music.feature.settings.SoundEffectsPage
-import com.re.music.feature.search.SearchPage as SearchScreen
-import com.re.music.feature.search.SearchSession
 import com.re.music.feature.unlock.UnlockPage as UnlockScreen
 import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
 import com.re.music.play.dsp.ParametricEqJson
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.play.dsp.SoundStyles
+import com.re.music.play.prependAll
+import com.re.music.quietly
+import com.re.music.readCrashLog
 import com.re.music.ui.design.AdaptiveLayout
 import com.re.music.ui.design.GlassBarMetrics
 import com.re.music.ui.design.TopBarMetrics
 import com.re.music.ui.shell.AlbumArtCache
-import com.re.music.ui.shell.GlassNavBar
-import com.re.music.ui.shell.GlassLabPage
-import com.re.music.ui.shell.GlassTopBar
-import com.re.music.ui.shell.MiniPlayerHeight
-import com.re.music.play.prependAll
 import com.re.music.ui.shell.BottomCapsuleBox
-import com.re.music.ui.shell.PlaybackCapsule
-import com.re.music.ui.shell.SpeedLevels
-import com.re.music.ui.shell.formatSpeedLabel
-import com.re.music.ui.shell.NavItem
-import com.re.music.ui.shell.HomeWallpaper
-import com.re.music.ui.shell.RemoteArtCache
 import com.re.music.ui.shell.CrashDialog
+import com.re.music.ui.shell.GlassLabPage
+import com.re.music.ui.shell.GlassNavBar
+import com.re.music.ui.shell.GlassTopBar
+import com.re.music.ui.shell.HomeWallpaper
+import com.re.music.ui.shell.LocalPlayerCoverMorph
+import com.re.music.ui.shell.MiniPlayerHeight
+import com.re.music.ui.shell.NavItem
+import com.re.music.ui.shell.PlaybackCapsule
+import com.re.music.ui.shell.PlayerCoverMorphOverlay
+import com.re.music.ui.shell.PlayerCoverMorphState
+import com.re.music.ui.shell.RemoteArtCache
+import com.re.music.ui.shell.SpeedLevels
 import com.re.music.ui.shell.SplashPosterHost
 import com.re.music.ui.shell.WallpaperCropOverlay
+import com.re.music.ui.shell.formatSpeedLabel
 import com.re.music.ui.shell.rememberGlassBackdrop
 import com.re.music.ui.shell.rememberHomeWallpaperPicker
-import com.re.music.quietly
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
-import androidx.compose.runtime.snapshotFlow
-import kotlinx.coroutines.flow.collectLatest
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
-import top.yukonga.miuix.kmp.symbol.toImageVector
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.yield
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.NavigationRail
 import top.yukonga.miuix.kmp.basic.NavigationRailItem
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.blur.LayerBackdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Profile
-import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Settings
-import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
+import top.yukonga.miuix.kmp.symbol.toImageVector
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -245,6 +253,22 @@ fun RemusicApp(coldStart: Boolean = true, skipPoster: Boolean = false) {
  * 不包的话 OverlayBottomSheet 根本弹不出来。
  */
 @Composable
+/**
+ * 应用主外壳：持有跨二级页共享的会话状态、播放与曲库监听、路由栈与全局弹层。
+ *
+ * 函数内代码分区索引（顶部至底部固定顺序，搜索「①」～「⑧」可快速跳转）：
+ * - ① 导航栈与返回手势：pushStack / openPush / closePush / 预返回进度
+ * - ② 音效面板内容构造：soundEffectsContent（内嵌与弹层共用）
+ * - ③ 睡眠定时与外部请求监听：定时停止、桌面快捷方式、外部唤起播放页
+ * - ④ 曲库扫描与删除确认：扫描调度、系统删除授权
+ * - ⑤ 元数据覆盖与封面匹配：TrackOverrideStore 应用、本地封面回填、下载刷新
+ * - ⑥ 歌词获取与同步：歌词加载、换源、队列切换歌词
+ * - ⑦ 页面主体 Scaffold 与二级页 when：路由分支顺序与 PushRoute.kt 一致
+ * - ⑧ 全局底部弹层：曲目操作表 TrackActionSheet 等
+ *
+ * 注意：内部局部 val / 局部 fun 存在声明顺序依赖（Kotlin 局部变量必须先声明后使用），
+ * 调整段落位置时必须保持被引用项在引用点之前。
+ */
 private fun AppShell() {
     val colors = MiuixTheme.colorScheme
 
@@ -280,6 +304,9 @@ private fun AppShell() {
     // 搜索页的关键词与结果：必须挂在这么高的层上。搜索页进播放页时会整页退出组合，
     // 页面内的 remember 会被销毁，返回就只能重搜（这是之前「点完歌回去搜索结果没了」的原因）。
     // 搜索页会话在下方 settings 初始化之后创建（需要读取上次在线来源）。
+    // ════════════════════════════════════════════════════════════════
+    // ① 导航栈与返回手势（pushStack / openPush / closePush / 预测性返回进度）
+    // ════════════════════════════════════════════════════════════════
     var pushVisible by remember { mutableStateOf(false) }
     // 上一级 push 页，返回时逐层回退（播放页 → 音效 → 返回仍在播放页）
     val pushStack = remember { mutableStateListOf<PushRoute>() }
@@ -909,6 +936,9 @@ private fun AppShell() {
      * 音效广场正文（v1.0.74 抽出）：设置入口走整页（embedded=false），
      * 播放页「播放与音效」抽屉走嵌入正文（embedded=true），两处共用同一份回调逻辑。
      */
+    // ════════════════════════════════════════════════════════════════
+    // ② 音效面板内容构造（soundEffectsContent：页面内嵌与弹层两种形态共用）
+    // ════════════════════════════════════════════════════════════════
     val soundEffectsContent: @Composable (Modifier, Boolean) -> Unit = { mod, embedded ->
         SoundEffectsPage(
             eq = eq,
@@ -1012,7 +1042,7 @@ private fun AppShell() {
         )
     }
     // 在线收藏播放（v1.0.69 提取）：收藏二级页与「我的」页收藏预览共用
-    val openOnlineFavorite: (com.re.music.data.OnlineFavorite) -> Unit = { fav ->
+    val openOnlineFavorite: (com.re.music.data.online.OnlineFavorite) -> Unit = { fav ->
         val song = fav.toSong()
         if (song == null) {
             android.widget.Toast.makeText(context, "无法打开这条网络收藏", android.widget.Toast.LENGTH_SHORT).show()
@@ -1044,6 +1074,9 @@ private fun AppShell() {
         }
     }
     // 睡眠定时：统一由截止时间戳驱动；Service 负责后台到点暂停，这里只同步 UI 状态。
+    // ════════════════════════════════════════════════════════════════
+    // ③ 睡眠定时与外部请求监听（播放控制、桌面快捷方式、播放页唤起请求）
+    // ════════════════════════════════════════════════════════════════
     fun applySleepTimer(minutes: Int) {
         val deadline = if (minutes <= 0) 0L else System.currentTimeMillis() + minutes * 60_000L
         settings.sleepDeadlineMs = deadline
@@ -1503,14 +1536,17 @@ private fun AppShell() {
         }
     }
 
+    // ════════════════════════════════════════════════════════════════
+    // ④ 曲库扫描调度、文件删除确认与元数据回填准备
+    // ════════════════════════════════════════════════════════════════
     fun requestDeleteLocalTracks(list: List<Track>) {
         val targets = list
-            .filter { com.re.music.data.MediaTrackDeleter.isDeletableLocalTrack(it) }
+            .filter { com.re.music.data.track.MediaTrackDeleter.isDeletableLocalTrack(it) }
             .distinctBy { it.id }
         if (targets.isEmpty()) return
         // MediaStore.createDeleteRequest 要求 API 30（R）+；API 29 走下方兼容分支，不能卡在 Q 判空死路
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val sender = com.re.music.data.MediaTrackDeleter.createSystemDeleteSender(context, targets)
+            val sender = com.re.music.data.track.MediaTrackDeleter.createSystemDeleteSender(context, targets)
             if (sender == null) {
                 android.widget.Toast.makeText(context, "无法调起系统删除授权", android.widget.Toast.LENGTH_SHORT).show()
                 return
@@ -1521,7 +1557,7 @@ private fun AppShell() {
             )
         } else {
             scope.launch {
-                val okIds = com.re.music.data.MediaTrackDeleter.directDeleteLegacy(context, targets)
+                val okIds = com.re.music.data.track.MediaTrackDeleter.directDeleteLegacy(context, targets)
                 withContext(Dispatchers.Main) {
                     if (okIds.isNotEmpty()) {
                         tracks = tracks.filterNot { it.id in okIds }
@@ -1582,7 +1618,7 @@ private fun AppShell() {
                             val withOverrides = TrackOverrideStore.applyAll(context, batch)
                             // 部分批次是对已上屏曲目补 ReplayGain/验密文头，不新增 id 也必须原位合并刷新 UI；
                             // mergeTrackBatch 只原位替换批内 id、不误删未列出曲目，内容无变化时返回原引用。
-                            val merged = com.re.music.data.mergeTrackBatch(tracks, withOverrides)
+                            val merged = com.re.music.data.library.mergeTrackBatch(tracks, withOverrides)
                             if (merged !== tracks) tracks = merged
                             withOverrides.forEach { player.applyTrackMeta(it) }
                         }
@@ -1591,13 +1627,13 @@ private fun AppShell() {
                 tracks = TrackOverrideStore.applyAll(context, result.tracks + unlockedTracks)
                 folders = MediaStoreScanner.foldersOf(result.tracks)
                 skippedEncrypted = MediaStoreScanner.lastSkippedEncrypted
-                com.re.music.data.DiagLog.event(
+                com.re.music.data.util.DiagLog.event(
                     "scan",
                     "两阶段扫描：快扫 ${result.quickMs}ms（复用 ${result.reusedCount}）+ 富化 ${result.enrichMs}ms" +
                         "（富化 ${result.enrichedCount}，+${result.delta.addedCount} ~${result.delta.modifiedCount} -${result.delta.deletedCount}）",
                 )
                 // 只有首轮或确有新增/修改曲目才触发联网封面/歌词匹配，纯删歌不再白白联网
-                if (com.re.music.data.shouldRunMetaMatchAfterScan(result.delta, isInitialScan)) {
+                if (com.re.music.data.library.shouldRunMetaMatchAfterScan(result.delta, isInitialScan)) {
                     metaMatchTick++
                 }
                 if (rescanRequested) {
@@ -1619,6 +1655,9 @@ private fun AppShell() {
     //
     // 批量版是主路径：一次 `tracks.map{}` 重建就能吃下整批补丁。
     // 逐首版只是它的单元素特例，留给「歌词页现匹配现取」那种确实只有一首的场景。
+    // ════════════════════════════════════════════════════════════════
+    // ⑤ 元数据覆盖应用、本地联网封面匹配与下载完成刷新
+    // ════════════════════════════════════════════════════════════════
     fun applyMetaBatch(patch: Map<Long, com.re.music.data.Track>) {
         if (patch.isEmpty()) return
         tracks = tracks.map { patch[it.id] ?: it }
@@ -1792,6 +1831,9 @@ private fun AppShell() {
         LyricsPreloadManager(scope = scope, loader = { track -> loadLyricsFor(track, false) })
     }
 
+    // ════════════════════════════════════════════════════════════════
+    // ⑥ 歌词获取、换源与播放队列歌词同步
+    // ════════════════════════════════════════════════════════════════
     fun refreshTrackLyrics(track: Track) {
         scope.launch {
             if (manualLyric?.first == track.id) manualLyric = null
@@ -1931,6 +1973,9 @@ private fun AppShell() {
         },
     )
 
+    // ════════════════════════════════════════════════════════════════
+    // ⑦ 页面主体 Scaffold 与二级页路由 when（分支顺序与 PushRoute 声明一致）
+    // ════════════════════════════════════════════════════════════════
     Scaffold(
         containerColor = Color.Transparent,
         contentWindowInsets = WindowInsets(0),
@@ -2554,8 +2599,8 @@ private fun AppShell() {
                     is PushRoute.AlbumTracks -> {
                         val albumTracks = remember(tracks, route.key, route.mergeByAlbumArtist) {
                             tracks.filter {
-                                com.re.music.data.isLocalTaxonomyTrack(it) &&
-                                    com.re.music.data.albumGroupKeyOf(it, route.mergeByAlbumArtist) == route.key
+                                com.re.music.data.library.isLocalTaxonomyTrack(it) &&
+                                    com.re.music.data.library.albumGroupKeyOf(it, route.mergeByAlbumArtist) == route.key
                             }
                         }
                         com.re.music.feature.library.FolderTracksPage(
@@ -2577,11 +2622,11 @@ private fun AppShell() {
                     }
 
                     is PushRoute.ArtistTracks -> {
-                        val protectedSet = remember(route.protectedRaw) { com.re.music.data.parseProtectedArtistNames(route.protectedRaw) }
+                        val protectedSet = remember(route.protectedRaw) { com.re.music.data.library.parseProtectedArtistNames(route.protectedRaw) }
                         val artistTracks = remember(tracks, route.name, route.splitEnabled, protectedSet) {
                             tracks.filter {
-                                com.re.music.data.isLocalTaxonomyTrack(it) &&
-                                    com.re.music.data.matchesArtist(it, route.name, route.splitEnabled, protectedSet)
+                                com.re.music.data.library.isLocalTaxonomyTrack(it) &&
+                                    com.re.music.data.library.matchesArtist(it, route.name, route.splitEnabled, protectedSet)
                             }
                         }
                         com.re.music.feature.library.FolderTracksPage(
@@ -3102,6 +3147,9 @@ private fun AppShell() {
 
         // 曲目操作表：Miuix 的 Overlay 组件，挂在 Scaffold 的弹层容器里。
         // 内容常驻、只切 show —— 收起时组合不被销毁，退场动画才能播完。
+        // ════════════════════════════════════════════════════════════
+        // ⑧ 全局底部弹层与曲目操作菜单（TrackActionSheet）
+        // ════════════════════════════════════════════════════════════
         OverlayBottomSheet(
             show = sheetVisible,
             onDismissRequest = { sheetVisible = false },
@@ -3165,7 +3213,7 @@ private fun AppShell() {
                     },
                     editMetaPersistent = current.id > 0L,
                     onShare = { TrackShareLauncher.share(context, current) },
-                    onDeleteFile = if (com.re.music.data.MediaTrackDeleter.isDeletableLocalTrack(current)) {
+                    onDeleteFile = if (com.re.music.data.track.MediaTrackDeleter.isDeletableLocalTrack(current)) {
                         { requestDeleteLocalTracks(listOf(current)) }
                     } else {
                         null

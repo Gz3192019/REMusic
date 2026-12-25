@@ -13,6 +13,7 @@ import android.media.audiofx.Virtualizer
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.re.music.data.util.DiagLog
 import com.re.music.quietly
 
 /** 一条频段的展示信息：[ratio] 是 0..1 的归一化电平，用来画竖条。 */
@@ -182,7 +183,7 @@ class PresetEq {
         } else {
             quietly { equalizer?.enabled = false }
         }
-        com.re.music.data.DiagLog.event("eq", "系统均衡器总开关 → $on（available=$available）")
+        com.re.music.data.util.DiagLog.event("eq", "系统均衡器总开关 → $on（available=$available）")
     }
 
     /**
@@ -559,11 +560,11 @@ class PresetEq {
             }
             equalizer = eq
             available = true
-            com.re.music.data.DiagLog.event("eq", "Equalizer 在 session 0 上创建成功")
+            com.re.music.data.util.DiagLog.event("eq", "Equalizer 在 session 0 上创建成功")
         }.onFailure {
             available = false
             equalizer = null
-            com.re.music.data.DiagLog.event("eq", "Equalizer 创建失败：${it.message}")
+            com.re.music.data.util.DiagLog.event("eq", "Equalizer 创建失败：${it.message}")
         }
     }
 
@@ -631,7 +632,7 @@ class PresetEq {
         // 记录「有没有真的释放过句柄」——排查「音乐无法播放」时，
         // 需要知道报错前一刻 session 0 上到底还挂着东西没有。
         if (hadHandles) {
-            com.re.music.data.DiagLog.event("eq", "释放全部系统音效句柄（release）")
+            com.re.music.data.util.DiagLog.event("eq", "释放全部系统音效句柄（release）")
         }
     }
 
@@ -674,7 +675,7 @@ class PresetEq {
         spatialEnabled = false
         // 但强度 / 混响 / 低音的记忆值保留：句柄没了不等于用户调的参数也该忘掉，
         // 下次打开要按上次的来，而不是从 0 起步（0 起步等于开了也没声）。
-        com.re.music.data.DiagLog.event("eq", "bypass：清空 session 0 上的全部系统音效")
+        com.re.music.data.util.DiagLog.event("eq", "bypass：清空 session 0 上的全部系统音效")
         notifySpatial()
     }
 

@@ -15,6 +15,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import com.re.music.data.track.CoverOverrideStore
+import com.re.music.quietly
+import java.io.File
+import java.io.FileOutputStream
+import java.security.MessageDigest
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -23,12 +29,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.io.FileOutputStream
-import java.security.MessageDigest
-import java.util.concurrent.ConcurrentHashMap
-import com.re.music.data.CoverOverrideStore
-import com.re.music.quietly
 
 /**
  * 专辑封面加载。
@@ -67,9 +67,6 @@ object AlbumArtCache {
     private val cache = object : LruCache<Long, Bitmap>(memoryBudget()) {
         override fun sizeOf(key: Long, value: Bitmap): Int = value.byteCount
     }
-
-    private fun memoryBudget(): Int =
-        (Runtime.getRuntime().maxMemory() / 12L).coerceIn(4L * 1024 * 1024, 12L * 1024 * 1024).toInt()
 
     /** 内嵌封面缓存：解锁出来的文件、以及 MediaStore 没建专辑的散文件都靠它兜底。 */
     private val embeddedCache = object : LruCache<String, Bitmap>(memoryBudget() / 2) {
@@ -143,6 +140,15 @@ object AlbumArtCache {
 
     // ---------- 数据源 ----------
 
+
+
+
+    // ---------- 磁盘层 ----------
+
+    private fun memoryBudget(): Int =
+        (Runtime.getRuntime().maxMemory() / 12L).coerceIn(4L * 1024 * 1024, 12L * 1024 * 1024).toInt()
+
+
     private fun loadFromStore(context: Context, albumId: Long): Bitmap? = runCatching {
         val uri: Uri = ContentUris.withAppendedId(
             Uri.parse("content://media/external/audio/albumart"),
@@ -180,8 +186,6 @@ object AlbumArtCache {
             BitmapFactory.Options().apply { inSampleSize = sample },
         )
     }
-
-    // ---------- 磁盘层 ----------
 
     private fun diskDir(context: Context): File = File(context.filesDir, DISK_DIR).apply { mkdirs() }
 
