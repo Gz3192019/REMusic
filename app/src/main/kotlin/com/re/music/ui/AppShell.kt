@@ -1080,36 +1080,48 @@ private fun AppShell() {
         openPush(PushRoute.TrackPage(track))
     }
 
-    // 桌面长按图标快捷方式（全部音乐搜索 / 随机播放全部音乐）：冷启动与后台热启动共用这里。
+    // 桌面长按图标快捷方式（全部音乐 / 搜索 / 播放）：冷启动与后台热启动共用这里。
     var searchShortcutAutoFocus by remember { mutableStateOf(false) }
-    var wantShortcutShuffle by remember { mutableStateOf(false) }
+    var wantShortcutPlayLibrary by remember { mutableStateOf(false) }
     LaunchedEffect(ShortcutLaunchRequest.tick) {
         if (ShortcutLaunchRequest.tick == 0) return@LaunchedEffect
         when (ShortcutLaunchRequest.action) {
-            ShortcutActionModel.Action.ALL_MUSIC_SEARCH -> {
-                // 切到「本地」全部音乐搜索模式（清空上次在线源选择）
-                searchSession.selected = null
-                searchSession.localOnly = true
-                searchSession.online = emptyList()
-                searchSession.message = ""
+            ShortcutActionModel.Action.ALL_MUSIC -> {
+                if (ShortcutActionModel.shouldOpenAllSongsPage(pushRoute is PushRoute.AllSongs)) {
+                    openPush(PushRoute.AllSongs)
+                }
+            }
+            ShortcutActionModel.Action.SEARCH -> {
+                // 保留用户当前搜索源，只进搜索页并聚焦弹键盘（不重复压栈）
                 searchShortcutAutoFocus = true
                 if (ShortcutActionModel.shouldOpenSearchPage(pushRoute is PushRoute.Search)) {
                     openPush(PushRoute.Search)
                 }
             }
-            ShortcutActionModel.Action.SHUFFLE_PLAY -> {
-                wantShortcutShuffle = true
+            ShortcutActionModel.Action.PLAY -> {
+                val cur = player.current
+                if (cur != null) {
+                    // 已有当前曲目：只恢复播放（不在播放则播，正在播不暂停），并进入该曲目播放页
+                    if (!player.isPlaying) player.togglePlay()
+                    if (ShortcutActionModel.shouldOpenPlayerPage(pushRoute is PushRoute.TrackPage)) {
+                        openPush(PushRoute.TrackPage(cur))
+                    } else {
+                        pushRoute = PushRoute.TrackPage(cur)
+                    }
+                } else {
+                    wantShortcutPlayLibrary = true
+                }
             }
             null -> Unit
         }
     }
-    LaunchedEffect(wantShortcutShuffle) {
-        if (!wantShortcutShuffle) return@LaunchedEffect
-        // 冷启动时曲库缓存/权限扫描尚未回来先等，最多 8 秒；超时给明确提示而非静默没反应
+    LaunchedEffect(wantShortcutPlayLibrary) {
+        if (!wantShortcutPlayLibrary) return@LaunchedEffect
+        // 冷启动尚无当前曲目时：等曲库缓存/权限扫描回来（最多 8 秒）播全部音乐第一首
         val ready = withTimeoutOrNull(8_000L) {
             snapshotFlow { tracks.isNotEmpty() }.first { it }
         } ?: false
-        wantShortcutShuffle = false
+        wantShortcutPlayLibrary = false
         if (!ready) {
             android.widget.Toast.makeText(
                 context,
@@ -1118,14 +1130,11 @@ private fun AppShell() {
             ).show()
             return@LaunchedEffect
         }
-        val shuffled = tracks.shuffled()
-        player.playAll(shuffled, 0)
-        val tp = pushRoute
-        if (ShortcutActionModel.shouldOpenPlayerPage(tp is PushRoute.TrackPage)) {
-            openPush(PushRoute.TrackPage(shuffled.first()))
+        player.playAll(tracks, 0)
+        if (ShortcutActionModel.shouldOpenPlayerPage(pushRoute is PushRoute.TrackPage)) {
+            openPush(PushRoute.TrackPage(tracks.first()))
         } else {
-            // 已在播放页：直接更新显示曲目，不再叠一层播放页
-            pushRoute = PushRoute.TrackPage(shuffled.first())
+            pushRoute = PushRoute.TrackPage(tracks.first())
         }
     }
 

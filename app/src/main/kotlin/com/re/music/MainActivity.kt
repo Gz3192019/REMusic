@@ -55,7 +55,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * 消费桌面长按图标快捷方式（全部音乐搜索 / 随机播放全部音乐）。
+     * 消费桌面长按图标快捷方式（全部音乐 / 搜索 / 播放）。
      * action 不能像 extra 一样 remove，消费后改回 ACTION_MAIN，避免旋屏/进程恢复重建时重放动作。
      */
     private fun consumeShortcut(intent: Intent?) {

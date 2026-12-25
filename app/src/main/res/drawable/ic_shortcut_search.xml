@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- miuix Symbol「Search」矢量路径导出为静态 VectorDrawable，避免快捷方式复用 App 图标 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="1330"
+    android:viewportHeight="1330">
+    <path
+        android:fillColor="#232428"
+        android:pathData="M280.0,0 H1050.0 A280.0,280.0 0 0 1 1330.0,280.0 V1050.0 A280.0,280.0 0 0 1 1050.0,1330.0 H280.0 A280.0,280.0 0 0 1 0,1050.0 V280.0 A280.0,280.0 0 0 1 280.0,0 Z" />
+    <group
+        android:scaleX="0.72"
+        android:scaleY="0.72"
+        android:translateX="186.2"
+        android:translateY="186.2">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M564 967 Q624 967 680.5 950 Q737 933 785 901 Q805 889 813 889.5 Q821 890 835 904 L1086 1155 Q1097 1166 1107.5 1166.5 Q1118 1167 1130 1155 L1147 1138 Q1159 1126 1159 1116.5 Q1159 1107 1147 1095 L893 840 Q881 828 881.5 820.5 Q882 813 895 794 Q929 745 947.5 686.5 Q966 628 966 565 Q966 456 912 363.5 Q858 271 765.5 217 Q673 163 564 163 Q455 163 362.5 217 Q270 271 216 363.5 Q162 456 162 565 Q162 674 216 766.5 Q270 859 362.5 913 Q455 967 564 967 ZM564 882 Q478 882 405 839.5 Q332 797 289.5 724 Q247 651 247 565 Q247 479 289.5 406 Q332 333 405 290.5 Q478 248 564 248 Q650 248 722.5 290.5 Q795 333 837.5 406 Q880 479 880 565 Q880 651 837.5 724 Q795 797 722.5 839.5 Q650 882 564 882 Z" />
+    </group>
+</vector>

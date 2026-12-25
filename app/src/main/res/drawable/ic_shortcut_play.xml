@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- miuix Symbol「Play」矢量路径导出为静态 VectorDrawable，避免快捷方式复用 App 图标 -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="1330"
+    android:viewportHeight="1330">
+    <path
+        android:fillColor="#232428"
+        android:pathData="M280.0,0 H1050.0 A280.0,280.0 0 0 1 1330.0,280.0 V1050.0 A280.0,280.0 0 0 1 1050.0,1330.0 H280.0 A280.0,280.0 0 0 1 0,1050.0 V280.0 A280.0,280.0 0 0 1 280.0,0 Z" />
+    <group
+        android:scaleX="0.72"
+        android:scaleY="0.72"
+        android:translateX="186.2"
+        android:translateY="186.2">
+        <path
+            android:fillColor="#FFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M394 1149 Q423 1152 455.5 1138.5 Q488 1125 551 1088 L1010 822 Q1076 784 1103 764 Q1130 744 1142 717 Q1153 692 1153 664 Q1153 636 1142 611 Q1130 585 1103 564.5 Q1076 544 1010 507 L551 241 Q489 205 456 191.5 Q423 178 395 181 Q368 183 344 196.5 Q320 210 303 233 Q286 255 282 288.5 Q278 322 278 398 L278 929 Q278 1007 281.5 1040 Q285 1073 302 1097 Q319 1119 343.5 1133 Q368 1147 394 1149 ZM404 1059 Q395 1058 387.5 1054.5 Q380 1051 376 1044 Q371 1037 369.5 1013.5 Q368 990 368 929 L368 398 Q368 339 369.5 317 Q371 295 375 288 Q380 281 387.5 276 Q395 271 404 270 Q411 269 433 280 Q455 291 505 319 L966 585 Q1013 612 1032.5 625.5 Q1052 639 1057 647 Q1067 663 1059 681 Q1055 689 1035.5 702.5 Q1016 716 966 744 L505 1010 Q453 1040 433 1050 Q413 1060 404 1059 Z" />
+    </group>
+</vector>

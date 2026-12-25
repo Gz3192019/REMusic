@@ -11,12 +11,16 @@ class ShortcutActionModelTest {
     @Test
     fun mapsKnownShortcutActions() {
         assertEquals(
-            ShortcutActionModel.Action.ALL_MUSIC_SEARCH,
-            ShortcutActionModel.fromIntentAction(ShortcutActionModel.ACTION_SEARCH_ALL),
+            ShortcutActionModel.Action.ALL_MUSIC,
+            ShortcutActionModel.fromIntentAction(ShortcutActionModel.ACTION_ALL_MUSIC),
         )
         assertEquals(
-            ShortcutActionModel.Action.SHUFFLE_PLAY,
-            ShortcutActionModel.fromIntentAction(ShortcutActionModel.ACTION_SHUFFLE_PLAY),
+            ShortcutActionModel.Action.SEARCH,
+            ShortcutActionModel.fromIntentAction(ShortcutActionModel.ACTION_SEARCH),
+        )
+        assertEquals(
+            ShortcutActionModel.Action.PLAY,
+            ShortcutActionModel.fromIntentAction(ShortcutActionModel.ACTION_PLAY),
         )
     }
 
@@ -26,10 +30,14 @@ class ShortcutActionModelTest {
         assertNull(ShortcutActionModel.fromIntentAction(""))
         assertNull(ShortcutActionModel.fromIntentAction("android.intent.action.MAIN"))
         assertNull(ShortcutActionModel.fromIntentAction("com.re.music.action.UNKNOWN"))
+        assertNull(ShortcutActionModel.fromIntentAction("com.re.music.action.SHORTCUT_SEARCH_ALL"))
+        assertNull(ShortcutActionModel.fromIntentAction("com.re.music.action.SHORTCUT_SHUFFLE_PLAY"))
     }
 
     @Test
     fun avoidsStackingDuplicatePages() {
+        assertTrue(ShortcutActionModel.shouldOpenAllSongsPage(currentIsAllSongsPage = false))
+        assertFalse(ShortcutActionModel.shouldOpenAllSongsPage(currentIsAllSongsPage = true))
         assertTrue(ShortcutActionModel.shouldOpenSearchPage(currentIsSearchPage = false))
         assertFalse(ShortcutActionModel.shouldOpenSearchPage(currentIsSearchPage = true))
         assertTrue(ShortcutActionModel.shouldOpenPlayerPage(currentIsPlayerPage = false))

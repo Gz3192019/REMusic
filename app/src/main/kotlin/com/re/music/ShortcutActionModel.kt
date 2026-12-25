@@ -5,20 +5,25 @@ package com.re.music
  */
 object ShortcutActionModel {
 
-    const val ACTION_SEARCH_ALL = "com.re.music.action.SHORTCUT_SEARCH_ALL"
-    const val ACTION_SHUFFLE_PLAY = "com.re.music.action.SHORTCUT_SHUFFLE_PLAY"
+    const val ACTION_ALL_MUSIC = "com.re.music.action.SHORTCUT_ALL_MUSIC"
+    const val ACTION_SEARCH = "com.re.music.action.SHORTCUT_SEARCH"
+    const val ACTION_PLAY = "com.re.music.action.SHORTCUT_PLAY"
 
-    enum class Action { ALL_MUSIC_SEARCH, SHUFFLE_PLAY }
+    enum class Action { ALL_MUSIC, SEARCH, PLAY }
 
     fun fromIntentAction(intentAction: String?): Action? = when (intentAction) {
-        ACTION_SEARCH_ALL -> Action.ALL_MUSIC_SEARCH
-        ACTION_SHUFFLE_PLAY -> Action.SHUFFLE_PLAY
+        ACTION_ALL_MUSIC -> Action.ALL_MUSIC
+        ACTION_SEARCH -> Action.SEARCH
+        ACTION_PLAY -> Action.PLAY
         else -> null
     }
 
-    /** 已在搜索页时不再重复压栈，只切回本地全部音乐搜索并聚焦键盘。 */
+    /** 已在全部音乐页时不再重复压栈。 */
+    fun shouldOpenAllSongsPage(currentIsAllSongsPage: Boolean): Boolean = !currentIsAllSongsPage
+
+    /** 已在搜索页时不再重复压栈，只聚焦键盘。 */
     fun shouldOpenSearchPage(currentIsSearchPage: Boolean): Boolean = !currentIsSearchPage
 
-    /** 已在播放页时直接换曲目而不重复压栈。 */
+    /** 已在播放页时直接更新/继续播放而不重复压栈。 */
     fun shouldOpenPlayerPage(currentIsPlayerPage: Boolean): Boolean = !currentIsPlayerPage
 }

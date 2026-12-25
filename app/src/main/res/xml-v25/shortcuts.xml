@@ -1,27 +1,39 @@
 <?xml version="1.0" encoding="utf-8"?>
 <shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- 静态快捷方式：安装/覆盖安装后即可长按桌面图标使用，不受动态更新频率限制。 -->
+    <!-- 静态快捷方式：安装/覆盖安装后即可长按桌面图标使用，不受动态更新频率限制。图标用 miuix 矢量而非 App 图标。 -->
     <shortcut
-        android:shortcutId="all_music_search"
+        android:shortcutId="all_music"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_search_short"
-        android:shortcutLongLabel="@string/shortcut_search_long">
+        android:icon="@drawable/ic_shortcut_all_music"
+        android:shortcutShortLabel="@string/shortcut_all_music_short"
+        android:shortcutLongLabel="@string/shortcut_all_music_long">
         <intent
-            android:action="com.re.music.action.SHORTCUT_SEARCH_ALL"
+            android:action="com.re.music.action.SHORTCUT_ALL_MUSIC"
             android:targetPackage="com.re.music"
             android:targetClass="com.re.music.MainActivity" />
     </shortcut>
 
     <shortcut
-        android:shortcutId="shuffle_play"
+        android:shortcutId="search"
         android:enabled="true"
-        android:icon="@mipmap/ic_launcher"
-        android:shortcutShortLabel="@string/shortcut_shuffle_short"
-        android:shortcutLongLabel="@string/shortcut_shuffle_long">
+        android:icon="@drawable/ic_shortcut_search"
+        android:shortcutShortLabel="@string/shortcut_search_short"
+        android:shortcutLongLabel="@string/shortcut_search_long">
         <intent
-            android:action="com.re.music.action.SHORTCUT_SHUFFLE_PLAY"
+            android:action="com.re.music.action.SHORTCUT_SEARCH"
+            android:targetPackage="com.re.music"
+            android:targetClass="com.re.music.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="play"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_play"
+        android:shortcutShortLabel="@string/shortcut_play_short"
+        android:shortcutLongLabel="@string/shortcut_play_long">
+        <intent
+            android:action="com.re.music.action.SHORTCUT_PLAY"
             android:targetPackage="com.re.music"
             android:targetClass="com.re.music.MainActivity" />
     </shortcut>

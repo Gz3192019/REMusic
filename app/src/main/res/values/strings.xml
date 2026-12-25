@@ -4,8 +4,10 @@
     <!-- 通知栏媒体卡片的频道名 -->
     <string name="notification_channel_playback">播放控制</string>
     <!-- 桌面长按图标快捷方式（shortLabel 尽量简短防截断） -->
-    <string name="shortcut_search_short">全部音乐搜索</string>
-    <string name="shortcut_search_long">搜索全部本地音乐</string>
-    <string name="shortcut_shuffle_short">随机播放</string>
-    <string name="shortcut_shuffle_long">随机播放全部音乐</string>
+    <string name="shortcut_all_music_short">全部音乐</string>
+    <string name="shortcut_all_music_long">打开全部音乐</string>
+    <string name="shortcut_search_short">搜索</string>
+    <string name="shortcut_search_long">搜索音乐</string>
+    <string name="shortcut_play_short">播放</string>
+    <string name="shortcut_play_long">播放音乐</string>
 </resources>
