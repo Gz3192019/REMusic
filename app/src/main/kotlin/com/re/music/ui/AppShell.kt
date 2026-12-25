@@ -619,6 +619,8 @@ private fun AppShell() {
     var folders by remember { mutableStateOf<List<MusicFolder>>(emptyList()) }
     var scanning by remember { mutableStateOf(false) }
     var scanTick by remember { mutableIntStateOf(0) }
+    var externalScanTick by remember { mutableIntStateOf(0) }
+    val scanMutex = remember { kotlinx.coroutines.sync.Mutex() }
     // 只有设置页那一行主动触发的扫描才转圈 + 完成后 toast；冷启动和规则页重扫不打扰用户。
     var rescanRequested by remember { mutableStateOf(false) }
     // 扫描时从曲库剔掉的「未解密加密文件」数，设置页解锁入口拿它显示引导
@@ -1286,47 +1288,129 @@ private fun AppShell() {
         seen.size
     }
 
-    LaunchedEffect(granted, scanTick) {
+    // 外部曲库增删改自动刷新：监听 MediaStore Audio 变化，900ms 去抖合并（批量下载/拷歌只触发一次增量扫描）。
+    // 退到后台期间攒下的变化标记 dirtyWhilePaused，回到前台 ON_START 后再触发，不在后台空扫耗电。
+    DisposableEffect(context, granted) {
+        if (!granted) return@DisposableEffect onDispose {}
+        val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+        val activityLifecycle = (context as? androidx.lifecycle.LifecycleOwner)?.lifecycle
+        var debounceJob: kotlinx.coroutines.Job? = null
+        var dirtyWhilePaused = false
+        fun scheduleExternalScan() {
+            debounceJob?.cancel()
+            debounceJob = scope.launch {
+                kotlinx.coroutines.delay(900L)
+                if (activityLifecycle == null || activityLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)) {
+                    externalScanTick++
+                } else {
+                    dirtyWhilePaused = true
+                }
+            }
+        }
+        val lifecycleObserver = object : androidx.lifecycle.LifecycleEventObserver {
+            override fun onStateChanged(source: androidx.lifecycle.LifecycleOwner, event: androidx.lifecycle.Lifecycle.Event) {
+                if (event == androidx.lifecycle.Lifecycle.Event.ON_START && dirtyWhilePaused) {
+                    dirtyWhilePaused = false
+                    scheduleExternalScan()
+                }
+            }
+        }
+        activityLifecycle?.addObserver(lifecycleObserver)
+        val observer = object : android.database.ContentObserver(mainHandler) {
+            override fun onChange(selfChange: Boolean) {
+                scheduleExternalScan()
+            }
+
+            override fun onChange(selfChange: Boolean, uri: android.net.Uri?) {
+                scheduleExternalScan()
+            }
+        }
+        val watchUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            android.provider.MediaStore.Audio.Media.getContentUri(android.provider.MediaStore.VOLUME_EXTERNAL)
+        } else {
+            android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        }
+        context.contentResolver.registerContentObserver(watchUri, true, observer)
+        onDispose {
+            debounceJob?.cancel()
+            context.contentResolver.unregisterContentObserver(observer)
+            activityLifecycle?.removeObserver(lifecycleObserver)
+        }
+    }
+
+    LaunchedEffect(granted, scanTick, externalScanTick) {
         if (!granted) {
             // 没授权时点扫描行不会真的扫，别让「转圈 + 待 toast」状态残留到下次
             rescanRequested = false
             return@LaunchedEffect
         }
-        // 每次扫描都重新读一遍规则：用户在「扫描规则」页改动后只需要 scanTick++，
-        // 不必把 minDuration / excludedFolders 复制成 Compose State 再同步。
-        val rules = MediaStoreScanner.Rules(
-            minDurationMs = settings.minDurationSec * 1000L,
-            excludedFolders = settings.excludedFolders,
-        )
-        // 先拿上次的结果垫上，别让大曲库用户等几秒白屏
-        if (tracks.isEmpty()) {
-            val cached = MediaStoreScanner.loadCache(context, rules)
-            if (cached.isNotEmpty()) {
-                tracks = TrackOverrideStore.applyAll(context, cached + UnlockRepository.listUnlocked(context))
-                folders = MediaStoreScanner.foldersOf(cached)
+        // scanMutex 保证扫描不并发重入；新触发取消旧协程时，旧协程在批次边界让位并释放锁与 scanning，
+        // 不会在两个协程里交叉覆盖 tracks 和缓存文件。
+        scanMutex.withLock {
+            try {
+                // 每次扫描都重新读一遍规则：用户在「扫描规则」页改动后只需要 scanTick++。
+                val rules = MediaStoreScanner.Rules(
+                    minDurationMs = settings.minDurationSec * 1000L,
+                    excludedFolders = settings.excludedFolders,
+                )
+                // 先拿上次持久化缓存垫上，大曲库冷启动不白屏
+                if (tracks.isEmpty()) {
+                    val cached = MediaStoreScanner.loadCache(context, rules)
+                    if (cached.isNotEmpty()) {
+                        tracks = TrackOverrideStore.applyAll(context, cached + UnlockRepository.listUnlocked(context))
+                        folders = MediaStoreScanner.foldersOf(cached)
+                    }
+                }
+                val manual = rescanRequested
+                scanning = true
+                val unlockedTracks = UnlockRepository.listUnlocked(context)
+                val isInitialScan = metaMatchTick == 0
+                val result = MediaStoreScanner.scanTwoStage(
+                    context = context,
+                    rules = rules,
+                    previous = tracks,
+                    forceFull = manual,
+                    onQuickList = { quick ->
+                        withContext(Dispatchers.Main) {
+                            tracks = TrackOverrideStore.applyAll(context, quick + unlockedTracks)
+                            folders = MediaStoreScanner.foldersOf(quick)
+                        }
+                    },
+                    onEnrichBatch = { batch ->
+                        withContext(Dispatchers.Main) {
+                            val withOverrides = TrackOverrideStore.applyAll(context, batch)
+                            val hasNewVisible = withOverrides.any { nb -> tracks.none { it.id == nb.id } }
+                            if (hasNewVisible) {
+                                tracks = com.re.music.data.mergeTrackBatch(tracks, withOverrides)
+                            }
+                            withOverrides.forEach { player.applyTrackMeta(it) }
+                        }
+                    },
+                )
+                tracks = TrackOverrideStore.applyAll(context, result.tracks + unlockedTracks)
+                folders = MediaStoreScanner.foldersOf(result.tracks)
+                skippedEncrypted = MediaStoreScanner.lastSkippedEncrypted
+                com.re.music.data.DiagLog.event(
+                    "scan",
+                    "两阶段扫描：快扫 ${result.quickMs}ms（复用 ${result.reusedCount}）+ 富化 ${result.enrichMs}ms" +
+                        "（富化 ${result.enrichedCount}，+${result.delta.addedCount} ~${result.delta.modifiedCount} -${result.delta.deletedCount}）",
+                )
+                // 只有首轮或确有新增/修改曲目才触发联网封面/歌词匹配，纯删歌不再白白联网
+                if (com.re.music.data.shouldRunMetaMatchAfterScan(result.delta, isInitialScan)) {
+                    metaMatchTick++
+                }
+                if (rescanRequested) {
+                    rescanRequested = false
+                    android.widget.Toast.makeText(
+                        context,
+                        "曲库扫描完成 · ${result.tracks.size} 首 · ${folders.size} 个目录",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            } finally {
+                scanning = false
             }
         }
-        scanning = true
-        // 增量扫描：把当前曲库当「上一轮」传进去，没动过的文件整条复用，
-        // 只有 DATE_MODIFIED 变了的才重查 9 个列 + 重读加密后缀的文件头。
-        // 传进来的列表里混着解锁产物（负数 id、不在 MediaStore 里），
-        // 它们在增量里查不到对应行、自然不会进结果，后面再原样拼回去。
-        val scanned = MediaStoreScanner.scan(context, rules, previous = tracks)
-        skippedEncrypted = MediaStoreScanner.lastSkippedEncrypted
-        val unlockedTracks = UnlockRepository.listUnlocked(context)
-        tracks = TrackOverrideStore.applyAll(context, scanned + unlockedTracks)
-        folders = MediaStoreScanner.foldersOf(scanned)
-        MediaStoreScanner.saveCache(context, scanned)
-        scanning = false
-        if (rescanRequested) {
-            rescanRequested = false
-            android.widget.Toast.makeText(
-                context,
-                "曲库扫描完成 · ${scanned.size} 首 · ${folders.size} 个目录",
-                android.widget.Toast.LENGTH_SHORT,
-            ).show()
-        }
-        metaMatchTick++
     }
 
     // ---- 本地曲目联网元数据匹配（封面 + 歌词）----

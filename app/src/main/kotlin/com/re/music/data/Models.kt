@@ -54,6 +54,8 @@ data class Track(
     val replayGainDb: Float = 0f,
     /** 是否已经读过这个文件的 ReplayGain 标签（区分「无标签」和「旧缓存还没读过」）。 */
     val replayGainScanned: Boolean = false,
+    /** 文件大小（字节），用于两阶段增量指纹：部分 ROM 改标签只改 size 不改 DATE_MODIFIED 精度。 */
+    val fileSize: Long = 0L,
 )
 
 /** 文件夹条目。 */

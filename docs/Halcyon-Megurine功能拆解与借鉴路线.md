@@ -255,10 +255,22 @@
 ### 第 6 口（P1）：曲库工程化
 - **来源**：Halcyon `TwoStageScanCoordinator` + `LibraryNormalizer`。
 - **拆分**：
-  1. 两阶段扫描 + 持久化元数据缓存 + 增删改增量刷新。
+  1. 两阶段扫描 + 持久化元数据缓存 + 增删改增量刷新。（已完成：v1.0.103 / 253）
   2. 重复歌曲检测 + 全标签搜索。
   3. 专辑按专辑名+专辑艺术家合并、艺术家按 `/ ; & 、` 拆分。
   4. 多列/封面网格 + 侧边定位条 + 歌手收藏。
+
+### 落地记录：第 6.1 口两阶段扫描与增量缓存（v1.0.103 / 253，2026-12-25）
+
+- **参考来源与实现方式**：参考 Halcyon `TwoStageScanCoordinator` 的快扫/富化分离、批处理与节流落缓存思路，**独立实现**于现有 `MediaStoreScanner`（不拷源码、不引新依赖，保留原 `scan` / `reuseVerdict` 兼容既有单测）。
+- **Stage 1 快扫（零文件 IO）**：只查 MediaStore 轻列（含新增 `SIZE` 列组成 `dateModified + size` 双指纹），复用行直接整条复用（保留联网封面/匹配状态），新增/修改明文行先带轻列上屏并立即落一份 `library_cache.json`（缓存版本 5→6，往返补齐 `fileSize`）；带加密段的文件名先放待验证队列，不在 Stage 1 闪现进曲库。
+- **Stage 2 后台富化**：仅处理待读 ReplayGain 或待验文件头的条目，`Semaphore(3)` 并发、`64` 条/批，批次合并到主表并经 `onEnrichBatch` 回调增量更新（新增可见项即时补入并推送 `player.applyTrackMeta`）；脏条目达 256 或距上次落盘超 8 秒才节流写缓存，完成时按标题全量排序输出并 `ensureActive()` 响应取消。设置页手动「重新扫描」走 `forceFull` 全量深校（文件未变的已匹配封面/专辑仍迁移不丢，避免全量匹配重来）。
+- **外部增删改自动刷新**：新增 `MediaStore.Audio` `ContentObserver` + 900ms 去抖合并（批量下载只触发一次），退后台期间变化只记 `dirtyWhilePaused`、回前台 `ON_START` 再扫；扫描外层 `scanMutex` 串行化 + `try/finally` 复位 `scanning`，新触发取消旧协程在批次边界让位，不交叉覆盖列表与缓存。
+- **联动优化**：联网封面/歌词匹配改为仅在首轮或 `delta` 有新增/修改时触发，纯删歌不再白联网。
+- **纯 JVM 模型与测试**：新增 `LibraryScanModel.kt`（指纹比较、`TrackReusePlan`、`computeLibraryDelta`、元数据迁移、`mergeTrackBatch` 原位替换合并、缓存落盘节流纯函数）+ `LibraryScanModelTest.kt` 6 条单测。
+- **验证**：单测 **328 全绿**（322+6）；`lintDebug` 非基线 **13 warnings**（基线持平），`lintVitalRelease` 0 error/0 warning；`verify_release.py --expect-version 253 v-1.0.103.MIUI` **14/14 PASS**。
+- **哈希**：release 4,840,364 B sha256 `b2124aebcb0d372cec1584fec89cbafe97a9a0d0122b7fa1d0ff7e305a625af9`；debug 22,721,020 B sha256 `ed35fda62b3aed38e5199d895fa6cff71d11191ee4d500180dc3c34701115c14`。
+
 - **预期**：大曲库冷启动和后续进入曲库的速度、聚合准确度提升。
 
 ### 第 7 口（P1）：参数均衡器与交叉淡入淡出

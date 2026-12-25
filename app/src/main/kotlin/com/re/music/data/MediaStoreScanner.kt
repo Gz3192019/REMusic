@@ -4,8 +4,16 @@ import android.content.ContentUris
 import android.content.Context
 import android.os.Build
 import android.provider.MediaStore
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import kotlin.coroutines.coroutineContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -168,6 +176,7 @@ object MediaStoreScanner {
         .put("metaMatched", t.metaMatched)
         .put("addedAt", t.addedAt)
         .put("dateModified", t.dateModified)
+        .put("fileSize", t.fileSize)
         .put("replayGainDb", t.replayGainDb.toDouble())
         .put("replayGainScanned", t.replayGainScanned)
 
@@ -195,6 +204,7 @@ object MediaStoreScanner {
         metaMatched = if (legacy) false else o.optBoolean("metaMatched"),
         addedAt = o.optLong("addedAt"),
         dateModified = o.optLong("dateModified"),
+        fileSize = o.optLong("fileSize", 0L),
         replayGainDb = o.optDouble("replayGainDb", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f,
         replayGainScanned = if (legacy) false else o.optBoolean("replayGainScanned", false),
     )
@@ -202,7 +212,7 @@ object MediaStoreScanner {
     private const val CACHE_FILE = "library_cache.json"
 
     /** 缓存结构版本：字段有增删时 +1，旧文件按 legacy 路径读。 */
-    private const val CACHE_VERSION = 5
+    private const val CACHE_VERSION = 6
 
     /**
      * 扫描曲库。
@@ -259,6 +269,7 @@ object MediaStoreScanner {
         MediaStore.Audio.Media.DATA,
         MediaStore.Audio.Media.DATE_MODIFIED,
         MediaStore.Audio.Media.DATE_ADDED,
+        MediaStore.Audio.Media.SIZE,
     )
 
     /**
@@ -308,6 +319,7 @@ object MediaStoreScanner {
             path = path,
             addedAt = cursor.getLong(cols.dateAdded),
             dateModified = cursor.getLong(cols.dateModified),
+            fileSize = cursor.getLong(cols.size),
         )
         // ReplayGain 标签只在（重）查这一行时读一次：有真实路径才读，读不到/无标签都记成 0，
         // 并把 scanned 标上，之后增量扫描靠 dateModified 复用，不会每次开机重读几千个文件。
@@ -333,6 +345,7 @@ object MediaStoreScanner {
         val mime = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.MIME_TYPE)
         val data = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
         val dateModified = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
+        val size = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
         val dateAdded = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
     }
 
@@ -448,6 +461,174 @@ object MediaStoreScanner {
 
         // 排序：全量路径靠 SQL 的 TITLE ASC，增量路径两趟分开查所以得自己排。
         return result.sortedBy { it.title }
+    }
+
+    private fun lightTrackOf(
+        cursor: android.database.Cursor,
+        cols: Cols,
+        collection: android.net.Uri,
+    ): Pair<Track, String> {
+        val id = cursor.getLong(cols.id)
+        val displayName = cursor.getString(cols.name).orEmpty()
+        val title = cursor.getString(cols.title)?.takeIf { it.isNotBlank() }
+            ?: displayName.substringBeforeLast('.')
+        val track = Track(
+            id = id,
+            title = title,
+            artist = cursor.getString(cols.artist)?.let(::cleanUnknown) ?: "未知艺术家",
+            album = cursor.getString(cols.album)?.let(::cleanUnknown) ?: "未知专辑",
+            durationMs = cursor.getLong(cols.duration),
+            format = formatOf(displayName, cursor.getString(cols.mime).orEmpty()),
+            albumId = cursor.getLong(cols.albumId),
+            uri = ContentUris.withAppendedId(collection, id).toString(),
+            path = cursor.getString(cols.data).orEmpty(),
+            addedAt = cursor.getLong(cols.dateAdded),
+            dateModified = cursor.getLong(cols.dateModified),
+            fileSize = cursor.getLong(cols.size),
+            replayGainScanned = false,
+        )
+        return track to displayName
+    }
+
+    /**
+     * 第 6.1 口两阶段扫描（独立实现，思路参考 Halcyon TwoStageScanCoordinator）：
+     * - Stage 1：只查 MediaStore 轻列，零文件 IO。指纹未变且已富化过的 REUSE 行整条复用直接上屏；
+     *   新增/修改的明文行先带轻列上屏；加密后缀行暂放待验证队列，避免密文闪进曲库。
+     *   快扫完立即回调 onQuickList 并落一份缓存（带新 dateModified/size 指纹，中途退出下次仍能增量收敛）。
+     * - Stage 2：只对「待富化 ReplayGain」与「待验证加密头」条目，Semaphore(3) 并发、64 条一批处理；
+     *   每批通过 onEnrichBatch 回调增量合并，脏条目达阈值或超时再节流写缓存，最后全量排序输出。
+     *   全程响应协程取消（批次边界 ensureActive）。
+     */
+    suspend fun scanTwoStage(
+        context: Context,
+        rules: Rules = Rules(),
+        previous: List<Track> = emptyList(),
+        forceFull: Boolean = false,
+        onQuickList: suspend (List<Track>) -> Unit,
+        onEnrichBatch: suspend (List<Track>) -> Unit,
+    ): TwoStageScanResult = withContext(Dispatchers.IO) {
+        val startMs = System.currentTimeMillis()
+        val collection = collection()
+        val resolver = context.contentResolver
+        val selection = selectionOf(rules)
+        val prevById = HashMap<Long, Track>()
+        val prevFp = HashMap<Long, AudioFingerprint>()
+        for (p in previous) {
+            if (p.id <= 0L) continue
+            prevById[p.id] = p
+            prevFp[p.id] = AudioFingerprint(p.dateModified, p.fileSize)
+        }
+
+        val curFp = HashMap<Long, AudioFingerprint>()
+        val quickTracks = ArrayList<Track>(prevById.size)
+        val pendingEncrypted = ArrayList<Track>()
+        val enrichQueue = ArrayList<Pair<Track, Boolean>>() // track to needsHeaderCheck
+        var reusedCount = 0
+
+        resolver.query(collection, PROJECTION, selection, null, null)?.use { cursor ->
+            val cols = Cols(cursor)
+            while (cursor.moveToNext()) {
+                coroutineContext.ensureActive()
+                val (raw, displayName) = lightTrackOf(cursor, cols, collection)
+                val allowed = rules.allows(raw)
+                if (allowed) curFp[raw.id] = AudioFingerprint(raw.dateModified, raw.fileSize)
+                when (planTrackReuse(prevById[raw.id], raw.dateModified, raw.fileSize, allowed, forceFull)) {
+                    TrackReusePlan.REUSE -> {
+                        val p = prevById.getValue(raw.id)
+                        quickTracks.add(p)
+                        reusedCount++
+                    }
+                    TrackReusePlan.DROP -> Unit
+                    TrackReusePlan.QUERY -> {
+                        val migrated = migrateMetaFields(prevById[raw.id], raw)
+                        if (encryptedTokenOf(displayName) != null) {
+                            pendingEncrypted.add(migrated)
+                        } else {
+                            quickTracks.add(migrated)
+                            if (!migrated.replayGainScanned || forceFull) enrichQueue.add(migrated to false)
+                        }
+                    }
+                }
+            }
+        }
+
+        val quickSorted = quickTracks.sortedBy { it.title }
+        val delta = computeLibraryDelta(curFp, prevFp)
+        val quickMs = System.currentTimeMillis() - startMs
+        onQuickList(quickSorted)
+        saveCache(context, quickSorted)
+        val enrichStartMs = System.currentTimeMillis()
+
+        for (t in pendingEncrypted) enrichQueue.add(t to true)
+
+        val master = LinkedHashMap<Long, Track>(quickSorted.size * 2 + pendingEncrypted.size)
+        for (t in quickSorted) master[t.id] = t
+        if (enrichQueue.isEmpty()) {
+            lastSkippedEncrypted = 0
+            return@withContext TwoStageScanResult(
+                tracks = quickSorted,
+                delta = delta,
+                quickMs = quickMs,
+                enrichMs = 0L,
+                reusedCount = reusedCount,
+                enrichedCount = 0,
+            )
+        }
+
+        var skippedCount = 0
+        var dirty = 0
+        var enrichedTotal = 0
+        var lastFlushMs = System.currentTimeMillis()
+        val semaphore = Semaphore(3)
+
+        for (chunk in enrichQueue.chunked(64)) {
+            coroutineContext.ensureActive()
+            val batchResults = coroutineScope {
+                chunk.map { (t, headerCheck) ->
+                    async(Dispatchers.IO) {
+                        semaphore.withPermit {
+                            coroutineContext.ensureActive()
+                            if (headerCheck && isStillEncrypted(resolver, t.uri.toUri())) {
+                                return@withPermit null
+                            }
+                            val db = if (t.path.isNotBlank()) readReplayGainDb(t.path) else 0f
+                            t.copy(replayGainDb = db, replayGainScanned = true)
+                        }
+                    }
+                }.awaitAll()
+            }
+            val batchOk = ArrayList<Track>(batchResults.size)
+            for (r in batchResults) {
+                if (r == null) {
+                    skippedCount++
+                } else {
+                    master[r.id] = r
+                    batchOk.add(r)
+                    dirty++
+                    enrichedTotal++
+                }
+            }
+            if (batchOk.isNotEmpty()) onEnrichBatch(batchOk)
+            val now = System.currentTimeMillis()
+            if (shouldFlushScanCache(dirty, now - lastFlushMs, force = false)) {
+                saveCache(context, master.values.toList())
+                dirty = 0
+                lastFlushMs = now
+            }
+        }
+
+        coroutineContext.ensureActive()
+        val finalSorted = master.values.sortedBy { it.title }
+        lastSkippedEncrypted = skippedCount
+        saveCache(context, finalSorted)
+        TwoStageScanResult(
+            tracks = finalSorted,
+            delta = delta,
+            quickMs = quickMs,
+            enrichMs = System.currentTimeMillis() - enrichStartMs,
+            reusedCount = reusedCount,
+            enrichedCount = enrichedTotal,
+        )
     }
 
     /**
