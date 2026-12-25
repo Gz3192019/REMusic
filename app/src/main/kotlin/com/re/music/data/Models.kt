@@ -56,6 +56,8 @@ data class Track(
     val replayGainScanned: Boolean = false,
     /** 文件大小（字节），用于两阶段增量指纹：部分 ROM 改标签只改 size 不改 DATE_MODIFIED 精度。 */
     val fileSize: Long = 0L,
+    /** 专辑艺术家（MediaStore album_artist 列；<unknown> 或缺失时存空串，浏览合并键会回退到 artist）。 */
+    val albumArtist: String = "",
 )
 
 /** 文件夹条目。 */

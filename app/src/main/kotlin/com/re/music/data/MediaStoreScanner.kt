@@ -177,6 +177,7 @@ object MediaStoreScanner {
         .put("addedAt", t.addedAt)
         .put("dateModified", t.dateModified)
         .put("fileSize", t.fileSize)
+        .put("albumArtist", t.albumArtist)
         .put("replayGainDb", t.replayGainDb.toDouble())
         .put("replayGainScanned", t.replayGainScanned)
 
@@ -205,6 +206,7 @@ object MediaStoreScanner {
         addedAt = o.optLong("addedAt"),
         dateModified = o.optLong("dateModified"),
         fileSize = o.optLong("fileSize", 0L),
+        albumArtist = o.optString("albumArtist", ""),
         replayGainDb = o.optDouble("replayGainDb", 0.0).toFloat().takeIf { it.isFinite() } ?: 0f,
         replayGainScanned = if (legacy) false else o.optBoolean("replayGainScanned", false),
     )
@@ -212,7 +214,7 @@ object MediaStoreScanner {
     private const val CACHE_FILE = "library_cache.json"
 
     /** 缓存结构版本：字段有增删时 +1，旧文件按 legacy 路径读。 */
-    private const val CACHE_VERSION = 6
+    private const val CACHE_VERSION = 7
 
     /**
      * 扫描曲库。
@@ -270,6 +272,7 @@ object MediaStoreScanner {
         MediaStore.Audio.Media.DATE_MODIFIED,
         MediaStore.Audio.Media.DATE_ADDED,
         MediaStore.Audio.Media.SIZE,
+        "album_artist", // AudioColumns 无公开常量名，用列名并通过 getColumnIndex 判空兼容 ROM
     )
 
     /**
@@ -320,6 +323,7 @@ object MediaStoreScanner {
             addedAt = cursor.getLong(cols.dateAdded),
             dateModified = cursor.getLong(cols.dateModified),
             fileSize = cursor.getLong(cols.size),
+            albumArtist = albumArtistCell(cursor, cols.albumArtist),
         )
         // ReplayGain 标签只在（重）查这一行时读一次：有真实路径才读，读不到/无标签都记成 0，
         // 并把 scanned 标上，之后增量扫描靠 dateModified 复用，不会每次开机重读几千个文件。
@@ -346,6 +350,7 @@ object MediaStoreScanner {
         val data = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATA)
         val dateModified = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_MODIFIED)
         val size = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.SIZE)
+        val albumArtist = cursor.getColumnIndex("album_artist")
         val dateAdded = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DATE_ADDED)
     }
 
@@ -463,6 +468,12 @@ object MediaStoreScanner {
         return result.sortedBy { it.title }
     }
 
+    private fun albumArtistCell(cursor: android.database.Cursor, index: Int): String {
+        if (index < 0) return ""
+        val s = cursor.getString(index)?.trim().orEmpty()
+        return if (s.equals("<unknown>", ignoreCase = true)) "" else s
+    }
+
     private fun lightTrackOf(
         cursor: android.database.Cursor,
         cols: Cols,
@@ -485,6 +496,7 @@ object MediaStoreScanner {
             addedAt = cursor.getLong(cols.dateAdded),
             dateModified = cursor.getLong(cols.dateModified),
             fileSize = cursor.getLong(cols.size),
+            albumArtist = albumArtistCell(cursor, cols.albumArtist),
             replayGainScanned = false,
         )
         return track to displayName

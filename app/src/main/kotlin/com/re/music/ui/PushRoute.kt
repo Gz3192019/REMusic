@@ -42,6 +42,12 @@ internal sealed interface PushRoute {
     data object AllSongs : PushRoute
     /** 歌曲去重（第 6.2 口，从「我的」进入）。 */
     data object Duplicates : PushRoute
+    /** 第 6.3 口：专辑与歌手浏览页（合并/拆分规则配置 + 两个分类列表）。 */
+    data object LibraryTaxonomy : PushRoute
+    /** 归一化专辑详情曲目列表（mergeByAlbumArtist 随路由快照保存，保证详情与列表分组一致）。 */
+    data class AlbumTracks(val key: String, val title: String, val mergeByAlbumArtist: Boolean) : PushRoute
+    /** 拆分后的歌手曲目列表。 */
+    data class ArtistTracks(val name: String, val splitEnabled: Boolean, val protectedRaw: String) : PushRoute
     /** 网络歌单详情（从曲库首页的「网络歌单」卡片进，v0.15.12）。 */
     data class OnlinePlaylist(val source: Source, val id: String) : PushRoute
     /** 源中心：洛雪社区源的检测与安装（v0.15.7）。 */

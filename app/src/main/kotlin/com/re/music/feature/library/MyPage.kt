@@ -52,7 +52,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Folder
@@ -86,6 +85,7 @@ fun MyPage(
     onOpenAccounts: () -> Unit,
     onOpenAllMusic: () -> Unit,
     onOpenDuplicates: () -> Unit = {},
+    onOpenTaxonomy: () -> Unit = {},
     onOpenFolders: () -> Unit,
     onOpenFavoritesTab: (Int) -> Unit = {},
     onOpenMyPlaylistsTab: (Int) -> Unit = {},
@@ -169,57 +169,28 @@ fun MyPage(
             }
         }
 
-        item(key = "my-duplicates") {
-            Box(
+        item(key = "my-dup-taxonomy-grid") {
+            Row(
                 Modifier
                     .fillMaxWidth()
                     .padding(horizontal = Insets.page)
                     .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                MyCardSurface(onClick = onOpenDuplicates, cornerRadius = 18.dp) {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 13.dp, vertical = 11.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Box(
-                            Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(colors.primary.copy(alpha = 0.12f)),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
-                                contentDescription = null,
-                                modifier = Modifier.size(19.dp),
-                                tint = colors.primary,
-                            )
-                        }
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = "歌曲去重",
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = colors.onBackground,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = "同名/同大小重复检测，安全清理多余副本",
-                                fontSize = 11.5.sp,
-                                color = colors.onBackgroundVariant,
-                            )
-                        }
-                        Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp),
-                            tint = colors.onBackgroundVariant,
-                        )
-                    }
-                }
+                MyGridCard(
+                    title = "歌曲去重",
+                    subtitle = "重复文件安全清理",
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenDuplicates,
+                )
+                MyGridCard(
+                    title = "专辑歌手",
+                    subtitle = "合并与拆分浏览",
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                    modifier = Modifier.weight(1f),
+                    onClick = onOpenTaxonomy,
+                )
             }
         }
 

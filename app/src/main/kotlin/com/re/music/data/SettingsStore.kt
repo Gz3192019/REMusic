@@ -266,9 +266,29 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_LIQUID_LENS_NAV, true)
         set(value) = putBoolPref(KEY_LIQUID_LENS_NAV, value)
 
+    /** 第 6.3 口：专辑按「专辑名 + 专辑艺术家」合并（默认开启）。 */
+    var libraryMergeAlbumArtist: Boolean
+        get() = prefs.getBoolean(KEY_LIB_MERGE_ALBUM_ARTIST, true)
+        set(value) = putBoolPref(KEY_LIB_MERGE_ALBUM_ARTIST, value)
+
+    /** 第 6.3 口：多人艺术家按分隔符拆分浏览（默认开启）。 */
+    var librarySplitArtists: Boolean
+        get() = prefs.getBoolean(KEY_LIB_SPLIT_ARTISTS, true)
+        set(value) = putBoolPref(KEY_LIB_SPLIT_ARTISTS, value)
+
+    /** 第 6.3 口：艺术家拆分保护名（逗号分隔，默认保护 AC/DC）。 */
+    var libraryArtistProtectedNames: String
+        get() = prefs.getString(KEY_LIB_ARTIST_PROTECTED_NAMES, "AC/DC") ?: "AC/DC"
+        set(value) = putStrPref(KEY_LIB_ARTIST_PROTECTED_NAMES, value)
+
     @android.annotation.SuppressLint("UseKtx")
     private fun putBoolPref(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()
+    }
+
+    @android.annotation.SuppressLint("UseKtx")
+    private fun putStrPref(key: String, value: String) {
+        prefs.edit().putString(key, value).apply()
     }
 
     // ---------- 主页壁纸 ----------
@@ -712,6 +732,9 @@ class SettingsStore(context: Context) {
         const val KEY_COVER_FLIP = "player_cover_flip"
         const val KEY_IMMERSIVE_COVER = "player_immersive_cover"
         const val KEY_LIQUID_LENS_NAV = "nav_liquid_lens_enabled"
+        const val KEY_LIB_MERGE_ALBUM_ARTIST = "library_merge_album_artist"
+        const val KEY_LIB_SPLIT_ARTISTS = "library_split_artists"
+        const val KEY_LIB_ARTIST_PROTECTED_NAMES = "library_artist_protected_names"
         const val KEY_WALLPAPER_PATH = "home_wallpaper_path"
         const val KEY_WALLPAPER_BLUR = "home_wallpaper_blur"
         const val KEY_WALLPAPER_SCRIM = "home_wallpaper_scrim"

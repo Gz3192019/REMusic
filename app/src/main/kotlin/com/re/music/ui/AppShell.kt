@@ -1965,6 +1965,7 @@ private fun AppShell() {
                                 onOpenAccounts = { openPush(PushRoute.Accounts) },
                                 onOpenAllMusic = { openPush(PushRoute.AllSongs) },
                                 onOpenDuplicates = { openPush(PushRoute.Duplicates) },
+                                onOpenTaxonomy = { openPush(PushRoute.LibraryTaxonomy) },
                                 onOpenFolders = { openPush(PushRoute.Folders) },
                                 onOpenFavoritesTab = { openPush(PushRoute.Favorites(it)) },
                                 onOpenMyPlaylistsTab = { openPush(PushRoute.MyPlaylists(it)) },
@@ -2647,6 +2648,70 @@ private fun AppShell() {
                         )
                     }
 
+                    is PushRoute.LibraryTaxonomy -> com.re.music.feature.library.LibraryTaxonomyPage(
+                        tracks = tracks,
+                        settings = settings,
+                        onBack = { closePush() },
+                        onOpenAlbum = { key, title, mergeFlag ->
+                            openPush(PushRoute.AlbumTracks(key, title, mergeFlag))
+                        },
+                        onOpenArtist = { name, splitOn, protectedRaw ->
+                            openPush(PushRoute.ArtistTracks(name, splitOn, protectedRaw))
+                        },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.AlbumTracks -> {
+                        val albumTracks = remember(tracks, route.key, route.mergeByAlbumArtist) {
+                            tracks.filter {
+                                com.re.music.data.isLocalTaxonomyTrack(it) &&
+                                    com.re.music.data.albumGroupKeyOf(it, route.mergeByAlbumArtist) == route.key
+                            }
+                        }
+                        com.re.music.feature.library.FolderTracksPage(
+                            folderName = route.title,
+                            folderPath = "",
+                            tracks = albumTracks,
+                            onBack = { closePush() },
+                            onTrackOpen = { track ->
+                                val index = albumTracks.indexOf(track)
+                                player.playAll(albumTracks, if (index >= 0) index else 0)
+                                openPush(PushRoute.TrackPage(track))
+                            },
+                            onTrackLongPress = {
+                                sheetTrack = it
+                                sheetVisible = true
+                            },
+                            modifier = pageModifier,
+                        )
+                    }
+
+                    is PushRoute.ArtistTracks -> {
+                        val protectedSet = remember(route.protectedRaw) { com.re.music.data.parseProtectedArtistNames(route.protectedRaw) }
+                        val artistTracks = remember(tracks, route.name, route.splitEnabled, protectedSet) {
+                            tracks.filter {
+                                com.re.music.data.isLocalTaxonomyTrack(it) &&
+                                    com.re.music.data.matchesArtist(it, route.name, route.splitEnabled, protectedSet)
+                            }
+                        }
+                        com.re.music.feature.library.FolderTracksPage(
+                            folderName = route.name,
+                            folderPath = "",
+                            tracks = artistTracks,
+                            onBack = { closePush() },
+                            onTrackOpen = { track ->
+                                val index = artistTracks.indexOf(track)
+                                player.playAll(artistTracks, if (index >= 0) index else 0)
+                                openPush(PushRoute.TrackPage(track))
+                            },
+                            onTrackLongPress = {
+                                sheetTrack = it
+                                sheetVisible = true
+                            },
+                            modifier = pageModifier,
+                        )
+                    }
+
                     is PushRoute.Duplicates -> com.re.music.feature.library.DuplicatesPage(
                         tracks = tracks,
                         onBack = { closePush() },
@@ -2660,6 +2725,7 @@ private fun AppShell() {
 
                     is PushRoute.AllSongs -> AllSongsPage(
                         tracks = tracks,
+                        mergeByAlbumArtist = settings.libraryMergeAlbumArtist,
                         nowPlayingId = player.current?.id,
                         onBack = { closePush() },
                         onPlay = { list, index ->

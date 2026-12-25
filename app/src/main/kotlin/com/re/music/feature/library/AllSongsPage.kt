@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import com.re.music.data.normalizeAlbums
 import com.re.music.data.stat.ListeningStatsStore
 import com.re.music.ui.design.AlphabetSideBar
 import com.re.music.ui.design.ImmersiveSubPage
@@ -66,19 +67,20 @@ fun AllSongsPage(
     modifier: Modifier = Modifier,
     nowPlayingId: Long? = null,
     onEnqueue: (List<Track>) -> Unit = {},
+    mergeByAlbumArtist: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
-    var albumId by remember { mutableStateOf<Long?>(null) }
+    var albumKey by remember { mutableStateOf<String?>(null) }
     val searchField = rememberTextFieldState()
     val query = searchField.text.toString().trim()
     var sortMode by remember { mutableIntStateOf(0) }
 
-    val albums = remember(tracks) {
-        tracks.groupBy { it.albumId }
-            .map { (id, list) -> AlbumFilter(id, list.first().album.ifBlank { "未知专辑" }, list) }
+    // 第 6.3 口：专辑筛选胶囊改用「专辑名 + 专辑艺术家」合并后的专辑分组（可关合并退回 albumId）
+    val albums = remember(tracks, mergeByAlbumArtist) {
+        normalizeAlbums(tracks, mergeByAlbumArtist)
             .sortedByDescending { it.tracks.size }
     }
-    val filteredBase = albumId?.let { id -> albums.firstOrNull { it.id == id }?.tracks } ?: tracks
+    val filteredBase = albumKey?.let { key -> albums.firstOrNull { it.key == key }?.tracks } ?: tracks
     // 第 6.2 口：页内搜索升级为全标签搜索（支持 歌手:xxx / format:flac / file:xxx 语法与拼音），后台计算不卡输入
     val filtered by produceState(initialValue = filteredBase, filteredBase, query) {
         if (query.isBlank()) {
@@ -87,7 +89,7 @@ fun AllSongsPage(
             value = withContext(Dispatchers.Default) { filterLocalTracks(filteredBase, query) }
         }
     }
-    val currentName = albumId?.let { id -> albums.firstOrNull { it.id == id }?.name }
+    val currentName = albumKey?.let { key -> albums.firstOrNull { it.key == key }?.title }
     val playCounts = remember(tracks) {
         ListeningStatsStore.allTimeTopTracks(5000).associateBy { it.key }
     }
@@ -252,20 +254,20 @@ fun AllSongsPage(
                     item(key = "filter-all") {
                         FilterChip(
                             label = "全部 · ${tracks.size}",
-                            selected = albumId == null,
-                            onClick = { albumId = null },
+                            selected = albumKey == null,
+                            onClick = { albumKey = null },
                         )
                     }
-                    items(albums, key = { "filter-${it.id}" }) { album ->
+                    items(albums, key = { "filter-${it.key}" }) { album ->
                         FilterChip(
-                            label = "${album.name} · ${album.tracks.size}",
-                            selected = albumId == album.id,
-                            onClick = { albumId = album.id },
+                            label = "${album.title} · ${album.tracks.size}",
+                            selected = albumKey == album.key,
+                            onClick = { albumKey = album.key },
                         )
                     }
                 }
             }
-            if (albumId != null) {
+            if (albumKey != null) {
                 item(key = "album-hint") {
                     Text(
                         text = "已筛选「${currentName ?: ""}」，点击曲目按这张专辑的顺序播放",
@@ -406,12 +408,6 @@ fun AllSongsPage(
         }
     }
 }
-
-private data class AlbumFilter(
-    val id: Long,
-    val name: String,
-    val tracks: List<Track>,
-)
 
 /** 选择模式底部按钮：主色实心，未选歌时半透明且不可点 */
 @Composable
