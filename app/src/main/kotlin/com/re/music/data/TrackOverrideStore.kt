@@ -4,11 +4,11 @@ import android.content.Context
 import org.json.JSONObject
 
 /**
- * 曲目元数据编辑（v1.0.80）。
+ * 曲目元数据编辑覆盖层（v1.0.80 引入；v1.0.108 扩展专辑艺术家并统一走 TrackMetaModel 纯计算）。
  *
- * 只改 App 内的展示覆盖（标题 / 歌手 / 专辑），不写回音频文件标签，避免破坏原文件；
- * 按曲目 id 存一份 JSON，扫库、冷启动读缓存后统一叠加，重启仍然生效。
- * 每一项都保留首次编辑前的原值，输入框留空时用它恢复。
+ * 只改 App 内的展示覆盖（歌名 / 歌手 / 专辑 / 专辑艺术家），绝不写回或改动原音频文件标签；
+ * 按曲目 id 存一份 JSON，扫库、冷启动读缓存后统一叠加，重启仍然生效（本地 MediaStore 正 id 曲目）。
+ * 每一项都保留首次编辑前的原值，输入留空或与原值一致时不记覆盖，全部一致/全空时删除覆盖恢复原标签。
  */
 object TrackOverrideStore {
 
@@ -19,12 +19,15 @@ object TrackOverrideStore {
         val title: String = "",
         val artist: String = "",
         val album: String = "",
+        val albumArtist: String = "",
         val origTitle: String = "",
         val origArtist: String = "",
         val origAlbum: String = "",
+        val origAlbumArtist: String = "",
         val origMatchedAlbum: String = "",
     ) {
-        val isEmpty: Boolean get() = title.isBlank() && artist.isBlank() && album.isBlank()
+        val isEmpty: Boolean
+            get() = title.isBlank() && artist.isBlank() && album.isBlank() && albumArtist.isBlank()
     }
 
     private fun prefs(context: Context) =
@@ -44,9 +47,11 @@ object TrackOverrideStore {
                     title = o.optString("title", ""),
                     artist = o.optString("artist", ""),
                     album = o.optString("album", ""),
+                    albumArtist = o.optString("albumArtist", ""),
                     origTitle = o.optString("origTitle", ""),
                     origArtist = o.optString("origArtist", ""),
                     origAlbum = o.optString("origAlbum", ""),
+                    origAlbumArtist = o.optString("origAlbumArtist", ""),
                     origMatchedAlbum = o.optString("origMatchedAlbum", ""),
                 )
             }
@@ -55,45 +60,64 @@ object TrackOverrideStore {
         return out
     }
 
+    fun hasOverride(context: Context, trackId: Long): Boolean = load(context).containsKey(trackId)
+
     /**
-     * 保存一首的覆盖并返回叠加后的最新 Track；三项都为空时删除覆盖、恢复原值。
-     * [track] 传当前生效的 Track（可能已叠加上一次编辑）；首次编辑时它就是原始值。
+     * 保存一首的覆盖并返回叠加后的最新 Track；四项合并结果与原标签一致时删除覆盖、恢复原值。
+     * [track] 传当前生效的 Track（可能已叠加上一次编辑）；内部保留首次编辑前的原标签用于留空回落。
      */
     @Suppress("UseKtx")
-    fun save(context: Context, track: Track, title: String, artist: String, album: String): Track {
+    fun save(
+        context: Context,
+        track: Track,
+        title: String,
+        artist: String,
+        album: String,
+        albumArtist: String = "",
+    ): Track {
         val map = load(context)
         val old = map[track.id]
-        val origTitle = old?.origTitle?.ifBlank { track.title } ?: track.title
-        val origArtist = old?.origArtist?.ifBlank { track.artist } ?: track.artist
-        val origAlbum = old?.origAlbum?.ifBlank { track.album } ?: track.album
-        val origMatchedAlbum = if (old != null) old.origMatchedAlbum else track.matchedAlbum
-        val value = Override(
-            title = title.trim(),
-            artist = artist.trim(),
-            album = album.trim(),
-            origTitle = origTitle,
-            origArtist = origArtist,
-            origAlbum = origAlbum,
-            origMatchedAlbum = origMatchedAlbum,
+        val orig = TrackMetaModel.Fields(
+            title = if (old != null) old.origTitle.ifBlank { track.title } else track.title,
+            artist = if (old != null) old.origArtist.ifBlank { track.artist } else track.artist,
+            album = if (old != null) old.origAlbum else track.album,
+            albumArtist = if (old != null) old.origAlbumArtist.ifBlank { track.albumArtist } else track.albumArtist,
         )
-        if (value.isEmpty) map.remove(track.id) else map[track.id] = value
+        val origMatchedAlbum = old?.origMatchedAlbum ?: track.matchedAlbum
+        val res = TrackMetaModel.resolve(
+            TrackMetaModel.Fields(title = title, artist = artist, album = album, albumArtist = albumArtist),
+            orig,
+        )
+        if (res.isNoOverride) {
+            map.remove(track.id)
+        } else {
+            val ov = res.overrideFields
+            map[track.id] = Override(
+                title = ov.title,
+                artist = ov.artist,
+                album = ov.album,
+                albumArtist = ov.albumArtist,
+                origTitle = orig.title,
+                origArtist = orig.artist,
+                origAlbum = orig.album,
+                origAlbumArtist = orig.albumArtist,
+                origMatchedAlbum = origMatchedAlbum,
+            )
+        }
         val root = JSONObject()
         map.forEach { (id, o) ->
             root.put(
                 id.toString(),
                 JSONObject()
                     .put("title", o.title).put("artist", o.artist).put("album", o.album)
+                    .put("albumArtist", o.albumArtist)
                     .put("origTitle", o.origTitle).put("origArtist", o.origArtist)
-                    .put("origAlbum", o.origAlbum).put("origMatchedAlbum", o.origMatchedAlbum),
+                    .put("origAlbum", o.origAlbum).put("origAlbumArtist", o.origAlbumArtist)
+                    .put("origMatchedAlbum", o.origMatchedAlbum),
             )
         }
         prefs(context).edit().putString(KEY_OVERRIDES, root.toString()).apply()
-        return track.copy(
-            title = if (value.isEmpty) origTitle else value.title.ifBlank { origTitle },
-            artist = if (value.isEmpty) origArtist else value.artist.ifBlank { origArtist },
-            album = if (value.isEmpty) origAlbum else value.album.ifBlank { origAlbum },
-            matchedAlbum = if (value.isEmpty) origMatchedAlbum else value.album.ifBlank { origMatchedAlbum },
-        )
+        return TrackMetaModel.applyResolution(track, res, origMatchedAlbum)
     }
 
     fun applyAll(context: Context, tracks: List<Track>): List<Track> {
@@ -105,8 +129,9 @@ object TrackOverrideStore {
     private fun overlay(track: Track, o: Override): Track = track.copy(
         title = o.title.ifBlank { o.origTitle.ifBlank { track.title } },
         artist = o.artist.ifBlank { o.origArtist.ifBlank { track.artist } },
-        album = o.album.ifBlank { o.origAlbum.ifBlank { track.album } },
+        album = o.album.ifBlank { o.origAlbum },
         // 联网匹配到的专辑名优先级高于原始 album，编辑专辑时一并覆盖，否则显示不出来
         matchedAlbum = o.album.ifBlank { o.origMatchedAlbum.ifBlank { track.matchedAlbum } },
+        albumArtist = o.albumArtist.ifBlank { o.origAlbumArtist },
     )
 }

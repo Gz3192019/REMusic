@@ -366,8 +366,23 @@ class PlaybackController(private val context: Context) {
     fun applyTrackMeta(updated: Track) {
         tracksById[updated.id.toString()] = updated
         if (current?.id == updated.id) current = updated
-        val idx = queue.indexOfFirst { it.id == updated.id }
-        if (idx >= 0) queue = queue.toMutableList().also { it[idx] = updated }
+        if (queue.any { it.id == updated.id && it != updated }) {
+            queue = queue.map { if (it.id == updated.id) updated else it }
+        }
+        // 同步已入 MediaController 的 MediaItem 元数据：否则改了歌名/歌手后通知栏与锁屏仍显示旧名字。
+        // 只改 metadata 的 replaceMediaItem 不会打断播放进度与播放状态。
+        val c = controller
+        if (c != null) {
+            try {
+                val targetId = updated.id.toString()
+                for (i in 0 until c.mediaItemCount) {
+                    if (c.getMediaItemAt(i).mediaId == targetId) {
+                        c.replaceMediaItem(i, mediaItemOf(updated))
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     /** 音调 0.5..2.0，1.0 还原；保留当前倍速。 */

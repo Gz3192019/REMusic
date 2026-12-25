@@ -5,6 +5,8 @@ import androidx.compose.ui.graphics.painter.Painter
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -42,11 +44,13 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
+import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
+import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.io.File
 
@@ -77,10 +81,14 @@ fun TrackActionSheet(
     onRefreshLyrics: (() -> Unit)? = null,
     /** v1.0.80：按指定平台换歌词源。 */
     onPickLyricSource: ((Source) -> Unit)? = null,
-    /** v1.0.80：编辑本地曲目元数据（标题 / 歌手 / 专辑）。 */
-    onEditMetadata: ((String, String, String) -> Unit)? = null,
+    /** 编辑曲目元数据（歌曲名 / 歌手 / 专辑 / 专辑艺术家）；本地持久覆盖，在线会话内生效。 */
+    onEditMetadata: ((String, String, String, String) -> Unit)? = null,
+    /** 本地曲目为 true（跨重启持久生效），在线曲目为 false（仅本次运行显示生效）。 */
+    editMetaPersistent: Boolean = true,
     /** 本地音频文件删除（经系统确认授权）；为 null 时不显示该项。 */
     onDeleteFile: (() -> Unit)? = null,
+    /** 分享歌曲（本地分享音频文件或歌曲信息链接）；为 null 时不显示该项。 */
+    onShare: (() -> Unit)? = null,
 ) {
     // 面板内切换「动作列表 / 文件信息 / 歌词换源 / 编辑信息」，不另开第二个 sheet（叠两层 overlay 会抢返回键）
     var panel by remember(track.id) { mutableStateOf(SheetPanel.Actions) }
@@ -102,9 +110,14 @@ fun TrackActionSheet(
         )
         SheetPanel.EditMeta -> MetadataEditPanel(
             track = track,
+            persistent = editMetaPersistent,
             onBack = { panel = SheetPanel.Actions },
-            onSave = { title, artist, album ->
-                onEditMetadata?.invoke(title, artist, album)
+            onSave = { title, artist, album, albumArtist ->
+                onEditMetadata?.invoke(title, artist, album, albumArtist)
+                onDismiss()
+            },
+            onRestore = {
+                onEditMetadata?.invoke("", "", "", "")
                 onDismiss()
             },
             onDismiss = onDismiss,
@@ -125,6 +138,7 @@ fun TrackActionSheet(
             onShowLyricSource = { panel = SheetPanel.LyricSource },
             onShowEditMeta = { panel = SheetPanel.EditMeta },
             canEditMeta = onEditMetadata != null,
+            onShare = onShare,
             onDeleteFile = onDeleteFile,
             onDismiss = onDismiss,
         )
@@ -145,6 +159,7 @@ private fun ActionList(
     onShowLyricSource: () -> Unit,
     onShowEditMeta: () -> Unit,
     canEditMeta: Boolean,
+    onShare: (() -> Unit)?,
     onDeleteFile: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
@@ -213,6 +228,16 @@ private fun ActionList(
                 },
             )
         }
+        if (onShare != null) {
+            SheetAction(
+                label = "分享歌曲",
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Share),
+                onClick = {
+                    onShare()
+                    onDismiss()
+                },
+            )
+        }
         if (hasLyricActions) {
             SheetAction(
                 label = "重新获取歌词",
@@ -228,7 +253,7 @@ private fun ActionList(
         if (canEditMeta) {
             SheetAction(
                 label = "编辑歌曲信息",
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Info),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Edit),
                 onClick = onShowEditMeta,
             )
         }
@@ -337,15 +362,23 @@ private fun LyricSourcePanel(
 @Composable
 private fun MetadataEditPanel(
     track: Track,
+    persistent: Boolean,
     onBack: () -> Unit,
-    onSave: (String, String, String) -> Unit,
+    onSave: (String, String, String, String) -> Unit,
+    onRestore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     var title by remember(track.id) { mutableStateOf(track.title) }
     var artist by remember(track.id) { mutableStateOf(track.artist) }
     var album by remember(track.id) { mutableStateOf(track.album) }
-    Column(Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
+    var albumArtist by remember(track.id) { mutableStateOf(track.albumArtist) }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 8.dp),
+    ) {
         Row(
             Modifier
                 .fillMaxWidth()
@@ -360,7 +393,7 @@ private fun MetadataEditPanel(
                     color = colors.onBackground,
                 )
                 Text(
-                    text = "只改 App 内显示，不写回音频文件；留空恢复原标签",
+                    text = if (persistent) "只改 App 内显示，不改动原音频文件；留空沿用原标签" else "在线歌曲仅本次显示生效；留空沿用原信息",
                     fontSize = 12.sp,
                     color = colors.onBackgroundVariant,
                 )
@@ -386,8 +419,32 @@ private fun MetadataEditPanel(
             EditField(label = "歌手", value = artist, onValueChange = { artist = it })
             Spacer(Modifier.height(12.dp))
             EditField(label = "专辑", value = album, onValueChange = { album = it })
+            Spacer(Modifier.height(12.dp))
+            EditField(label = "专辑艺术家（留空同原标签）", value = albumArtist, onValueChange = { albumArtist = it })
         }
-        Spacer(Modifier.height(18.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "恢复原标签",
+                fontSize = 13.5.sp,
+                color = colors.primary,
+                modifier = Modifier
+                    .clickable { onRestore() }
+                    .padding(vertical = 8.dp, horizontal = 4.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "清除修改并还原首次编辑前的信息",
+                fontSize = 12.sp,
+                color = colors.onBackgroundVariant,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
         Row(
             Modifier
                 .fillMaxWidth()
@@ -406,9 +463,7 @@ private fun MetadataEditPanel(
             Row(
                 Modifier
                     .weight(1f)
-                    .clickable {
-                        if (title.isNotBlank()) onSave(title, artist, album)
-                    }
+                    .clickable { onSave(title, artist, album, albumArtist) }
                     .padding(vertical = 12.dp),
                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
             ) {
@@ -416,7 +471,7 @@ private fun MetadataEditPanel(
                     "保存",
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
-                    color = if (title.isNotBlank()) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.45f),
+                    color = colors.primary,
                 )
             }
         }

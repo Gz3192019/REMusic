@@ -88,7 +88,9 @@ import com.re.music.data.RecentEntry
 import com.re.music.data.SampleLibrary
 import com.re.music.data.SettingsStore
 import com.re.music.data.Track
+import com.re.music.data.TrackMetaModel
 import com.re.music.data.TrackOverrideStore
+import com.re.music.data.TrackShareLauncher
 import com.re.music.data.online.AccountStore
 import com.re.music.data.online.LocalMatcher
 import com.re.music.data.online.MyPlaylistStore
@@ -256,6 +258,7 @@ private fun AppShell() {
     // 长按曲目弹出的操作表：visible 控制显隐，cachedTrack 保留内容供退场动画用
     var sheetVisible by remember { mutableStateOf(false) }
     var sheetTrack by remember { mutableStateOf<Track?>(null) }
+    val sessionMetaOriginals = remember { HashMap<Long, TrackMetaModel.Fields>() }
 
     // 播放队列弹层（lab42）：和 Melox 一样是挂在 Scaffold 上的贴底抽屉，不是二级页
     var queueOpen by remember { mutableStateOf(false) }
@@ -3008,7 +3011,8 @@ private fun AppShell() {
             show = sheetVisible,
             onDismissRequest = { sheetVisible = false },
         ) {
-            sheetTrack?.let { current ->
+            sheetTrack?.let { selected ->
+                val current = tracks.firstOrNull { it.id == selected.id } ?: selected
                 TrackActionSheet(
                     track = current,
                     onDismiss = { sheetVisible = false },
@@ -3054,15 +3058,34 @@ private fun AppShell() {
                     },
                     onRefreshLyrics = { refreshTrackLyrics(current) },
                     onPickLyricSource = { source -> changeTrackLyricSource(current, source) },
-                    onEditMetadata = if (current.onlineId.isBlank() && !current.uri.startsWith("http")) {
-                        { title, artist, album ->
-                            val base = tracks.firstOrNull { it.id == current.id } ?: current
-                            val updated = TrackOverrideStore.save(context, base, title, artist, album)
+                    onEditMetadata = { title, artist, album, albumArtist ->
+                        val base = tracks.firstOrNull { it.id == current.id } ?: current
+                        if (base.id > 0L) {
+                            val updated = TrackOverrideStore.save(context, base, title, artist, album, albumArtist)
                             applyMeta(updated)
+                            val cleared = !TrackOverrideStore.hasOverride(context, base.id)
+                            android.widget.Toast.makeText(
+                                context,
+                                if (cleared) "已恢复原标签" else "已保存歌曲信息（不改动原文件）",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
+                        } else {
+                            val orig = sessionMetaOriginals.getOrPut(base.id) { TrackMetaModel.of(base) }
+                            val res = TrackMetaModel.resolve(
+                                TrackMetaModel.Fields(title, artist, album, albumArtist),
+                                orig,
+                            )
+                            val updated = TrackMetaModel.applyResolution(base, res)
+                            applyMeta(updated)
+                            android.widget.Toast.makeText(
+                                context,
+                                if (res.isNoOverride) "已恢复原标签" else "已更新本次显示信息（在线曲目）",
+                                android.widget.Toast.LENGTH_SHORT,
+                            ).show()
                         }
-                    } else {
-                        null
                     },
+                    editMetaPersistent = current.id > 0L,
+                    onShare = { TrackShareLauncher.share(context, current) },
                     onDeleteFile = if (com.re.music.data.MediaTrackDeleter.isDeletableLocalTrack(current)) {
                         { requestDeleteLocalTracks(listOf(current)) }
                     } else {
