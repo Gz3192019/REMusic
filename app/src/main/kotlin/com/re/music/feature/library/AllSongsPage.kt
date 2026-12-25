@@ -24,6 +24,10 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
+import com.re.music.feature.search.filterLocalTracks
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,12 +79,12 @@ fun AllSongsPage(
             .sortedByDescending { it.tracks.size }
     }
     val filteredBase = albumId?.let { id -> albums.firstOrNull { it.id == id }?.tracks } ?: tracks
-    val filtered = remember(filteredBase, query) {
-        if (query.isBlank()) filteredBase
-        else filteredBase.filter {
-            it.title.contains(query, ignoreCase = true) ||
-                it.artist.contains(query, ignoreCase = true) ||
-                it.album.contains(query, ignoreCase = true)
+    // 第 6.2 口：页内搜索升级为全标签搜索（支持 歌手:xxx / format:flac / file:xxx 语法与拼音），后台计算不卡输入
+    val filtered by produceState(initialValue = filteredBase, filteredBase, query) {
+        if (query.isBlank()) {
+            value = filteredBase
+        } else {
+            value = withContext(Dispatchers.Default) { filterLocalTracks(filteredBase, query) }
         }
     }
     val currentName = albumId?.let { id -> albums.firstOrNull { it.id == id }?.name }
@@ -216,7 +220,7 @@ fun AllSongsPage(
             item(key = "all-music-search") {
                 TextField(
                     state = searchField,
-                    label = "搜索歌名 / 歌手 / 专辑",
+                    label = "全标签搜索：歌名/歌手/专辑/文件名/格式",
                     useLabelAsPlaceholder = true,
                     modifier = Modifier
                         .fillMaxWidth()

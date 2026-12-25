@@ -28,27 +28,37 @@ internal fun filterLocalTracks(
     tracks: List<Track>,
     query: String,
     provider: PinyinProvider = AndroidPinyinProvider,
+    limit: Int = Int.MAX_VALUE,
 ): List<Track> {
-    val normalizedQuery = normalizeSearchText(query)
-    if (normalizedQuery.isEmpty()) return emptyList()
-    val rawTokens = normalizedQuery.split(' ').filter { it.isNotEmpty() }
-    if (rawTokens.isEmpty()) return emptyList()
-    val queryTokens = rawTokens.map { QueryToken(queryVariants(it, provider)) }
+    if (limit <= 0) return emptyList()
+    // 第 6.2 口全标签搜索：支持普通多关键词 + `标签:值` 字段限定（歌名/歌手/专辑/文件夹/文件名/格式/路径）
+    val terms = parseTagQuery(query)
+    val queryTokens = terms.mapNotNull { term ->
+        val norm = normalizeSearchText(term.text)
+        if (norm.isEmpty()) return@mapNotNull null
+        val variants = norm.split(' ').filter { it.isNotEmpty() }.flatMap { queryVariants(it, provider) }.distinct()
+        if (variants.isEmpty()) null else QueryToken(variants, term.restrictTo?.fieldIndex)
+    }
+    if (queryTokens.isEmpty()) return emptyList()
 
     val hits = ArrayList<ScoredTrack>()
     for (index in tracks.indices) {
         val track = tracks[index]
         val fields = arrayOf(
-            searchField(track.title, provider),
-            searchField(track.artist, provider),
-            searchField(track.album, provider),
-            searchField(folderOf(track.path), provider),
+            searchField(track.title, provider),                    // 0 TITLE
+            searchField(track.artist, provider),                   // 1 ARTIST
+            searchField(track.album, provider),                    // 2 ALBUM
+            searchField(folderOf(track.path), provider),           // 3 FOLDER
+            searchField(fileNameStemOfPath(track.path).ifBlank { track.title }, provider), // 4 FILE_NAME
+            searchField(track.format, provider),                   // 5 FORMAT
+            searchField(track.path, provider),                     // 6 PATH
         )
         val score = scoreTrack(queryTokens, fields)
         if (score > 0) hits.add(ScoredTrack(index, track, score))
     }
     hits.sortWith(compareByDescending<ScoredTrack> { it.score }.thenBy { it.index })
-    return hits.map { it.track }
+    val capped = if (hits.size > limit) hits.subList(0, limit) else hits
+    return capped.map { it.track }
 }
 
 /** 后台预热搜索键，避免首次输入时全库现算拼音。 */
@@ -58,6 +68,9 @@ internal fun warmLocalSearchKeys(tracks: List<Track>, provider: PinyinProvider =
         searchField(track.artist, provider)
         searchField(track.album, provider)
         searchField(folderOf(track.path), provider)
+        searchField(fileNameStemOfPath(track.path).ifBlank { track.title }, provider)
+        searchField(track.format, provider)
+        searchField(track.path, provider)
     }
 }
 
@@ -158,16 +171,14 @@ private fun isHan(char: Char): Boolean {
 
 // ---------------- 归一化与搜索键 ----------------
 
-private const val FIELD_WEIGHT_TITLE = 40
-private const val FIELD_WEIGHT_ARTIST = 30
-private const val FIELD_WEIGHT_ALBUM = 20
-private const val FIELD_WEIGHT_FOLDER = 10
+// 下标与 TrackSearchTag.fieldIndex 对齐：标题40 歌手30 专辑20 目录10 文件名15 格式9 路径5（原四字段权重不变）
+private val FIELD_WEIGHTS = intArrayOf(40, 30, 20, 10, 15, 9, 5)
 
 private const val MAX_KEY_CACHE = 4096
 private const val MAX_PINYIN_CACHE = 4096
 
 private data class ScoredTrack(val index: Int, val track: Track, val score: Int)
-private data class QueryToken(val variants: List<String>)
+private data class QueryToken(val variants: List<String>, val fieldIndex: Int?)
 private data class SearchField(val candidates: List<String>)
 
 private data class FieldCacheKey(val provider: PinyinProvider, val text: String)
@@ -297,14 +308,10 @@ private fun scoreTrack(tokens: List<QueryToken>, fields: Array<SearchField>): In
     for (token in tokens) {
         var best = 0
         for (fieldIndex in fields.indices) {
+            if (token.fieldIndex != null && fieldIndex != token.fieldIndex) continue
             val field = fields[fieldIndex]
             if (field.candidates.isEmpty()) continue
-            val fieldWeight = when (fieldIndex) {
-                0 -> FIELD_WEIGHT_TITLE
-                1 -> FIELD_WEIGHT_ARTIST
-                2 -> FIELD_WEIGHT_ALBUM
-                else -> FIELD_WEIGHT_FOLDER
-            }
+            val fieldWeight = FIELD_WEIGHTS[fieldIndex]
             for (candidate in field.candidates) {
                 for (variant in token.variants) {
                     val quality = matchScore(variant, candidate)

@@ -41,6 +41,7 @@ import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Info
@@ -78,6 +79,8 @@ fun TrackActionSheet(
     onPickLyricSource: ((Source) -> Unit)? = null,
     /** v1.0.80：编辑本地曲目元数据（标题 / 歌手 / 专辑）。 */
     onEditMetadata: ((String, String, String) -> Unit)? = null,
+    /** 本地音频文件删除（经系统确认授权）；为 null 时不显示该项。 */
+    onDeleteFile: (() -> Unit)? = null,
 ) {
     // 面板内切换「动作列表 / 文件信息 / 歌词换源 / 编辑信息」，不另开第二个 sheet（叠两层 overlay 会抢返回键）
     var panel by remember(track.id) { mutableStateOf(SheetPanel.Actions) }
@@ -122,6 +125,7 @@ fun TrackActionSheet(
             onShowLyricSource = { panel = SheetPanel.LyricSource },
             onShowEditMeta = { panel = SheetPanel.EditMeta },
             canEditMeta = onEditMetadata != null,
+            onDeleteFile = onDeleteFile,
             onDismiss = onDismiss,
         )
     }
@@ -141,6 +145,7 @@ private fun ActionList(
     onShowLyricSource: () -> Unit,
     onShowEditMeta: () -> Unit,
     canEditMeta: Boolean,
+    onDeleteFile: (() -> Unit)?,
     onDismiss: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -228,6 +233,16 @@ private fun ActionList(
             )
         }
         SheetAction(label = "查看文件信息", icon = rememberSymbolPainter(MiuixIcons.Symbol.Info), onClick = onShowInfo)
+        if (onDeleteFile != null) {
+            SheetAction(
+                label = "删除本地文件…",
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Delete),
+                onClick = {
+                    onDeleteFile()
+                    onDismiss()
+                },
+            )
+        }
 
         Spacer(Modifier.height(8.dp))
         HorizontalDivider()

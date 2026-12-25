@@ -1338,6 +1338,63 @@ private fun AppShell() {
         }
     }
 
+    // 第 6.2 口本地音频删除：Android 11+ 一律走 MediaStore.createDeleteRequest 系统确认弹窗，应用绝不静默删文件
+    var pendingDeleteTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    val systemDeleteLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartIntentSenderForResult(),
+    ) { result ->
+        val deleted = pendingDeleteTracks
+        pendingDeleteTracks = emptyList()
+        if (deleted.isEmpty()) return@rememberLauncherForActivityResult
+        if (result.resultCode == android.app.Activity.RESULT_OK) {
+            val ids = deleted.map { it.id }.toSet()
+            tracks = tracks.filterNot { it.id in ids }
+            folders = MediaStoreScanner.foldersOf(tracks.filter { it.id > 0L })
+            scanTick++
+            android.widget.Toast.makeText(
+                context,
+                "已删除 ${deleted.size} 个音频文件",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        } else {
+            android.widget.Toast.makeText(
+                context,
+                "未删除文件（已取消或系统未授权）",
+                android.widget.Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    fun requestDeleteLocalTracks(list: List<Track>) {
+        val targets = list
+            .filter { com.re.music.data.MediaTrackDeleter.isDeletableLocalTrack(it) }
+            .distinctBy { it.id }
+        if (targets.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val sender = com.re.music.data.MediaTrackDeleter.createSystemDeleteSender(context, targets)
+            if (sender == null) {
+                android.widget.Toast.makeText(context, "无法调起系统删除授权", android.widget.Toast.LENGTH_SHORT).show()
+                return
+            }
+            pendingDeleteTracks = targets
+            systemDeleteLauncher.launch(
+                androidx.activity.result.IntentSenderRequest.Builder(sender).build(),
+            )
+        } else {
+            scope.launch {
+                val ok = com.re.music.data.MediaTrackDeleter.directDeleteLegacy(context, targets)
+                scanTick++
+                withContext(Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        if (ok == targets.size) "已删除 $ok 个音频文件" else "已删除 $ok / ${targets.size} 个文件（部分被系统权限拦截）",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }
+        }
+    }
+
     LaunchedEffect(granted, scanTick, externalScanTick) {
         if (!granted) {
             // 没授权时点扫描行不会真的扫，别让「转圈 + 待 toast」状态残留到下次
@@ -1907,6 +1964,7 @@ private fun AppShell() {
                                 },
                                 onOpenAccounts = { openPush(PushRoute.Accounts) },
                                 onOpenAllMusic = { openPush(PushRoute.AllSongs) },
+                                onOpenDuplicates = { openPush(PushRoute.Duplicates) },
                                 onOpenFolders = { openPush(PushRoute.Folders) },
                                 onOpenFavoritesTab = { openPush(PushRoute.Favorites(it)) },
                                 onOpenMyPlaylistsTab = { openPush(PushRoute.MyPlaylists(it)) },
@@ -2589,6 +2647,17 @@ private fun AppShell() {
                         )
                     }
 
+                    is PushRoute.Duplicates -> com.re.music.feature.library.DuplicatesPage(
+                        tracks = tracks,
+                        onBack = { closePush() },
+                        onRequestDeleteTracks = { list -> requestDeleteLocalTracks(list) },
+                        onPlay = { list, index ->
+                            player.playAll(list, index)
+                            openPush(PushRoute.TrackPage(list[index]))
+                        },
+                        modifier = pageModifier,
+                    )
+
                     is PushRoute.AllSongs -> AllSongsPage(
                         tracks = tracks,
                         nowPlayingId = player.current?.id,
@@ -2894,6 +2963,11 @@ private fun AppShell() {
                             val updated = TrackOverrideStore.save(context, base, title, artist, album)
                             applyMeta(updated)
                         }
+                    } else {
+                        null
+                    },
+                    onDeleteFile = if (com.re.music.data.MediaTrackDeleter.isDeletableLocalTrack(current)) {
+                        { requestDeleteLocalTracks(listOf(current)) }
                     } else {
                         null
                     },

@@ -256,7 +256,7 @@
 - **来源**：Halcyon `TwoStageScanCoordinator` + `LibraryNormalizer`。
 - **拆分**：
   1. 两阶段扫描 + 持久化元数据缓存 + 增删改增量刷新。（已完成：v1.0.103 / 253）
-  2. 重复歌曲检测 + 全标签搜索。
+  2. 重复歌曲检测 + 全标签搜索。（已完成：v1.0.104 / 254）
   3. 专辑按专辑名+专辑艺术家合并、艺术家按 `/ ; & 、` 拆分。
   4. 多列/封面网格 + 侧边定位条 + 歌手收藏。
 
@@ -272,6 +272,22 @@
 - **哈希**：release 4,840,364 B sha256 `b2124aebcb0d372cec1584fec89cbafe97a9a0d0122b7fa1d0ff7e305a625af9`；debug 22,721,020 B sha256 `ed35fda62b3aed38e5199d895fa6cff71d11191ee4d500180dc3c34701115c14`。
 
 - **预期**：大曲库冷启动和后续进入曲库的速度、聚合准确度提升。
+
+
+### 落地记录：第 6.2 口重复歌曲检测与全标签搜索（v1.0.104 / 254，2026-12-25）
+
+- **重复歌曲检测（独立实现纯 JVM `DuplicateDetectModel.kt`）**：
+  - 仅统计本地 MediaStore 音频（`id > 0`、非纯在线 `onlineId`、排除解锁临时负 id）；
+  - 两种模式可切换：「同名同歌手」（规范化曲名去副本后缀 + 歌手归一化，按时长锚点聚类 ±2.5s，防 0/2/4s 链式串组）与「同文件大小」（`fileSize >= 1KB` 完全一致且时长相近）；
+  - 每组按无损格式优先 > 非 `(1)`/副本命名 > 更大文件 > 更长时长 > 非缓存目录 > 更早入库 id 选出「推荐保留」，默认只勾选多余副本，支持试听与一键全选/清空。
+- **安全删除链路（新增 `MediaTrackDeleter.kt`）**：
+  - Android 11（API 30）及以上一律走 `MediaStore.createDeleteRequest` 系统确认弹窗（注意该 API 是 30 不是 29），用户在系统弹窗同意后才真正删文件；
+  - Android 10 及以下走兼容直删并如实提示成功数（应用自建文件可删，被系统权限拦截的不谎报）；
+  - 页面内先弹一次说明弹层，确认后才调系统弹窗；成功后立即从内存曲库移除并 `scanTick++` 触发增量复核。单曲长按菜单 `TrackActionSheet` 同步增加「删除本地文件…」入口（仅本地可删音频显示）。
+- **入口**：`PushRoute.Duplicates` 二级页（`ImmersiveSubPage` + `SubPageCard` + `SegmentedTabs` + `Switch` + `OverlayBottomSheet`），入口放在「我的 → 全部音乐大卡下方 → 歌曲去重」卡片。
+- **全标签搜索**：新增纯 JVM `LibraryTagQuery.kt`（`标签:值` / `标签：值` 中英文别名解析，`format:.flac` 去点），`LocalSearchRanker.filterLocalTracks` 从 4 字段扩为 **7 字段**（标题40 / 歌手30 / 专辑20 / 目录10 / 文件名15 / 格式9 / 路径5，原四字段权重不动），支持 `歌手:周杰伦 format:flac` 混合限定查询；保留原 `filterLocalTracks` 签名与 `warmLocalSearchKeys` 预热。原「我的 → 全部音乐」页内的手写 `title.contains` 筛选升级为 `produceState` + `Dispatchers.Default` 后台全标签搜索，并更新搜索框占位提示。
+- **验证**：单测 **337 全绿**（新增 `LibraryTagQueryTest` 5 条 + `DuplicateDetectModelTest` 4 条 = 9 条，同时修正一处测试把含扩展名函数名写错期望的问题）；`lintDebug` 非基线 **13 warnings**（基线持平，修掉 `MediaTrackDeleter` 中 `Uri.parse` 的 `UseKtx`）；`lintVitalRelease` 0 error/0 warning；`verify_release.py --expect-version 254 v-1.0.104.MIUI` **14/14 PASS**。
+- **哈希**：release 4,856,748 B sha256 `9096aba2355aa5a1b7c2fff4d62b7ce3acdda3904fcf9372a646c341d0df98e9`；debug 22,863,776 B sha256 `8a02d0e335247a2ce42c00dee3d4a4990a57bcf203f1f5e274e6bd0e0351c9b7`。
 
 ### 第 7 口（P1）：参数均衡器与交叉淡入淡出
 - **来源**：Halcyon `ParametricEqMultiBand.kt`、`CrossfadePlaybackCoordinator.kt`；Megurine `PcmPlaybackProcessorChain`、`KaraokeAudioProcessor`。

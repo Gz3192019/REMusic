@@ -40,6 +40,8 @@ internal sealed interface PushRoute {
     data object Discover : PushRoute
     /** 全部歌曲（含专辑筛选，v0.15.11）。 */
     data object AllSongs : PushRoute
+    /** 歌曲去重（第 6.2 口，从「我的」进入）。 */
+    data object Duplicates : PushRoute
     /** 网络歌单详情（从曲库首页的「网络歌单」卡片进，v0.15.12）。 */
     data class OnlinePlaylist(val source: Source, val id: String) : PushRoute
     /** 源中心：洛雪社区源的检测与安装（v0.15.7）。 */
