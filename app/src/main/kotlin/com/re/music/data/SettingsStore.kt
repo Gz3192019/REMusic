@@ -261,6 +261,11 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_IMMERSIVE_COVER, false)
         set(value) = putBoolPref(KEY_IMMERSIVE_COVER, value)
 
+    /** 液态折射底栏开关（第 5.4 口，默认开启；关闭退回普通磨砂底栏与纯色指示块）。 */
+    var liquidLensNavEnabled: Boolean
+        get() = prefs.getBoolean(KEY_LIQUID_LENS_NAV, true)
+        set(value) = putBoolPref(KEY_LIQUID_LENS_NAV, value)
+
     @android.annotation.SuppressLint("UseKtx")
     private fun putBoolPref(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()
@@ -706,6 +711,7 @@ class SettingsStore(context: Context) {
         const val KEY_MINI_LYRIC = "mini_lyric_enabled"
         const val KEY_COVER_FLIP = "player_cover_flip"
         const val KEY_IMMERSIVE_COVER = "player_immersive_cover"
+        const val KEY_LIQUID_LENS_NAV = "nav_liquid_lens_enabled"
         const val KEY_WALLPAPER_PATH = "home_wallpaper_path"
         const val KEY_WALLPAPER_BLUR = "home_wallpaper_blur"
         const val KEY_WALLPAPER_SCRIM = "home_wallpaper_scrim"

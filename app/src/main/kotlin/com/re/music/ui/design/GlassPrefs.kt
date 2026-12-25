@@ -70,6 +70,10 @@ object GlassPrefs {
     var opacityValue by mutableStateOf(GlassMath.DEFAULT_OPACITY)
         private set
 
+    /** 液态折射底栏开关（第 5.4 口，独立于全局界面风格，默认开启）。 */
+    var liquidLensNavValue by mutableStateOf(true)
+        private set
+
     private var store: SettingsStore? = null
 
     /** 应用启动时载入一次持久化偏好。 */
@@ -79,7 +83,14 @@ object GlassPrefs {
             enabledValue = it.glassEnabled
             blurValue = it.glassBlur.coerceIn(0f, GlassMath.MAX_BLUR)
             opacityValue = it.glassOpacity.coerceIn(0f, 1f)
+            liquidLensNavValue = it.liquidLensNavEnabled
         }
+    }
+
+    fun setLiquidLensNav(value: Boolean) {
+        if (liquidLensNavValue == value) return
+        liquidLensNavValue = value
+        store?.liquidLensNavEnabled = value
     }
 
     fun setEnabled(value: Boolean) {

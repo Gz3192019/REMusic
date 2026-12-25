@@ -63,6 +63,7 @@ import com.re.music.ui.design.Radii
 import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.UiStyle
 import com.re.music.ui.design.UiStylePrefs
+import com.re.music.ui.design.GlassPrefs
 import com.re.music.ui.shell.clearHomeWallpaper
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -248,6 +249,20 @@ fun PersonalizePage(
                 )
             }
 
+            // 底栏材质独立开关（第 5.4 口）：Miuix 原生与 Melox 玻璃两种全局风格下都显示
+            GroupLabel("底栏")
+            SectionCard(
+                title = "底栏材质切换",
+                subtitle = "液态折射底栏与普通磨砂底栏即时切换，独立生效不受全局界面风格限制",
+            ) {
+                Spacer(Modifier.height(12.dp))
+                PlaybackSwitchRow(
+                    title = "液态折射底栏",
+                    subtitle = "开启：选中水滴折射弯折图标并带色散拉伸；关闭：普通磨砂底栏与纯色指示",
+                    checked = GlassPrefs.liquidLensNavValue,
+                    onCheckedChange = { GlassPrefs.setLiquidLensNav(it) },
+                )
+            }
             // 7) 播放页进度辉光与底部播放栏单行歌词（第 5.1 口，不做歌词翻译）
             GroupLabel("播放栏与进度")
             SectionCard(

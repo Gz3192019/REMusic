@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -34,19 +35,28 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.GraphicsLayerScope
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.GlassBarMetrics
+import com.re.music.ui.design.GlassPrefs
 import com.re.music.ui.isInDarkTheme
+import top.yukonga.miuix.kmp.blur.drawBackdrop
+import top.yukonga.miuix.kmp.blur.layerBackdrop
+import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.material.isRuntimeShaderSupported
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Icon
@@ -92,7 +102,8 @@ fun GlassNavBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val miuixStyle = com.re.music.ui.design.UiStylePrefs.isMiuix()
+    // 底栏材质由独立开关决定，不再跟全局 Miuix/Melox 界面风格绑死：开 = 水透镜底板 + 折射水滴，关 = 乳白磨砂。
+    val miuixStyle = GlassPrefs.liquidLensNavValue
 
     val dark = isInDarkTheme()
     val density = LocalDensity.current
@@ -201,6 +212,22 @@ fun GlassNavBar(
     val lensShape = if (miuixStyle) GlassShape(GlassBarMetrics.height / 2) else null
     val shape: Shape = lensShape ?: CircleShape
     val activeBackdrop = if (glassOn) backdrop else null
+    val lensSpec = resolveLiquidNavBarSpec(
+        switchOn = miuixStyle,
+        glassEnabled = glassOn,
+        hasBackdrop = activeBackdrop != null,
+        runtimeShaderSupported = isRuntimeShaderSupported(),
+    )
+    val lensActive = lensSpec.lensActive
+    val tabsBackdrop = rememberLayerBackdrop()
+    val dropletBackdrop: Backdrop? = remember(activeBackdrop, tabsBackdrop) {
+        activeBackdrop?.let { BarDualBackdrop(it, tabsBackdrop) }
+    }
+    val dropletPress by animateFloatAsState(
+        targetValue = if (pressedIndex >= 0) 1f else 0f,
+        animationSpec = folmeSpring(0.8f, 0.3f),
+        label = "navDropletPress",
+    )
     // 折射带更宽、位移更大：边缘能明显看到背后内容被掰弯（之前 18/22dp 太弱，几乎看不出）
     val lensHeight = com.re.music.ui.design.GlassPrefs.radius(26f).coerceIn(8f, 44f).dp
     val lensAmount = com.re.music.ui.design.GlassPrefs.radius(32f).coerceIn(10f, 64f).dp
@@ -343,104 +370,202 @@ fun GlassNavBar(
                 }
             },
     ) {
-        // 指示块：layout 阶段按像素夹边落位，不触发重组
-        val indicatorHeight = GlassBarMetrics.height - GlassBarMetrics.indicatorPaddingVertical * 2
-        val pressScale = with(density) {
-            val h = indicatorHeight.toPx()
-            if (h <= 0f) 1f else ((h - 10f * density.density) / h).coerceAtLeast(0.9f)
-        }
-        Box(
-            Modifier
-                .matchParentSize()
-                .padding(vertical = GlassBarMetrics.indicatorPaddingVertical)
-                .layout { measurable, constraints ->
-                    val min = 0f
-                    val max = constraints.maxWidth.toFloat()
-                    val s = left.value.coerceIn(min, max)
-                    val e = right.value.coerceIn(s, max)
-                    val w = (e - s).roundToInt().coerceAtLeast(0)
-                    val placeable = measurable.measure(
-                        constraints.copy(minWidth = w, maxWidth = w),
-                    )
-                    layout(constraints.maxWidth, constraints.maxHeight) {
-                        placeable.placeRelative(IntOffset(s.roundToInt(), 0))
-                    }
+        // 指示块与水透镜共享同一套槽位定位：layout 阶段按像素夹边落位，不触发重组。
+        val indicatorLayoutModifier = Modifier
+            .matchParentSize()
+            .padding(vertical = GlassBarMetrics.indicatorPaddingVertical)
+            .layout { measurable, constraints ->
+                val min = 0f
+                val max = constraints.maxWidth.toFloat()
+                val s = left.value.coerceIn(min, max)
+                val e = right.value.coerceIn(s, max)
+                val w = (e - s).roundToInt().coerceAtLeast(0)
+                val placeable = measurable.measure(
+                    constraints.copy(minWidth = w, maxWidth = w),
+                )
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    placeable.placeRelative(IntOffset(s.roundToInt(), 0))
                 }
-                .graphicsLayer {
+            }
+        val tabRowModifier = Modifier
+            .fillMaxSize()
+            .padding(horizontal = GlassBarMetrics.contentPaddingHorizontal)
+            .then(if (lensActive) Modifier.layerBackdrop(tabsBackdrop) else Modifier)
+
+        if (lensActive && dropletBackdrop != null) {
+            // 1) 先画真实图标行并录进 tabsBackdrop（保留清晰主色/选中态供折射采样）。
+            NavBarTabRow(
+                items = items,
+                selectedIndex = selectedIndex,
+                pressedIndex = pressedIndex,
+                modifier = tabRowModifier,
+            )
+
+            // 2) 水滴指示块画在图标行之上：采样「底板 backdrop + 图标 tabsBackdrop」合成源，
+            //    用 liquidLens 对水滴内的图标本身做边缘折射，图标随水滴滑过被真实弯折。
+            Box(modifier = indicatorLayoutModifier) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .drawBackdrop(
+                            backdrop = dropletBackdrop,
+                            shape = { CircleShape },
+                            effects = {
+                                val vx = (abs(left.velocity) + abs(right.velocity)) * 0.5f
+                                val df = lensDropletFrame(dropletPress, vx)
+                                liquidLens(
+                                    refractionHeightPx = with(density) { df.refractionHeightDp.dp.toPx() },
+                                    refractionAmountPx = with(density) { df.refractionAmountDp.dp.toPx() },
+                                    depthEffect = true,
+                                    chromaticAberration = df.chromaticAberration,
+                                )
+                            },
+                            layerBlock = {
+                                val vx = (abs(left.velocity) + abs(right.velocity)) * 0.5f
+                                val df = lensDropletFrame(dropletPress, vx)
+                                scaleX = df.scaleX
+                                scaleY = df.scaleY
+                            },
+                            onDrawSurface = {
+                                val df = lensDropletFrame(dropletPress, 0f)
+                                drawRect(colors.primary.copy(alpha = df.tintAlpha))
+                            },
+                        )
+                        .border(
+                            0.8.dp,
+                            Brush.verticalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = if (dark) 0.50f else 0.95f),
+                                    Color.White.copy(alpha = if (dark) 0.12f else 0.20f),
+                                    Color.White.copy(alpha = if (dark) 0.26f else 0.52f),
+                                ),
+                            ),
+                            CircleShape,
+                        ),
+                ) {
+                    // 水滴顶部内高光细线
+                    Box(
+                        Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(start = 16.dp, end = 16.dp, top = 1.5.dp)
+                            .fillMaxWidth()
+                            .height(1.dp)
+                            .clip(RoundedCornerShape(0.5.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = if (dark) 0.46f else 0.88f),
+                                        Color.Transparent,
+                                    ),
+                                ),
+                            ),
+                    )
+                }
+            }
+        } else {
+            // 普通磨砂底栏（开关关闭 / 壁纸模式无采样层 / 全局玻璃关闭）：纯色指示块在图标行下方。
+            val indicatorHeight = GlassBarMetrics.height - GlassBarMetrics.indicatorPaddingVertical * 2
+            val pressScale = with(density) {
+                val h = indicatorHeight.toPx()
+                if (h <= 0f) 1f else ((h - 10f * density.density) / h).coerceAtLeast(0.9f)
+            }
+            Box(
+                modifier = indicatorLayoutModifier.graphicsLayer {
                     val pressed = pressedIndex >= 0
                     val s = if (pressed) pressScale else 1f
                     scaleX = s
                     scaleY = s
                 },
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .clip(CircleShape)
-                    .background(indicatorFill),
-            )
-        }
-
-        // 水透镜的顶部内高光：一条亮白细线（中段最亮、两端淡出），
-        // 纯色页面底上也能一眼看出「厚水层」而不是普通半透明胶囊。
-        if (miuixStyle) {
-            Box(
-                Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(start = 22.dp, end = 22.dp, top = 2.dp)
-                    .fillMaxWidth()
-                    .height(1.dp)
-                    .clip(RoundedCornerShape(0.5.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            listOf(
-                                Color.Transparent,
-                                Color.White.copy(alpha = if (dark) 0.46f else 0.92f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    ),
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = GlassBarMetrics.contentPaddingHorizontal),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            items.forEachIndexed { index, item ->
-                val selected = index == selectedIndex
-                val pressAlpha by animateFloatAsState(
-                    targetValue = if (index == pressedIndex) GlassBarMetrics.pressedAlpha else 1f,
-                    animationSpec = folmeSpring(0.99f, 0.3f),
-                    label = "navContentAlpha",
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(CircleShape)
+                        .background(indicatorFill),
                 )
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .alpha(pressAlpha),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                ) {
-                    Icon(
-                        painter = rememberSymbolPainter(item.icon),
-                        contentDescription = item.label,
-                        modifier = Modifier.size(GlassBarMetrics.iconSize),
-                        tint = if (selected) colors.primary else colors.onBackground,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = item.label,
-                        fontSize = GlassBarMetrics.labelSpSize.sp,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (selected) colors.primary else colors.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Clip,
-                    )
-                }
+            }
+            NavBarTabRow(
+                items = items,
+                selectedIndex = selectedIndex,
+                pressedIndex = pressedIndex,
+                modifier = tabRowModifier,
+            )
+        }
+    }
+}
+
+/** 图标 + 文字行：单独抽出避免液态分支与普通分支重复维护两份内容。 */
+@Composable
+private fun NavBarTabRow(
+    items: List<NavItem>,
+    selectedIndex: Int,
+    pressedIndex: Int,
+    modifier: Modifier = Modifier,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEachIndexed { index, item ->
+            val selected = index == selectedIndex
+            val pressAlpha by animateFloatAsState(
+                targetValue = if (index == pressedIndex) GlassBarMetrics.pressedAlpha else 1f,
+                animationSpec = folmeSpring(0.99f, 0.3f),
+                label = "navContentAlpha",
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+                    .alpha(pressAlpha),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    painter = rememberSymbolPainter(item.icon),
+                    contentDescription = item.label,
+                    modifier = Modifier.size(GlassBarMetrics.iconSize),
+                    tint = if (selected) colors.primary else colors.onBackground,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = item.label,
+                    fontSize = GlassBarMetrics.labelSpSize.sp,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                    color = if (selected) colors.primary else colors.onBackground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Clip,
+                )
             }
         }
+    }
+}
+
+/** 依次绘制底板与图标行两个采样源的合成 backdrop，供指示水滴折射取样。 */
+@Stable
+private class BarDualBackdrop(
+    private val first: Backdrop,
+    private val second: Backdrop,
+) : Backdrop {
+    override val isCoordinatesDependent: Boolean
+        get() = first.isCoordinatesDependent || second.isCoordinatesDependent
+
+    override val offsetResidualX: Float
+        get() = first.offsetResidualX
+
+    override val offsetResidualY: Float
+        get() = first.offsetResidualY
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+        downscaleFactor: Float,
+    ) {
+        with(first) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
+        with(second) { drawBackdrop(density, coordinates, layerBlock, downscaleFactor) }
     }
 }
