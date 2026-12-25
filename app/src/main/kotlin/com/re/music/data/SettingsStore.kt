@@ -281,6 +281,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_LIB_ARTIST_PROTECTED_NAMES, "AC/DC") ?: "AC/DC"
         set(value) = putStrPref(KEY_LIB_ARTIST_PROTECTED_NAMES, value)
 
+    /** 第 6.4 口：专辑与歌手页使用封面网格（默认开启；false 为列表）。 */
+    var libraryTaxonomyGrid: Boolean
+        get() = prefs.getBoolean(KEY_LIB_TAXONOMY_GRID, true)
+        set(value) = putBoolPref(KEY_LIB_TAXONOMY_GRID, value)
+
+    /** 第 6.4 口：专辑与歌手页网格偏好列数（2..4，大屏自动增列）。 */
+    var libraryTaxonomyColumns: Int
+        get() = prefs.getInt(KEY_LIB_TAXONOMY_COLUMNS, 2).coerceIn(2, 4)
+        set(value) = putIntPref(KEY_LIB_TAXONOMY_COLUMNS, value.coerceIn(2, 4))
+
     @android.annotation.SuppressLint("UseKtx")
     private fun putBoolPref(key: String, value: Boolean) {
         prefs.edit().putBoolean(key, value).apply()
@@ -289,6 +299,11 @@ class SettingsStore(context: Context) {
     @android.annotation.SuppressLint("UseKtx")
     private fun putStrPref(key: String, value: String) {
         prefs.edit().putString(key, value).apply()
+    }
+
+    @android.annotation.SuppressLint("UseKtx")
+    private fun putIntPref(key: String, value: Int) {
+        prefs.edit().putInt(key, value).apply()
     }
 
     // ---------- 主页壁纸 ----------
@@ -735,6 +750,8 @@ class SettingsStore(context: Context) {
         const val KEY_LIB_MERGE_ALBUM_ARTIST = "library_merge_album_artist"
         const val KEY_LIB_SPLIT_ARTISTS = "library_split_artists"
         const val KEY_LIB_ARTIST_PROTECTED_NAMES = "library_artist_protected_names"
+        const val KEY_LIB_TAXONOMY_GRID = "library_taxonomy_grid"
+        const val KEY_LIB_TAXONOMY_COLUMNS = "library_taxonomy_columns"
         const val KEY_WALLPAPER_PATH = "home_wallpaper_path"
         const val KEY_WALLPAPER_BLUR = "home_wallpaper_blur"
         const val KEY_WALLPAPER_SCRIM = "home_wallpaper_scrim"
