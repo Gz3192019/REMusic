@@ -40,8 +40,6 @@ object LyricWordTiming {
             val endTime = if (w.endMs > w.startMs) w.endMs else w.startMs + 1L
             var idx = text.indexOf(key, cursor)
             if (idx < 0) idx = text.indexOf(key, cursor, ignoreCase = true)
-            if (idx < 0) idx = text.indexOf(key)
-            if (idx < 0) idx = text.indexOf(key, ignoreCase = true)
             if (idx < 0 || idx + key.length > text.length) continue
             val endIdx = idx + key.length
             out.add(WordCharSpan(start = idx, end = endIdx, timeStartMs = w.startMs, timeEndMs = endTime))
@@ -87,7 +85,8 @@ object LyricWordTiming {
         var lit = 0
         for (s in spans) {
             if (positionMs >= s.timeEndMs) {
-                lit = s.end
+                // 只增不减：即使个别词区间有重叠也保证前缀不回缩
+                lit = maxOf(lit, s.end)
                 continue
             }
             if (positionMs <= s.timeStartMs) {

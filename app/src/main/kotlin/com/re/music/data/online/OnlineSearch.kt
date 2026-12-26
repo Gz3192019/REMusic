@@ -23,6 +23,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import com.re.music.data.lyrics.WordLyricMatchModel
 
 /**
  * 多平台搜索聚合（D1）。
@@ -450,6 +451,76 @@ object OnlineSearch {
         fallback
     }
 
+    /** 读 v2 歌词缓存完整条目（含 checkedWord / originLabel），供跨源逐字补齐判断使用。 */
+    internal suspend fun cachedLyricEntry(song: OnlineSong): LyricCacheEntry? = withContext(Dispatchers.IO) {
+        val key = lyricKey(song)
+        val now = System.currentTimeMillis()
+        memoryLyricEntry(key, now) ?: readDiskLyricEntry(key, now)?.also { putMemoryLyric(key, it) }
+    }
+
+    /** 写 v2 歌词缓存（内存 + 磁盘），带 checkedWord 与来源标签。 */
+    internal suspend fun storeLyricEntry(
+        song: OnlineSong,
+        lines: List<LyricLine>,
+        checkedWord: Boolean,
+        originLabel: String,
+    ) = withContext(Dispatchers.IO) {
+        val key = lyricKey(song)
+        val now = System.currentTimeMillis()
+        putMemoryLyric(
+            key,
+            LyricCacheEntry(lines, now, negative = false, checkedWord = checkedWord, originLabel = originLabel),
+        )
+        writeDiskLyric(key, lines, now, checkedWord = checkedWord, originLabel = originLabel)
+    }
+
+    /** 只取本源歌词（不跨源、不读缓存），供「先出本源词、后台跨源补逐字」使用。 */
+    suspend fun fetchOwnLyrics(song: OnlineSong): List<LyricLine> = withContext(Dispatchers.IO) {
+        runCatching { lyricsFromSource(song) }.getOrDefault(emptyList())
+    }
+
+    /**
+     * 跨源严匹配查找真实逐字歌词（酷狗 KRC / 网易 YRC，v1.0.121）：
+     * 用 WordLyricMatchModel 过滤 Live/翻唱/时长错配候选，只收整首逐字达标的歌词。
+     */
+    suspend fun findWordLyricsAcrossSources(
+        title: String,
+        artist: String,
+        durationMs: Long,
+        preferKugouFirst: Boolean = true,
+    ): Pair<List<LyricLine>, Source>? = withContext(Dispatchers.IO) {
+        if (title.isBlank()) return@withContext null
+        val order = if (preferKugouFirst) listOf(Source.KUGOU, Source.NETEASE) else listOf(Source.NETEASE, Source.KUGOU)
+        for (src in order) {
+            val found = findWordLyricsInSource(title, artist, durationMs, src)
+            if (found != null) return@withContext (found to src)
+        }
+        null
+    }
+
+    private suspend fun findWordLyricsInSource(
+        title: String,
+        artist: String,
+        durationMs: Long,
+        source: Source,
+    ): List<LyricLine>? {
+        val artistKnown = artist.isNotBlank() && artist !in UNKNOWN_ARTISTS
+        val keyword = if (artistKnown) "$title $artist" else title
+        val candidates = runCatching { search(source, keyword, limit = 8) }.getOrDefault(emptyList())
+        val origin = OnlineSong(
+            source = source, id = "", title = title, artist = artist, album = "", durationMs = durationMs,
+        )
+        val matched = candidates
+            .filter { WordLyricMatchModel.isStrictMatch(title, artist, durationMs, it.title, it.artist, it.durationMs) }
+            .map { it to lyricCandidateScore(origin, it) }
+            .sortedByDescending { it.second }
+            .take(2)
+        for ((candidate, _) in matched) {
+            val lines = runCatching { lyricsFromSource(candidate) }.getOrDefault(emptyList())
+            if (WordLyricMatchModel.hasUsableWordTiming(lines)) return lines
+        }
+        return null
+    }
     /** 清掉一首歌的在线歌词缓存（内存 + 磁盘），用于「重新获取歌词」。 */
     fun clearLyrics(song: OnlineSong) {
         val key = lyricKey(song)

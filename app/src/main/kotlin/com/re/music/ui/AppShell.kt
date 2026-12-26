@@ -82,6 +82,7 @@ import com.re.music.data.library.mergeTrackBatch
 import com.re.music.data.library.parseProtectedArtistNames
 import com.re.music.data.library.shouldRunMetaMatchAfterScan
 import com.re.music.data.lyrics.LyricLine
+import com.re.music.data.lyrics.WordLyricMatchModel
 import com.re.music.data.lyrics.LyricsLoader
 import com.re.music.data.lyrics.LyricsPreloadManager
 import com.re.music.data.online.AccountStore
@@ -1792,46 +1793,184 @@ private fun AppShell() {
         }
     }
 
-    /**
-     * 取某首歌的歌词（v1.0.80 抽出）：在线走源接口；本地先读同名 .lrc，
-     * 再读联网缓存，没有则匹配后现取。force=true 时先清掉缓存重新联网取词。
-     */
-    suspend fun loadLyricsFor(track: Track, force: Boolean): List<LyricLine> {
-        if (track.onlineId.isNotBlank()) {
-            val song = OnlineSong(
-                source = runCatching { Source.valueOf(track.onlineSource) }.getOrDefault(Source.NETEASE),
-                id = track.onlineId,
-                title = track.title,
-                artist = track.artist,
-                album = track.album,
-                durationMs = track.durationMs,
-                extra = track.onlineExtra,
-                mediaMid = track.onlineMediaMid,
-            )
-            return runCatching { OnlineSearch.lyrics(song, force = force) }.getOrDefault(emptyList())
-        }
-        val localLrc = if (force) emptyList() else LyricsLoader.load(context, track.path, track.title, track.artist)
-        if (localLrc.isNotEmpty()) return localLrc
-        if (force) {
-            // 强制重取时连匹配一起重来：原来匹配错歌是歌词不对的常见原因
-            LocalMatcher.clearLyrics(context, track)
-            LocalMatcher.clear(context, track)
-        }
-        if (!force) {
-            val cached = LocalMatcher.cachedLyrics(context, track)
-            if (cached.isNotEmpty()) return cached
-        }
-        val match = LocalMatcher.match(context, track)
-        if (match != null) applyMeta(merged(track, match))
-        val fetched = LocalMatcher.lyrics(context, track, match)
-        if (fetched.isNotEmpty()) return fetched
-        return LyricsLoader.load(context, track.path, track.title, track.artist)
-    }
+    /** 破局部声明前向引用：预取 loader 通过这个引用调用后面声明的 [loadLyricsFor]。 */
+    var loadLyricsImpl: suspend (Track) -> List<LyricLine> = { emptyList() }
 
     // v1.0.87：队列后 3 首歌词预取（内存 LRU，最多 2 路并发）
     val lyricsPreload = remember {
-        LyricsPreloadManager(scope = scope, loader = { track -> loadLyricsFor(track, false) })
+        LyricsPreloadManager(scope = scope, loader = { track -> loadLyricsImpl(track) })
     }
+    val wordUpgradeInFlight = remember { mutableSetOf<Long>() }
+
+    /** 本地歌曲跨源逐字/手动换源的独立缓存槽（前缀隔离，不会与真实酷狗歌曲撞 key）。 */
+    fun localWordCacheSong(track: Track) = OnlineSong(
+        source = Source.KUGOU,
+        id = "local_word_v1_${track.id}",
+        title = track.title,
+        artist = track.artist,
+        album = track.album,
+        durationMs = track.durationMs,
+    )
+
+    /** 在线歌曲对应的 OnlineSong（本地歌曲返回 null）。 */
+    fun onlineSongOf(track: Track): OnlineSong? {
+        if (track.onlineId.isBlank()) return null
+        return OnlineSong(
+            source = runCatching { Source.valueOf(track.onlineSource) }.getOrDefault(Source.NETEASE),
+            id = track.onlineId,
+            title = track.title,
+            artist = track.artist,
+            album = track.album,
+            durationMs = track.durationMs,
+            extra = track.onlineExtra,
+            mediaMid = track.onlineMediaMid,
+        )
+    }
+
+    /**
+     * v1.0.121：后台跨源严匹配补齐逐字歌词（酷狗 KRC / 网易 YRC）。
+     * 命中后写 v2 缓存（checkedWord=true）、刷新预取缓存；若用户正看这首歌且未手动换源，就地升级为逐字歌词。
+     */
+    fun launchWordLyricUpgrade(
+        track: Track,
+        cacheTarget: OnlineSong,
+        baseLines: List<LyricLine>,
+        baseLabel: String,
+    ) {
+        if (!com.re.music.data.lyrics.LyricWordColoringPrefs.crossSourceEnabled) return
+        if (!wordUpgradeInFlight.add(track.id)) return
+        val preferKugou = com.re.music.data.lyrics.LyricWordColoringPrefs.preferKugouFirst
+        scope.launch {
+            try {
+                val hit = OnlineSearch.findWordLyricsAcrossSources(
+                    track.title, track.artist, track.durationMs, preferKugou,
+                )
+                if (hit != null) {
+                    val wordLines = hit.first
+                    val wSource = hit.second
+                    OnlineSearch.storeLyricEntry(cacheTarget, wordLines, checkedWord = true, originLabel = wSource.label)
+                    lyricsPreload.put(track.id, wordLines)
+                    val curId = (pushRoute as? PushRoute.TrackPage)?.track?.id
+                    if (curId == track.id && manualLyric?.first != track.id) {
+                        lyrics = wordLines
+                        com.re.music.data.lyrics.LyricOriginTracker.publish(wordLines, wSource.label, isWord = true)
+                        android.widget.Toast.makeText(
+                            context, "已补齐逐字歌词（${wSource.label}）", android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                } else {
+                    OnlineSearch.storeLyricEntry(cacheTarget, baseLines, checkedWord = true, originLabel = baseLabel)
+                }
+            } finally {
+                wordUpgradeInFlight.remove(track.id)
+            }
+        }
+    }
+
+    /**
+     * 取某首歌的歌词（v1.0.121 重构）：
+     * 本地自带/在线本源歌词先出，普通 LRC 后台严匹配跨源补逐字；手动换源持久化（标签带「（手动）」后缀）。
+     */
+    suspend fun loadLyricsFor(track: Track, force: Boolean): List<LyricLine> {
+        val song = onlineSongOf(track)
+        val cacheTarget = song ?: localWordCacheSong(track)
+        if (force) OnlineSearch.clearLyrics(cacheTarget)
+        val cachedEntry = if (!force) OnlineSearch.cachedLyricEntry(cacheTarget) else null
+
+        // 手动换源结果（跨重启保留）最优先
+        if (cachedEntry != null && cachedEntry.checkedWord && cachedEntry.lines.isNotEmpty() &&
+            cachedEntry.originLabel.endsWith("（手动）")
+        ) {
+            com.re.music.data.lyrics.LyricOriginTracker.publish(cachedEntry.lines, cachedEntry.originLabel, isWord = WordLyricMatchModel.hasUsableWordTiming(cachedEntry.lines))
+            return cachedEntry.lines
+        }
+
+        if (song != null) {
+            if (cachedEntry != null && cachedEntry.lines.isNotEmpty()) {
+                val w = WordLyricMatchModel.hasUsableWordTiming(cachedEntry.lines)
+                val label = cachedEntry.originLabel.ifBlank { song.source.label }
+                com.re.music.data.lyrics.LyricOriginTracker.publish(cachedEntry.lines, label, isWord = w)
+                if (!w && !cachedEntry.checkedWord) {
+                    launchWordLyricUpgrade(track, cacheTarget, cachedEntry.lines, label)
+                }
+                return cachedEntry.lines
+            }
+            val own = OnlineSearch.fetchOwnLyrics(song)
+            if (own.isNotEmpty()) {
+                val w = WordLyricMatchModel.hasUsableWordTiming(own)
+                com.re.music.data.lyrics.LyricOriginTracker.publish(own, song.source.label, isWord = w)
+                if (w) {
+                    OnlineSearch.storeLyricEntry(song, own, checkedWord = true, originLabel = song.source.label)
+                } else {
+                    OnlineSearch.storeLyricEntry(song, own, checkedWord = false, originLabel = song.source.label)
+                    launchWordLyricUpgrade(track, song, own, song.source.label)
+                }
+                return own
+            }
+        } else {
+            if (cachedEntry != null && cachedEntry.lines.isNotEmpty() && WordLyricMatchModel.hasUsableWordTiming(cachedEntry.lines)) {
+                val label = cachedEntry.originLabel.ifBlank { "酷狗音乐" }
+                com.re.music.data.lyrics.LyricOriginTracker.publish(cachedEntry.lines, label, isWord = true)
+                return cachedEntry.lines
+            }
+            val localLrc = if (force) emptyList() else LyricsLoader.load(context, track.path, track.title, track.artist)
+            if (localLrc.isNotEmpty()) {
+                val w = WordLyricMatchModel.hasUsableWordTiming(localLrc)
+                com.re.music.data.lyrics.LyricOriginTracker.publish(localLrc, "本地", isWord = w)
+                if (!w && (cachedEntry == null || !cachedEntry.checkedWord)) {
+                    launchWordLyricUpgrade(track, cacheTarget, localLrc, "本地")
+                }
+                return localLrc
+            }
+            if (force) {
+                LocalMatcher.clearLyrics(context, track)
+                LocalMatcher.clear(context, track)
+            }
+            if (!force) {
+                val cached = LocalMatcher.cachedLyrics(context, track)
+                if (cached.isNotEmpty()) {
+                    val w = WordLyricMatchModel.hasUsableWordTiming(cached)
+                    com.re.music.data.lyrics.LyricOriginTracker.publish(cached, "本地匹配", isWord = w)
+                    if (!w && (cachedEntry == null || !cachedEntry.checkedWord)) {
+                        launchWordLyricUpgrade(track, cacheTarget, cached, "本地匹配")
+                    }
+                    return cached
+                }
+            }
+            val match = LocalMatcher.match(context, track)
+            if (match != null) applyMeta(merged(track, match))
+            val fetched = LocalMatcher.lyrics(context, track, match)
+            if (fetched.isNotEmpty()) {
+                val w = WordLyricMatchModel.hasUsableWordTiming(fetched)
+                com.re.music.data.lyrics.LyricOriginTracker.publish(fetched, "本地匹配", isWord = w)
+                if (!w) launchWordLyricUpgrade(track, cacheTarget, fetched, "本地匹配")
+                return fetched
+            }
+        }
+
+        // 本源/本地均无词：先跨源严匹配逐字，找不到再走原有跨源普通 LRC 兜底
+        OnlineSearch.findWordLyricsAcrossSources(
+            track.title, track.artist, track.durationMs, com.re.music.data.lyrics.LyricWordColoringPrefs.preferKugouFirst,
+        )?.let { (wordLines, wSource) ->
+            OnlineSearch.storeLyricEntry(cacheTarget, wordLines, checkedWord = true, originLabel = wSource.label)
+            com.re.music.data.lyrics.LyricOriginTracker.publish(wordLines, wSource.label, isWord = true)
+            return wordLines
+        }
+        val fallback = if (song != null) {
+            OnlineSearch.lyrics(song, force = false)
+        } else {
+            LyricsLoader.load(context, track.path, track.title, track.artist)
+        }
+        if (fallback.isNotEmpty()) {
+            OnlineSearch.storeLyricEntry(cacheTarget, fallback, checkedWord = true, originLabel = "跨源匹配")
+        }
+        com.re.music.data.lyrics.LyricOriginTracker.publish(fallback, "跨源匹配", isWord = WordLyricMatchModel.hasUsableWordTiming(fallback))
+        return fallback
+    }
+
+    loadLyricsImpl = { track -> loadLyricsFor(track, false) }
+
+
 
     // ════════════════════════════════════════════════════════════════
     // ⑥ 歌词获取、换源与播放队列歌词同步
@@ -1884,9 +2023,14 @@ private fun AppShell() {
                 return@launch
             }
             manualLyric = track.id to lines
+            val label = "${source.label}（手动）"
+            lyricsPreload.put(track.id, lines)
+            val persistTarget = onlineSongOf(track) ?: localWordCacheSong(track)
+            OnlineSearch.storeLyricEntry(persistTarget, lines, checkedWord = true, originLabel = label)
             val routeId = (pushRoute as? PushRoute.TrackPage)?.track?.id
             if (routeId == track.id) {
                 lyrics = lines
+                com.re.music.data.lyrics.LyricOriginTracker.publish(lines, label, isWord = WordLyricMatchModel.hasUsableWordTiming(lines))
                 lyricsLoading = false
                 lyricsFailedFor = null
             }
@@ -1917,6 +2061,7 @@ private fun AppShell() {
         lastNetworkTick = networkTick
         val route = pushRoute
         if (route !is PushRoute.TrackPage) {
+            com.re.music.data.lyrics.LyricOriginTracker.clear()
             lyrics = emptyList()
             lyricsLoading = false
             lyricsFailedFor = null
@@ -1936,6 +2081,8 @@ private fun AppShell() {
         val preloaded = lyricsPreload.cached(track.id)
         if (preloaded != null && preloaded.isNotEmpty()) {
             lyrics = preloaded
+            val pw = WordLyricMatchModel.hasUsableWordTiming(preloaded)
+            com.re.music.data.lyrics.LyricOriginTracker.publish(preloaded, if (pw) "逐字源" else "缓存", isWord = pw)
             lyricsLoading = false
             lyricsFailedFor = null
             return@LaunchedEffect

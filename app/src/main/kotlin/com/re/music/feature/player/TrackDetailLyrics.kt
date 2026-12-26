@@ -1,7 +1,6 @@
 package com.re.music.feature.player
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -65,6 +64,8 @@ import androidx.compose.ui.unit.TextUnit
 import com.re.music.data.lyrics.LyricWordColoringPrefs
 import com.re.music.data.lyrics.LyricWordTiming
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextAlign
+import com.re.music.data.lyrics.LyricOriginTracker
 
 /**
  * 歌词页。
@@ -223,11 +224,17 @@ internal fun LyricsPanel(
         }
     }
 
-    // 换歌 / 歌词重载：退出浏览模式并归位，否则列表会停在上首歌的位置
+    // 换歌（首两行时间戳身份变化）时退出浏览并归位；
+    // 同一首歌从普通 LRC 后台升级为逐字词时不动 browsing，避免打断用户正在翻看的歌词。
+    var lastLyricSig by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     LaunchedEffect(lyrics) {
-        browsing = false
-        fingerDown = false
-        alignTick++
+        val sig = (lyrics.firstOrNull()?.timeMs ?: -1L) to (lyrics.getOrNull(1)?.timeMs ?: -1L)
+        if (lastLyricSig != sig) {
+            lastLyricSig = sig
+            browsing = false
+            fingerDown = false
+            alignTick++
+        }
     }
 
     /**
@@ -341,46 +348,25 @@ internal fun LyricsPanel(
                     },
             ) {
                 itemsIndexed(lyrics, key = { index, _ -> index }) { index, line ->
-                    // 浏览时只让「文字大小/透明度」给视口中线行阅读辅助；
-                    // 灰底阴影块、左侧竖条、主色字全部只锁正在演唱的 isPlayingLine，不再跟着手指跑。
                     val dist = abs(index - shownIndex)
                     val isPlayingLine = index == currentIndex
 
-                    val targetSp = when (dist) {
-                        0 -> 24f
-                        1 -> 19f
-                        2 -> 17f
-                        else -> 15.5f
-                    }
-                    val fontSp by animateFloatAsState(targetSp, tween(240), label = "lyricFont")
+                    // HyperOS 居中大字风：当前行 26sp Bold，其余统一 22sp 灰阶，无竖条无底块，对称留白
+                    val targetSp = if (isPlayingLine) 26f else 22f
+                    val fontSp by animateFloatAsState(targetSp, tween(260), label = "lyricFont")
                     val targetAlpha = when (dist) {
                         0 -> 1f
-                        1 -> 0.85f
-                        2 -> 0.6f
-                        else -> 0.38f
+                        1 -> 0.54f
+                        2 -> 0.42f
+                        else -> 0.32f
                     }
                     val textAlpha by animateFloatAsState(targetAlpha, tween(240), label = "lyricAlpha")
-                    // lab15：整段距离模糊全删。用户两轮都说「糊、丑」，且 blurEffect 是 RenderEffect，
-                    // 和这套机器上的着色器崩是同一类风险；层次改由字号 + 透明度承担。
-                    val barHeight by animateDpAsState(
-                        if (isPlayingLine) 30.dp else 0.dp,
-                        tween(240),
-                        label = "lyricBar",
-                    )
 
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            // 固定最小行高：短句和长句的高度差不要太大，滚动时不会一顿一顿
-                            .heightIn(min = 46.dp)
-                            .padding(vertical = 4.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isPlayingLine) colors.onBackgroundVariant.copy(alpha = 0.08f)
-                                else Color.Transparent,
-                            )
-                            // 点这一行 = 立即把进度锚点与 smoothPosition 推到该行并 seek，
-                            // 同步让 currentIndex 变成该行，避免自动跟随先用旧 currentIndex 把列表拉回旧行。
+                            .heightIn(min = 54.dp)
+                            .padding(horizontal = 22.dp, vertical = 8.dp)
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
@@ -395,22 +381,12 @@ internal fun LyricsPanel(
                             },
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Box(
-                            Modifier
-                                .width(3.dp)
-                                .height(barHeight)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(
-                                    if (isPlayingLine) colors.primary else Color.Transparent,
-                                ),
-                        )
                         Column(
                             Modifier
-                                .padding(horizontal = 10.dp, vertical = 2.dp),
+                                .fillMaxWidth()
+                                .padding(vertical = 2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
                         ) {
-                            // v-1.0.95：字号/透明度可随浏览中线辅助阅读，但底块、竖条、主色与 SemiBold 只属正在唱的一句。
-                            // v1.0.120：仅当前行 + 开关开启 + 该行带可靠真实词级时间戳时逐字填色；
-                            // 普通逐行 LRC / 残缺词表一律回退原整行高亮，不伪造逐字进度（根治当年「唱到某字颜色没到」）
                             val wordSpans = remember(line, wordColoringEnabled) {
                                 if (wordColoringEnabled && LyricWordTiming.hasReliableWordTiming(line)) {
                                     LyricWordTiming.mapWordCharSpans(line.text, line.words)
@@ -425,13 +401,15 @@ internal fun LyricsPanel(
                                     positionProvider = { smoothPosition },
                                     fontSize = fontSp.sp,
                                     litColor = colors.primary,
-                                    unlitColor = colors.primary.copy(alpha = 0.42f),
+                                    unlitColor = colors.onBackground.copy(alpha = 0.45f),
                                 )
                             } else {
                                 Text(
                                     text = line.text,
                                     fontSize = fontSp.sp,
-                                    fontWeight = if (isPlayingLine) FontWeight.SemiBold else FontWeight.Normal,
+                                    lineHeight = 32.sp,
+                                    fontWeight = if (isPlayingLine) FontWeight.Bold else FontWeight.Normal,
+                                    textAlign = TextAlign.Center,
                                     color = if (isPlayingLine) {
                                         colors.primary
                                     } else {
@@ -439,44 +417,61 @@ internal fun LyricsPanel(
                                     },
                                 )
                             }
-                            // 双语：同时间戳的第二条文本挂在下面一行。
-                            // 字号固定 16sp / 行高 22sp（照 Melox LYRIC_TRANSLATION_*），不随当前行缩放。
-                            // lab15：译文只做「整句」透明度联动（本句唱到几成就亮几分），
-                            // 不再跟着原文逐字扫——否则看起来是上下两排一起走。
+                            // 双语译文：保持居中与整句透明度联动，不参与逐字（lab15 约束）
                             line.translation?.takeIf { it.isNotBlank() }?.let { translation ->
-                                // 本句演唱进度（0→1）只在 layer 阶段读 smoothPosition：
-                                // 放在组合期读的话，每写一帧都会让每句可见歌词重组一次。
-                                // 非当前句按「在当前句之前 / 之后」给固定档，不读 smoothPosition。
                                 if (isPlayingLine) {
                                     Text(
                                         text = translation,
                                         fontSize = 16.sp,
-                                        lineHeight = 22.sp,
+                                        lineHeight = 23.sp,
                                         fontWeight = FontWeight.Normal,
-                                        color = colors.onBackgroundVariant.copy(alpha = textAlpha),
+                                        textAlign = TextAlign.Center,
+                                        color = colors.onBackgroundVariant.copy(alpha = 0.88f),
                                         modifier = Modifier
-                                            .padding(top = 2.dp)
+                                            .padding(top = 5.dp)
                                             .graphicsLayer {
                                                 val span = line.spanMs.coerceAtLeast(1L)
                                                 val progress =
                                                     ((smoothPosition - line.timeMs).toFloat() / span)
                                                         .coerceIn(0f, 1f)
-                                                alpha = 0.52f + 0.33f * progress
+                                                alpha = 0.58f + 0.34f * progress
                                             },
                                     )
                                 } else {
-                                    val transAlpha = if (index < currentIndex) 0.85f else 0.48f
                                     Text(
                                         text = translation,
-                                        fontSize = 16.sp,
-                                        lineHeight = 22.sp,
+                                        fontSize = 15.sp,
+                                        lineHeight = 21.sp,
                                         fontWeight = FontWeight.Normal,
-                                        color = colors.onBackgroundVariant.copy(alpha = transAlpha * textAlpha),
-                                        modifier = Modifier.padding(top = 2.dp),
+                                        textAlign = TextAlign.Center,
+                                        color = colors.onBackgroundVariant.copy(alpha = 0.65f * textAlpha),
+                                        modifier = Modifier.padding(top = 4.dp),
                                     )
                                 }
                             }
                         }
+                    }
+                }
+                // 歌词底部来源标注：让用户一眼看出当前词源是「逐字」还是「逐行」
+                item(key = "__lyric_origin_footer__") {
+                    val originText = remember(
+                        lyrics,
+                        LyricOriginTracker.sourceLabel,
+                        LyricOriginTracker.isWord,
+                    ) {
+                        LyricOriginTracker.displayText(lyrics)
+                    }
+                    if (originText.isNotEmpty()) {
+                        Text(
+                            text = originText,
+                            fontSize = 12.sp,
+                            lineHeight = 18.sp,
+                            textAlign = TextAlign.Center,
+                            color = colors.onBackgroundVariant.copy(alpha = 0.42f),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 16.dp, bottom = 96.dp),
+                        )
                     }
                 }
             }
@@ -561,7 +556,9 @@ private fun LyricWordLitText(
     Text(
         text = styled,
         fontSize = fontSize,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
+        lineHeight = 36.sp,
+        textAlign = TextAlign.Center,
     )
 }
 

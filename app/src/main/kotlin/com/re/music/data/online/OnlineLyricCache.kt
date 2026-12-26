@@ -35,6 +35,10 @@ internal data class LyricCacheEntry(
     val lines: List<LyricLine>,
     val at: Long,
     val negative: Boolean = false,
+    /** 是否已完成「跨源逐字补齐」检查（false 的普通 LRC 缓存仍可后台补逐字升级）。 */
+    val checkedWord: Boolean = false,
+    /** 歌词实际来源平台名（跨源补词时与播放源不同）。 */
+    val originLabel: String = "",
 )
 
 
@@ -44,20 +48,23 @@ internal fun lyricKey(song: OnlineSong): String =
 
 internal fun lyricDiskFile(key: String): File? {
     val dir = OnlineSearch.lyricCacheDir ?: return null
-    val hash = MessageDigest.getInstance("SHA-1").digest(key.toByteArray(Charsets.UTF_8))
+    // v2 前缀隔离 v1.0.119 及更早缓存的普通 LRC（避免升级后 12h 内一直读旧缓存无逐字）
+    val hash = MessageDigest.getInstance("SHA-1").digest("v2|$key".toByteArray(Charsets.UTF_8))
         .joinToString("") { "%02x".format(it) }.take(32)
     return File(dir, "$hash.json")
 }
 
 
-internal fun memoryLyric(key: String, now: Long): List<LyricLine>? = synchronized(OnlineSearch.lyricMemory) {
+internal fun memoryLyric(key: String, now: Long): List<LyricLine>? = memoryLyricEntry(key, now)?.lines
+
+internal fun memoryLyricEntry(key: String, now: Long): LyricCacheEntry? = synchronized(OnlineSearch.lyricMemory) {
     val entry = OnlineSearch.lyricMemory[key] ?: return@synchronized null
     val ttl = if (entry.negative) OnlineSearch.LYRIC_NEG_TTL_MS else OnlineSearch.LYRIC_CACHE_TTL_MS
     if (now - entry.at > ttl) {
         OnlineSearch.lyricMemory.remove(key)
         null
     } else {
-        entry.lines
+        entry
     }
 }
 
@@ -73,7 +80,9 @@ internal fun putMemoryLyric(key: String, entry: LyricCacheEntry) {
 }
 
 
-internal fun readDiskLyric(key: String, now: Long): List<LyricLine>? {
+internal fun readDiskLyric(key: String, now: Long): List<LyricLine>? = readDiskLyricEntry(key, now)?.lines
+
+internal fun readDiskLyricEntry(key: String, now: Long): LyricCacheEntry? {
     val file = lyricDiskFile(key) ?: return null
     if (!file.isFile) return null
     return runCatching {
@@ -90,19 +99,30 @@ internal fun readDiskLyric(key: String, now: Long): List<LyricLine>? {
                 add(LocalMatcher.lyricLineFromCache(o))
             }
         }
-        lines.takeIf { it.isNotEmpty() }
+        if (lines.isEmpty()) null else LyricCacheEntry(
+            lines = lines,
+            at = at,
+            negative = false,
+            checkedWord = root.optBoolean("cw", false),
+            originLabel = root.optString("ol", ""),
+        )
     }.getOrNull()
 }
 
-
-internal fun writeDiskLyric(key: String, lines: List<LyricLine>, now: Long) {
+internal fun writeDiskLyric(
+    key: String,
+    lines: List<LyricLine>,
+    now: Long,
+    checkedWord: Boolean = false,
+    originLabel: String = "",
+) {
     val file = lyricDiskFile(key) ?: return
     quietly {
         val arr = JSONArray()
         lines.forEach { arr.put(LocalMatcher.lyricLineToCache(it)) }
         val root = JSONObject().put("at", now).put("lines", arr)
+            .put("cw", checkedWord).put("ol", originLabel)
         AtomicWrite.text(file, root.toString())
-        // 简单上限：超过 400 个歌词文件时删掉最旧的一批，避免无限增长
         val dir = file.parentFile
         val files = dir?.listFiles()?.sortedBy { it.lastModified() }.orEmpty()
         if (files.size > 400) files.take(files.size - 400).forEach { it.delete() }

@@ -176,6 +176,8 @@ fun SettingsPage(
     var showSourcePriority by remember { mutableStateOf(false) }
     LyricWordColoringPrefs.init(context)
     val wordColoringOn = LyricWordColoringPrefs.enabled
+    val crossWordOn = LyricWordColoringPrefs.crossSourceEnabled
+    val preferKugouOn = LyricWordColoringPrefs.preferKugouFirst
     var showBackupRestore by remember { mutableStateOf(false) }
     var dirTick by remember { mutableIntStateOf(0) }
     var dirUri by remember(dirTick) { mutableStateOf(settings.downloadDirUri) }
@@ -303,6 +305,21 @@ fun SettingsPage(
                 switchState = wordColoringOn,
                 showChevron = false,
                 onClick = { LyricWordColoringPrefs.set(context, !wordColoringOn) },
+            ),
+            Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
+                title = "跨源补齐逐字歌词",
+                subtitle = "本源或本地仅有普通歌词时，严匹配酷狗/网易云逐字词补齐",
+                switchState = crossWordOn,
+                showChevron = false,
+                onClick = { LyricWordColoringPrefs.setCrossSource(context, !crossWordOn) },
+            ),
+            Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                title = "逐字词源优先",
+                subtitle = "跨源补逐字时先查的平台，点一下切换",
+                trailingText = if (preferKugouOn) "酷狗优先" else "网易云优先",
+                onClick = { LyricWordColoringPrefs.setPreferKugou(context, !preferKugouOn) },
             ),
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
