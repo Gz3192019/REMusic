@@ -58,6 +58,13 @@ import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.TextUnit
+import com.re.music.data.lyrics.LyricWordColoringPrefs
+import com.re.music.data.lyrics.LyricWordTiming
+import androidx.compose.ui.platform.LocalContext
 
 /**
  * 歌词页。
@@ -105,6 +112,9 @@ internal fun LyricsPanel(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val appContext = LocalContext.current.applicationContext
+    LyricWordColoringPrefs.init(appContext)
+    val wordColoringEnabled = LyricWordColoringPrefs.enabled
     // 进度回填只有 ~500ms 一次（PlaybackController.syncProgress），逐字点亮要帧级时钟：
     // 以最近的 positionMs 为锚、播放中用帧时间补齐，暂停就停在锚点，不虚推。
     //
@@ -398,18 +408,37 @@ internal fun LyricsPanel(
                             Modifier
                                 .padding(horizontal = 10.dp, vertical = 2.dp),
                         ) {
-                            // v-1.0.19：逐字变色撤掉——正在唱的那句整行主色，其余按距离透明度。
                             // v-1.0.95：字号/透明度可随浏览中线辅助阅读，但底块、竖条、主色与 SemiBold 只属正在唱的一句。
-                            Text(
-                                text = line.text,
-                                fontSize = fontSp.sp,
-                                fontWeight = if (isPlayingLine) FontWeight.SemiBold else FontWeight.Normal,
-                                color = if (isPlayingLine) {
-                                    colors.primary
+                            // v1.0.120：仅当前行 + 开关开启 + 该行带可靠真实词级时间戳时逐字填色；
+                            // 普通逐行 LRC / 残缺词表一律回退原整行高亮，不伪造逐字进度（根治当年「唱到某字颜色没到」）
+                            val wordSpans = remember(line, wordColoringEnabled) {
+                                if (wordColoringEnabled && LyricWordTiming.hasReliableWordTiming(line)) {
+                                    LyricWordTiming.mapWordCharSpans(line.text, line.words)
                                 } else {
-                                    colors.onBackground.copy(alpha = textAlpha)
-                                },
-                            )
+                                    emptyList()
+                                }
+                            }
+                            if (isPlayingLine && wordSpans.isNotEmpty()) {
+                                LyricWordLitText(
+                                    text = line.text,
+                                    spans = wordSpans,
+                                    positionProvider = { smoothPosition },
+                                    fontSize = fontSp.sp,
+                                    litColor = colors.primary,
+                                    unlitColor = colors.primary.copy(alpha = 0.42f),
+                                )
+                            } else {
+                                Text(
+                                    text = line.text,
+                                    fontSize = fontSp.sp,
+                                    fontWeight = if (isPlayingLine) FontWeight.SemiBold else FontWeight.Normal,
+                                    color = if (isPlayingLine) {
+                                        colors.primary
+                                    } else {
+                                        colors.onBackground.copy(alpha = textAlpha)
+                                    },
+                                )
+                            }
                             // 双语：同时间戳的第二条文本挂在下面一行。
                             // 字号固定 16sp / 行高 22sp（照 Melox LYRIC_TRANSLATION_*），不随当前行缩放。
                             // lab15：译文只做「整句」透明度联动（本句唱到几成就亮几分），
@@ -498,6 +527,44 @@ internal fun LyricsPanel(
  * 基准 80，按「1000ms / 相邻两句间隔」的平方放大（唱得越快越硬），封顶 1200。
  * 间隔取不到（最后一句 / 时间乱序）就退回基准，保证永远是一根阻尼 1 的弹簧。
  */
+/**
+ * 当前行逐字填色文本（v1.0.120）：
+ * - 点亮区间直接作用于原行字符串下标 [0 until litEnd)，不做字数比例换算；
+ * - 词间换气空隙停在上一词末尾，词内按该词真实 startMs/endMs 插值；
+ * - `derivedStateOf` 只在整数 `litEnd` 跨字变化时才触发下游重组（每秒数次而非 60fps 重排整行），
+ *   使用普通 Text + AnnotatedString 原生折行，无离屏层、无裁切串行、自动适配多行排版。
+ */
+@Composable
+private fun LyricWordLitText(
+    text: String,
+    spans: List<LyricWordTiming.WordCharSpan>,
+    positionProvider: () -> Long,
+    fontSize: TextUnit,
+    litColor: Color,
+    unlitColor: Color,
+) {
+    val posProvider by rememberUpdatedState(positionProvider)
+    val litEnd by remember(text, spans) {
+        derivedStateOf { LyricWordTiming.litCharEnd(text, spans, posProvider()) }
+    }
+    val styled = remember(text, litEnd, litColor, unlitColor) {
+        val cut = litEnd.coerceIn(0, text.length)
+        buildAnnotatedString {
+            if (cut > 0) {
+                withStyle(SpanStyle(color = litColor)) { append(text, 0, cut) }
+            }
+            if (cut < text.length) {
+                withStyle(SpanStyle(color = unlitColor)) { append(text, cut, text.length) }
+            }
+        }
+    }
+    Text(
+        text = styled,
+        fontSize = fontSize,
+        fontWeight = FontWeight.SemiBold,
+    )
+}
+
 private fun lyricCenteringSpringStiffness(gapMs: Long?): Float {
     val gap = gapMs?.takeIf { it > 0L } ?: return LYRIC_CENTERING_BASE_STIFFNESS
     val ratio = (LYRIC_CENTERING_REFERENCE_INTERVAL_MS / gap.toFloat()).coerceAtLeast(1f)

@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 269`，`versionName = "v-1.0.119.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 270`，`versionName = "v-1.0.120.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -43,7 +43,7 @@
 | 根目录（7 个） | `MainActivity.kt`（入口）、`CrashActivity.kt` / `CrashReport.kt`（崩溃捕获与崩溃页）、`ShortcutActionModel.kt` / `ShortcutLaunchRequest.kt` / `PlayerOpenRequest.kt`（桌面长按快捷方式：全部音乐/搜索/随机播放的路由与决策）、`Quiet.kt` |
 | `data/`（根目录只留 2 个） | `Models.kt`（`Track` 等全局核心数据类）、`SettingsStore.kt`（全局设置持久化中心，prefs 读写）——**其它 `data` 类一律放进子包，禁止再往 `data/` 根目录平铺新文件** |
 | `data/library/`（8） | 曲库扫描与整理：`MediaStoreScanner`（两阶段扫描与增量缓存）、`LibraryScanModel`、`LibraryNormalizer`、`DuplicateDetectModel`、`AudioQuality`、`ReplayGainTags`、`RecentHistory`、`ArtistFavoritesStore` |
-| `data/lyrics/`（4） | 歌词解析与加载：`LyricFormatParser`、`LyricsLoader`、`LyricsPreloadManager`、`EmbeddedLyricsExtractor` |
+| `data/lyrics/`（6） | 歌词解析、加载与逐字同步：`LyricFormatParser`、`LyricsLoader`、`LyricsPreloadManager`、`EmbeddedLyricsExtractor`、`LyricWordTiming`（纯 JVM 词区间映射与填色进度，v1.0.120）、`LyricWordColoringPrefs`（逐字变色开关 Compose 状态） |
 | `data/online/`（21） | 在线音乐与账号：`OnlineSearch`（对外搜索/取流门面）、`OnlineLyricCache`（内存/磁盘歌词缓存与各源歌词抓取，v1.0.115 从 `OnlineSearch` 拆出）、`OnlineSearchSupport`（HTTP/JSON/QQ 鉴权/解析惩罚辅助，同版拆出）、`Resolve`（在线解析/换源）、`SourceHealth` / `SourceProbe`（源健康与熔断）、`StreamPolicy`（播放策略，内含 `StreamSourcePreferences` 源顺序持久化）、`SourceOrderModel`（源优先级移动纯逻辑，v1.0.119）、`NeteaseApi`、`GdMusic`、`QqEkey`、`QqZzcSign`、`AccountStore`、`QrLogin`、`OnlineFavorite`（在线收藏）、`MyPlaylistStore` / `PlaylistHub` / `OnlinePlaylist` 模型、`LocalMatcher` / `SourceUrlCache` |
 | `data/plugin/`（7） | 洛雪音源脚本引擎与运行时：`ScriptEngine`（QuickJS 执行 + `*Bridge` 接口）、`LxRuntime`（LX 运行时与 `HttpBridge`/`HostBridge` 接口）、`LxSources`（内置源与源管理）、`ScriptPlugin`、`PluginMarket`、`PluginDates`、`ScriptStore` |
 | `data/backup/`（2） | 备份与恢复：`BackupModel`（纯 JVM JSON 编解码与类型标签、校验摘要，v1.0.119）、`BackupStoreBridge`（Android SharedPreferences/Store/本地图片文件搬运，合并恢复） |
@@ -59,11 +59,11 @@
 | `ui/playback/`（2） | 播放页动态流背景 `DynamicFlowBackground` 与抖动绘制器 |
 | `feature/library/`（14） | 曲库主页「曲库/我的」及曲库子页：`LibraryPage`、`MyPage`（含同文件内 `MyPageCallbacks`）、`AllSongsPage`、`FavoritesPage`、`DuplicatesPage`（重复歌曲去重）、`LibraryTaxonomyPage`、`ListeningStatsPage`、`TrackActionSheet`（长按歌曲菜单 UI 壳，仅切子面板不叠开第二层 BottomSheet）、`MetadataEditPanel`（对标 Halcyon 的元信息编辑面板，含封面卡/选封面内嵌子页/字段撤销重做/清空，v1.0.116）、`MetadataEditModel`（字段撤销重做纯逻辑）、`FolderTracksPage` 等 |
 | `feature/player/`（12） | 播放详情页全家桶（v1.0.115 从 2146 行的 `TrackDetailPage.kt` 拆为 5 个实现文件 + 原 7 个组件文件）：主文件 `TrackDetailPage.kt`（主 `TrackDetailPage` 函数与 Activity 查找），布局拆分 `WidePlayerLayout.kt`（平板分栏）/ `LandscapePlayerLayout.kt`（手机横屏 + 封面页）/ `PlayerArtwork.kt`（封面羽化/共享飞行封面/翻转封面）/ `PlayerControls.kt`（底栏图标按钮/顶栏行/时长格式化），另有 `TrackDetailLyrics`（滚动歌词、阴影条与 5 秒无滑动自动回正）、`TrackDetailScrubber`（辉光进度条）、`PlayerDrawers`（队列/音效/更多抽屉）、`QueuePage`、`PlayerFormModel`（手机竖屏/横屏/平板/小窗形态判定）、`CoverFlipLogic`、`TrackSwipeModel`（封面页上下滑切歌纯逻辑与手势扩展；原封面长按浮层 `CoverEditOverlay` 已于 v1.0.116 删除） |
-| `feature/settings/`（9） | 设置与各子设置页：`SettingsPage.kt`（含 `SettingsCallbacks`，音乐库组「备份与恢复」、播放组「跨源优先级」两个就地弹层面板入口）、`PersonalizePage`（壁纸/字体阴影/底栏切换等个性化）、`SoundEffectsPage`、`ParametricEqSection`（参数均衡器频段编辑）、`SourcePrioritySheet`（跨源优先级长按拖拽+上下移面板，v1.0.119）、`BackupRestoreSheet`（SAF JSON 导出/先预览确认再合并恢复面板，v1.0.119）、`ScanRulesPage`、`AboutPage`（含关于页鎏光与版本彩蛋）、`ReportPage` |
+| `feature/settings/`（9） | 设置与各子设置页：`SettingsPage.kt`（含 `SettingsCallbacks`，音乐库组「备份与恢复」、播放组「跨源优先级」两个就地弹层面板入口，及播放组「逐字歌词变色」真实 Switch）、`PersonalizePage`（壁纸/字体阴影/底栏切换等个性化）、`SoundEffectsPage`、`ParametricEqSection`（参数均衡器频段编辑）、`SourcePrioritySheet`（跨源优先级长按拖拽+上下移面板，v1.0.119）、`BackupRestoreSheet`（SAF JSON 导出/先预览确认再合并恢复面板，v1.0.119）、`ScanRulesPage`、`AboutPage`（含关于页鎏光与版本彩蛋）、`ReportPage` |
 | `feature/online/`（6）、`feature/search/`（3）、`feature/plugin/`（3） | 发现/榜单/网络歌单（`DiscoverPage` 等）、本地/全标签搜索（`SearchPage`/`LocalSearchRanker`/`LibraryTagQuery`）、源中心与插件页（`SourcesPage`/`PluginsPage`/`SourceWidgets`） |
 | `feature/account/`、`feature/download/`、`feature/eq/`、`feature/folders/`、`feature/unlock/` | 各对应独立功能页（账号登录、下载管理、音效主页、文件夹浏览、加密解锁页） |
 
-测试目录：`app/src/test/kotlin/`（当前 **70** 个测试文件、共 **403** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
+测试目录：`app/src/test/kotlin/`（当前 **71** 个测试文件、共 **410** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
 
 ---
 
@@ -129,7 +129,7 @@
    - 不把 `SettingsStore` 整体改成 StateFlow 架构（改动面大、回归风险高，收益不成比例）。
    - 不把 `AppShell()` 核心 2900 行闭包硬拆成几十个跨文件函数（局部状态依赖极深，拆散只会制造跨文件参数地狱）。
    - 不硬抽「万能多选公共骨架」：实测 `AllSongsPage` 是手动多选模式、`DuplicatesPage` 是按建议默认勾选（无多选开关）、`DownloadsPage` 只有 tab 选中——三者语义不同，硬抽会造出带一堆布尔开关的上帝组件。三页各自维护自己的多选/选中状态即可。
-   - 旧待拍板小尾巴（未获用户明确指令前保持原状）：①歌词逐字变色；②第 4 口「源优先级拖拽排序」UI；③曲库列表卡片同步显示 `CoverOverrideStore` 自定义封面；④桌面快捷方式从深层 push 页冷启动进入时是「清栈直达」还是「叠栈可返回」。
+   - 旧待拍板小尾巴（未获用户明确指令前保持原状）：①桌面快捷方式从深层 push 页冷启动进入时是「清栈直达」还是「叠栈可返回」。（歌词逐字变色已于 v1.0.120 落地；源优先级 UI 与列表自定义封面同步已于 v1.0.119 落地。）
 5. **UI 与视觉对齐 miuix 源码**：写新组件优先复用 miuix 原生组件与 `ui/design/` 下的 `Tokens`、`SubPage` / `ImmersiveSubPage`、`GlassKit`；图标从 `MiuixIcons` / `Symbol` / `MaterialGlyphs` 取，别乱用系统默认灰色边框卡片或 emoji 图标。
 6. **Windows / Git / Shell 环境坑（在本机实测踩过）**：
    - 工作区规则文档在 `D:\Github\工作区域说明书.md`，动手前先读；本工程只允许改 `workhome\REmusic-Compose` 内文件。
@@ -174,7 +174,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 在 `app/build.gradle.kts` 的 `defaultConfig` 中：
 
-1. `versionCode` 每次发版 **+1**（如 269 → 270），用于避免同版本号覆盖安装问题；
+1. `versionCode` 每次发版 **+1**（如 270 → 271），用于避免同版本号覆盖安装问题；
 2. `versionName` 改为 `"v-1.0.119.MIUI"`（保持 `v-1.0.x.MIUI` 格式）；
 3. 其它地方不需要改版本号，`verify_release.py` 与关于页都会读构建产物里的真实版本。
 
@@ -190,11 +190,11 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 本机全套约 3～4 分钟。如果终端超时限制为 5 分钟，分两次跑：先 `testDebugUnitTest + lintDebug + lintVitalRelease`，再 `assembleRelease + assembleDebug`。
 
-验收基线（v1.0.119 实测值，后续每加一条测试把预期总数同步往上加）：
+验收基线（v1.0.120 实测值，后续每加一条测试把预期总数同步往上加）：
 
 | 项目 | 达标标准 | 怎么核对 |
 |---|---|---|
-| 单元测试 | **403 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
+| 单元测试 | **410 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
 | `lintDebug` 非基线 | **13 warnings，0 errors**（非基线 txt 报告在 `app/build/reports/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数 |
 | `lint-baseline.xml` | **204 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
@@ -226,10 +226,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.119.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.119.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.119.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.119 发版时把 v1.0.118 三件移到 `archive/apk/v1.0.118/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.120.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.120.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.120.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.120 发版时把 v1.0.119 三件移到 `archive/apk/v1.0.119/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 5 份文档
 
@@ -264,3 +264,14 @@ $git = "D:\Github\worktool\开发环境\PortableGit\cmd\git.exe"
 ## 9. 一句话工作流总结
 
 > **接任务先读说明书/工作区规则 → 定位对应功能包（别在 `data/` 根堆文件）→ 逻辑下沉纯函数并写单测 → 用 §5.2 的离线 `java` 命令编译与跑全量测试/lint → 改版本号打包并跑 `verify_release.py` → 归档上一版 APK 三件并放新版三件 → 更新 5 份文档与本说明书 → 本地 commit 回填哈希 → 交付 APK 给用户真机自测。**
+
+### 3.7 逐字歌词同步变色约定（v1.0.120 起）
+
+- **当年撤掉（v1.0.19）的根因**：v1.0.11 lab16 按 `Σword.text.length / line.text.length` 算比例再去切 `text.substring`，词文本合并的首尾空格使分子与分母口径不一，越唱越滞后；无 `words` 的普通逐行 LRC 又按整行时长（含句尾到下一行前的间奏空白）对总字数线性插值假上色，快嘴、拖长音、句间停顿全错位。
+- **现在的铁律（改歌词页逐字逻辑前必读）**：
+  - 所有词级映射与进度计算统一走纯 JVM `data/lyrics/LyricWordTiming.kt`，UI 层只读 `litCharEnd(text, spans, positionMs)` 结果（整数下标 `litEnd`，已唱前缀 `text.substring(0, litEnd)`）。**禁止重新引入「按行总字数线性均分」的假逐字算法**。
+  - `mapWordCharSpans` 在原行字符串中按游标顺序 `indexOf` 定位每个 `word.text.trim()` 的真实字符区间（支持大小写兜底、英文词间空格与重复词）；`litCharEnd` 在词间换气空隙**停在上一词末尾**，只有处于当前词 `[timeStartMs, timeEndMs)` 内才在该词字符区间内插值。
+  - 启用门槛 `hasReliableWordTiming`：映射成功率 ≥60%、非空白字符覆盖率 ≥40%、首词不早于行头 2.5s、时间单调递增。普通 LRC、映射残缺词表一律返回 false 回退原「当前行整行主色 + SemiBold」，**绝不伪造逐字变色**。
+  - **渲染性能**：`LyricWordLitText` 用 `derivedStateOf` 派生整数 `litEnd`（仅跨字边界变化才触发下游重组，每秒数次而非 60fps），`remember` 构建 `AnnotatedString` 交给原生 `Text` 折行（已唱 `colors.primary`、未唱 `colors.primary.copy(alpha = 0.42f)`），不自定义离屏画布、不做横向裁切；译文行保持整句透明度联动不逐字（lab15 约束）。竖屏 / 横屏 / 平板三处共用同一 `LyricsPanel`，自动同步生效。
+  - **歌词来源**：酷狗在线已优先 KRC；网易云 `neteaseLyrics` 请求加 `yv=-1` 拉取 `yrc`，只有 `shouldUseYrc`（含可靠逐字行过半且行数覆盖 LRC ≥60%，或 LRC 为空而 YRC 非空）才采用 YRC，并用 `mergeTranslationLines` 从 `tlyric` 补齐缺失翻译（±100ms 容差，不覆盖已有翻译）。QQ / 酷我当前接口只返回逐行 LRC，不盲目伪造逐字（用户可用右下角「歌词换源」切酷狗/网易云，或用歌词换源获取）。本地旁挂/内嵌歌词优先级仍最高，尊重用户本地文件。
+  - **开关**：设置页「播放 → 逐字歌词变色」默认开启，持久化于 `SettingsStore.lyricWordColoring`（随备份导出与恢复），内存单例 `LyricWordColoringPrefs.enabled` 用 `mutableStateOf` 保证设置页与播放器即时联动，备份恢复后 `LyricWordColoringPrefs.reload` 同步。

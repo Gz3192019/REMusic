@@ -8,6 +8,7 @@ import com.re.music.data.track.CoverOverrideStore
 import com.re.music.data.track.TrackOverrideStore
 import com.re.music.ui.ThemePrefs
 import java.io.File
+import com.re.music.data.lyrics.LyricWordColoringPrefs
 
 /**
  * 备份与恢复的 Android 桥接层（v1.0.119）：负责 SharedPreferences、Store、本地图片文件与纯 JVM [BackupModel] 之间的搬运。
@@ -145,6 +146,7 @@ object BackupStoreBridge {
 
         // 5. 清内存缓存并重载主题状态：让收藏、主题、字体等后续读取立即拿到新值
         settings.clearMemoryCachesAfterRestore()
+        LyricWordColoringPrefs.reload(app)
         ThemePrefs.load(app)
         ThemePrefs.reloadFromStore()
 

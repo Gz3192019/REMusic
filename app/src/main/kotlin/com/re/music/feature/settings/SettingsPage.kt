@@ -92,6 +92,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Widget
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.re.music.data.lyrics.LyricWordColoringPrefs
 
 /**
  * 设置页（v0.15.60 重排）。
@@ -173,6 +174,8 @@ fun SettingsPage(
     val settings = remember(context) { SettingsStore(context) }
     var showUiStyle by remember { mutableStateOf(false) }
     var showSourcePriority by remember { mutableStateOf(false) }
+    LyricWordColoringPrefs.init(context)
+    val wordColoringOn = LyricWordColoringPrefs.enabled
     var showBackupRestore by remember { mutableStateOf(false) }
     var dirTick by remember { mutableIntStateOf(0) }
     var dirUri by remember(dirTick) { mutableStateOf(settings.downloadDirUri) }
@@ -292,6 +295,14 @@ fun SettingsPage(
                 subtitle = "同步到各平台账号 · 可诊断",
                 trailingText = if (reportSummary.startsWith("默认关闭")) "关" else "开",
                 onClick = actions.onOpenReport,
+            ),
+            Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                title = "逐字歌词变色",
+                subtitle = "仅对带逐字时间戳的歌词逐字跟唱点亮，普通歌词整行高亮",
+                switchState = wordColoringOn,
+                showChevron = false,
+                onClick = { LyricWordColoringPrefs.set(context, !wordColoringOn) },
             ),
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),

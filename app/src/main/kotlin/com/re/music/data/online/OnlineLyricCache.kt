@@ -29,6 +29,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import com.re.music.data.lyrics.LyricWordTiming
 
 internal data class LyricCacheEntry(
     val lines: List<LyricLine>,
@@ -117,11 +118,28 @@ internal fun cacheOwnLyrics(key: String, lines: List<LyricLine>, now: Long) {
 
 internal fun neteaseLyrics(id: String): List<LyricLine> {
     val raw = httpGet(
-        "https://music.163.com/api/song/lyric?id=$id&lv=-1&kv=-1&tv=-1",
+        "https://music.163.com/api/song/lyric?id=$id&lv=-1&kv=-1&tv=-1&yv=-1",
         headers = authHeaders(Source.NETEASE, mapOf("Referer" to "https://music.163.com/")),
     )
-    val lrc = JSONObject(raw).optJSONObject("lrc")?.optString("lyric").orEmpty()
-    return LyricsLoader.parseText(lrc)
+    val root = JSONObject(raw)
+    val lrcLines = runCatching {
+        LyricsLoader.parseText(root.optJSONObject("lrc")?.optString("lyric").orEmpty())
+    }.getOrDefault(emptyList())
+    val yrcText = root.optJSONObject("yrc")?.optString("lyric").orEmpty()
+    val yrcLines = if (yrcText.isNotBlank()) {
+        runCatching { LyricsLoader.parseText(yrcText) }.getOrDefault(emptyList())
+    } else {
+        emptyList()
+    }
+    // v1.0.120：YRC 词级时间覆盖达标才采用逐字，残缺 YRC 回退 LRC；再从 tlyric 补缺失翻译
+    val base = if (LyricWordTiming.shouldUseYrc(yrcLines, lrcLines)) yrcLines else lrcLines
+    val tlyricText = root.optJSONObject("tlyric")?.optString("lyric").orEmpty()
+    val tlyricLines = if (tlyricText.isNotBlank()) {
+        runCatching { LyricsLoader.parseText(tlyricText) }.getOrDefault(emptyList())
+    } else {
+        emptyList()
+    }
+    return LyricWordTiming.mergeTranslationLines(base, tlyricLines)
 }
 
 

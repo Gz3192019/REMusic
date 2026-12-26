@@ -319,6 +319,12 @@ class SettingsStore(context: Context) {
     // ---------- 主页壁纸 ----------
 
     /** 用户选的主页壁纸本地路径（已复制进应用私有目录）；空 = 没设。 */
+    /** 逐字歌词变色开关（v1.0.120，默认开启；仅对带真实逐字时间的歌词生效，普通 LRC 整行高亮）。 */
+    var lyricWordColoring: Boolean
+        get() = prefs.getBoolean(KEY_LYRIC_WORD_COLORING, true)
+        @android.annotation.SuppressLint("UseKtx")
+        set(value) = prefs.edit().putBoolean(KEY_LYRIC_WORD_COLORING, value).apply()
+
     var wallpaperPath: String
         get() = prefs.getString(KEY_WALLPAPER_PATH, "").orEmpty()
         set(value) = prefs.edit().putString(KEY_WALLPAPER_PATH, value).apply()
@@ -729,6 +735,7 @@ class SettingsStore(context: Context) {
     private companion object {
         /** "没有曲目"哨兵：`lastTrackId` 的初值。真实曲目 id 只会是正数（MediaStore）或 ≤ -1（在线/解锁）。 */
         const val NO_TRACK_ID = -1L
+        const val KEY_LYRIC_WORD_COLORING = "lyric_word_coloring"
         const val KEY_TRACK_ID = "last_track_id"
         const val KEY_POSITION = "last_position"
         const val KEY_EQ = "eq_enabled"
