@@ -423,3 +423,9 @@
 - 播放详情页 `TrackDetailPage.kt` 拆为 5 个文件（主详情 + 平板分栏 / 手机横屏与封面页 / 封面羽化与共享翻转层 / 底栏与标题控件），纯实现归位不改变 Melox 对标视觉与动效参数、不改变 `remember` 顺序；`OnlineSearch` 拆出歌词缓存与请求解析内部实现文件；`SettingsPage` / `MyPage` 回调按域打包。
 - 根目录新增 `CONTRIBUTING.md` 开发者接手说明书并在 `README.md` 挂入口，明确纯逻辑下沉 `*Model`/`*Math` 单测优先、UI 保持 miuix 原生组件与薄壳决策分离。
 - 纯工程治理零界面改动：单测 391 全绿、非基线 lint 13、基线 204、verify 14/14。
+
+### 补充记录：封面手势纠偏与 Halcyon 风格元信息编辑器落地（v1.0.116 / 266，2026-12-26）
+
+- 探查 Halcyon 源码事实：`PlayerCoverGestures.kt` 本身为左右滑切歌、下滑 dismiss（未做上下滑切歌），`SongMetadataEditorSheet`（`SongMoreMetadataSheets.kt`）为 miuix 底抽屉左 X/右 ✓ + SectionHeader/分组卡（封面大卡与操作按钮 + 字段卡）+ `MetadataField`（label 右侧撤销/重做、输入框右侧清空 X）。
+- 本项目按用户明确诉求取舍：①彻底删除封面长按弹出的 `CoverActionOverlay`（全形态清掉 `CoverActionHandlers` 参数链与原 `CoverPickerSheet`），不再干扰左滑看歌词；②封面页采用用户要求的**上下滑切歌**（上滑下一首、下滑上一首，纵向主导锁定让横向给 pager），顶栏保留下拉收起；③换封面/保存封面/还原封面全部并入对标 Halcyon 的 `MetadataEditPanel`（独立文件 + `FieldUndoRedo` 纯逻辑单测 + 内嵌封面选择子页不叠 sheet）。
+- 质量：单测 397 全绿、非基线 lint 13/0、基线 204、verify 14/14。

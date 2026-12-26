@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 265`，`versionName = "v-1.0.115.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 266`，`versionName = "v-1.0.116.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -56,13 +56,13 @@
 | `ui/shell/`（17） | 外壳视觉件：底栏胶囊与液态折射（`PlaybackCapsule.kt` 内含 `BottomCapsuleBox`、`LiquidLens`、`LiquidNavBarModel`）、悬浮底栏 `FloatingNavBar` / `GlassNavBar`、顶栏 `GlassTopBar`、迷你播放条 `MiniPlayer` / `MiniLyricLine`、封面共享飞行状态 `PlayerCoverMorph`、开屏海报 `SplashPoster`、壁纸 `HomeWallpaper` / `WallpaperCrop`、玻璃实验室 `GlassLab` / `Glass` |
 | `ui/design/`（20） | 设计系统与通用件：`Tokens`（间距/圆角/字号 Token，如 `Insets.page`）、`ImmersiveSubPage` / `SubPage`（二级页防透底/状态栏容器）、`GlassKit` / `GlassMotion` / `GlassPrefs`（玻璃材质与参数）、`ComponentKit`、`ResponsiveGrid`、`AlphabetSideBar`、`SleepTimerDialog` 等 |
 | `ui/playback/`（2） | 播放页动态流背景 `DynamicFlowBackground` 与抖动绘制器 |
-| `feature/library/`（12） | 曲库主页「曲库/我的」及曲库子页：`LibraryPage`、`MyPage`（含同文件内 `MyPageCallbacks`）、`AllSongsPage`、`FavoritesPage`、`DuplicatesPage`（重复歌曲去重）、`LibraryTaxonomyPage`、`ListeningStatsPage`、`TrackActionSheet`（长按歌曲菜单 UI 壳）、`FolderTracksPage` 等 |
-| `feature/player/`（12） | 播放详情页全家桶（v1.0.115 从 2146 行的 `TrackDetailPage.kt` 拆为 5 个实现文件 + 原 7 个组件文件）：主文件 `TrackDetailPage.kt`（主 `TrackDetailPage` 函数与 Activity 查找），布局拆分 `WidePlayerLayout.kt`（平板分栏）/ `LandscapePlayerLayout.kt`（手机横屏 + 封面页）/ `PlayerArtwork.kt`（封面羽化/共享飞行封面/翻转封面）/ `PlayerControls.kt`（底栏图标按钮/顶栏行/时长格式化），另有 `TrackDetailLyrics`（滚动歌词、阴影条与 5 秒无滑动自动回正）、`TrackDetailScrubber`（辉光进度条）、`PlayerDrawers`（队列/音效/更多抽屉）、`QueuePage`、`PlayerFormModel`（手机竖屏/横屏/平板/小窗形态判定）、`CoverFlipLogic`、`CoverEditOverlay` |
+| `feature/library/`（14） | 曲库主页「曲库/我的」及曲库子页：`LibraryPage`、`MyPage`（含同文件内 `MyPageCallbacks`）、`AllSongsPage`、`FavoritesPage`、`DuplicatesPage`（重复歌曲去重）、`LibraryTaxonomyPage`、`ListeningStatsPage`、`TrackActionSheet`（长按歌曲菜单 UI 壳，仅切子面板不叠开第二层 BottomSheet）、`MetadataEditPanel`（对标 Halcyon 的元信息编辑面板，含封面卡/选封面内嵌子页/字段撤销重做/清空，v1.0.116）、`MetadataEditModel`（字段撤销重做纯逻辑）、`FolderTracksPage` 等 |
+| `feature/player/`（12） | 播放详情页全家桶（v1.0.115 从 2146 行的 `TrackDetailPage.kt` 拆为 5 个实现文件 + 原 7 个组件文件）：主文件 `TrackDetailPage.kt`（主 `TrackDetailPage` 函数与 Activity 查找），布局拆分 `WidePlayerLayout.kt`（平板分栏）/ `LandscapePlayerLayout.kt`（手机横屏 + 封面页）/ `PlayerArtwork.kt`（封面羽化/共享飞行封面/翻转封面）/ `PlayerControls.kt`（底栏图标按钮/顶栏行/时长格式化），另有 `TrackDetailLyrics`（滚动歌词、阴影条与 5 秒无滑动自动回正）、`TrackDetailScrubber`（辉光进度条）、`PlayerDrawers`（队列/音效/更多抽屉）、`QueuePage`、`PlayerFormModel`（手机竖屏/横屏/平板/小窗形态判定）、`CoverFlipLogic`、`TrackSwipeModel`（封面页上下滑切歌纯逻辑与手势扩展；原封面长按浮层 `CoverEditOverlay` 已于 v1.0.116 删除） |
 | `feature/settings/`（7） | 设置与各子设置页：`SettingsPage.kt`（含 `SettingsCallbacks`）、`PersonalizePage`（壁纸/字体阴影/底栏切换等个性化）、`SoundEffectsPage`、`ParametricEqSection`（参数均衡器频段编辑）、`ScanRulesPage`、`AboutPage`（含关于页鎏光与版本彩蛋）、`ReportPage` |
 | `feature/online/`（6）、`feature/search/`（3）、`feature/plugin/`（3） | 发现/榜单/网络歌单（`DiscoverPage` 等）、本地/全标签搜索（`SearchPage`/`LocalSearchRanker`/`LibraryTagQuery`）、源中心与插件页（`SourcesPage`/`PluginsPage`/`SourceWidgets`） |
 | `feature/account/`、`feature/download/`、`feature/eq/`、`feature/folders/`、`feature/unlock/` | 各对应独立功能页（账号登录、下载管理、音效主页、文件夹浏览、加密解锁页） |
 
-测试目录：`app/src/test/kotlin/`（当前 **66** 个测试文件、共 **391** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
+测试目录：`app/src/test/kotlin/`（当前 **68** 个测试文件、共 **397** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
 
 ---
 
@@ -97,6 +97,16 @@
 
 - 长按歌曲与播放页「更多」菜单显示哪些按钮（分享、编辑元信息、删除等），其**纯判断逻辑在 `data/track/TrackActionModel.kt`**，UI 侧（`TrackActionSheet`、播放页抽屉）只负责把决策结果画出来、把点击转成 `AppShell` 副作用。
 - 新增菜单项时：**先改 `TrackActionModel` 纯逻辑并加/改单测，再改薄 UI 壳**，保持决策可测、UI 无业务判断屎山。
+
+
+### 3.5 播放页封面手势与封面/元信息编辑分工（v1.0.116 起）
+
+- **封面不再绑定长按弹层**：原先长按封面/专辑弹出的「保存封面 / 更换封面 / 还原封面」黑色浮层（`CoverActionOverlay`）已连同 `CoverActionHandlers`、原独立 `CoverPickerSheet` 一起删除；竖屏 `SharedArtwork`、横屏 `LandscapeFormLayout`、平板 `WidePlayerLayout` 均不得再挂封面长按弹层（保留横屏点按封面切歌词等原有单击行为）。
+- **竖屏封面页手势分工**（`TrackDetailPage` 中 `CoverFace` 的 `trackSwipeChangeTrack` + 顶栏手势）：
+  - 左右滑封面区：交给外层 `HorizontalPager` 在「封面页 ↔ 歌词页」间翻页（切歌逻辑绝不消费横向位移）；
+  - 上下滑封面区：上滑下一首、下滑上一首（`trackSwipeChangeTrack` 只锁 `abs(dy) > touchSlop && abs(dy) > abs(dx)` 的纵向位移，单次触摸最多切一首，队列头尾边界不触发）；
+  - 下拉收起播放页：由顶栏 `dismissGesture` 承担（左上角返回键与系统返回手势同样可用）。改手势优先级时不要破坏上述横向让渡，否则「左滑看歌词」会再次失灵。
+- **换封面入口收口**：封面更换（相册选图 `importCoverFromUri`、在线候选封面 `CoverOverrideStore.put`、还原默认封面）统一收进元信息编辑器 `MetadataEditPanel` 的「封面」分组内嵌子页，不在外层再叠开 `OverlayBottomSheet`。元信息字段撤销/重做纯逻辑在 `MetadataEditModel.kt`，修改时同步维护对应单测。
 
 ---
 
@@ -157,8 +167,8 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 在 `app/build.gradle.kts` 的 `defaultConfig` 中：
 
-1. `versionCode` 每次发版 **+1**（如 265 → 266），用于避免同版本号覆盖安装问题；
-2. `versionName` 改为 `"v-1.0.116.MIUI"`（保持 `v-1.0.x.MIUI` 格式）；
+1. `versionCode` 每次发版 **+1**（如 266 → 267），用于避免同版本号覆盖安装问题；
+2. `versionName` 改为 `"v-1.0.117.MIUI"`（保持 `v-1.0.x.MIUI` 格式）；
 3. 其它地方不需要改版本号，`verify_release.py` 与关于页都会读构建产物里的真实版本。
 
 ---
@@ -173,15 +183,15 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 本机全套约 3～4 分钟。如果终端超时限制为 5 分钟，分两次跑：先 `testDebugUnitTest + lintDebug + lintVitalRelease`，再 `assembleRelease + assembleDebug`。
 
-验收基线（v1.0.115 实测值，后续每加一条测试把预期总数同步往上加）：
+验收基线（v1.0.116 实测值，后续每加一条测试把预期总数同步往上加）：
 
 | 项目 | 达标标准 | 怎么核对 |
 |---|---|---|
-| 单元测试 | **391 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
+| 单元测试 | **397 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
 | `lintDebug` 非基线 | **13 warnings，0 errors**（非基线 txt 报告在 `app/build/reports/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数 |
 | `lint-baseline.xml` | **204 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
-| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 265 v-1.0.115.MIUI`（两个数字/串改成当次版本） |
+| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 266 v-1.0.116.MIUI`（两个数字/串改成当次版本） |
 
 ### 6.2 Lint 基线与自定义规则维护
 
@@ -209,10 +219,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.115.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.115.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.115.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.115 发版时把 v1.0.114 三件移到 `archive/apk/v1.0.114/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.116.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.116.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.116.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.116 发版时把 v1.0.115 三件移到 `archive/apk/v1.0.115/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 5 份文档
 

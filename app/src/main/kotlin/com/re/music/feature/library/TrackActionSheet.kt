@@ -3,7 +3,6 @@ package com.re.music.feature.library
 import android.content.ClipData
 import android.content.Context
 import android.media.MediaMetadataRetriever
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,22 +12,14 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,6 +44,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 
 /**
  * 曲目操作表。
@@ -111,7 +104,6 @@ fun TrackActionSheet(
         SheetPanel.EditMeta -> MetadataEditPanel(
             track = track,
             persistent = editMetaPersistent,
-            onBack = { panel = SheetPanel.Actions },
             onSave = { title, artist, album, albumArtist ->
                 onEditMetadata?.invoke(title, artist, album, albumArtist)
                 onDismiss()
@@ -356,150 +348,6 @@ private fun LyricSourcePanel(
         ) {
             Text("取消", fontSize = 15.5.sp, color = colors.onBackgroundVariant)
         }
-    }
-}
-
-@Composable
-private fun MetadataEditPanel(
-    track: Track,
-    persistent: Boolean,
-    onBack: () -> Unit,
-    onSave: (String, String, String, String) -> Unit,
-    onRestore: () -> Unit,
-    onDismiss: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    var title by remember(track.id) { mutableStateOf(track.title) }
-    var artist by remember(track.id) { mutableStateOf(track.artist) }
-    var album by remember(track.id) { mutableStateOf(track.album) }
-    var albumArtist by remember(track.id) { mutableStateOf(track.albumArtist) }
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .verticalScroll(rememberScrollState())
-            .padding(bottom = 8.dp),
-    ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 24.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = "编辑歌曲信息",
-                    fontSize = 17.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onBackground,
-                )
-                Text(
-                    text = if (persistent) "只改 App 内显示，不改动原音频文件；留空沿用原标签" else "在线歌曲仅本次显示生效；留空沿用原信息",
-                    fontSize = 12.sp,
-                    color = colors.onBackgroundVariant,
-                )
-            }
-            Text(
-                text = "返回",
-                fontSize = 13.5.sp,
-                color = colors.primary,
-                modifier = Modifier
-                    .clickable { onBack() }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
-            )
-        }
-        HorizontalDivider()
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(top = 14.dp),
-        ) {
-            EditField(label = "歌曲名", value = title, onValueChange = { title = it })
-            Spacer(Modifier.height(12.dp))
-            EditField(label = "歌手", value = artist, onValueChange = { artist = it })
-            Spacer(Modifier.height(12.dp))
-            EditField(label = "专辑", value = album, onValueChange = { album = it })
-            Spacer(Modifier.height(12.dp))
-            EditField(label = "专辑艺术家（留空同原标签）", value = albumArtist, onValueChange = { albumArtist = it })
-        }
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(top = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "恢复原标签",
-                fontSize = 13.5.sp,
-                color = colors.primary,
-                modifier = Modifier
-                    .clickable { onRestore() }
-                    .padding(vertical = 8.dp, horizontal = 4.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = "清除修改并还原首次编辑前的信息",
-                fontSize = 12.sp,
-                color = colors.onBackgroundVariant,
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp),
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                Modifier
-                    .weight(1f)
-                    .clickable { onDismiss() }
-                    .padding(vertical = 12.dp),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-            ) {
-                Text("取消", fontSize = 15.sp, color = colors.onBackgroundVariant)
-            }
-            Row(
-                Modifier
-                    .weight(1f)
-                    .clickable { onSave(title, artist, album, albumArtist) }
-                    .padding(vertical = 12.dp),
-                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-            ) {
-                Text(
-                    "保存",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.primary,
-                )
-            }
-        }
-    }
-}
-
-@Suppress("DEPRECATION")
-@Composable
-private fun EditField(label: String, value: String, onValueChange: (String) -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    Column(Modifier.fillMaxWidth()) {
-        Text(
-            text = label,
-            fontSize = 12.sp,
-            color = colors.onBackgroundVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 6.dp),
-        )
-        BasicTextField(
-            value = value,
-            onValueChange = onValueChange,
-            singleLine = true,
-            textStyle = TextStyle(color = colors.onBackground, fontSize = 15.sp),
-            cursorBrush = SolidColor(colors.primary),
-            modifier = Modifier
-                .fillMaxWidth()
-                .background(colors.surfaceVariant, RoundedCornerShape(12.dp))
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-        )
     }
 }
 
