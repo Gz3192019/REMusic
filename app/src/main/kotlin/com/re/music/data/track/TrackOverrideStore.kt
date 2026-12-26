@@ -22,14 +22,21 @@ object TrackOverrideStore {
         val artist: String = "",
         val album: String = "",
         val albumArtist: String = "",
+        val genre: String = "",
+        val year: String = "",
+        val trackNumber: String = "",
         val origTitle: String = "",
         val origArtist: String = "",
         val origAlbum: String = "",
         val origAlbumArtist: String = "",
         val origMatchedAlbum: String = "",
+        val origGenre: String = "",
+        val origYear: String = "",
+        val origTrackNumber: String = "",
     ) {
         val isEmpty: Boolean
-            get() = title.isBlank() && artist.isBlank() && album.isBlank() && albumArtist.isBlank()
+            get() = title.isBlank() && artist.isBlank() && album.isBlank() && albumArtist.isBlank() &&
+                genre.isBlank() && year.isBlank() && trackNumber.isBlank()
     }
 
     fun hasOverride(context: Context, trackId: Long): Boolean = load(context).containsKey(trackId)
@@ -46,6 +53,9 @@ object TrackOverrideStore {
         artist: String,
         album: String,
         albumArtist: String = "",
+        genre: String = "",
+        year: String = "",
+        trackNumber: String = "",
     ): Track {
         val map = load(context)
         val old = map[track.id]
@@ -54,10 +64,17 @@ object TrackOverrideStore {
             artist = if (old != null) old.origArtist.ifBlank { track.artist } else track.artist,
             album = if (old != null) old.origAlbum else track.album,
             albumArtist = if (old != null) old.origAlbumArtist.ifBlank { track.albumArtist } else track.albumArtist,
+            // 新扩展字段直接读首次记录的原值（原值为空串时也不误取已被覆盖的当前值）
+            genre = if (old != null) old.origGenre else track.genre,
+            year = if (old != null) old.origYear else track.year,
+            trackNumber = if (old != null) old.origTrackNumber else track.trackNumber,
         )
         val origMatchedAlbum = old?.origMatchedAlbum ?: track.matchedAlbum
         val res = TrackMetaModel.resolve(
-            TrackMetaModel.Fields(title = title, artist = artist, album = album, albumArtist = albumArtist),
+            TrackMetaModel.Fields(
+                title = title, artist = artist, album = album, albumArtist = albumArtist,
+                genre = genre, year = year, trackNumber = trackNumber,
+            ),
             orig,
         )
         if (res.isNoOverride) {
@@ -69,11 +86,17 @@ object TrackOverrideStore {
                 artist = ov.artist,
                 album = ov.album,
                 albumArtist = ov.albumArtist,
+                genre = ov.genre,
+                year = ov.year,
+                trackNumber = ov.trackNumber,
                 origTitle = orig.title,
                 origArtist = orig.artist,
                 origAlbum = orig.album,
                 origAlbumArtist = orig.albumArtist,
                 origMatchedAlbum = origMatchedAlbum,
+                origGenre = orig.genre,
+                origYear = orig.year,
+                origTrackNumber = orig.trackNumber,
             )
         }
         prefs(context).edit().putString(KEY_OVERRIDES, encodeMap(map)).apply()
@@ -103,9 +126,12 @@ object TrackOverrideStore {
                 JSONObject()
                     .put("title", o.title).put("artist", o.artist).put("album", o.album)
                     .put("albumArtist", o.albumArtist)
+                    .put("genre", o.genre).put("year", o.year).put("trackNumber", o.trackNumber)
                     .put("origTitle", o.origTitle).put("origArtist", o.origArtist)
                     .put("origAlbum", o.origAlbum).put("origAlbumArtist", o.origAlbumArtist)
-                    .put("origMatchedAlbum", o.origMatchedAlbum),
+                    .put("origMatchedAlbum", o.origMatchedAlbum)
+                    .put("origGenre", o.origGenre).put("origYear", o.origYear)
+                    .put("origTrackNumber", o.origTrackNumber),
             )
         }
         return root.toString()
@@ -125,11 +151,17 @@ object TrackOverrideStore {
                     artist = o.optString("artist", ""),
                     album = o.optString("album", ""),
                     albumArtist = o.optString("albumArtist", ""),
+                    genre = o.optString("genre", ""),
+                    year = o.optString("year", ""),
+                    trackNumber = o.optString("trackNumber", ""),
                     origTitle = o.optString("origTitle", ""),
                     origArtist = o.optString("origArtist", ""),
                     origAlbum = o.optString("origAlbum", ""),
                     origAlbumArtist = o.optString("origAlbumArtist", ""),
                     origMatchedAlbum = o.optString("origMatchedAlbum", ""),
+                    origGenre = o.optString("origGenre", ""),
+                    origYear = o.optString("origYear", ""),
+                    origTrackNumber = o.optString("origTrackNumber", ""),
                 )
             }
         } catch (_: Throwable) {
@@ -156,5 +188,8 @@ object TrackOverrideStore {
         // 联网匹配到的专辑名优先级高于原始 album，编辑专辑时一并覆盖，否则显示不出来
         matchedAlbum = o.album.ifBlank { o.origMatchedAlbum.ifBlank { track.matchedAlbum } },
         albumArtist = o.albumArtist.ifBlank { o.origAlbumArtist },
+        genre = o.genre.ifBlank { o.origGenre },
+        year = o.year.ifBlank { o.origYear },
+        trackNumber = o.trackNumber.ifBlank { o.origTrackNumber },
     )
 }

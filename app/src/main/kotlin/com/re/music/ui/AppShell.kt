@@ -3359,15 +3359,16 @@ private fun AppShell() {
                     },
                     onRefreshLyrics = { refreshTrackLyrics(current) },
                     onPickLyricSource = { source -> changeTrackLyricSource(current, source) },
-                    onEditMetadata = { title, artist, album, albumArtist ->
+                    onEditMetadata = { fields ->
                         val base = tracks.firstOrNull { it.id == current.id } ?: current
                         val outcome = TrackActionModel.resolveMetadataEdit(
                             base = base,
-                            input = TrackMetaModel.Fields(title, artist, album, albumArtist),
+                            input = fields,
                             sessionOriginal = sessionMetaOriginals[base.id],
-                            localSave = { target, fields ->
+                            localSave = { target, f ->
                                 val saved = TrackOverrideStore.save(
-                                    context, target, fields.title, fields.artist, fields.album, fields.albumArtist,
+                                    context, target, f.title, f.artist, f.album, f.albumArtist,
+                                    f.genre, f.year, f.trackNumber,
                                 )
                                 saved to !TrackOverrideStore.hasOverride(context, target.id)
                             },

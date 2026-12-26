@@ -41,6 +41,8 @@ class StatusBarLyricOverlay(context: Context) {
     private var currentPrimary = ""
     private var currentSecondary = ""
 
+    val isShowing: Boolean get() = attached && rootView != null
+
     fun release() {
         val view = rootView
         if (view != null && attached) {

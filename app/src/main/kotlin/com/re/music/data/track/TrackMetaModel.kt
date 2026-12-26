@@ -3,7 +3,8 @@ import com.re.music.data.Track
 
 /**
  * 元信息编辑覆盖的纯计算模型（不依赖 Android 类，供 TrackOverrideStore 与 UI 共用、单测直测）。
- * 规则：某项输入留空或与原标签一致时，该项不记覆盖、沿用原值；四项都无需覆盖时清除整条覆盖。
+ * 规则：某项输入留空或与原标签一致时，该项不记覆盖、沿用原值；七项都无需覆盖时清除整条覆盖。
+ * v1.0.124 扩展流派 / 年份 / 音轨号（Fields 末尾带默认值保持旧 4 参数构造兼容）。
  */
 object TrackMetaModel {
 
@@ -12,6 +13,9 @@ object TrackMetaModel {
         val artist: String = "",
         val album: String = "",
         val albumArtist: String = "",
+        val genre: String = "",
+        val year: String = "",
+        val trackNumber: String = "",
     )
 
     data class Resolution(
@@ -23,11 +27,35 @@ object TrackMetaModel {
         val isNoOverride: Boolean,
     )
 
+    /** 年份规范化：空串视为「沿用原值」返回 ""；合法返回 4 位数字串（1000~2999），非法返回 null。 */
+    fun sanitizeYear(raw: String): String? {
+        val t = raw.trim()
+        if (t.isEmpty()) return ""
+        if (t.length != 4 || !t.all { it in '0'..'9' }) return null
+        val n = t.toIntOrNull() ?: return null
+        return if (n in 1000..2999) t else null
+    }
+
+    /** 音轨号规范化：空串返回 ""；支持 "3" 或 "3/12"（1~9999，自动去前导零），非法返回 null。 */
+    fun sanitizeTrackNumber(raw: String): String? {
+        val t = raw.trim()
+        if (t.isEmpty()) return ""
+        val m = Regex("^(\\d{1,4})(?:/(\\d{1,4}))?$").find(t) ?: return null
+        val first = m.groupValues[1].toIntOrNull()?.takeIf { it in 1..9999 } ?: return null
+        val secondRaw = m.groupValues[2]
+        if (secondRaw.isEmpty()) return first.toString()
+        val second = secondRaw.toIntOrNull()?.takeIf { it in 1..9999 } ?: return null
+        return "$first/$second"
+    }
+
     fun of(track: Track): Fields = Fields(
         title = track.title,
         artist = track.artist,
         album = track.album,
         albumArtist = track.albumArtist,
+        genre = track.genre,
+        year = track.year,
+        trackNumber = track.trackNumber,
     )
 
     fun resolve(input: Fields, orig: Fields): Resolution {
@@ -35,29 +63,50 @@ object TrackMetaModel {
         val a = input.artist.trim()
         val al = input.album.trim()
         val aa = input.albumArtist.trim()
+        val g = input.genre.trim()
+        // 非法年份/音轨号在纯模型层静默忽略该项（UI 层保存前另有 Toast 拦截），保证不落脏数据
+        val y = sanitizeYear(input.year).orEmpty()
+        val tn = sanitizeTrackNumber(input.trackNumber).orEmpty()
+
         val origT = orig.title.trim()
         val origA = orig.artist.trim()
         val origAl = orig.album.trim()
         val origAa = orig.albumArtist.trim()
+        val origG = orig.genre.trim()
+        val origY = canonicalYearOrRaw(orig.year)
+        val origTn = canonicalTrackOrRaw(orig.trackNumber)
+
         val ov = Fields(
             title = if (t == origT) "" else t,
             artist = if (a == origA) "" else a,
             album = if (al == origAl) "" else al,
             albumArtist = if (aa == origAa) "" else aa,
+            genre = if (g == origG) "" else g,
+            year = if (y.isEmpty() || y == origY) "" else y,
+            trackNumber = if (tn.isEmpty() || tn == origTn) "" else tn,
         )
-        val isNo = ov.title.isEmpty() && ov.artist.isEmpty() && ov.album.isEmpty() && ov.albumArtist.isEmpty()
+        val isNo = ov.title.isEmpty() && ov.artist.isEmpty() && ov.album.isEmpty() && ov.albumArtist.isEmpty() &&
+            ov.genre.isEmpty() && ov.year.isEmpty() && ov.trackNumber.isEmpty()
         val effective = if (isNo) {
-            orig
+            orig.copy(
+                title = orig.title.ifBlank { t }.ifBlank { trackFallbackTitle() },
+            )
         } else {
             Fields(
                 title = ov.title.ifBlank { orig.title }.ifBlank { t }.ifBlank { trackFallbackTitle() },
                 artist = ov.artist.ifBlank { orig.artist },
                 album = ov.album.ifBlank { orig.album },
                 albumArtist = ov.albumArtist.ifBlank { orig.albumArtist },
+                genre = ov.genre.ifBlank { orig.genre },
+                year = ov.year.ifBlank { orig.year },
+                trackNumber = ov.trackNumber.ifBlank { orig.trackNumber },
             )
         }
         return Resolution(overrideFields = ov, effective = effective, isNoOverride = isNo)
     }
+
+    private fun canonicalYearOrRaw(s: String): String = sanitizeYear(s)?.ifBlank { s.trim() } ?: s.trim()
+    private fun canonicalTrackOrRaw(s: String): String = sanitizeTrackNumber(s)?.ifBlank { s.trim() } ?: s.trim()
 
     private fun trackFallbackTitle(): String = "未知歌曲"
 
@@ -73,6 +122,9 @@ object TrackMetaModel {
             album = res.effective.album,
             matchedAlbum = origMatchedAlbum,
             albumArtist = res.effective.albumArtist,
+            genre = res.effective.genre,
+            year = res.effective.year,
+            trackNumber = res.effective.trackNumber,
         )
     } else {
         track.copy(
@@ -81,6 +133,9 @@ object TrackMetaModel {
             album = res.effective.album,
             matchedAlbum = res.overrideFields.album.ifBlank { origMatchedAlbum.ifBlank { track.matchedAlbum } },
             albumArtist = res.effective.albumArtist,
+            genre = res.effective.genre,
+            year = res.effective.year,
+            trackNumber = res.effective.trackNumber,
         )
     }
 

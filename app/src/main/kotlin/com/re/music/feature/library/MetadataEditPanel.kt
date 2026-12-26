@@ -42,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import com.re.music.data.track.TrackMetaModel
 import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.track.CoverOverrideStore
@@ -85,7 +86,7 @@ private enum class EditMetaPage { Main, CoverPicker }
 internal fun MetadataEditPanel(
     track: Track,
     persistent: Boolean,
-    onSave: (String, String, String, String) -> Unit,
+    onSave: (TrackMetaModel.Fields) -> Unit,
     onRestore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -98,11 +99,17 @@ internal fun MetadataEditPanel(
     val initialArtist = remember(track.id) { track.artist }
     val initialAlbum = remember(track.id) { track.album }
     val initialAlbumArtist = remember(track.id) { track.albumArtist }
+    val initialGenre = remember(track.id) { track.genre }
+    val initialYear = remember(track.id) { track.year }
+    val initialTrackNumber = remember(track.id) { track.trackNumber }
 
     val titleState = rememberTextFieldState(track.title)
     val artistState = rememberTextFieldState(track.artist)
     val albumState = rememberTextFieldState(track.album)
     val albumArtistState = rememberTextFieldState(track.albumArtist)
+    val genreState = rememberTextFieldState(track.genre)
+    val yearState = rememberTextFieldState(track.year)
+    val trackNumberState = rememberTextFieldState(track.trackNumber)
 
     Column(
         Modifier
@@ -142,11 +149,26 @@ internal fun MetadataEditPanel(
             if (page == EditMetaPage.Main) {
                 IconButton(
                     onClick = {
+                        val rawYear = yearState.text.toString()
+                        val rawTrackNo = trackNumberState.text.toString()
+                        if (TrackMetaModel.sanitizeYear(rawYear) == null) {
+                            Toast.makeText(context, "年份需为 4 位数字（1000~2999）或留空", Toast.LENGTH_SHORT).show()
+                            return@IconButton
+                        }
+                        if (TrackMetaModel.sanitizeTrackNumber(rawTrackNo) == null) {
+                            Toast.makeText(context, "音轨号请填数字（如 3 或 3/12）或留空", Toast.LENGTH_SHORT).show()
+                            return@IconButton
+                        }
                         onSave(
-                            titleState.text.toString(),
-                            artistState.text.toString(),
-                            albumState.text.toString(),
-                            albumArtistState.text.toString(),
+                            TrackMetaModel.Fields(
+                                title = titleState.text.toString(),
+                                artist = artistState.text.toString(),
+                                album = albumState.text.toString(),
+                                albumArtist = albumArtistState.text.toString(),
+                                genre = genreState.text.toString(),
+                                year = rawYear,
+                                trackNumber = rawTrackNo,
+                            ),
                         )
                     },
                     modifier = Modifier.align(Alignment.CenterEnd),
@@ -280,6 +302,24 @@ internal fun MetadataEditPanel(
                         label = "专辑艺术家（留空同原标签）",
                         initial = initialAlbumArtist,
                         state = albumArtistState,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    MetadataUndoField(
+                        label = "流派（如 流行 / Rock，留空不填）",
+                        initial = initialGenre,
+                        state = genreState,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    MetadataUndoField(
+                        label = "年份（4 位数字，如 2024）",
+                        initial = initialYear,
+                        state = yearState,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    MetadataUndoField(
+                        label = "音轨号（如 3 或 3/12）",
+                        initial = initialTrackNumber,
+                        state = trackNumberState,
                     )
                 }
             }

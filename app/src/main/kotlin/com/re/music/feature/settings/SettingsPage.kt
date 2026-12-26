@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import androidx.core.net.toUri
 import android.net.Uri
+import android.widget.Toast
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -195,6 +196,14 @@ fun SettingsPage(
     var statusBarHidePausedOn by remember { mutableStateOf(settingsStore.statusBarLyricHidePaused) }
     var showStatusBarTune by remember { mutableStateOf(false) }
     var pendingStatusBarEnable by remember { mutableStateOf(false) }
+    var desktopOn by remember { mutableStateOf(settingsStore.desktopLyricEnabled) }
+    var desktopLockedOn by remember { mutableStateOf(settingsStore.desktopLyricLocked) }
+    var desktopNextOn by remember { mutableStateOf(settingsStore.desktopLyricShowNext) }
+    var desktopBackdropOn by remember { mutableStateOf(settingsStore.desktopLyricBackdrop) }
+    var desktopHidePausedOn by remember { mutableStateOf(settingsStore.desktopLyricHidePaused) }
+    var desktopFontSp by remember { mutableIntStateOf(settingsStore.desktopLyricFontSp) }
+    var desktopColorMode by remember { mutableIntStateOf(settingsStore.desktopLyricColorMode) }
+    var pendingDesktopEnable by remember { mutableStateOf(false) }
     val statusOverlayLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult(),
     ) {
@@ -205,6 +214,14 @@ fun SettingsPage(
             syncSystemLyricService(context)
         } else {
             pendingStatusBarEnable = false
+        }
+        if (pendingDesktopEnable && Settings.canDrawOverlays(context)) {
+            pendingDesktopEnable = false
+            desktopOn = true
+            SettingsStore(context).desktopLyricEnabled = true
+            syncSystemLyricService(context)
+        } else {
+            pendingDesktopEnable = false
         }
     }
     var dirTick by remember { mutableIntStateOf(0) }
@@ -492,6 +509,155 @@ fun SettingsPage(
                     trailingText = "${SettingsStore(context).statusBarLyricFontSp}sp",
                     expandable = true,
                     onClick = { showStatusBarTune = true },
+                ))
+            }
+
+            // ---------- 桌面大字歌词悬浮窗（v1.0.124，第 9 口收官） ----------
+            add(Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                title = "桌面歌词",
+                subtitle = if (desktopOn) {
+                    if (desktopLockedOn) "已锁定穿透：去此处关闭锁定即可拖动" else "未锁定：拖动歌词移动位置，单击唤出播放控制条"
+                } else {
+                    "跨应用悬浮大字歌词，支持拖动与跟唱高亮"
+                },
+                switchState = desktopOn,
+                showChevron = false,
+                onClick = {
+                    if (desktopOn) {
+                        desktopOn = false
+                        SettingsStore(context).desktopLyricEnabled = false
+                        syncSystemLyricService(context)
+                    } else if (Settings.canDrawOverlays(context)) {
+                        desktopOn = true
+                        SettingsStore(context).desktopLyricEnabled = true
+                        syncSystemLyricService(context)
+                    } else {
+                        pendingDesktopEnable = true
+                        runCatching {
+                            statusOverlayLauncher.launch(
+                                Intent(
+                                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                                    "package:${context.packageName}".toUri(),
+                                ),
+                            )
+                        }.onFailure {
+                            quietly {
+                                context.startActivity(
+                                    Intent(
+                                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                        "package:${context.packageName}".toUri(),
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                },
+            ))
+            if (desktopOn) {
+                add(Entry(
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Filter),
+                    title = "锁定位置（触摸穿透）",
+                    subtitle = "锁定后歌词不挡桌面点击；关闭此开关即可恢复拖动",
+                    switchState = desktopLockedOn,
+                    showChevron = false,
+                    onClick = {
+                        val next = !desktopLockedOn
+                        desktopLockedOn = next
+                        SettingsStore(context).desktopLyricLocked = next
+                        syncSystemLyricService(context)
+                        if (next) {
+                            Toast.makeText(context, "已锁定穿透，在「锁定位置」开关关闭即可解锁", Toast.LENGTH_LONG).show()
+                        }
+                    },
+                ))
+                add(Entry(
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Theme),
+                    title = "主行字号",
+                    subtitle = "点击循环切换桌面歌词字号",
+                    trailingText = "${desktopFontSp}sp",
+                    showChevron = false,
+                    onClick = {
+                        val next = when {
+                            desktopFontSp < 22 -> 24
+                            desktopFontSp < 26 -> 28
+                            desktopFontSp < 30 -> 32
+                            else -> 20
+                        }
+                        desktopFontSp = next
+                        SettingsStore(context).desktopLyricFontSp = next
+                        syncSystemLyricService(context)
+                    },
+                ))
+                add(Entry(
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Theme),
+                    title = "桌面歌词配色",
+                    subtitle = "按壁纸深浅选择最易读的配色",
+                    trailingText = when (desktopColorMode) {
+                        1 -> "主题色"
+                        2 -> "黑字"
+                        else -> "经典白"
+                    },
+                    showChevron = false,
+                    onClick = {
+                        val next = (desktopColorMode + 1) % 3
+                        desktopColorMode = next
+                        SettingsStore(context).desktopLyricColorMode = next
+                        syncSystemLyricService(context)
+                    },
+                ))
+                add(Entry(
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                    title = "显示副行",
+                    subtitle = "显示当前行翻译或下一句歌词",
+                    switchState = desktopNextOn,
+                    showChevron = false,
+                    onClick = {
+                        val next = !desktopNextOn
+                        desktopNextOn = next
+                        SettingsStore(context).desktopLyricShowNext = next
+                        syncSystemLyricService(context)
+                    },
+                ))
+                add(Entry(
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
+                    title = "半透明底板",
+                    subtitle = "歌词背后加一层圆角暗色/浅色底衬，复杂壁纸上更醒目",
+                    switchState = desktopBackdropOn,
+                    showChevron = false,
+                    onClick = {
+                        val next = !desktopBackdropOn
+                        desktopBackdropOn = next
+                        SettingsStore(context).desktopLyricBackdrop = next
+                        syncSystemLyricService(context)
+                    },
+                ))
+                add(Entry(
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
+                    title = "暂停时隐藏",
+                    subtitle = "暂停播放时暂时收起桌面歌词",
+                    switchState = desktopHidePausedOn,
+                    showChevron = false,
+                    onClick = {
+                        val next = !desktopHidePausedOn
+                        desktopHidePausedOn = next
+                        SettingsStore(context).desktopLyricHidePaused = next
+                        syncSystemLyricService(context)
+                    },
+                ))
+                add(Entry(
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                    title = "重置桌面歌词位置",
+                    subtitle = "恢复到屏幕下方默认居中位置（未锁定状态下拖动会自动记忆）",
+                    showChevron = false,
+                    onClick = {
+                        SettingsStore(context).apply {
+                            desktopLyricX = -1
+                            desktopLyricY = -1
+                        }
+                        syncSystemLyricService(context)
+                        Toast.makeText(context, "已重置桌面歌词位置", Toast.LENGTH_SHORT).show()
+                    },
                 ))
             }
 
@@ -1189,10 +1355,12 @@ private fun StatusBarTuneDialog(onDismiss: () -> Unit) {
 }
 
 private fun syncSystemLyricService(context: Context) {
+    // 用本地显式广播通知已在运行的 PlaybackService；绝不 startService 拉起未运行的后台服务
+    // （避免服务未进前台导致 ForegroundServiceDidNotStartInTimeException）。未运行时 250ms 轮询自会生效。
     runCatching {
-        context.startService(
-            Intent(context, com.re.music.play.PlaybackService::class.java)
-                .setAction(com.re.music.play.PlaybackService.ACTION_SYNC_SYSTEM_LYRIC),
+        context.sendBroadcast(
+            Intent(com.re.music.play.PlaybackService.ACTION_SYNC_SYSTEM_LYRIC_LOCAL)
+                .setPackage(context.packageName),
         )
     }
 }

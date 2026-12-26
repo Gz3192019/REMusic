@@ -41,6 +41,19 @@ class SystemLyricSyncEngine(
     private val settings = SettingsStore(appContext)
     private val dataSource = SystemLyricDataSource(appContext)
     private val overlay = StatusBarLyricOverlay(appContext)
+    private val desktopOverlay = DesktopLyricOverlay(
+        context = appContext,
+        playerProvider = playerProvider,
+        onOpenPlayer = {
+            runCatching {
+                appContext.startActivity(
+                    android.content.Intent(appContext, com.re.music.MainActivity::class.java)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        .putExtra(com.re.music.MainActivity.EXTRA_OPEN_PLAYER, true),
+                )
+            }
+        },
+    )
     private val notificationManager =
         appContext.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -93,6 +106,7 @@ class SystemLyricSyncEngine(
         dispatchJob?.cancel()
         dispatchJob = null
         overlay.release()
+        desktopOverlay.release()
         runCatching { SuperIslandLyricService.stop(appContext) }
         islandActive = false
         lastSentIslandKey = null
@@ -102,11 +116,13 @@ class SystemLyricSyncEngine(
     private fun tick() {
         val islandEnabled = settings.superIslandLyricEnabled && isXiaomiHyperOs()
         val statusEnabled = settings.statusBarLyricEnabled
+        val desktopEnabled = settings.desktopLyricEnabled
 
-        // 两个开关都关时确保清理干净（低频路径）
-        if (!islandEnabled && !statusEnabled) {
+        // 三个开关都关时确保清理干净（低频路径）
+        if (!islandEnabled && !statusEnabled && !desktopEnabled) {
             if (islandActive) clearIsland()
-            if (overlayHasWork) overlay.release()
+            if (overlay.isShowing) overlay.release()
+            if (desktopOverlay.isShowing) desktopOverlay.release()
             return
         }
 
@@ -114,7 +130,8 @@ class SystemLyricSyncEngine(
         val track = player?.let { currentTrackOf(it) }
         if (player == null || track == null) {
             if (islandActive) clearIsland()
-            overlay.release()
+            if (overlay.isShowing) overlay.release()
+            if (desktopOverlay.isShowing) desktopOverlay.release()
             return
         }
 
@@ -142,10 +159,27 @@ class SystemLyricSyncEngine(
             )
             val visible = isPlaying || !settings.statusBarLyricHidePaused
             overlay.render(settings, visible, text.primary, text.secondary, accent)
-            overlayHasWork = true
-        } else if (overlayHasWork) {
+        } else if (overlay.isShowing) {
             overlay.release()
-            overlayHasWork = false
+        }
+
+        // 1.5 桌面大字歌词悬浮窗（不限小米 HyperOS，全安卓支持）
+        if (desktopEnabled) {
+            val accent = synchronized(lock) { accentColor }
+            val visible = isPlaying || !settings.desktopLyricHidePaused
+            desktopOverlay.render(
+                settingsStore = settings,
+                visible = visible,
+                lines = lines,
+                lineIdx = lineIdx,
+                positionMs = positionMs,
+                accentColor = accent,
+                trackTitle = track.title,
+                trackArtist = track.artist,
+                isPlaying = isPlaying,
+            )
+        } else if (desktopOverlay.isShowing) {
+            desktopOverlay.release()
         }
 
         // 2. 超级岛歌词
@@ -201,8 +235,6 @@ class SystemLyricSyncEngine(
         // 窗口未到期：本次不立即发，下一个 tick（窗口到期后）会以最新 payloadKey 自然发出，
         // 无需额外地挂一个定时器，天然保证「只发最新一句」。
     }
-
-    private var overlayHasWork = false
 
     private fun dispatchIsland(
         track: Track,

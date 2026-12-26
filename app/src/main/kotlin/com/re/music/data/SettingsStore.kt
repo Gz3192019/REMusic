@@ -880,6 +880,15 @@ class SettingsStore(context: Context) {
         /** 最近在听混合历史的缓存；写入时同步更新。 */
         @Volatile
         private var recentCache: List<RecentEntry>? = null
+        const val KEY_DESKTOP_LYRIC_ENABLED = "desktop_lyric_enabled"
+        const val KEY_DESKTOP_LYRIC_LOCKED = "desktop_lyric_locked"
+        const val KEY_DESKTOP_LYRIC_FONT_SP = "desktop_lyric_font_sp"
+        const val KEY_DESKTOP_LYRIC_COLOR = "desktop_lyric_color"
+        const val KEY_DESKTOP_LYRIC_NEXT = "desktop_lyric_show_next"
+        const val KEY_DESKTOP_LYRIC_BACKDROP = "desktop_lyric_backdrop"
+        const val KEY_DESKTOP_LYRIC_HIDE_PAUSED = "desktop_lyric_hide_paused"
+        const val KEY_DESKTOP_LYRIC_X = "desktop_lyric_x"
+        const val KEY_DESKTOP_LYRIC_Y = "desktop_lyric_y"
     }
 
     // ---------- HyperOS 超级岛 / 状态栏歌词（v1.0.123，置于类末尾保持原有行号稳定） ----------
@@ -926,6 +935,44 @@ class SettingsStore(context: Context) {
     var statusBarLyricHidePaused: Boolean
         get() = prefs.getBoolean(KEY_STATUS_BAR_LYRIC_HIDE_PAUSED, true)
         set(value) = prefs.edit { putBoolean(KEY_STATUS_BAR_LYRIC_HIDE_PAUSED, value) }
+
+    // ---------- 桌面大字歌词悬浮窗（v1.0.124，置于类末尾保持上方原有行号稳定） ----------
+
+    var desktopLyricEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DESKTOP_LYRIC_ENABLED, false)
+        set(value) = prefs.edit { putBoolean(KEY_DESKTOP_LYRIC_ENABLED, value) }
+
+    var desktopLyricLocked: Boolean
+        get() = prefs.getBoolean(KEY_DESKTOP_LYRIC_LOCKED, false)
+        set(value) = prefs.edit { putBoolean(KEY_DESKTOP_LYRIC_LOCKED, value) }
+
+    var desktopLyricFontSp: Int
+        get() = prefs.getInt(KEY_DESKTOP_LYRIC_FONT_SP, 24).coerceIn(18, 38)
+        set(value) = prefs.edit { putInt(KEY_DESKTOP_LYRIC_FONT_SP, value.coerceIn(18, 38)) }
+
+    var desktopLyricColorMode: Int
+        get() = prefs.getInt(KEY_DESKTOP_LYRIC_COLOR, 0).coerceIn(0, 2)
+        set(value) = prefs.edit { putInt(KEY_DESKTOP_LYRIC_COLOR, value.coerceIn(0, 2)) }
+
+    var desktopLyricShowNext: Boolean
+        get() = prefs.getBoolean(KEY_DESKTOP_LYRIC_NEXT, true)
+        set(value) = prefs.edit { putBoolean(KEY_DESKTOP_LYRIC_NEXT, value) }
+
+    var desktopLyricBackdrop: Boolean
+        get() = prefs.getBoolean(KEY_DESKTOP_LYRIC_BACKDROP, false)
+        set(value) = prefs.edit { putBoolean(KEY_DESKTOP_LYRIC_BACKDROP, value) }
+
+    var desktopLyricHidePaused: Boolean
+        get() = prefs.getBoolean(KEY_DESKTOP_LYRIC_HIDE_PAUSED, false)
+        set(value) = prefs.edit { putBoolean(KEY_DESKTOP_LYRIC_HIDE_PAUSED, value) }
+
+    var desktopLyricX: Int
+        get() = prefs.getInt(KEY_DESKTOP_LYRIC_X, -1)
+        set(value) = prefs.edit { putInt(KEY_DESKTOP_LYRIC_X, value) }
+
+    var desktopLyricY: Int
+        get() = prefs.getInt(KEY_DESKTOP_LYRIC_Y, -1)
+        set(value) = prefs.edit { putInt(KEY_DESKTOP_LYRIC_Y, value) }
 }
 
 /**

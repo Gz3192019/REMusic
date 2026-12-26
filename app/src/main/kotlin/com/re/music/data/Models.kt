@@ -58,6 +58,12 @@ data class Track(
     val fileSize: Long = 0L,
     /** 专辑艺术家（MediaStore album_artist 列；<unknown> 或缺失时存空串，浏览合并键会回退到 artist）。 */
     val albumArtist: String = "",
+    /** App 内元信息覆盖层扩展字段（流派）：仅展示用，不写回原音频文件。 */
+    val genre: String = "",
+    /** App 内元信息覆盖层扩展字段（年份）：非空时优先于文件探测年份展示。 */
+    val year: String = "",
+    /** App 内元信息覆盖层扩展字段（音轨号，如 "3" 或 "3/12"）。 */
+    val trackNumber: String = "",
 )
 
 /** 文件夹条目。 */

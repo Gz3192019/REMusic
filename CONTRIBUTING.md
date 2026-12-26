@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 273`，`versionName = "v-1.0.123.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 274`，`versionName = "v-1.0.124.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -52,7 +52,7 @@
 | `data/unlock/`（20） | 加密音乐解锁（NCM/KGM/QMC/XM 等格式解密、Ekey 获取与恢复、全文件权限扫描）：`UnlockRepository` 为对外协调入口 |
 | `data/util/`（3） | `AtomicWrite`（防半写坏原子落盘）、`DiagLog`（诊断日志环形缓冲）、`M3u8Codec`（歌单导入导出编码） |
 | `data/net/`、`data/stat/`、`data/report/` | `Http` 网络封装、`ListeningStatsStore` 听歌统计、`Scrobble` / `ScrobbleReporter` / `ReportQueue` / `ReportChannels` 播放上报与 Last.fm 类 Scrobble |
-| `play/`（9）+ `play/dsp/`（3）+ `play/lyric/`（6） | 播放内核：`PlaybackController`（UI 侧遥控器与队列状态）、`PlaybackService`（Media3 前台播放服务，维护双 ExoPlayer 实例池与 Session 切换）、`RemusicAudioSink`（自定义音频输出挂接 DSP 与交叉淡化 PCM 包络）、`CrossfadeModel` / `CrossfadeCoordinator`（交叉淡化模型与双播放器状态机，v1.0.122）；`play/lyric/` 系统歌词（v1.0.123）：`SystemLyricModel`（纯 JVM 分栏/窗口/行索引/副行/几何计算）、`SystemLyricDataSource`（歌词与封面缓存/取色）、`SuperIslandFocusBuilder`（纯原生 `miui.focus.param` 构造）、`SuperIslandLyricService`（独立 specialUse FGS 发焦点通知）、`StatusBarLyricOverlay`（状态栏穿透悬浮窗）、`SystemLyricSyncEngine`（统一节流同步引擎） |
+| `play/`（9）+ `play/dsp/`（3）+ `play/lyric/`（7） | 播放内核：`PlaybackController`（UI 侧遥控器与队列状态）、`PlaybackService`（Media3 前台播放服务，维护双 ExoPlayer 实例池与 Session 切换）、`RemusicAudioSink`（自定义音频输出挂接 DSP 与交叉淡化 PCM 包络）、`CrossfadeModel` / `CrossfadeCoordinator`（交叉淡化模型与双播放器状态机，v1.0.122）；`play/lyric/` 系统歌词（v1.0.123）：`SystemLyricModel`（纯 JVM 分栏/窗口/行索引/副行/几何计算）、`SystemLyricDataSource`（歌词与封面缓存/取色）、`SuperIslandFocusBuilder`（纯原生 `miui.focus.param` 构造）、`SuperIslandLyricService`（独立 specialUse FGS 发焦点通知）、`StatusBarLyricOverlay`（状态栏穿透悬浮窗）、`DesktopLyricOverlay`（可拖拽/可锁定的桌面大字歌词原生 View 悬浮窗与行内跟唱绘制，v1.0.124）、`SystemLyricSyncEngine`（统一节流同步引擎） |
 | `ui/`（根 8 个） | **应用外壳与导航**：`AppShell.kt`（单一大外壳，所有一级/二级页组合与导航调度中心）、`PushRoute.kt`（二级页 sealed 路由）、`PushStackMath.kt`（push 栈操作数学纯函数）、`BackGestureMath.kt`（预测性返回手势几何）、`RootPagerState.kt`（底栏三主页 pager 状态）、`Theme.kt`、`ColorPicker.kt`、`AppPlayerHosts.kt` |
 | `ui/shell/`（17） | 外壳视觉件：底栏胶囊与液态折射（`PlaybackCapsule.kt` 内含 `BottomCapsuleBox`、`LiquidLens`、`LiquidNavBarModel`）、悬浮底栏 `FloatingNavBar` / `GlassNavBar`、顶栏 `GlassTopBar`、迷你播放条 `MiniPlayer` / `MiniLyricLine`、封面共享飞行状态 `PlayerCoverMorph`、开屏海报 `SplashPoster`、壁纸 `HomeWallpaper` / `WallpaperCrop`、玻璃实验室 `GlassLab` / `Glass` |
 | `ui/design/`（20） | 设计系统与通用件：`Tokens`（间距/圆角/字号 Token，如 `Insets.page`）、`ImmersiveSubPage` / `SubPage`（二级页防透底/状态栏容器）、`GlassKit` / `GlassMotion` / `GlassPrefs`（玻璃材质与参数）、`ComponentKit`、`ResponsiveGrid`、`AlphabetSideBar`、`SleepTimerDialog` 等 |
@@ -63,7 +63,7 @@
 | `feature/online/`（6）、`feature/search/`（3）、`feature/plugin/`（3） | 发现/榜单/网络歌单（`DiscoverPage` 等）、本地/全标签搜索（`SearchPage`/`LocalSearchRanker`/`LibraryTagQuery`）、源中心与插件页（`SourcesPage`/`PluginsPage`/`SourceWidgets`） |
 | `feature/account/`、`feature/download/`、`feature/eq/`、`feature/folders/`、`feature/unlock/` | 各对应独立功能页（账号登录、下载管理、音效主页、文件夹浏览、加密解锁页） |
 
-测试目录：`app/src/test/kotlin/`（当前 **74** 个测试文件、共 **428** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
+测试目录：`app/src/test/kotlin/`（当前 **75** 个测试文件、共 **432** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
 
 ---
 
@@ -162,11 +162,28 @@
 
 - **超级岛承载方式**：Focus 通知必须由独立 `specialUse` 前台服务 `SuperIslandLyricService` 发布（带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE`），**不能复用播放 MediaStyle 通知或普通进程直接 `notify`**（会被 HyperOS 拒上岛）。`SuperIslandFocusBuilder` 用纯原生 `JSONObject`（`miui.focus.param` → `param_v2`）+ `Bundle`（`miui.focus.pics` → `Icon` Parcelable）构造 Focus V3 协议，**零新增第三方 AAR 依赖、零包体增量**。`business="lyric_display"`，`enableFloat=false`、`islandFirstFloat=false` 防歌词反复弹浮窗打扰。
 - **不做 Shizuku 断网绕过白名单（安全与体验红线）**：小米部分机型/系统版本对第三方焦点通知有白名单校验；本项目明确不做 Shizuku 断 XMSF 网络 hack（会短暂断网影响在线听歌，且触碰系统组件风险高）。因此超级岛在未获系统焦点通知权限/白名单的环境下可能只显示为通知卡片或不上岛，属系统限制；此时引导用户开启「状态栏歌词」获得稳定可见的顶部歌词，并在设置中提供「超级岛未显示？检查系统权限」一键跳应用详情设置。
-- **节流与生命周期**：`SystemLyricSyncEngine` 挂在 `PlaybackService` 生命周期内，仅监听 `Player` 回调与 1s 心跳重评估；仅在歌曲/播放状态变化、行切换、进度百分比变化或距离上次超级岛更新超过 `DEFAULT_ISLAND_INTERVAL_MS`（1.5s）时才重发 Focus 通知，防系统限频拒收与岛闪烁。关闭开关、服务销毁、暂停后隐藏逻辑（超级岛暂停保留静态卡片/状态栏暂停可配隐藏）与切歌 seek 通过 `PlaybackService.ACTION_SYNC_SYSTEM_LYRIC` Intent 即时触发 `refreshNow()`。
+- **节流与生命周期**：`SystemLyricSyncEngine` 挂在 `PlaybackService` 生命周期内，仅监听 `Player` 回调与 1s 心跳重评估；仅在歌曲/播放状态变化、行切换、进度百分比变化或距离上次超级岛更新超过 `DEFAULT_ISLAND_INTERVAL_MS`（1.5s）时才重发 Focus 通知，防系统限频拒收与岛闪烁。关闭开关、服务销毁、暂停后隐藏逻辑（超级岛暂停保留静态卡片/状态栏暂停可配隐藏）与切歌 seek 通过 `PlaybackService.ACTION_SYNC_SYSTEM_LYRIC` Intent 即时触发 `refreshNow()`；**外部页面（如设置页）通知已运行的播放服务刷新时，必须发本地显式广播 `PlaybackService.ACTION_SYNC_SYSTEM_LYRIC_LOCAL`**（由 `PlaybackService` 动态注册的 `RECEIVER_NOT_EXPORTED` receiver 接收），不要用 `context.startService` 去拉一个未前台化的服务（在 `PlaybackService` 未运行时触发 5 秒 FGS 超时崩溃）。
 - **歌词与封面复用隔离**：`SystemLyricDataSource` 只做后台读取——用自带 LRU 内存缓存 + `OnlineSearch.cachedLyricEntry` / `lyrics`（缓存 key 与 `AppShell` 完全一致：在线按 `source + onlineId`，本地用 `KUGOU` + `local_word_v1_<id>`），**禁止在后台同步引擎调用 `LyricOriginTracker.publish` 或修改 Track 元数据**，避免后台刷新把用户歌词页正在看的来源标签或 Track 字段改掉。封面复用 `RemusicBitmapLoader` + `NotificationArtwork.uriOf` 三级缓存并缩成圆角小图，主题色沿用 `ArtworkColor` 的饱和度加权网格思路取主色。
 - **状态栏悬浮窗兼容细节**：`StatusBarLyricOverlay` 用原生 `LinearLayout` + 两个 `TextView`（非 Compose 环境，`minSdk 24` 下 API 26 方法必须判 `Build.VERSION.SDK_INT`）。窗口 `TYPE_APPLICATION_OVERLAY` + `FLAG_NOT_TOUCHABLE`（触摸穿透不挡下拉状态栏）+ `layoutInDisplayCutoutMode`（API 30+ `ALWAYS`，API 28-29 `SHORT_EDGES`）画进状态栏行；文本/布局/颜色 key 分层缓存，仅文本变化时才 `setText` 防跑马灯反复重滚。`SettingsPage` 无悬浮窗权限时跳 `ACTION_MANAGE_OVERLAY_PERMISSION` 并用 `StartActivityForResult` launcher 在返回时复检 `Settings.canDrawOverlays` 自动完成开启；微调弹窗滑杆实时写 `SettingsStore` 并发同步 Intent 实现所见即所得。
 - **SettingsStore 与 lint 基线约定**：给 `SettingsStore` 新增属性时**统一加在类体末尾（companion object 之后）**，不要插在原有属性中间把后续 setter 行号大幅推后导致 `lint-baseline.xml` 失配（v1.0.123 实测推后 20+ 行会让原有 `UseKtx` 警告冲出基线）；新 setter 直接用 KTX `prefs.edit { putXxx(...) }`。所有新增配置项在 `remusic` 主 prefs 内，`BackupStoreBridge` 导出全部 prefs 键自动包含备份恢复，无需改备份代码。
 - **播放页「音效广场/播放与音效」入口图标**：对标 Megurine `PlayerTransport` 第 3 颗播放设置图标 `MiuixIcons.Symbol.Audio`（`TrackDetailPage` / `LandscapePlayerLayout` / `WidePlayerLayout` 三处布局同步），横屏下切到歌词视图时的其它图标逻辑保持不变。
+### 3.11 桌面大字歌词悬浮窗与元信息扩展覆盖字段约定（v1.0.124 起）
+
+- **桌面歌词复用 `SystemLyricSyncEngine` 底座**：`DesktopLyricOverlay` 挂在 `SystemLyricSyncEngine` 里与超级岛、状态栏歌词共用同一个 `tick()` 循环（只在 `desktopLyricEnabled` 开启或窗口仍显示 `isShowing` 时才渲染，关闭立即移除 `WindowManager` 视图并释放引用，禁止服务销毁后残留悬浮窗）。歌词数据走 `SystemLyricDataSource`，同样禁止后台改 `LyricOriginTracker` 与 `Track`。
+- **绘制不用 Compose**：`LyricCanvasView` 为纯原生 `View` 自绘（主行先画描边，再用互不重叠的 `androidx.core.graphics.withClip` + 预分配 `Rect` 分区画已唱主色与未唱色，行内跟唱进度由纯 JVM `SystemLyricModel.karaokeProgress` 计算：词级时间戳行按词插值、普通 LRC 行按行线性进度；超宽句按进度平滑左移）。**不要在 `onDraw` 里 `new Paint` / `new Rect`**（会触发 `DrawAllocation` lint 警告），`clipRect` 统一用成员预分配对象 + `withClip` 自动恢复。
+- **触摸与拖动/穿透边界（核心交互红线）**：
+  - 未锁定窗口 flags 为 `FLAG_NOT_FOCUSABLE or FLAG_NOT_TOUCH_MODAL`：只拦截悬浮窗矩形内的触摸，窗口外点击穿透到桌面/其它 App。
+  - 窗口内单指拖动实时 `updateViewLayout` 并 clamp 保证至少留 56dp 可抓取区域在屏幕内（防拖丢找不回）；拖动过程中**不写 prefs**，松手 `onDragEnd` 才写 `SettingsStore.desktopLyricX/Y`；点击未移动走 `performClick()` 切换底部控制胶囊显隐（控制条 6 秒无操作自动收起）。
+  - 控制条「锁定」把 `desktopLyricLocked` 写 `true` 并立即给窗口加 `FLAG_NOT_TOUCHABLE`（100% 触摸穿透，不挡任何桌面图标点击）。**锁定后窗口本身点不到**——解锁唯一入口是 App「设置 → 播放 → 桌面歌词 → 锁定位置」开关（关闭即解锁，同时保留已记忆的位置坐标）。
+  - 位置坐标持久化 `desktopLyricX/Y` 默认 `-1`（未自定义过则放在屏幕高度约 68% 处）；「重置桌面歌词位置」把 store x/y 写回 `-1`，悬浮窗用 `lastAppliedSavedX/Y` 对比识别这次外部重置并立即归位，不与拖动记忆互相覆盖。
+- **设置页同步不拉活 Service**：改完任何系统歌词开关/桌面歌词参数后调 `SettingsPage` 内的本地同步广播发送函数（发 `ACTION_SYNC_SYSTEM_LYRIC_LOCAL` 显式广播，`package` 限定本应用），由运行中的 `PlaybackService` 接收后 `refreshNow()`；服务未运行时由 `PlaybackService` 下次启动时按当前 prefs 自动恢复状态栏/桌面歌词（引擎有 250ms~1s 轮询兜底）。
+- **元信息扩展覆盖字段（流派 / 年份 / 音轨号）**：
+  - `Track` 新增 `genre` / `year` / `trackNumber` 三个默认 `""` 的字段；**所有元信息编辑依然只写 `TrackOverrideStore` App 内展示覆盖层（SharedPreferences JSON `remusic_track_overrides`），绝不写回原音频文件物理标签**（避免损坏用户原文件、避免在线曲物理不可写差异）。
+  - `TrackMetaModel.Fields` 为 7 字段（`title/artist/album/albumArtist/genre/year/trackNumber` 全默认 `""`）；`TrackOverrideStore.save` 新增参数全部带默认值 `""` 兼容旧调用；恢复默认（`onRestore`）必须传全空 `TrackMetaModel.Fields()`（7 字段全 `""`）才能命中全空清覆盖分支把 7 个字段全部还原为原标签。
+  - 格式校验与规范化：年份 `sanitizeYear` 只接受 1000~2999 四位整数或留空（非法弹 Toast 拦截保存）；音轨号 `sanitizeTrackNumber` 接受 1~9999 或 `N/M`（如 `3/12`），支持纯数字与斜杠两侧空格归一。在线曲目（`id <= 0`）仍走会话级 `sessionMetaOriginals` 内存覆盖，不写入本地覆盖表。
+  - `TrackInfoPanel` 年份展示优先级：`track.year.ifBlank { info?.year.orEmpty() }`（覆盖年份优先，其次 MediaMetadataRetriever 探测年份），另展示专辑艺术家、流派、音轨号。
+- **SettingsStore 行号基线保护补充**：新增 `const val KEY_...` 也必须放在 `companion object` **常量区最末尾**，插在中间同样会推后后面原有 setter 行号让 `UseKtx` 基线失配（本版把 `KEY_DESKTOP_*` 挪到常量区末尾后原有行号复原）。
+
 ## 4. 数据与代码修改禁区（红线，碰了必出真机事故）
 
 1. **绝不直接写入用户原始音频文件的标签**（不改源 MP3/FLAC 的 ID3/Vorbis 元数据文件字节）！用户对歌名/歌手/封面等的修改一律走本地覆盖层 `TrackOverrideStore` / `CoverOverrideStore`。真机原始音频文件归用户所有。
@@ -244,11 +261,11 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 | 项目 | 达标标准 | 怎么核对 |
 |---|---|---|
-| 单元测试 | **428 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
+| 单元测试 | **432 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
 | `lintDebug` 非基线 | **15 warnings，0 errors**（14 个存量 `UseKtx` + 1 个在线 `NewerVersionAvailable` 版本检查；离线不查 Maven 新版本时可能少 1 个。非基线 txt 报告在 `app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
 | `lint-baseline.xml` | **204 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
-| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 273 v-1.0.123.MIUI`（两个数字/串改成当次版本） |
+| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 274 v-1.0.124.MIUI`（两个数字/串改成当次版本） |
 
 ### 6.2 Lint 基线与自定义规则维护
 
@@ -276,10 +293,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.123.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.123.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.123.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.123 发版时把 v1.0.122 三件移到 `archive/apk/v1.0.122/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.124.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.124.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.124.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.124 发版时把 v1.0.123 三件移到 `archive/apk/v1.0.123/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 5 份文档
 

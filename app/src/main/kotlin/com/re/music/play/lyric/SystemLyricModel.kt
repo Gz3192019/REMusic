@@ -294,4 +294,44 @@ object SystemLyricModel {
         val maxX = (screenWidthPx - windowWidthPx / 3).coerceAtLeast(minX)
         return (base + offsetPx).coerceIn(minX, maxX)
     }
+
+    /** 桌面歌词行内跟唱进度：优先按逐字时间戳精确插值，普通 LRC 回落线性进度。 */
+    fun karaokeProgress(line: LyricLine?, positionMs: Long): Float {
+        if (line == null) return 0f
+        val words = line.words
+        if (words.isEmpty()) return lineProgress(positionMs, line)
+        val totalWeight = words.sumOf { w -> (w.endMs - w.startMs).coerceAtLeast(1L) }.toFloat()
+        if (totalWeight <= 0f) return lineProgress(positionMs, line)
+        var sungWeight = 0f
+        for (w in words) {
+            val span = (w.endMs - w.startMs).coerceAtLeast(1L)
+            when {
+                positionMs >= w.endMs -> sungWeight += span
+                positionMs <= w.startMs -> Unit
+                else -> sungWeight += span * ((positionMs - w.startMs).toFloat() / span.toFloat())
+            }
+        }
+        return (sungWeight / totalWeight).coerceIn(0f, 1f)
+    }
+
+    /** 桌面歌词双行文本：主行当前句（前奏/无词显示歌名），副行优先翻译其次下一句、末行回落歌手。 */
+    fun desktopLyricText(
+        trackTitle: String,
+        trackArtist: String,
+        lines: List<LyricLine>,
+        index: Int,
+        positionMs: Long,
+        showSecondary: Boolean,
+    ): Pair<String, String> {
+        val current = if (index in lines.indices) lines[index] else null
+        val primary = current?.text?.trim().orEmpty().ifBlank { trackTitle }
+        if (!showSecondary) return primary to ""
+        val secondary = when {
+            current != null && !current.translation.isNullOrBlank() -> current.translation.trim()
+            index >= 0 -> lines.getOrNull(index + 1)?.text?.trim().orEmpty().ifBlank { trackArtist }
+            positionMs >= 0L -> lines.firstOrNull()?.text?.trim().orEmpty().ifBlank { trackArtist }
+            else -> trackArtist
+        }
+        return primary to secondary
+    }
 }

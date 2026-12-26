@@ -75,7 +75,7 @@ fun TrackActionSheet(
     /** v1.0.80：按指定平台换歌词源。 */
     onPickLyricSource: ((Source) -> Unit)? = null,
     /** 编辑曲目元数据（歌曲名 / 歌手 / 专辑 / 专辑艺术家）；本地持久覆盖，在线会话内生效。 */
-    onEditMetadata: ((String, String, String, String) -> Unit)? = null,
+    onEditMetadata: ((com.re.music.data.track.TrackMetaModel.Fields) -> Unit)? = null,
     /** 本地曲目为 true（跨重启持久生效），在线曲目为 false（仅本次运行显示生效）。 */
     editMetaPersistent: Boolean = true,
     /** 本地音频文件删除（经系统确认授权）；为 null 时不显示该项。 */
@@ -104,12 +104,13 @@ fun TrackActionSheet(
         SheetPanel.EditMeta -> MetadataEditPanel(
             track = track,
             persistent = editMetaPersistent,
-            onSave = { title, artist, album, albumArtist ->
-                onEditMetadata?.invoke(title, artist, album, albumArtist)
+            onSave = { fields ->
+                onEditMetadata?.invoke(fields)
                 onDismiss()
             },
             onRestore = {
-                onEditMetadata?.invoke("", "", "", "")
+                // 全空 Fields 走 resolve 全空分支清除全部覆盖恢复原标签（含新扩展字段）
+                onEditMetadata?.invoke(com.re.music.data.track.TrackMetaModel.Fields())
                 onDismiss()
             },
             onDismiss = onDismiss,
@@ -450,15 +451,19 @@ private fun TrackInfoPanel(
         InfoRow("歌曲", track.title)
         InfoRow("歌手", track.artist.ifBlank { "未知艺术家" })
         InfoRow("专辑", track.album.ifBlank { "未知专辑" })
+        if (track.albumArtist.isNotBlank()) InfoRow("专辑艺术家", track.albumArtist)
+        if (track.genre.isNotBlank()) InfoRow("流派", track.genre)
+        if (track.trackNumber.isNotBlank()) InfoRow("音轨号", track.trackNumber)
         InfoRow("格式", track.format.ifBlank { info?.mime?.substringAfter('/')?.uppercase() ?: "—" })
         InfoRow("时长", mmss(track.durationMs))
         if (track.onlineSource.isNotBlank()) {
             InfoRow("来源", track.onlineSource)
         }
+        val displayYear = track.year.ifBlank { info?.year.orEmpty() }
+        if (displayYear.isNotBlank() && displayYear != "0") InfoRow("年份", displayYear)
         info?.let { p ->
             if (p.sizeBytes > 0L) InfoRow("大小", formatSize(p.sizeBytes))
             if (p.bitrate > 0) InfoRow("比特率", "${p.bitrate / 1000} kbps")
-            if (p.year.isNotBlank() && p.year != "0") InfoRow("年份", p.year)
         }
 
         if (location.isNotBlank()) {

@@ -292,6 +292,14 @@ class PlaybackService : MediaSessionService() {
         setMediaNotificationProvider(provider)
         scheduleSleep(SettingsStore(this).sleepDeadlineMs)
         systemLyricEngine = SystemLyricSyncEngine(this, serviceScope) { mediaSession?.player }.also { it.start() }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this,
+                systemLyricLocalReceiver,
+                android.content.IntentFilter(ACTION_SYNC_SYSTEM_LYRIC_LOCAL),
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
     }
 
     /**
@@ -330,6 +338,14 @@ class PlaybackService : MediaSessionService() {
 
     private fun startListenTickIfPlaying(player: Player) {
         if (player.isPlaying) startListenTick()
+    }
+
+    private val systemLyricLocalReceiver = object : android.content.BroadcastReceiver() {
+        override fun onReceive(context: android.content.Context?, intent: Intent?) {
+            if (intent?.action == ACTION_SYNC_SYSTEM_LYRIC_LOCAL) {
+                systemLyricEngine?.refreshNow()
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -372,6 +388,7 @@ class PlaybackService : MediaSessionService() {
         stopListenTick()
         ListeningStatsStore.maybeSave(force = true)
         cancelSleepRunnable()
+        runCatching { unregisterReceiver(systemLyricLocalReceiver) }
         systemLyricEngine?.stop()
         systemLyricEngine = null
         crossfadeCoordinator.release()
@@ -459,6 +476,7 @@ class PlaybackService : MediaSessionService() {
 
         /** 设置页修改超级岛/状态栏歌词配置后下发，触发同步引擎立即按最新 SettingsStore 刷新。 */
         const val ACTION_SYNC_SYSTEM_LYRIC = "com.re.music.SYNC_SYSTEM_LYRIC"
+        const val ACTION_SYNC_SYSTEM_LYRIC_LOCAL = "com.re.music.SYNC_SYSTEM_LYRIC_LOCAL"
         const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"
         const val KEY_CROSSFADE_DURATION_MS = "crossfade_duration_ms"
 
