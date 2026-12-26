@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.re.music.data.Track
 import com.re.music.data.stat.ListeningStatsStore
+import com.re.music.data.track.CoverOverrideStore
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
@@ -517,6 +518,7 @@ private fun StatTrackRow(
         localTrack?.albumId ?: 0L,
         localTrack?.path.orEmpty(),
         localTrack?.coverUrl?.ifBlank { localTrack.matchedCoverUrl } ?: stat.coverUrl,
+        overrideCover = localTrack?.let { CoverOverrideStore.overrideOf(it) }.orEmpty(),
     )
     val remoteArt = rememberRemoteArt(stat.coverUrl)
     val art = localArt ?: remoteArt

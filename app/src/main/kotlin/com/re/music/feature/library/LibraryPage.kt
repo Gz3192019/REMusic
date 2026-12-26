@@ -51,6 +51,7 @@ import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
 import com.re.music.data.online.Source
 import com.re.music.data.stat.ListeningStatsStore
+import com.re.music.data.track.CoverOverrideStore
 import com.re.music.ui.design.AdaptiveLayout
 import com.re.music.ui.design.AdaptiveMultiColumn
 import com.re.music.ui.design.Insets
@@ -450,7 +451,7 @@ private fun RecommendationCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val haptic = LocalHapticFeedback.current
-    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl.ifBlank { track.matchedCoverUrl })
+    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl.ifBlank { track.matchedCoverUrl }, overrideCover = CoverOverrideStore.overrideOf(track))
     Box(
         Modifier
             .fillMaxSize()
@@ -534,7 +535,7 @@ private fun HomeTrackCard(
     fillWidth: Boolean = false,
 ) {
     val colors = MiuixTheme.colorScheme
-    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl.ifBlank { track.matchedCoverUrl })
+    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl.ifBlank { track.matchedCoverUrl }, overrideCover = CoverOverrideStore.overrideOf(track))
     Column(
         modifier = (if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(108.dp))
             .combinedClickable(onClick = onClick, onLongClick = onLongClick),
@@ -778,7 +779,7 @@ internal fun TrackRow(
                 }
             }
         }
-        val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+        val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl, overrideCover = CoverOverrideStore.overrideOf(track))
         Box(
             modifier = Modifier
                 .size(44.dp)

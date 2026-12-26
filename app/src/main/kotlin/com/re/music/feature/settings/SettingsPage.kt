@@ -79,6 +79,7 @@ import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Glasses
+import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Play
@@ -171,6 +172,8 @@ fun SettingsPage(
     val context = LocalContext.current
     val settings = remember(context) { SettingsStore(context) }
     var showUiStyle by remember { mutableStateOf(false) }
+    var showSourcePriority by remember { mutableStateOf(false) }
+    var showBackupRestore by remember { mutableStateOf(false) }
     var dirTick by remember { mutableIntStateOf(0) }
     var dirUri by remember(dirTick) { mutableStateOf(settings.downloadDirUri) }
     var dirLabel by remember(dirTick) {
@@ -251,6 +254,13 @@ fun SettingsPage(
                     },
                 ))
             }
+            add(Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
+                title = "备份与恢复",
+                subtitle = "导出/导入设置、收藏、封面与元信息修改（不含账号）",
+                expandable = true,
+                onClick = { showBackupRestore = true },
+            ))
         }),
         Section("播放", listOf(
             Entry(
@@ -282,6 +292,13 @@ fun SettingsPage(
                 subtitle = "同步到各平台账号 · 可诊断",
                 trailingText = if (reportSummary.startsWith("默认关闭")) "关" else "开",
                 onClick = actions.onOpenReport,
+            ),
+            Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                title = "跨源优先级",
+                subtitle = "换源优先尝试的平台顺序 · 长按拖动调整",
+                expandable = true,
+                onClick = { showSourcePriority = true },
             ),
         )),
         Section("外观", listOf(
@@ -342,6 +359,12 @@ fun SettingsPage(
     if (showUiStyle) {
         UiStyleDialog(onDismiss = { showUiStyle = false })
     }
+    SourcePrioritySheet(show = showSourcePriority, onDismiss = { showSourcePriority = false })
+    BackupRestoreSheet(
+        show = showBackupRestore,
+        onDismiss = { showBackupRestore = false },
+        onAfterRestore = actions.onAfterDataRestored,
+    )
     ImmersiveSubPage(
         title = "设置",
         onBack = actions.onBack,
@@ -435,6 +458,8 @@ class SettingsCallbacks(
     val onOpenReport: () -> Unit = {},
     val onToggleSkipSilence: () -> Unit = {},
     val onToggleReplayGain: () -> Unit = {},
+    /** 备份恢复写回数据后通知 AppShell 刷新开关与曲库叠加（v1.0.119）。 */
+    val onAfterDataRestored: () -> Unit = {},
 )
 
 

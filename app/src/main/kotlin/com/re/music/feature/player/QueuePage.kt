@@ -50,6 +50,7 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
+import com.re.music.data.track.CoverOverrideStore
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
@@ -371,7 +372,7 @@ private fun QueueRow(
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+        val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl, overrideCover = CoverOverrideStore.overrideOf(track))
         Box(
             Modifier
                 .size(QueueArtworkSize)

@@ -617,6 +617,16 @@ class SettingsStore(context: Context) {
     }
 
     /** 统一的收藏判定：本地曲目查正 id 集合，在线曲目查快照。 */
+    /**
+     * 备份恢复直接写回 SharedPreferences 后调用：清掉 companion 共享的收藏/在线收藏/最近播放缓存，
+     * 让后续读取立即拿到最新持久化值，不必重启 App。
+     */
+    fun clearMemoryCachesAfterRestore() {
+        favoriteCache = null
+        onlineFavoriteCache = null
+        recentCache = null
+    }
+
     fun isTrackFavorite(track: Track): Boolean =
         if (track.id > 0L) isFavorite(track.id) else isOnlineFavorite(track)
 

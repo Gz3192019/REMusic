@@ -44,6 +44,41 @@ object CoverOverrideStore {
 
     fun trackKey(track: Track): String = coverOverrideKey(track.onlineSource, track.onlineId, track.path, track.id)
 
+    /** 在线收藏快照等非完整 Track 场景读取覆盖封面（同样订阅 revision 自动刷新）。 */
+    fun overrideOfOnline(onlineSource: String, onlineId: String): String {
+        if (onlineId.isBlank()) return ""
+        revision.intValue
+        synchronized(lock) { return map.get(coverOverrideKey(onlineSource, onlineId, "", 0L)) }
+    }
+
+    fun entriesSnapshot(): Map<String, String> = synchronized(lock) { map.entriesSnapshot() }
+
+    fun encodeAll(): String = synchronized(lock) { map.encode() }
+
+    fun decodeEntries(raw: String): Map<String, String> =
+        CoverOverrideMap(MAX_ITEMS).apply { loadRaw(raw) }.entriesSnapshot()
+
+    /** 备份恢复合并写入（同名 key 覆盖，其余本机项保留），返回合并条数。 */
+    fun mergeEntries(context: Context, incoming: Map<String, String>): Int {
+        if (incoming.isEmpty()) return 0
+        val mergedCount: Int
+        val evicted: List<String>
+        synchronized(lock) {
+            init(context)
+            val count = incoming.count { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+            val ev = ArrayList<String>()
+            incoming.forEach { (k, v) ->
+                if (k.isNotBlank() && v.isNotBlank()) ev.addAll(map.put(k, v))
+            }
+            evicted = ev
+            persistLocked()
+            revision.intValue++
+            mergedCount = count
+        }
+        evicted.filter { it.startsWith("/") }.forEach { path -> deleteLocalFileIfUnused(path) }
+        return mergedCount
+    }
+
     fun put(context: Context, track: Track, value: String) {
         if (value.isBlank()) return
         val evicted: List<String>
@@ -102,6 +137,8 @@ internal class CoverOverrideMap(
     private val maxEntries: Int = 400,
 ) {
     private val entries = LinkedHashMap<String, String>()
+
+    fun entriesSnapshot(): Map<String, String> = LinkedHashMap(entries)
 
     fun get(key: String): String = entries[key].orEmpty()
 

@@ -41,6 +41,7 @@ import com.re.music.data.Track
 import com.re.music.data.online.MyPlaylistStore
 import com.re.music.data.online.OnlineFavorite
 import com.re.music.data.online.Source
+import com.re.music.data.track.CoverOverrideStore
 import com.re.music.feature.online.QqPlaylistRow
 import com.re.music.ui.design.AdaptiveMultiColumn
 import com.re.music.ui.design.Insets
@@ -484,7 +485,7 @@ private fun FavoriteTrackPreviewRow(
     coverSize: Dp = 64.dp,
 ) {
     val colors = MiuixTheme.colorScheme
-    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl.ifBlank { track.matchedCoverUrl })
+    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl.ifBlank { track.matchedCoverUrl }, overrideCover = CoverOverrideStore.overrideOf(track))
     PreviewTrackRow(
         title = track.title,
         subtitle = listOf(track.artist, track.album).filter { it.isNotBlank() }.joinToString(" · "),
@@ -504,7 +505,7 @@ private fun OnlineFavoritePreviewRow(
     coverSize: Dp = 64.dp,
 ) {
     val colors = MiuixTheme.colorScheme
-    val art = rememberRemoteArt(fav.coverUrl)
+    val art = rememberAlbumArt(0L, "", fav.coverUrl, fav.coverUrl, overrideCover = CoverOverrideStore.overrideOfOnline(fav.source, fav.id))
     PreviewTrackRow(
         title = fav.title.ifBlank { "未知歌曲" },
         subtitle = listOf(fav.artist, fav.album).filter { it.isNotBlank() }.joinToString(" · ")

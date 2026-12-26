@@ -108,23 +108,30 @@ object ThemePrefs {
     /** 应用启动时载入一次持久化偏好。 */
     fun load(context: Context) {
         if (store != null) return
-        store = SettingsStore(context.applicationContext).also {
-            modeValue = it.themeMode
-            sourceValue = it.accentMode
-            presetIdValue = migratePresetId(it)
-            imageSeedValue = it.accentImageSeed
-            customSeedValue = it.accentCustomSeed
-            tintValue = it.accentTint
-            fontShadowValue = it.fontShadow
-            fontShadowStrengthValue = it.fontShadowStrength
-            fontScaleValue = it.fontScale
-            wallpaperPathValue = it.wallpaperPath
-            wallpaperBlurValue = it.wallpaperBlur
-            wallpaperScrimValue = it.wallpaperScrim
-            splashPosterEnabledValue = it.splashPosterEnabled
-            splashPosterPathValue = it.splashPosterPath
-            splashDurationMsValue = it.splashDurationMs
-        }
+        store = SettingsStore(context.applicationContext).also { applyStore(it) }
+    }
+
+    /** 备份恢复写回偏好存储后立即重新载入主题/壁纸状态，无需重启。 */
+    fun reloadFromStore() {
+        store?.let { applyStore(it) }
+    }
+
+    private fun applyStore(s: SettingsStore) {
+        modeValue = s.themeMode
+        sourceValue = s.accentMode
+        presetIdValue = migratePresetId(s)
+        imageSeedValue = s.accentImageSeed
+        customSeedValue = s.accentCustomSeed
+        tintValue = s.accentTint
+        fontShadowValue = s.fontShadow
+        fontShadowStrengthValue = s.fontShadowStrength
+        fontScaleValue = s.fontScale
+        wallpaperPathValue = s.wallpaperPath
+        wallpaperBlurValue = s.wallpaperBlur
+        wallpaperScrimValue = s.wallpaperScrim
+        splashPosterEnabledValue = s.splashPosterEnabled
+        splashPosterPathValue = s.splashPosterPath
+        splashDurationMsValue = s.splashDurationMs
     }
 
 

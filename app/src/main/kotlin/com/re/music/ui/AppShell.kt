@@ -3026,6 +3026,13 @@ private fun AppShell() {
                         allFilesLabel = if (allFilesGranted) "已授予" else "未授予",
                         actions = SettingsCallbacks(
                             onBack = { closePush() },
+                            onAfterDataRestored = {
+                                skipSilenceOn = settings.skipSilence
+                                replayGainOn = settings.replayGain
+                                favoriteTick++
+                                rescanRequested = true
+                                scanTick++
+                            },
                             onRescan = { rescanRequested = true; scanTick++ },
                             onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
                             onOpenReport = { openPush(PushRoute.Report) },

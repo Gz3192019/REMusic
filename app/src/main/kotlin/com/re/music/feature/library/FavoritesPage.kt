@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.re.music.data.Track
 import com.re.music.data.online.OnlineFavorite
+import com.re.music.data.track.CoverOverrideStore
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
@@ -249,7 +250,7 @@ private fun FavTab(text: String, selected: Boolean, onClick: () -> Unit, modifie
 @Composable
 private fun FavoriteRow(track: Track, onClick: () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl)
+    val art = rememberAlbumArt(track.albumId, track.path, track.coverUrl, track.matchedCoverUrl, overrideCover = CoverOverrideStore.overrideOf(track))
     Row(
         Modifier
             .fillMaxWidth()
@@ -301,7 +302,7 @@ private fun OnlineFavoriteRow(
     onRemove: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val art = rememberAlbumArt(0L, "", fav.coverUrl, fav.coverUrl)
+    val art = rememberAlbumArt(0L, "", fav.coverUrl, fav.coverUrl, overrideCover = CoverOverrideStore.overrideOfOnline(fav.source, fav.id))
     Row(
         Modifier
             .fillMaxWidth()

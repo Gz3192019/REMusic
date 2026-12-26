@@ -26,6 +26,14 @@ class PageCallbacksBundleTest {
         cb.onRescan()
         assertEquals(1, backCount)
         assertEquals(10, rescanCount)
+        var restoredCount = 0
+        val cb2 = SettingsCallbacks(
+            onBack = {}, onRescan = {}, onOpenUnlock = {},
+            onAfterDataRestored = { restoredCount++ },
+        )
+        cb2.onAfterDataRestored()
+        assertEquals(1, restoredCount)
+        cb.onAfterDataRestored()
     }
 
     @Test

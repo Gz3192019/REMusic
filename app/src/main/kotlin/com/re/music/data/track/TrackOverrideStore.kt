@@ -76,6 +76,26 @@ object TrackOverrideStore {
                 origMatchedAlbum = origMatchedAlbum,
             )
         }
+        prefs(context).edit().putString(KEY_OVERRIDES, encodeMap(map)).apply()
+        return TrackMetaModel.applyResolution(track, res, origMatchedAlbum)
+    }
+
+    /** 备份导出：返回原始覆盖 JSON（未写入时为空串）。 */
+    fun exportRaw(context: Context): String = prefs(context).getString(KEY_OVERRIDES, "").orEmpty()
+
+    /** 备份恢复：按曲目 id 合并写入覆盖项（跳过空覆盖），返回合并的条目数。 */
+    @android.annotation.SuppressLint("UseKtx")
+    fun mergeFromJson(context: Context, raw: String): Int {
+        if (raw.isBlank()) return 0
+        val incoming = parseRaw(raw).filterValues { !it.isEmpty }
+        if (incoming.isEmpty()) return 0
+        val merged = load(context)
+        incoming.forEach { (id, ov) -> merged[id] = ov }
+        prefs(context).edit().putString(KEY_OVERRIDES, encodeMap(merged)).apply()
+        return incoming.size
+    }
+
+    private fun encodeMap(map: Map<Long, Override>): String {
         val root = JSONObject()
         map.forEach { (id, o) ->
             root.put(
@@ -88,23 +108,12 @@ object TrackOverrideStore {
                     .put("origMatchedAlbum", o.origMatchedAlbum),
             )
         }
-        prefs(context).edit().putString(KEY_OVERRIDES, root.toString()).apply()
-        return TrackMetaModel.applyResolution(track, res, origMatchedAlbum)
+        return root.toString()
     }
 
-    fun applyAll(context: Context, tracks: List<Track>): List<Track> {
-        val map = load(context)
-        if (map.isEmpty()) return tracks
-        return tracks.map { t -> map[t.id]?.let { overlay(t, it) } ?: t }
-    }
-
-    private fun prefs(context: Context) =
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-
-    private fun load(context: Context): MutableMap<Long, Override> {
+    private fun parseRaw(raw: String?): MutableMap<Long, Override> {
         val out = HashMap<Long, Override>()
-        val raw = prefs(context).getString(KEY_OVERRIDES, "") ?: return out
-        if (raw.isBlank()) return out
+        if (raw.isNullOrBlank()) return out
         try {
             val root = JSONObject(raw)
             val keys = root.keys()
@@ -127,6 +136,18 @@ object TrackOverrideStore {
         }
         return out
     }
+
+    fun applyAll(context: Context, tracks: List<Track>): List<Track> {
+        val map = load(context)
+        if (map.isEmpty()) return tracks
+        return tracks.map { t -> map[t.id]?.let { overlay(t, it) } ?: t }
+    }
+
+    private fun prefs(context: Context) =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    private fun load(context: Context): MutableMap<Long, Override> =
+        parseRaw(prefs(context).getString(KEY_OVERRIDES, null))
 
     private fun overlay(track: Track, o: Override): Track = track.copy(
         title = o.title.ifBlank { o.origTitle.ifBlank { track.title } },
