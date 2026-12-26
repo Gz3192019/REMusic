@@ -66,6 +66,7 @@ import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
 import top.yukonga.miuix.kmp.icon.symbol.NotesFill
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Timer
+import top.yukonga.miuix.kmp.icon.symbol.Audio
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -397,7 +398,7 @@ internal fun LandscapeFormLayout(
                                         active = false,
                                     ) { tint ->
                                         Icon(
-                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
+                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Audio),
                                             contentDescription = null,
                                             modifier = Modifier.size(24.dp),
                                             tint = tint,

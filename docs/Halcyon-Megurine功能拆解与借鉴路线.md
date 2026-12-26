@@ -470,3 +470,13 @@
   - Halcyon 用新版 `ForwardingSimpleBasePlayer.setPlayer` + `SessionPresentationPlayer` 在 crossfade 开始时就提前切换封面/歌词；本项目 Media3 1.7.1 的 `ForwardingSimpleBasePlayer` **没有公开 `setPlayer`**，而 `MediaSession.setPlayer` 原生公开可用。因此改用 `MediaSession.setPlayer` 在 promote 完成时切会话，配合一次同位置原地 seek 推 PlayerInfo + UI `onPositionDiscontinuity` 幂等对账。重叠期间 UI 保持旧曲封面/歌词至切换完成（听感自然、歌词进度不回跳）。
   - 增益不放进 `AudioProcessor` 链，改挂 `RemusicAudioSink.handleBuffer` 出口原地 PCM 缩放（适配本项目 `RemusicAudioSink` 高解析浮点直通自定义补音效架构，避免浮点路径不加载自定义 processor 导致漏声）；不动 `Player.volume` 以免和本项目「起播/暂停淡入淡出」冲突。
   - 未照搬「来电焦点由切换包装层处理」的复杂逻辑，而是在 promote 时由 Service 显式交接 `setAudioAttributes(attrs, handleAudioFocus)` 与 `becomingNoisy`，保证 promoted 新播放器来电能正常自动暂停。
+
+### 补充记录：第 9 口超级岛 / 状态栏歌词落地与 Megurine 播放设置图标对齐（v1.0.123 / 273，2026-12-26）
+
+- **播放设置（音效入口）图标对齐 Megurine**：Megurine `PlayerTransport.kt` 功能栏第 3 颗按钮（打开播放设置抽屉）用 `MiuixIcons.Symbol.Audio`，我们将对应打开「播放与音效」抽屉的入口在三套播放器布局（竖屏 `TrackDetailPage`、横屏 `LandscapePlayerLayout`、宽屏 `WidePlayerLayout`）中统一从 `Symbol.Tune` 改为 `Symbol.Audio`。
+- **超级岛歌词借鉴落地（参考 Halcyon / Megurine 交互与 Focus 协议，未复制 AGPL 代码、未改 Example 只读仓库）**：
+  - 两家均用独立前台服务发 `business="lyric_display"` 的 Focus 通知；本项目用纯原生 `JSONObject` + `Bundle` 实现 `param_v2` / `island`（`bigIslandArea`、`smallIslandArea`、`progressInfo`）结构，不引第三方 `focus-api` AAR。
+  - 两家原版均提供 Shizuku 断 XMSF 网络绕过白名单选项；**本方案明确不做**（路线第七节排除项，避免断网打断在线播放）。因此不做「岛外浮窗」与 XMSF 断网请求，专注 `enableFloat=false` 安静岛内容展示。
+  - 歌词分栏策略：参考 Megurine 左右栏切分思路，下沉纯 JVM `SystemLyricModel`（CJK 权重 2、英文按词不断词、超宽句滚动窗口不依赖 `indexOf` 防重复句切错位置），附 7 条单测覆盖。
+- **状态栏歌词借鉴落地**：对齐 Halcyon `DesktopLyricService` 的 `statusBarMode`（`FLAG_NOT_TOUCHABLE` 穿透、挖孔 `layoutInDisplayCutoutMode`、副行与暂停隐藏），在此基础上加实时拖动微调弹窗与 `StartActivityForResult` 授权返回自动开启，适配不同机型状态栏高度与挖孔位置。
+- **本口后置未做**：桌面自由拖拽大字歌词悬浮窗、超级岛拖拽分享卡片（含网易云匹配与外链生成）、Shizuku 绕过白名单。

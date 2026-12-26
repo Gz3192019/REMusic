@@ -54,7 +54,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Timer
-import top.yukonga.miuix.kmp.icon.symbol.Tune
+import top.yukonga.miuix.kmp.icon.symbol.Audio
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.runtime.getValue
@@ -358,7 +358,7 @@ internal fun WidePlayerLayout(
                     active = false,
                 ) { tint ->
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Audio),
                         contentDescription = null,
                         modifier = Modifier.size(24.dp),
                         tint = tint,

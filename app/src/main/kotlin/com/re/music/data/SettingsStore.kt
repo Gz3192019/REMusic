@@ -1,5 +1,6 @@
 package com.re.music.data
 
+import androidx.core.content.edit
 import android.content.Context
 import com.re.music.data.library.RecentEntry
 import com.re.music.data.library.RecentHistory
@@ -161,6 +162,17 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_CROSSFADE_MS, 3_000).coerceIn(1_000, 8_000)
         set(value) = prefs.edit().putInt(KEY_CROSSFADE_MS, value.coerceIn(1_000, 8_000)).apply()
 
+    /** 小米超级岛歌词开关（默认关闭，需 HyperOS 焦点通知支持）。 */
+    /** 超级岛大岛左侧显示封面小图（默认关闭，与 Megurine 默认一致）。 */
+    /** 超级岛歌词与进度使用封面主题色高亮（默认开启）。 */
+    /** 状态栏歌词悬浮窗开关（需悬浮窗权限）。 */
+    /** 状态栏歌词水平锚点：0 靠左 / 1 居中 / 2 靠右。 */
+    /** 状态栏歌词水平额外偏移（dp）。 */
+    /** 状态栏歌词顶部偏移（dp，相对屏幕顶端）。 */
+    /** 状态栏歌词主行字号（sp）。 */
+    /** 状态栏歌词颜色：0 白字 / 1 黑字 / 2 封面主题色。 */
+    /** 状态栏副行显示翻译或下一句预览。 */
+    /** 暂停时隐藏状态栏歌词（默认开启，暂停时让出状态栏）。 */
     /** 跳过静音：开启后连续静音段（>0.5s）会直接跳过，只对支持的音源生效。 */
     var skipSilence: Boolean
         get() = prefs.getBoolean(KEY_SKIP_SILENCE, false)
@@ -780,6 +792,17 @@ class SettingsStore(context: Context) {
         const val KEY_FADE_MS = "fade_ms"
         const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"
         const val KEY_CROSSFADE_MS = "crossfade_ms"
+        const val KEY_SUPER_ISLAND_ENABLED = "super_island_lyric_enabled"
+        const val KEY_SUPER_ISLAND_COVER = "super_island_show_cover"
+        const val KEY_SUPER_ISLAND_THEME = "super_island_theme_color"
+        const val KEY_STATUS_BAR_LYRIC_ENABLED = "status_bar_lyric_enabled"
+        const val KEY_STATUS_BAR_LYRIC_ALIGN = "status_bar_lyric_align"
+        const val KEY_STATUS_BAR_LYRIC_X_OFFSET = "status_bar_lyric_x_offset"
+        const val KEY_STATUS_BAR_LYRIC_TOP_OFFSET = "status_bar_lyric_top_offset"
+        const val KEY_STATUS_BAR_LYRIC_FONT_SP = "status_bar_lyric_font_sp"
+        const val KEY_STATUS_BAR_LYRIC_COLOR = "status_bar_lyric_color"
+        const val KEY_STATUS_BAR_LYRIC_SHOW_NEXT = "status_bar_lyric_show_next"
+        const val KEY_STATUS_BAR_LYRIC_HIDE_PAUSED = "status_bar_lyric_hide_paused"
         const val KEY_SKIP_SILENCE = "skip_silence"
     const val KEY_REPLAY_GAIN = "replay_gain"
         const val KEY_SOUND_TUNING = "sound_tuning"
@@ -858,6 +881,51 @@ class SettingsStore(context: Context) {
         @Volatile
         private var recentCache: List<RecentEntry>? = null
     }
+
+    // ---------- HyperOS 超级岛 / 状态栏歌词（v1.0.123，置于类末尾保持原有行号稳定） ----------
+    var superIslandLyricEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SUPER_ISLAND_ENABLED, false)
+        set(value) = prefs.edit { putBoolean(KEY_SUPER_ISLAND_ENABLED, value) }
+
+    var superIslandShowCover: Boolean
+        get() = prefs.getBoolean(KEY_SUPER_ISLAND_COVER, false)
+        set(value) = prefs.edit { putBoolean(KEY_SUPER_ISLAND_COVER, value) }
+
+    var superIslandThemeColor: Boolean
+        get() = prefs.getBoolean(KEY_SUPER_ISLAND_THEME, true)
+        set(value) = prefs.edit { putBoolean(KEY_SUPER_ISLAND_THEME, value) }
+
+    var statusBarLyricEnabled: Boolean
+        get() = prefs.getBoolean(KEY_STATUS_BAR_LYRIC_ENABLED, false)
+        set(value) = prefs.edit { putBoolean(KEY_STATUS_BAR_LYRIC_ENABLED, value) }
+
+    var statusBarLyricAlign: Int
+        get() = prefs.getInt(KEY_STATUS_BAR_LYRIC_ALIGN, 1).coerceIn(0, 2)
+        set(value) = prefs.edit { putInt(KEY_STATUS_BAR_LYRIC_ALIGN, value.coerceIn(0, 2)) }
+
+    var statusBarLyricXOffsetDp: Int
+        get() = prefs.getInt(KEY_STATUS_BAR_LYRIC_X_OFFSET, 0).coerceIn(-240, 240)
+        set(value) = prefs.edit { putInt(KEY_STATUS_BAR_LYRIC_X_OFFSET, value.coerceIn(-240, 240)) }
+
+    var statusBarLyricTopOffsetDp: Int
+        get() = prefs.getInt(KEY_STATUS_BAR_LYRIC_TOP_OFFSET, 14).coerceIn(-4, 40)
+        set(value) = prefs.edit { putInt(KEY_STATUS_BAR_LYRIC_TOP_OFFSET, value.coerceIn(-4, 40)) }
+
+    var statusBarLyricFontSp: Int
+        get() = prefs.getInt(KEY_STATUS_BAR_LYRIC_FONT_SP, 13).coerceIn(10, 20)
+        set(value) = prefs.edit { putInt(KEY_STATUS_BAR_LYRIC_FONT_SP, value.coerceIn(10, 20)) }
+
+    var statusBarLyricColorMode: Int
+        get() = prefs.getInt(KEY_STATUS_BAR_LYRIC_COLOR, 0).coerceIn(0, 2)
+        set(value) = prefs.edit { putInt(KEY_STATUS_BAR_LYRIC_COLOR, value.coerceIn(0, 2)) }
+
+    var statusBarLyricShowNext: Boolean
+        get() = prefs.getBoolean(KEY_STATUS_BAR_LYRIC_SHOW_NEXT, false)
+        set(value) = prefs.edit { putBoolean(KEY_STATUS_BAR_LYRIC_SHOW_NEXT, value) }
+
+    var statusBarLyricHidePaused: Boolean
+        get() = prefs.getBoolean(KEY_STATUS_BAR_LYRIC_HIDE_PAUSED, true)
+        set(value) = prefs.edit { putBoolean(KEY_STATUS_BAR_LYRIC_HIDE_PAUSED, value) }
 }
 
 /**

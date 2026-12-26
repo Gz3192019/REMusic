@@ -28,6 +28,7 @@ import com.re.music.data.SettingsStore
 import com.re.music.data.Track
 import com.re.music.data.stat.ListeningStatsStore
 import com.re.music.play.dsp.DspAudioProcessor
+import com.re.music.play.lyric.SystemLyricSyncEngine
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.quietly
 import kotlinx.coroutines.CoroutineScope
@@ -62,6 +63,7 @@ class PlaybackService : MediaSessionService() {
     private val crossfadeGains = IdentityHashMap<ExoPlayer, CrossfadeGain>()
     private val allPlayers = LinkedHashSet<ExoPlayer>()
     private lateinit var crossfadeCoordinator: CrossfadeCoordinator
+    private var systemLyricEngine: SystemLyricSyncEngine? = null
 
     private val mediaAudioAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
@@ -289,6 +291,7 @@ class PlaybackService : MediaSessionService() {
         provider.setSmallIcon(R.drawable.ic_stat_music)
         setMediaNotificationProvider(provider)
         scheduleSleep(SettingsStore(this).sleepDeadlineMs)
+        systemLyricEngine = SystemLyricSyncEngine(this, serviceScope) { mediaSession?.player }.also { it.start() }
     }
 
     /**
@@ -329,6 +332,13 @@ class PlaybackService : MediaSessionService() {
         if (player.isPlaying) startListenTick()
     }
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_SYNC_SYSTEM_LYRIC) {
+            systemLyricEngine?.refreshNow()
+        }
+        return super.onStartCommand(intent, flags, startId)
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         mediaSession
 
@@ -362,6 +372,8 @@ class PlaybackService : MediaSessionService() {
         stopListenTick()
         ListeningStatsStore.maybeSave(force = true)
         cancelSleepRunnable()
+        systemLyricEngine?.stop()
+        systemLyricEngine = null
         crossfadeCoordinator.release()
         serviceScope.cancel()
         mediaSession?.release()
@@ -444,6 +456,9 @@ class PlaybackService : MediaSessionService() {
 
         /** 交叉淡入淡出开关与时长实时下发给正在运行的播放服务。 */
         const val ACTION_SET_CROSSFADE = "com.re.music.SET_CROSSFADE"
+
+        /** 设置页修改超级岛/状态栏歌词配置后下发，触发同步引擎立即按最新 SettingsStore 刷新。 */
+        const val ACTION_SYNC_SYSTEM_LYRIC = "com.re.music.SYNC_SYSTEM_LYRIC"
         const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"
         const val KEY_CROSSFADE_DURATION_MS = "crossfade_duration_ms"
 
