@@ -595,6 +595,43 @@ fun SoundEffectsPage(
             }
         }
         item {
+            // 切歌交叉淡入淡出（v1.0.122）：切歌时新曲淡入与旧曲淡出重叠，默认关闭保持原切歌听感
+            LaunchedEffect(Unit) { player.syncCrossfadeFromStore() }
+            val crossfadeSeconds = player.crossfadeDurationMs / 1000
+            SectionCard(
+                title = "交叉淡入淡出",
+                subtitle = if (player.crossfadeEnabled) "切歌重叠过渡，时长 ${crossfadeSeconds} 秒" else "关闭",
+                trailing = {
+                    MiniSwitch(
+                        checked = player.crossfadeEnabled,
+                        onCheckedChange = {
+                            player.updateCrossfade(it, player.crossfadeDurationMs)
+                        },
+                    )
+                },
+            ) {
+                if (player.crossfadeEnabled) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 2, 3, 5, 8).forEach { sec ->
+                            ChoiceChip(
+                                label = "${sec}秒",
+                                selected = crossfadeSeconds == sec,
+                                onClick = { player.updateCrossfade(true, sec * 1000) },
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "歌曲自然播到结尾前双曲重叠过渡，切换期间显示旧曲封面，完成后切到新曲；" +
+                            "单曲循环与手动切歌不触发交叉淡化，开关关闭即时恢复原切歌方式。",
+                        fontSize = 11.sp,
+                        color = tertiary,
+                    )
+                }
+            }
+        }
+        item {
             SectionCard(
                 title = "音调",
                 subtitle = "改了会保留倍速；1.00x 是原调",

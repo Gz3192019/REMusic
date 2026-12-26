@@ -151,6 +151,16 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_FADE_MS, 200).coerceIn(100, 800)
         set(value) = prefs.edit().putInt(KEY_FADE_MS, value.coerceIn(100, 800)).apply()
 
+    /** 切歌交叉淡入淡出开关（默认关闭，避免改变原有切歌听感；设置后随备份自动迁移）。 */
+    var crossfadeEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CROSSFADE_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_CROSSFADE_ENABLED, value).apply()
+
+    /** 切歌交叉淡化时长（毫秒），1..8 秒，默认 3 秒。 */
+    var crossfadeDurationMs: Int
+        get() = prefs.getInt(KEY_CROSSFADE_MS, 3_000).coerceIn(1_000, 8_000)
+        set(value) = prefs.edit().putInt(KEY_CROSSFADE_MS, value.coerceIn(1_000, 8_000)).apply()
+
     /** 跳过静音：开启后连续静音段（>0.5s）会直接跳过，只对支持的音源生效。 */
     var skipSilence: Boolean
         get() = prefs.getBoolean(KEY_SKIP_SILENCE, false)
@@ -768,6 +778,8 @@ class SettingsStore(context: Context) {
         const val KEY_KG_GUEST_MID = "kg_guest_mid"
         const val KEY_FADE = "fade_enabled"
         const val KEY_FADE_MS = "fade_ms"
+        const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"
+        const val KEY_CROSSFADE_MS = "crossfade_ms"
         const val KEY_SKIP_SILENCE = "skip_silence"
     const val KEY_REPLAY_GAIN = "replay_gain"
         const val KEY_SOUND_TUNING = "sound_tuning"

@@ -462,3 +462,11 @@
 - 用户对歌词页审美提出明确要求：去掉列表选中式的左侧竖条与灰底圆角块，采用 HyperOS / 澎湃音乐居中大字风——全部行居中排版，当前行 26sp Bold 主色（或逐字点亮），其余行统一 22sp 灰阶、按距离分 4 档透明度（1/0.54/0.42/0.32），行高最小 54dp，译文居中缩小字号联动。
 - 逐字歌词可用性：歌词变色从「只靠本源词接口」升级为「本源优先 + 跨源严匹配后台补齐」。用户可明确看到底部来源标注与词型（逐字/逐行），并能在设置页开关跨源补齐、选择酷狗或网易云优先。后续其它借鉴项（对唱/背景人声/注音等）若依赖逐字时间戳，可复用 `WordLyricMatchModel.hasUsableWordTiming` 判断词表质量，避免低质量词表误判。
 
+### 补充记录：7.2 交叉淡入淡出（Crossfade）借鉴落地与适配差异（v1.0.122 / 272，2026-12-26）
+
+- **借鉴来源（只读参考，未改 Example）**：Halcyon `CrossfadePlaybackCoordinator.kt`、`SwitchableLocalPlayer.kt`、`SessionPresentationPlayer.kt`。
+- **借鉴点**：①主备双 ExoPlayer，备播放器 `handleAudioFocus=false` 预缓冲下一曲，临近歌尾在窗口内重叠起唱；②等功率曲线（sin/cos）避免中点音量塌陷；③过渡结束才 promote 提升新主播放器，旧播放器延迟 ~800ms 再停清场防混音器爆音；④手动 seek / 跳歌立即取消过渡恢复主曲。
+- **按本项目（Media3 1.7.1）做的差异适配（不照搬 Halcyon 的部分及原因）**：
+  - Halcyon 用新版 `ForwardingSimpleBasePlayer.setPlayer` + `SessionPresentationPlayer` 在 crossfade 开始时就提前切换封面/歌词；本项目 Media3 1.7.1 的 `ForwardingSimpleBasePlayer` **没有公开 `setPlayer`**，而 `MediaSession.setPlayer` 原生公开可用。因此改用 `MediaSession.setPlayer` 在 promote 完成时切会话，配合一次同位置原地 seek 推 PlayerInfo + UI `onPositionDiscontinuity` 幂等对账。重叠期间 UI 保持旧曲封面/歌词至切换完成（听感自然、歌词进度不回跳）。
+  - 增益不放进 `AudioProcessor` 链，改挂 `RemusicAudioSink.handleBuffer` 出口原地 PCM 缩放（适配本项目 `RemusicAudioSink` 高解析浮点直通自定义补音效架构，避免浮点路径不加载自定义 processor 导致漏声）；不动 `Player.volume` 以免和本项目「起播/暂停淡入淡出」冲突。
+  - 未照搬「来电焦点由切换包装层处理」的复杂逻辑，而是在 promote 时由 Service 显式交接 `setAudioAttributes(attrs, handleAudioFocus)` 与 `becomingNoisy`，保证 promoted 新播放器来电能正常自动暂停。

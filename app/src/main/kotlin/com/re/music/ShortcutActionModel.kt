@@ -18,12 +18,15 @@ object ShortcutActionModel {
         else -> null
     }
 
-    /** 已在全部音乐页时不再重复压栈。 */
-    fun shouldOpenAllSongsPage(currentIsAllSongsPage: Boolean): Boolean = !currentIsAllSongsPage
+    enum class Target { ALL_MUSIC, SEARCH, PLAYER_CURRENT, PLAYER_LIBRARY }
 
-    /** 已在搜索页时不再重复压栈，只聚焦键盘。 */
-    fun shouldOpenSearchPage(currentIsSearchPage: Boolean): Boolean = !currentIsSearchPage
-
-    /** 已在播放页时直接更新/继续播放而不重复压栈。 */
-    fun shouldOpenPlayerPage(currentIsPlayerPage: Boolean): Boolean = !currentIsPlayerPage
+    /**
+     * 清栈直达目标解析（v1.0.122 小尾巴拍板：冷启动/热启动均清空 pushStack 直达目标页，
+     * 不再叠在旧二级页上，返回时不回旧二级页而退回主外壳曲库 tab）。
+     */
+    fun resolveTarget(action: Action, hasCurrentTrack: Boolean): Target = when (action) {
+        Action.ALL_MUSIC -> Target.ALL_MUSIC
+        Action.SEARCH -> Target.SEARCH
+        Action.PLAY -> if (hasCurrentTrack) Target.PLAYER_CURRENT else Target.PLAYER_LIBRARY
+    }
 }

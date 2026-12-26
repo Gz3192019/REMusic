@@ -15,6 +15,7 @@ import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionToken
+import com.re.music.data.SettingsStore
 import com.re.music.data.Track
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.online.Resolve
@@ -72,6 +73,14 @@ class PlaybackController(private val context: Context) {
 
     /** 淡入淡出时长（毫秒），四档 100/200/400/800。 */
     var fadeDurationMs by mutableStateOf(200)
+        private set
+
+    /** 切歌交叉淡入淡出开关（由 Service 双播放器实现，与起播/暂停 fade 互不冲突）。 */
+    var crossfadeEnabled by mutableStateOf(SettingsStore(context).crossfadeEnabled)
+        private set
+
+    /** 交叉淡化时长（毫秒），1..8 秒，默认 3 秒。 */
+    var crossfadeDurationMs by mutableStateOf(SettingsStore(context).crossfadeDurationMs)
         private set
 
     /** 播放器音量基准（0..1），淡入淡出围绕它渐变。 */
@@ -215,6 +224,22 @@ class PlaybackController(private val context: Context) {
             newPosition: Player.PositionInfo,
             reason: Int,
         ) {
+            // Crossfade promote 时 MediaSession.setPlayer 切绑新播放器，不保证补发 onMediaItemTransition，
+            // 原地 seek 触发 discontinuity 后在这里幂等对账；正常切歌若紧随 onMediaItemTransition，
+            // 其内部 finishStat 因 statPlayedMs 已清零不会重复上报。
+            val c = controller
+            val item = c?.currentMediaItem
+            if (c != null && item != null) {
+                val idx = c.currentMediaItemIndex
+                if (current?.id?.toString() != item.mediaId || idx != currentIndex) {
+                    finishStat(completed = false)
+                    current = tracksById[item.mediaId] ?: queue.getOrNull(idx) ?: current
+                    currentIndex = idx
+                    positionMs = c.currentPosition.coerceAtLeast(0L)
+                    durationMs = c.duration.coerceAtLeast(0L)
+                    beginStat()
+                }
+            }
             refreshBorders()
         }
     }
@@ -339,6 +364,41 @@ class PlaybackController(private val context: Context) {
             c.sendCustomCommand(
                 SessionCommand(PlaybackService.ACTION_SET_REPLAY_GAIN, Bundle.EMPTY),
                 Bundle().apply { putBoolean(PlaybackService.KEY_REPLAY_GAIN_ENABLED, enabled) },
+            )
+        }
+    }
+
+    /** 切歌交叉淡入淡出开关与时长：持久化到 SettingsStore 并实时下发给运行中的 PlaybackService。 */
+    fun updateCrossfade(enabled: Boolean, durationMs: Int) {
+        val duration = durationMs.coerceIn(1_000, 8_000)
+        crossfadeEnabled = enabled
+        crossfadeDurationMs = duration
+        val store = SettingsStore(context)
+        store.crossfadeEnabled = enabled
+        store.crossfadeDurationMs = duration
+        sendCrossfadeCommand(enabled, duration)
+    }
+
+    /** 从持久化重新对齐（例如恢复备份后再次进入音效页），若值不同则同步给服务。 */
+    fun syncCrossfadeFromStore() {
+        val store = SettingsStore(context)
+        val enabled = store.crossfadeEnabled
+        val duration = store.crossfadeDurationMs
+        val changed = enabled != crossfadeEnabled || duration != crossfadeDurationMs
+        crossfadeEnabled = enabled
+        crossfadeDurationMs = duration
+        if (changed) sendCrossfadeCommand(enabled, duration)
+    }
+
+    private fun sendCrossfadeCommand(enabled: Boolean, durationMs: Int) {
+        val c = controller ?: return
+        quietly {
+            c.sendCustomCommand(
+                SessionCommand(PlaybackService.ACTION_SET_CROSSFADE, Bundle.EMPTY),
+                Bundle().apply {
+                    putBoolean(PlaybackService.KEY_CROSSFADE_ENABLED, enabled)
+                    putLong(PlaybackService.KEY_CROSSFADE_DURATION_MS, durationMs.toLong())
+                },
             )
         }
     }

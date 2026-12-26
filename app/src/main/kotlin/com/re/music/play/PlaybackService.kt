@@ -30,6 +30,11 @@ import com.re.music.data.stat.ListeningStatsStore
 import com.re.music.play.dsp.DspAudioProcessor
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.quietly
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import java.util.IdentityHashMap
 
 /**
  * 播放常驻服务：ExoPlayer 活在 Service 里，UI 只是遥控器。
@@ -38,25 +43,43 @@ import com.re.music.quietly
  * media3 的 MediaSessionService 自带默认通知（专辑信息 + 上一首/播放/下一首）。
  *
  * 通知栏的两处 DIY（v0.15.49）：
- * - **小图标**：media3 默认用自带的白色音符 `media3_notification_small_icon`，
- *   在 MIUI 浅色媒体卡片上跟背景糊在一起，看着就是「右下角什么都没有」。
- *   换成 App 自己的图标（[R.drawable.ic_stat_music]，带 alpha 的多密度 PNG）。
+ * - **小图标**：换成 App 自己的图标（[R.drawable.ic_stat_music]，带 alpha 的多密度 PNG）。
  * - **封面**：交给 [RemusicBitmapLoader] 取图，能读本地内嵌图、复用已有磁盘缓存。
  *
  * 音效（v0.15.57）：自定义 [DefaultRenderersFactory] 把 [DspAudioProcessor] 塞进
- * [DefaultAudioSink] 的处理链 —— 解码出 PCM 之后、写 AudioTrack 之前，
- * 这是唯一能在 App 内做逐样本处理的位置。放在 Service 里的好处是后台/锁屏播放同样带音效。
+ * [DefaultAudioSink] 的处理链，并在高解析直通路径由 [RemusicAudioSink] 原地补处理。
+ *
+ * 交叉淡入淡出（v1.0.122）：主备两台 ExoPlayer 各自持有**独立的 [DspAudioProcessor] 与 [CrossfadeGain]**
+ * （DSP 内部滤波/延迟线状态绝不能跨流共享），交叉淡化由 [CrossfadeCoordinator] 驱动；
+ * 过渡完成 promote 时通过 [MediaSession.setPlayer] 把会话切到新播放器并交接音频焦点、统计与 ReplayGain。
  */
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+
+    /** Service 主协程：供 CrossfadeCoordinator 跑轮询与延迟清场。 */
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val crossfadeGains = IdentityHashMap<ExoPlayer, CrossfadeGain>()
+    private val allPlayers = LinkedHashSet<ExoPlayer>()
+    private lateinit var crossfadeCoordinator: CrossfadeCoordinator
+
+    private val mediaAudioAttributes: AudioAttributes by lazy {
+        AudioAttributes.Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+    }
+
+    private var currentSkipSilence: Boolean = false
+    private var replayGainOn: Boolean = false
+    private var trackGainDb: Float = 0f
 
     /** 睡眠定时到点暂停（v1.0.64）：倒计时放在 Service 里，Activity 重建/退出也不丢。 */
     private val sleepHandler = Handler(Looper.getMainLooper())
     private var sleepRunnable: Runnable? = null
 
     // ---------- 本地听歌统计（v1.0.67） ----------
-    // 放在 Service 的真实播放器侧统计：App 被划掉、锁屏后台播放也能记入。
+    // 挂在当前 MediaSession 绑定的 active 播放器上；promote 时迁移到新 active 并结算衔接。
     private val listenHandler = Handler(Looper.getMainLooper())
     private var listenTrack: Track? = null
     private var listenLastPos = 0L
@@ -66,6 +89,35 @@ class PlaybackService : MediaSessionService() {
         override fun run() {
             sampleListen()
             listenHandler.postDelayed(this, LISTEN_TICK_MS)
+        }
+    }
+
+    @OptIn(UnstableApi::class)
+    private val activePlayerListener = object : Player.Listener {
+        override fun onIsPlayingChanged(isPlaying: Boolean) {
+            if (isPlaying) {
+                startListenTick()
+            } else {
+                sampleListen()
+                stopListenTick()
+                ListeningStatsStore.maybeSave(force = true)
+            }
+        }
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_ENDED) {
+                sampleListen()
+                finishListenSession()
+                ListeningStatsStore.maybeSave(force = true)
+            }
+        }
+
+        override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            finishListenSession()
+            trackGainDb = mediaItem?.mediaMetadata?.extras
+                ?.getFloat(KEY_REPLAY_GAIN_DB, 0f) ?: 0f
+            syncReplayGain()
+            beginListenSession()
         }
     }
 
@@ -107,38 +159,11 @@ class PlaybackService : MediaSessionService() {
     }
 
     @OptIn(UnstableApi::class)
-    override fun onCreate() {
-        super.onCreate()
-
-        // 音效参数存在 SharedPreferences，Service 可能是被系统先拉起来的，
-        // 这里自己恢复一次，避免「冷启动头几秒没音效、开了 App 才有」。
-        quietly {
-            val settings = SettingsStore(this)
-            if (settings.soundStyleId == SoundProfile.CUSTOM_ID) {
-                if (!SoundProfile.restoreTuning(settings.soundTuning)) SoundProfile.disable()
-            } else {
-                SoundProfile.restore(settings.soundStyleId)
-            }
-            if (settings.paramEqJson.isNotBlank()) {
-                com.re.music.play.dsp.ParametricEqJson.decode(settings.paramEqJson)?.let { saved ->
-                    SoundProfile.setParamEq(saved, smooth = false)
-                }
-            }
-        }
-
-        // 高解析直通（v-1.0.30）。
-        //
-        // 这个开关只影响「解码器交出高解析 PCM 之后」的走向，不改变解码器本身：
-        // media3 的 DefaultRenderersFactory 只把 enableFloatOutput 传给 buildAudioSink，
-        // 不传给 MediaCodecAudioRenderer（见 1.7.1 createRenderers / buildAudioRenderers）。
-        // 所以 16 位源照旧交 16 位，`shouldUseFloatOutput` 为 false，走整数路径、音效正常；
-        // 只有 24/32 位源才会进浮点路径（位深保真，但这首歌上不加载自定义处理器）。
-        //
-        // 关掉它就是「一律 16 位、音效优先」，适合更在意音效而不是位深的场景。
+    private fun buildExoPlayer(handleAudioFocus: Boolean, becomingNoisy: Boolean): ExoPlayer {
         val hiresPassthrough = SettingsStore(this).hiresPassthrough
-        // 同一个 DSP 实例同时交给 AudioProcessor 链（处理 16 位）和 AudioSink 包装层
-        // （处理浮点/24 位直通）。两条路互斥地生效，状态也就不会互相踩。
+        // 每个 ExoPlayer 独立的 DSP 与 CrossfadeGain：滤波/延迟线/包络状态不跨流共享
         val dsp = DspAudioProcessor()
+        val gain = CrossfadeGain()
         val renderers = object : DefaultRenderersFactory(this) {
             init {
                 setEnableAudioFloatOutput(hiresPassthrough)
@@ -155,66 +180,69 @@ class PlaybackService : MediaSessionService() {
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .build(),
                 dsp,
-                // 把「走没走浮点路径」一起带进去：sink 层只在浮点路径上补音效，
-                // 否则直通关掉时 24 位源会被 DSP 处理两遍（EQ/限幅各两次）。
                 floatOutputEnabled = enableFloatOutput,
+                crossfadeGain = gain,
             )
+        }
+        val player = ExoPlayer.Builder(this, renderers)
+            .setAudioAttributes(mediaAudioAttributes, handleAudioFocus)
+            .setHandleAudioBecomingNoisy(becomingNoisy)
+            .build()
+        player.skipSilenceEnabled = currentSkipSilence
+        crossfadeGains[player] = gain
+        allPlayers.add(player)
+        return player
+    }
+
+    private fun syncReplayGain() {
+        SoundProfile.setReplayGain(if (replayGainOn) trackGainDb else 0f)
+    }
+
+    @OptIn(UnstableApi::class)
+    override fun onCreate() {
+        super.onCreate()
+
+        val initialSettings = SettingsStore(this)
+        currentSkipSilence = initialSettings.skipSilence
+        replayGainOn = initialSettings.replayGain
+
+        // 音效参数存在 SharedPreferences，Service 可能是被系统先拉起来的，
+        // 这里自己恢复一次，避免「冷启动头几秒没音效、开了 App 才有」。
+        quietly {
+            if (initialSettings.soundStyleId == SoundProfile.CUSTOM_ID) {
+                if (!SoundProfile.restoreTuning(initialSettings.soundTuning)) SoundProfile.disable()
+            } else {
+                SoundProfile.restore(initialSettings.soundStyleId)
+            }
+            if (initialSettings.paramEqJson.isNotBlank()) {
+                com.re.music.play.dsp.ParametricEqJson.decode(initialSettings.paramEqJson)?.let { saved ->
+                    SoundProfile.setParamEq(saved, smooth = false)
+                }
+            }
         }
 
         ListeningStatsStore.init(this)
-        val player = ExoPlayer.Builder(this, renderers)
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
-                    .build(),
-                /* handleAudioFocus = */ true,
-            )
-            .setHandleAudioBecomingNoisy(true)
-            .build()
-
-        // 跳过静音（v1.0.57）：Player 接口没暴露这个开关，只能建好 ExoPlayer 后设；
-        // 之后用户在设置里切换时由下方 onCustomCommand 实时改写。
-        player.skipSilenceEnabled = SettingsStore(this).skipSilence
-
-        // ReplayGain 响度均衡（v1.0.58）：每条 MediaItem 的 extras 里带着扫库时读到的
-        // 曲目/专辑增益（dB），切歌时取出来写进 SoundProfile；开关关闭或没有标签就是 0。
-        var replayGainOn = SettingsStore(this).replayGain
-        var trackGainDb = 0f
-        fun syncReplayGain() {
-            SoundProfile.setReplayGain(if (replayGainOn) trackGainDb else 0f)
-        }
-        trackGainDb = player.currentMediaItem?.mediaMetadata?.extras
+        val initialPlayer = buildExoPlayer(handleAudioFocus = true, becomingNoisy = true)
+        trackGainDb = initialPlayer.currentMediaItem?.mediaMetadata?.extras
             ?.getFloat(KEY_REPLAY_GAIN_DB, 0f) ?: 0f
-        player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (isPlaying) {
-                    startListenTick()
-                } else {
-                    sampleListen()
-                    stopListenTick()
-                    ListeningStatsStore.maybeSave(force = true)
-                }
-            }
-
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) {
-                    sampleListen()
-                    finishListenSession()
-                    ListeningStatsStore.maybeSave(force = true)
-                }
-            }
-
-            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                finishListenSession()
-                trackGainDb = mediaItem?.mediaMetadata?.extras
-                    ?.getFloat(KEY_REPLAY_GAIN_DB, 0f) ?: 0f
-                syncReplayGain()
-                beginListenSession()
-            }
-        })
+        initialPlayer.addListener(activePlayerListener)
         syncReplayGain()
         beginListenSession()
+
+        // 交叉淡化协调器：备播放器懒创建（handleAudioFocus=false 防止预播抢焦点挤停主播放器）
+        crossfadeCoordinator = CrossfadeCoordinator(
+            scope = serviceScope,
+            initialPlayer = initialPlayer,
+            audioAttributes = mediaAudioAttributes,
+            standbyFactory = { buildExoPlayer(handleAudioFocus = false, becomingNoisy = false) },
+            gainForPlayer = { crossfadeGains[it] ?: CrossfadeGain() },
+            onPromote = { oldPlayer, newPlayer -> promoteSessionPlayer(oldPlayer, newPlayer) },
+        )
+        crossfadeCoordinator.updateSettings(
+            enabled = initialSettings.crossfadeEnabled,
+            fadeDurationMs = initialSettings.crossfadeDurationMs.toLong(),
+        )
+        crossfadeCoordinator.start()
 
         val callback = object : MediaSession.Callback {
             override fun onCustomCommand(
@@ -224,12 +252,20 @@ class PlaybackService : MediaSessionService() {
                 args: Bundle,
             ): com.google.common.util.concurrent.ListenableFuture<SessionResult> {
                 if (customCommand.customAction == ACTION_SET_SKIP_SILENCE) {
-                    player.skipSilenceEnabled = args.getBoolean(KEY_SKIP_SILENCE, false)
+                    currentSkipSilence = args.getBoolean(KEY_SKIP_SILENCE, false)
+                    allPlayers.forEach { it.skipSilenceEnabled = currentSkipSilence }
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 if (customCommand.customAction == ACTION_SET_REPLAY_GAIN) {
                     replayGainOn = args.getBoolean(KEY_REPLAY_GAIN_ENABLED, false)
                     syncReplayGain()
+                    return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
+                }
+                if (customCommand.customAction == ACTION_SET_CROSSFADE) {
+                    crossfadeCoordinator.updateSettings(
+                        enabled = args.getBoolean(KEY_CROSSFADE_ENABLED, false),
+                        fadeDurationMs = args.getLong(KEY_CROSSFADE_DURATION_MS, 3_000L),
+                    )
                     return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
                 }
                 if (customCommand.customAction == ACTION_SET_SLEEP_TIMER) {
@@ -240,12 +276,9 @@ class PlaybackService : MediaSessionService() {
             }
         }
 
-        mediaSession = MediaSession.Builder(this, player)
+        mediaSession = MediaSession.Builder(this, initialPlayer)
             .setCallback(callback)
             .setBitmapLoader(RemusicBitmapLoader(this))
-            // 点通知栏的封面/标题 → 回到 App 并直接进播放页。
-            // 不设的话 media3 用的是启动意图，只会把 App 拉到前台，
-            // 用户停在哪个页面就还是哪个页面（多半是曲库），点了像没反应。
             .setSessionActivity(openPlayerIntent())
             .build()
 
@@ -253,23 +286,52 @@ class PlaybackService : MediaSessionService() {
             .setChannelId(CHANNEL_ID)
             .setChannelName(R.string.notification_channel_playback)
             .build()
-        // 不设的话是 media3 内置的白色音符，在浅色媒体卡片上等于隐形
         provider.setSmallIcon(R.drawable.ic_stat_music)
         setMediaNotificationProvider(provider)
-        // 服务被系统重建时恢复未到期的睡眠定时
         scheduleSleep(SettingsStore(this).sleepDeadlineMs)
+    }
+
+    /**
+     * Crossfade 完成后的会话与焦点交接（必须在主线程执行）：
+     * 1. 先用旧 active 位置结算旧曲统计；
+     * 2. 焦点与耳机拔出响应从旧 active 交接到新 active；
+     * 3. MediaSession.setPlayer 切到新播放器并迁移统计/RG 监听；
+     * 4. 原地 seek 当前毫秒位置触发 discontinuity，促使 MediaSession 立即向所有 MediaController 与通知栏推送新歌 PlayerInfo。
+     */
+    @OptIn(UnstableApi::class)
+    private fun promoteSessionPlayer(oldPlayer: ExoPlayer, newPlayer: ExoPlayer) {
+        if (oldPlayer === newPlayer) return
+        sampleListen()
+        finishListenSession()
+        oldPlayer.removeListener(activePlayerListener)
+        oldPlayer.setAudioAttributes(mediaAudioAttributes, false)
+        oldPlayer.setHandleAudioBecomingNoisy(false)
+
+        mediaSession?.setPlayer(newPlayer)
+        newPlayer.setAudioAttributes(mediaAudioAttributes, true)
+        newPlayer.setHandleAudioBecomingNoisy(true)
+        newPlayer.skipSilenceEnabled = currentSkipSilence
+        newPlayer.addListener(activePlayerListener)
+
+        trackGainDb = newPlayer.currentMediaItem?.mediaMetadata?.extras
+            ?.getFloat(KEY_REPLAY_GAIN_DB, 0f) ?: 0f
+        syncReplayGain()
+        beginListenSession()
+        startListenTickIfPlaying(newPlayer)
+
+        quietly {
+            val index = newPlayer.currentMediaItemIndex.coerceAtLeast(0)
+            newPlayer.seekTo(index, newPlayer.currentPosition.coerceAtLeast(0L))
+        }
+    }
+
+    private fun startListenTickIfPlaying(player: Player) {
+        if (player.isPlaying) startListenTick()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? =
         mediaSession
 
-    /**
-     * 通知栏的内容意图：拉起 MainActivity，并带「直接看播放页」的标记。
-     *
-     * SINGLE_TOP + CLEAR_TOP：App 已在后台时复用现有实例（走 onNewIntent），
-     * 不叠出第二个 MainActivity；进程被杀掉了就正常冷启动，onCreate 里同样会消费这个标记。
-     * 固定 requestCode 0 + FLAG_UPDATE_CURRENT，重复创建只更新，不会攒一堆 PendingIntent。
-     */
     private fun openPlayerIntent(): PendingIntent {
         val intent = Intent(this, MainActivity::class.java).apply {
             action = Intent.ACTION_MAIN
@@ -300,11 +362,13 @@ class PlaybackService : MediaSessionService() {
         stopListenTick()
         ListeningStatsStore.maybeSave(force = true)
         cancelSleepRunnable()
-        mediaSession?.run {
-            player.release()
-            release()
-        }
+        crossfadeCoordinator.release()
+        serviceScope.cancel()
+        mediaSession?.release()
         mediaSession = null
+        allPlayers.forEach { runCatching { it.release() } }
+        allPlayers.clear()
+        crossfadeGains.clear()
         super.onDestroy()
     }
 
@@ -368,7 +432,6 @@ class PlaybackService : MediaSessionService() {
 
     companion object {
         private const val LISTEN_TICK_MS = 5_000L
-        /** 固定频道 id：换名字等于新建频道，用户之前设过的通知偏好会丢。 */
         const val CHANNEL_ID = "remusic_playback"
 
         /** 设置页切换「跳过静音」时发给 Session 的自定义命令。 */
@@ -379,13 +442,16 @@ class PlaybackService : MediaSessionService() {
         const val ACTION_SET_REPLAY_GAIN = "com.re.music.SET_REPLAY_GAIN"
         const val KEY_REPLAY_GAIN_ENABLED = "enabled"
 
+        /** 交叉淡入淡出开关与时长实时下发给正在运行的播放服务。 */
+        const val ACTION_SET_CROSSFADE = "com.re.music.SET_CROSSFADE"
+        const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"
+        const val KEY_CROSSFADE_DURATION_MS = "crossfade_duration_ms"
+
         /** 睡眠定时（v1.0.64）：UI 下发截止时间戳，Service 负责到点暂停并清状态。 */
         const val ACTION_SET_SLEEP_TIMER = "com.re.music.SET_SLEEP_TIMER"
         const val KEY_SLEEP_DEADLINE = "deadline_ms"
 
-        /** MediaItem extras 里携带的曲目 ReplayGain 增益（dB）。 */
         const val KEY_REPLAY_GAIN_DB = "com.re.music.RG_DB"
-        /** MediaMetadata extras 里的 Track 快照（Activity/进程重建后恢复队列与在线曲目信息）。 */
         const val KEY_TRACK_JSON = "com.re.music.TRACK_JSON"
     }
 }

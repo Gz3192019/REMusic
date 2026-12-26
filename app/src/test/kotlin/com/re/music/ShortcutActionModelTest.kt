@@ -1,9 +1,7 @@
 package com.re.music
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShortcutActionModelTest {
@@ -35,12 +33,22 @@ class ShortcutActionModelTest {
     }
 
     @Test
-    fun avoidsStackingDuplicatePages() {
-        assertTrue(ShortcutActionModel.shouldOpenAllSongsPage(currentIsAllSongsPage = false))
-        assertFalse(ShortcutActionModel.shouldOpenAllSongsPage(currentIsAllSongsPage = true))
-        assertTrue(ShortcutActionModel.shouldOpenSearchPage(currentIsSearchPage = false))
-        assertFalse(ShortcutActionModel.shouldOpenSearchPage(currentIsSearchPage = true))
-        assertTrue(ShortcutActionModel.shouldOpenPlayerPage(currentIsPlayerPage = false))
-        assertFalse(ShortcutActionModel.shouldOpenPlayerPage(currentIsPlayerPage = true))
+    fun resolvesClearStackTargets() {
+        assertEquals(
+            ShortcutActionModel.Target.ALL_MUSIC,
+            ShortcutActionModel.resolveTarget(ShortcutActionModel.Action.ALL_MUSIC, hasCurrentTrack = false),
+        )
+        assertEquals(
+            ShortcutActionModel.Target.SEARCH,
+            ShortcutActionModel.resolveTarget(ShortcutActionModel.Action.SEARCH, hasCurrentTrack = true),
+        )
+        assertEquals(
+            ShortcutActionModel.Target.PLAYER_CURRENT,
+            ShortcutActionModel.resolveTarget(ShortcutActionModel.Action.PLAY, hasCurrentTrack = true),
+        )
+        assertEquals(
+            ShortcutActionModel.Target.PLAYER_LIBRARY,
+            ShortcutActionModel.resolveTarget(ShortcutActionModel.Action.PLAY, hasCurrentTrack = false),
+        )
     }
 }

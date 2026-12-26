@@ -423,6 +423,28 @@ private fun AppShell() {
         gestureStartY = 0f
         gestureTouchY = 0f
     }
+
+    // 桌面长按快捷方式清栈直达（v1.0.122）：清空二级页返回栈并取消进行中的进出场协程，
+    // 直达目标页落位；按返回时 pushStack 为空、underRoute 为空，直接退回主外壳曲库 tab。
+    val openPushClearStack: (PushRoute) -> Unit = { route ->
+        sheetCloseJob?.cancel()
+        sheetCloseJob = null
+        entryAnimJob?.cancel()
+        entryAnimJob = null
+        pushStack.clear()
+        underRoute = null
+        snapToTop = false
+        sheetDragging = false
+        resetGesture()
+        pushRoute = route
+        pushVisible = true
+        scope.launch {
+            entryProgress.snapTo(1f)
+            pushProgress.snapTo(1f)
+            sheetProgress.snapTo(1f)
+            pagerState.scrollToPage(0)
+        }
+    }
     // 正常进出走弹簧动画；返回后目标页提升为顶层时直接归位，不重播滑入
     LaunchedEffect(pushVisible) {
         if (pushVisible && snapToTop) {
@@ -1164,39 +1186,30 @@ private fun AppShell() {
         openPush(PushRoute.TrackPage(track))
     }
 
-    // 桌面长按图标快捷方式（全部音乐 / 搜索 / 播放）：冷启动与后台热启动共用这里。
+    // 桌面长按图标快捷方式（全部音乐 / 搜索 / 播放）：冷启动与后台热启动共用这里，统一清栈直达。
     var searchShortcutAutoFocus by remember { mutableStateOf(false) }
     var wantShortcutPlayLibrary by remember { mutableStateOf(false) }
     LaunchedEffect(ShortcutLaunchRequest.tick) {
         if (ShortcutLaunchRequest.tick == 0) return@LaunchedEffect
-        when (ShortcutLaunchRequest.action) {
-            ShortcutActionModel.Action.ALL_MUSIC -> {
-                if (ShortcutActionModel.shouldOpenAllSongsPage(pushRoute is PushRoute.AllSongs)) {
-                    openPush(PushRoute.AllSongs)
-                }
+        val action = ShortcutLaunchRequest.action ?: return@LaunchedEffect
+        when (ShortcutActionModel.resolveTarget(action, hasCurrentTrack = player.current != null)) {
+            ShortcutActionModel.Target.ALL_MUSIC -> {
+                openPushClearStack(PushRoute.AllSongs)
             }
-            ShortcutActionModel.Action.SEARCH -> {
-                // 保留用户当前搜索源，只进搜索页并聚焦弹键盘（不重复压栈）
+            ShortcutActionModel.Target.SEARCH -> {
+                // 保留用户当前搜索源，清栈直达搜索页并聚焦弹键盘
                 searchShortcutAutoFocus = true
-                if (ShortcutActionModel.shouldOpenSearchPage(pushRoute is PushRoute.Search)) {
-                    openPush(PushRoute.Search)
-                }
+                openPushClearStack(PushRoute.Search)
             }
-            ShortcutActionModel.Action.PLAY -> {
+            ShortcutActionModel.Target.PLAYER_CURRENT -> {
+                // 已有当前曲目：只恢复播放（不在播放则播，正在播不暂停），并清栈直达该曲目播放页
+                if (!player.isPlaying) player.togglePlay()
                 val cur = player.current
-                if (cur != null) {
-                    // 已有当前曲目：只恢复播放（不在播放则播，正在播不暂停），并进入该曲目播放页
-                    if (!player.isPlaying) player.togglePlay()
-                    if (ShortcutActionModel.shouldOpenPlayerPage(pushRoute is PushRoute.TrackPage)) {
-                        openPush(PushRoute.TrackPage(cur))
-                    } else {
-                        pushRoute = PushRoute.TrackPage(cur)
-                    }
-                } else {
-                    wantShortcutPlayLibrary = true
-                }
+                if (cur != null) openPushClearStack(PushRoute.TrackPage(cur))
             }
-            null -> Unit
+            ShortcutActionModel.Target.PLAYER_LIBRARY -> {
+                wantShortcutPlayLibrary = true
+            }
         }
     }
     LaunchedEffect(wantShortcutPlayLibrary) {
@@ -1215,11 +1228,7 @@ private fun AppShell() {
             return@LaunchedEffect
         }
         player.playAll(tracks, 0)
-        if (ShortcutActionModel.shouldOpenPlayerPage(pushRoute is PushRoute.TrackPage)) {
-            openPush(PushRoute.TrackPage(tracks.first()))
-        } else {
-            pushRoute = PushRoute.TrackPage(tracks.first())
-        }
+        openPushClearStack(PushRoute.TrackPage(tracks.first()))
     }
 
     // 最近在听：曲目一换就记一条历史，计数触发首页重组

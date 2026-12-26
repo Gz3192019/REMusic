@@ -43,6 +43,11 @@ class RemusicAudioSink(
      * 之前没有这个判断，只要 pcm 是 24 位就处理，于是"关掉直通"的用户听到的是失真。
      */
     private val floatOutputEnabled: Boolean,
+    /**
+     * 交叉淡化包络增益（v1.0.122）：挂在 sink 出口原地缩放，16/24/32bit 与 float 路径都只乘一次；
+     * 默认 gain=1 时零开销直通，不受 DefaultAudioSink 浮点路径跳过 AudioProcessor 链的影响。
+     */
+    private val crossfadeGain: CrossfadeGain? = null,
 ) : ForwardingAudioSink(sink) {
 
     private var encoding = C.ENCODING_INVALID
@@ -102,6 +107,8 @@ class RemusicAudioSink(
                 // 交给下面原样输出，宁可不染色，也不要按 24 位去解一份错的数据。
             }
         }
+        // 交叉淡化增益在所有 DSP 之后、写 AudioTrack 之前统一乘一次（不动 Player.volume）
+        crossfadeGain?.applyInPlace(buffer, encoding)
         return super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)
     }
 
