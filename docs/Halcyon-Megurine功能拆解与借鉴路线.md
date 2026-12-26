@@ -429,3 +429,8 @@
 - 探查 Halcyon 源码事实：`PlayerCoverGestures.kt` 本身为左右滑切歌、下滑 dismiss（未做上下滑切歌），`SongMetadataEditorSheet`（`SongMoreMetadataSheets.kt`）为 miuix 底抽屉左 X/右 ✓ + SectionHeader/分组卡（封面大卡与操作按钮 + 字段卡）+ `MetadataField`（label 右侧撤销/重做、输入框右侧清空 X）。
 - 本项目按用户明确诉求取舍：①彻底删除封面长按弹出的 `CoverActionOverlay`（全形态清掉 `CoverActionHandlers` 参数链与原 `CoverPickerSheet`），不再干扰左滑看歌词；②封面页采用用户要求的**上下滑切歌**（上滑下一首、下滑上一首，纵向主导锁定让横向给 pager），顶栏保留下拉收起；③换封面/保存封面/还原封面全部并入对标 Halcyon 的 `MetadataEditPanel`（独立文件 + `FieldUndoRedo` 纯逻辑单测 + 内嵌封面选择子页不叠 sheet）。
 - 质量：单测 397 全绿、非基线 lint 13/0、基线 204、verify 14/14。
+
+### 补充记录：封面上下滑切歌手感调稳（v1.0.117 / 267，2026-12-26）
+
+- 针对 v1.0.116 真机反馈「上下滑切歌太灵敏」，将 `trackSwipeChangeTrack` 从途中越阈值立即触发改为松手按最终净位移结算（支持中途回拉反悔），触发阈值 64dp→96dp，垂直方向锁定锥角收紧至 `abs(dy) ≥ abs(dx)×1.8` 且过 1.5 倍 touchSlop。纯手感参数与结算时机调整，不改界面。
+- 质量：单测 397 全绿、非基线 lint 13/0、基线 204、verify 14/14。
