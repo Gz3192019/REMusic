@@ -14,9 +14,9 @@ class TrackSwipeModelTest {
         assertFalse("纵向刚过 touchSlop 但倍数不足", isVerticalSwipeDominant(10f, 34f, slop))
         assertFalse("水平占优交给 pager 看歌词", isVerticalSwipeDominant(40f, 35f, slop))
         assertFalse("斜 45 度不锁垂直", isVerticalSwipeDominant(30f, 30f, slop))
-        // 比例阈值 1.8 倍：dy=100 时 dx=60（1.67 倍）仍太斜
-        assertFalse("偏离竖直超约 29 度仍视为斜滑", isVerticalSwipeDominant(60f, 100f, slop))
-        assertTrue("纵向达到横向 1.8 倍以上锁定", isVerticalSwipeDominant(40f, 100f, slop))
+        // 比例阈值 1.5 倍：dy=100 时 dx=75（1.33 倍）仍太斜，dx=60（1.67 倍）锁定
+        assertFalse("横向占比偏高仍视为斜滑", isVerticalSwipeDominant(75f, 100f, slop))
+        assertTrue("纵向达到横向 1.5 倍以上锁定", isVerticalSwipeDominant(60f, 100f, slop))
         assertTrue("向上纵向滑动同样成立", isVerticalSwipeDominant(10f, -120f, slop))
     }
 

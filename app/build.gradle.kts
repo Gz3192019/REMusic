@@ -160,8 +160,8 @@ android {
         // 播放栏副标题单行原文歌词（预取缓存复用、350ms 采样仅句变重组、前奏与无词回落歌手、个性化原生开关）。
         // 257 / v-1.0.107.MIUI：第 7.1 口参数均衡器（Peak/Low Shelf/High Shelf + 前级 + JSON 导入导出）+
         // 6.1–6.4 操作逻辑与软件适配核查修复（API 29 删除、已匹配本地歌去重/删除、批次富化刷新等）。
-        versionCode = 267
-        versionName = "v-1.0.117.MIUI"
+        versionCode = 268
+        versionName = "v-1.0.118.MIUI"
     }
 
     lint {

@@ -18,15 +18,15 @@ internal const val SWIPE_SONG_NONE = 0
 internal const val SWIPE_SONG_NEXT = 1
 internal const val SWIPE_SONG_PREVIOUS = -1
 
-/** 纵向锁定锥角比例：abs(dy) 至少为 abs(dx) 的 1.8 倍（偏离竖直方向不超过约 29°）才接管，避免斜滑/点按钮误触。 */
-private const val VERTICAL_DOMINANCE_RATIO = 1.8f
+/** 纵向锁定锥角比例：abs(dy) 至少为 abs(dx) 的 1.5 倍（偏离竖直方向不超过约 34°）才接管，避免斜滑/点按钮误触。 */
+private const val VERTICAL_DOMINANCE_RATIO = 1.5f
 
 /** 松手结算触发切歌所需的最小纵向净位移（dp）。 */
 internal const val VERTICAL_SWIPE_TRIGGER_DP = 96
 
 /**
  * 判断累计位移是否已明确锁定为垂直滑动：
- * 必须超过 touchSlop 的 1.5 倍，且纵向幅度至少为横向的 1.8 倍（斜滑优先留给左右翻页看歌词/点击控件）。
+ * 必须超过 touchSlop 的 1.5 倍，且纵向幅度至少为横向的 1.5 倍（斜滑优先留给左右翻页看歌词/点击控件）。
  */
 internal fun isVerticalSwipeDominant(dx: Float, dy: Float, touchSlopPx: Float): Boolean =
     abs(dy) > touchSlopPx * 1.5f && abs(dy) >= abs(dx) * VERTICAL_DOMINANCE_RATIO
@@ -49,7 +49,7 @@ internal fun resolveVerticalSwipeSongAction(
 /**
  * 封面页「上下滑动切换歌曲」手势（v1.0.117 调低灵敏度版）：
  * - **松手才结算**：拖动途中只累计位移不立即切歌，往回拉回阈值内松手即取消，消除「一碰就切」的误触感；
- * - **高阈值 + 窄方向锥角**：净位移阈值 96dp，纵向需为横向 1.8 倍以上才锁定垂直；
+ * - **高阈值 + 窄方向锥角**：净位移阈值 96dp，纵向需为横向 1.5 倍以上才锁定垂直；
  * - **横向零消费**：未锁定垂直前不消费任何事件，锁定垂直后只消费纵向事件，左右滑看歌词交给外层 HorizontalPager；
  * - 下拉收起播放页由播放页顶栏的 dismissGesture 承担。
  */
