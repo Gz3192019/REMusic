@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 277`，`versionName = "v-1.0.127.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 278`，`versionName = "v-1.0.128.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -195,9 +195,9 @@
   - 清洗与边界规则（有单测覆盖，改规则先改测试）：非法字符 `[\\/:*?"<>|]` 与控制字符替换为 `_`；压缩连续空白；去掉首尾孤立 `-`/`_` 连接符及末尾空格/点（Windows 资源管理器硬性要求）；`{ext}` 已生成合法音频扩展名或结果已以目标扩展名结尾时**不重复追加扩展名**；总长上限 120 字符且超长只截断主体保留 `.ext`；模板清洗后为空依次回退默认模板 → `fallbackName` → `remusic_download`；未知 `{xxx}` 原样保留供用户在预览中发现拼错。
   - 保存弹窗保存时 `value.take(200)` 截断模板长度防 prefs 膨胀；`SettingsStore` 新 KEY 常量放 companion 常量区最末尾、新属性放类体最末尾。
 
-### 3.13 音效广场信息架构与参数均衡器手风琴约定（v1.0.126 起）
+### 3.13 音效广场信息架构与参数均衡器手风琴约定（v1.0.128 整页连续版定稿）
 
-- **三分页收纳**：`SoundEffectsPage`（`feature/settings/SoundEffectsPage.kt`）分「风格」「均衡」「高级」三页（标签保持二字等宽，视觉对称）；**分段器 `SegmentedTabs` 必须作为单一 `LazyColumn` 的首项 `item` 放置**（对齐 `DuplicatesPage` 做法），靠列表 `contentPadding(top = LocalSubPageTopInset.current)` 落在展开大标题下方并随内容一起从顶栏玻璃下滚过——**禁止把固定 TabRow 放在 `ImmersiveSubPage` 的 `body()` 外层 Column 顶部**（`ImmersiveSubPage` 的 content 是从 y=0 开始的全屏 Box，固定 TabRow 会与悬浮大标题重叠并在下方留出整段空白）。
+- **三分页收纳**：`SoundEffectsPage`（`feature/settings/SoundEffectsPage.kt`）**本音效广场不使用顶部分段切换 TabRow**（用户明确反馈分段按钮打断整页浏览、观感割裂，v1.0.128 已移除）。采用单一 `LazyColumn` 从上到下连续展开全部模块，顺序为：当前音效链路 → 风格横滑 → 音色微调（折叠卡）→ 切歌过渡（合并卡）→ 系统均衡器 → 参数均衡器 → 设备音效（手机自带音效、系统空间与响度）→ 播放与输出（高解析直通、音调）→ 全部旁路。通过卡片折叠与参数 EQ 手风琴控制信息密度，而不是靠 Tab 隐藏内容。
   - 「风格」：信号链状态卡 + 风格横滑 + 「音色微调」折叠卡（默认收起，展开后才渲染 4 条 `TuneSlider`）+ 「切歌过渡」合并卡（淡入淡出与交叉淡入淡出合为一张卡内两行开关，开启才出时长档位）。
   - 「均衡器」：系统图形均衡器（含预设胶囊与手动频段折叠）与 App 内参数均衡器集中放置，互斥关系一眼可见。
   - 「设备与高级」：手机自带音效、系统空间与响度（原高级系统叠加项）、高解析直通、音调、「全部旁路（恢复原声）」。
@@ -288,7 +288,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 | `lintDebug` 非基线 | **15 warnings，0 errors**（14 个存量 `UseKtx` + 1 个在线 `NewerVersionAvailable` 版本检查；离线不查 Maven 新版本时可能少 1 个。非基线 txt 报告在 `app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
 | `lint-baseline.xml` | **204 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
-| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 277 v-1.0.125.MIUI`（两个数字/串改成当次版本） |
+| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 278 v-1.0.125.MIUI`（两个数字/串改成当次版本） |
 
 ### 6.2 Lint 基线与自定义规则维护
 
@@ -316,10 +316,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.127.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.127.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.127.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.127 发版时把 v1.0.126 三件移到 `archive/apk/v1.0.126/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.128.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.128.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.128.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.128 发版时把 v1.0.127 三件移到 `archive/apk/v1.0.127/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 5 份文档
 

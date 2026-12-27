@@ -506,3 +506,7 @@
 ## 分段器布局修正补充（v1.0.127）
 
 - v1.0.126 把固定分段 TabRow 放在 `ImmersiveSubPage` 内容顶部导致与折叠大标题重叠；v1.0.127 改回项目内已验证的 `DuplicatesPage` 模式（分段器放 `LazyColumn` 首项随内容滚动），并统一全页外边距 `sidePad` 与 `SectionCard` 一致，三个标签收敛为「风格 / 均衡 / 高级」二字等宽。
+
+## 音效页改回整页纵向滚动（v1.0.128）
+
+- 参考 Melox / HyperOS 设置页与 Halcyon `EqualizerScreen` 的纵向分组流：用户反馈分页 Tab 割裂后，移除分段器，改回单一连续列表，靠卡片折叠与手风琴（借鉴 Halcyon `if (!enabled) return` 开关收起原则）保持页面清爽。
