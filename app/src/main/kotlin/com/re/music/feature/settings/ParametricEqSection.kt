@@ -5,6 +5,12 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -17,6 +23,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -32,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.SolidColor
@@ -41,6 +49,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -66,16 +75,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 第 7.1 口「参数均衡器」卡片（挂在音效广场 DSP 精调之后、系统均衡器之前）。
+ * 参数均衡器卡片（v1.0.126 信息架构精简）：
  *
- * - 纯 App 内 DSP 计算，支持 Peak / Low Shelf / High Shelf 与前级，默认关闭；
- * - 滑杆跟手走微调（不清滤波器状态），开关/增删/导入走状态复位 + 3ms 淡入防爆音；
- * - 每个数值支持点击手动输入精确值；预设以 JSON 经 SAF 导入导出（用户自选文件位置）。
+ * - 开关未开启时只保留标题栏与一行说明，不展开曲线、前级与频段编辑器；
+ * - 开启后频段为「紧凑摘要行 + 手风琴展开」，同一时间最多展开一段，点哪段调哪段；
+ * - 8 种滤波类型（峰值/低架/高架/低通/高通/带通/陷波/全通），滑杆走 smooth 微调、开关与增删走状态复位；
+ * - 每个数值支持点击精确输入；预设以 JSON 经 SAF 导入导出。
  */
 @Composable
 fun ParametricEqSection(
@@ -88,6 +102,7 @@ fun ParametricEqSection(
     val scope = rememberCoroutineScope()
 
     var inputSpec by remember { mutableStateOf<ParamInputSpec?>(null) }
+    var expandedBandIndex by remember { mutableStateOf<Int?>(null) }
 
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
@@ -117,6 +132,7 @@ fun ParametricEqSection(
             val decoded = ParametricEqJson.decode(text)
             if (decoded != null && decoded.bands.isNotEmpty()) {
                 inputSpec = null
+                expandedBandIndex = null
                 onChange(decoded.copy(enabled = true), false)
                 Toast.makeText(context, "已导入 ${decoded.bands.size} 个频段并开启", Toast.LENGTH_SHORT).show()
             } else {
@@ -132,9 +148,9 @@ fun ParametricEqSection(
     SectionCard(
         title = "参数均衡器",
         subtitle = if (config.enabled) {
-            "已开启 · ${config.bands.count { it.enabled }} 个频段工作（前级 ${formatSignedDb(config.preampDb)}）"
+            "${config.bands.count { it.enabled }}/${config.bands.size} 段启用 · 前级 ${formatSignedDb(config.preampDb)}"
         } else {
-            "未开启 · Peak / Low Shelf / High Shelf + 前级 + JSON 预设"
+            "未开启 · 8 种滤波类型 · 可与上方风格叠加"
         },
         trailing = {
             MiniSwitch(
@@ -143,106 +159,132 @@ fun ParametricEqSection(
             )
         },
     ) {
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = "在解码后的自研 DSP 内计算，可与上方风格叠加；开启后自动旁路系统均衡器，避免两条链叠加染色。",
-            fontSize = 11.5.sp,
-            color = tertiary,
-            lineHeight = 17.sp,
-        )
-        Spacer(Modifier.height(10.dp))
-
-        val curveDb = remember(config) {
-            val n = 120
-            val logSpan = ln(1_000.0)
-            FloatArray(n) { i ->
-                val freq = exp(ln(20.0) + logSpan * (i.toDouble() / (n - 1)))
-                parametricEqResponseDb(config, freq, 48_000).toFloat()
+        if (!config.enabled) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "开启后可逐段微调频率与音色曲线，开启时自动旁路系统均衡器。",
+                fontSize = 12.sp,
+                color = tertiary,
+            )
+        } else {
+            Spacer(Modifier.height(10.dp))
+            val curveDb = remember(config) {
+                val n = 120
+                val logSpan = ln(1_000.0)
+                FloatArray(n) { i ->
+                    val freq = exp(ln(20.0) + logSpan * (i.toDouble() / (n - 1)))
+                    parametricEqResponseDb(config, freq, 48_000).toFloat()
+                }
             }
-        }
-        ParamEqCurve(
-            valuesDb = curveDb,
-            enabled = config.enabled,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(104.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.surfaceVariant),
-        )
-        Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text("20Hz", fontSize = 10.sp, color = tertiary)
-            Text("曲线为总频响预览 · 点数值精确输入", fontSize = 10.sp, color = tertiary)
-            Text("20kHz", fontSize = 10.sp, color = tertiary)
-        }
-
-        ParamSliderRow(
-            label = "前级",
-            sliderPos = ((config.preampDb + 12f) / 24f).coerceIn(0f, 1f),
-            display = formatSignedDb(config.preampDb),
-            onSlider = { p -> onChange(config.copy(preampDb = -12f + p * 24f), true) },
-            onValueClick = {
-                inputSpec = ParamInputSpec(
-                    title = "前级增益",
-                    initialText = String.format(Locale.US, "%.1f", config.preampDb),
-                    minValue = -12f,
-                    maxValue = 12f,
-                    hint = "单位 dB，范围 -12.0 ~ 12.0（多段提升前先用前级压低余量）",
-                ) { v -> onChange(config.copy(preampDb = v), true) }
-            },
-        )
-
-        Spacer(Modifier.height(8.dp))
-        config.bands.forEachIndexed { index, band ->
-            ParamBandEditor(
-                index = index,
-                band = band,
-                canDelete = config.bands.size > 1,
-                onUpdate = { next, smooth ->
-                    val list = config.bands.toMutableList()
-                    if (index in list.indices) {
-                        list[index] = next
-                        onChange(config.copy(bands = list), smooth)
-                    }
-                },
-                onDelete = {
-                    inputSpec = null
-                    onChange(config.copy(bands = config.bands.filterIndexed { i, _ -> i != index }), false)
-                },
-                onRequestInput = { inputSpec = it },
+            ParamEqCurve(
+                valuesDb = curveDb,
+                enabled = config.enabled,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(96.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceVariant),
             )
-            Spacer(Modifier.height(8.dp))
-        }
+            Spacer(Modifier.height(4.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text("20Hz", fontSize = 10.sp, color = tertiary)
+                Text("总频响预览", fontSize = 10.sp, color = tertiary)
+                Text("20kHz", fontSize = 10.sp, color = tertiary)
+            }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            ParamChip(
-                label = if (config.bands.size >= MAX_PARAM_BANDS) "已满10段" else "+ 添加",
-                selected = false,
-                onClick = {
-                    if (config.bands.size >= MAX_PARAM_BANDS) {
-                        Toast.makeText(context, "参数均衡器最多支持 $MAX_PARAM_BANDS 段", Toast.LENGTH_SHORT).show()
-                        return@ParamChip
-                    }
-                    inputSpec = null
-                    val candidates = floatArrayOf(40f, 80f, 160f, 315f, 630f, 1_250f, 2_500f, 5_000f, 8_000f, 16_000f)
-                    val f = candidates.firstOrNull { cand -> config.bands.none { abs(it.freqHz - cand) < cand * 0.12f } }
-                        ?: (500f + config.bands.size * 1_200f).coerceAtMost(19_000f)
-                    onChange(config.copy(bands = config.bands + ParamEqBand(type = ParamEqFilterType.PEAK, freqHz = f, gainDb = 2f)), false)
+            ParamSliderRow(
+                label = "前级",
+                sliderPos = ((config.preampDb + 12f) / 24f).coerceIn(0f, 1f),
+                display = formatSignedDb(config.preampDb),
+                onSlider = { p -> onChange(config.copy(preampDb = -12f + p * 24f), true) },
+                onValueClick = {
+                    inputSpec = ParamInputSpec(
+                        title = "前级增益",
+                        initialText = String.format(Locale.US, "%.1f", config.preampDb),
+                        minValue = -12f,
+                        maxValue = 12f,
+                        hint = "单位 dB，范围 -12.0 ~ 12.0（多段提升前先用前级压低余量）",
+                    ) { v -> onChange(config.copy(preampDb = v), true) }
                 },
             )
-            ParamChip(
-                label = "导入 JSON",
-                selected = false,
-                onClick = { importLauncher.launch(arrayOf("*/*")) },
-            )
-            ParamChip(
-                label = "导出 JSON",
-                selected = false,
-                onClick = { exportLauncher.launch("REmusic-Parametric-EQ.json") },
-            )
+
+            Spacer(Modifier.height(10.dp))
+            config.bands.forEachIndexed { index, band ->
+                val expanded = expandedBandIndex == index
+                ParamBandEditor(
+                    index = index,
+                    band = band,
+                    expanded = expanded,
+                    canDelete = config.bands.size > 1,
+                    onToggleExpand = { expandedBandIndex = if (expanded) null else index },
+                    onUpdate = { next, smooth ->
+                        val list = config.bands.toMutableList()
+                        if (index in list.indices) {
+                            list[index] = next
+                            onChange(config.copy(bands = list), smooth)
+                        }
+                    },
+                    onDelete = {
+                        inputSpec = null
+                        val cur = expandedBandIndex
+                        expandedBandIndex = when {
+                            cur == null || cur == index -> null
+                            cur > index -> cur - 1
+                            else -> cur
+                        }
+                        onChange(config.copy(bands = config.bands.filterIndexed { i, _ -> i != index }), false)
+                    },
+                    onRequestInput = { inputSpec = it },
+                )
+                Spacer(Modifier.height(6.dp))
+            }
+
+            // 底部操作行用轻量文字按钮代替一排胶囊，减少视觉噪音
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = if (config.bands.size >= MAX_PARAM_BANDS) "已达上限" else "+ 添加频段",
+                    fontSize = 13.sp,
+                    color = if (config.bands.size >= MAX_PARAM_BANDS) tertiary else colors.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable {
+                            if (config.bands.size >= MAX_PARAM_BANDS) {
+                                Toast.makeText(context, "参数均衡器最多支持 $MAX_PARAM_BANDS 段", Toast.LENGTH_SHORT).show()
+                                return@clickable
+                            }
+                            inputSpec = null
+                            val candidates = floatArrayOf(40f, 80f, 160f, 315f, 630f, 1_250f, 2_500f, 5_000f, 8_000f, 16_000f)
+                            val f = candidates.firstOrNull { cand -> config.bands.none { abs(it.freqHz - cand) < cand * 0.12f } }
+                                ?: (500f + config.bands.size * 1_200f).coerceAtMost(19_000f)
+                            val nextBands = config.bands + ParamEqBand(type = ParamEqFilterType.PEAK, freqHz = f, gainDb = 2f)
+                            expandedBandIndex = nextBands.lastIndex
+                            onChange(config.copy(bands = nextBands), false)
+                        }
+                        .padding(horizontal = 6.dp, vertical = 8.dp),
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "导入",
+                    fontSize = 13.sp,
+                    color = colors.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { importLauncher.launch(arrayOf("*/*")) }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+                Text(
+                    text = "导出",
+                    fontSize = 13.sp,
+                    color = colors.primary,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { exportLauncher.launch("REmusic-Parametric-EQ.json") }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                )
+            }
         }
     }
 
@@ -321,130 +363,191 @@ private fun ParamEqCurve(valuesDb: FloatArray, enabled: Boolean, modifier: Modif
     }
 }
 
+/**
+ * 单个频段：紧凑摘要行（开关 + 类型标签 + 频率/增益/Q + 展开箭头）+ 手风琴展开详情。
+ */
 @Composable
 private fun ParamBandEditor(
     index: Int,
     band: ParamEqBand,
+    expanded: Boolean,
     canDelete: Boolean,
+    onToggleExpand: () -> Unit,
     onUpdate: (ParamEqBand, Boolean) -> Unit,
     onDelete: () -> Unit,
     onRequestInput: (ParamInputSpec) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val rotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing),
+        label = "paramBandChevron",
+    )
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(colors.surfaceVariant.copy(alpha = 0.55f))
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 10.dp, vertical = 6.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "#${index + 1}",
-                fontSize = 12.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = if (band.enabled) colors.primary else tertiary,
-            )
-            Spacer(Modifier.weight(1f))
-            MiniSwitch(checked = band.enabled, onCheckedChange = { onUpdate(band.copy(enabled = it), false) })
-            if (canDelete) {
-                Spacer(Modifier.width(4.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleExpand)
+                    .padding(vertical = 6.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = "删",
-                    fontSize = 12.sp,
-                    color = colors.primary,
+                    text = "#${index + 1}",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (band.enabled) colors.primary else tertiary,
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = band.type.shortLabel,
+                    fontSize = 10.5.sp,
+                    color = if (band.enabled) colors.primary else tertiary,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onDelete)
-                        .padding(horizontal = 6.dp, vertical = 4.dp),
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(colors.primary.copy(alpha = if (band.enabled) 0.10f else 0.05f))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = buildString {
+                        append(formatParamFreq(band.freqHz))
+                        if (band.type.usesGain) append(" · ${formatSignedDb(band.gainDb)}")
+                        append(" · Q ${String.format(Locale.US, "%.2f", band.q)}")
+                        if (!band.enabled) append(" · 停用")
+                    },
+                    fontSize = 12.sp,
+                    color = if (band.enabled) colors.onBackgroundVariant else tertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
             }
-        }
-        Spacer(Modifier.height(6.dp))
-        ParamEqFilterType.entries.chunked(4).forEach { rowTypes ->
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                rowTypes.forEachIndexed { chipIndex, type ->
-                    if (chipIndex > 0) Spacer(Modifier.width(4.dp))
-                    ParamChip(type.shortLabel, band.type == type, onClick = { onUpdate(band.copy(type = type), true) })
-                }
+            Spacer(Modifier.width(6.dp))
+            MiniSwitch(checked = band.enabled, onCheckedChange = { onUpdate(band.copy(enabled = it), false) })
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onToggleExpand)
+                    .padding(4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
+                    contentDescription = if (expanded) "收起频段" else "展开频段",
+                    tint = tertiary,
+                    modifier = Modifier.size(16.dp).rotate(rotation),
+                )
             }
-            Spacer(Modifier.height(4.dp))
         }
 
-        Spacer(Modifier.height(4.dp))
-        ParamSliderRow(
-            label = "频率",
-            sliderPos = paramFreqToSlider(band.freqHz),
-            display = formatParamFreq(band.freqHz),
-            onSlider = { p -> onUpdate(band.copy(freqHz = paramSliderToFreq(p)), true) },
-            onValueClick = {
-                onRequestInput(
-                    ParamInputSpec(
-                        title = "频段 ${index + 1} 中心频率",
-                        initialText = band.freqHz.roundToInt().toString(),
-                        minValue = 20f,
-                        maxValue = 20_000f,
-                        hint = "单位 Hz，范围 20 ~ 20000（对数滑杆，数值可精确输入）",
-                    ) { v -> onUpdate(band.copy(freqHz = v), true) },
-                )
-            },
-        )
-        if (band.type.usesGain) {
+        if (expanded) {
+            Spacer(Modifier.height(4.dp))
+            ParamEqFilterType.entries.chunked(4).forEach { rowTypes ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    rowTypes.forEachIndexed { chipIndex, type ->
+                        if (chipIndex > 0) Spacer(Modifier.width(4.dp))
+                        ParamChip(type.shortLabel, band.type == type, onClick = { onUpdate(band.copy(type = type), true) })
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            }
+
+            Spacer(Modifier.height(4.dp))
             ParamSliderRow(
-                label = "增益",
-                sliderPos = ((band.gainDb + 12f) / 24f).coerceIn(0f, 1f),
-                display = formatSignedDb(band.gainDb),
-                onSlider = { p -> onUpdate(band.copy(gainDb = -12f + p * 24f), true) },
+                label = "频率",
+                sliderPos = paramFreqToSlider(band.freqHz),
+                display = formatParamFreq(band.freqHz),
+                onSlider = { p -> onUpdate(band.copy(freqHz = paramSliderToFreq(p)), true) },
                 onValueClick = {
                     onRequestInput(
                         ParamInputSpec(
-                            title = "频段 ${index + 1} 增益",
-                            initialText = String.format(Locale.US, "%.1f", band.gainDb),
-                            minValue = -12f,
-                            maxValue = 12f,
-                            hint = "单位 dB，范围 -12.0 ~ 12.0",
-                        ) { v -> onUpdate(band.copy(gainDb = v), true) },
+                            title = "频段 ${index + 1} 中心频率",
+                            initialText = band.freqHz.roundToInt().toString(),
+                            minValue = 20f,
+                            maxValue = 20_000f,
+                            hint = "单位 Hz，范围 20 ~ 20000（对数滑杆，数值可精确输入）",
+                        ) { v -> onUpdate(band.copy(freqHz = v), true) },
                     )
                 },
             )
-        } else {
-            Text(
-                text = when (band.type) {
-                    ParamEqFilterType.ALL_PASS -> "全通只改变声音相位（不产生听感音量差，频响曲线保持 0dB 平直）"
-                    ParamEqFilterType.NOTCH -> "陷波在中心频率处深挖一个坑，Q 越大坑越窄（常用于消除 50Hz 电流声）"
-                    ParamEqFilterType.LOW_PASS -> "低通只保留截止频率以下的声音，截止频率以上衰减（截止点由频率决定）"
-                    ParamEqFilterType.HIGH_PASS -> "高通只保留截止频率以上的声音，截止频率以下衰减（常用于切除低频轰鸣）"
-                    else -> "带通只保留中心频率附近一段频带，两侧衰减；此类滤波器无需调节增益"
-                },
-                fontSize = 11.sp,
-                color = tertiary,
-                modifier = Modifier.padding(vertical = 6.dp),
-            )
-        }
-        ParamSliderRow(
-            label = "Q值",
-            sliderPos = ((band.q - 0.3f) / 5.7f).coerceIn(0f, 1f),
-            display = String.format(Locale.US, "%.2f", band.q),
-            onSlider = { p -> onUpdate(band.copy(q = 0.3f + p * 5.7f), true) },
-            onValueClick = {
-                onRequestInput(
-                    ParamInputSpec(
-                        title = "频段 ${index + 1} Q 值",
-                        initialText = String.format(Locale.US, "%.2f", band.q),
-                        minValue = 0.3f,
-                        maxValue = 6f,
-                        hint = "范围 0.30 ~ 6.00（越大频带越窄；低架/高架建议 0.7 左右）",
-                    ) { v -> onUpdate(band.copy(q = v), true) },
+            if (band.type.usesGain) {
+                ParamSliderRow(
+                    label = "增益",
+                    sliderPos = ((band.gainDb + 12f) / 24f).coerceIn(0f, 1f),
+                    display = formatSignedDb(band.gainDb),
+                    onSlider = { p -> onUpdate(band.copy(gainDb = -12f + p * 24f), true) },
+                    onValueClick = {
+                        onRequestInput(
+                            ParamInputSpec(
+                                title = "频段 ${index + 1} 增益",
+                                initialText = String.format(Locale.US, "%.1f", band.gainDb),
+                                minValue = -12f,
+                                maxValue = 12f,
+                                hint = "单位 dB，范围 -12.0 ~ 12.0",
+                            ) { v -> onUpdate(band.copy(gainDb = v), true) },
+                        )
+                    },
                 )
-            },
-        )
-        Text(
-            text = band.type.label + " · 上限随采样率自动收敛保护",
-            fontSize = 10.sp,
-            color = tertiary,
-            modifier = Modifier.padding(top = 2.dp),
-        )
+            } else {
+                Text(
+                    text = when (band.type) {
+                        ParamEqFilterType.ALL_PASS -> "全通：调整相位，不改变音量大小"
+                        ParamEqFilterType.NOTCH -> "陷波：压掉特定频率，适合消除电流嗡声"
+                        ParamEqFilterType.LOW_PASS -> "低通：衰减低通截止频率以上的高频"
+                        ParamEqFilterType.HIGH_PASS -> "高通：滤掉低频轰鸣与超低频杂音"
+                        else -> "带通：只保留中心频率附近的一段声音"
+                    },
+                    fontSize = 11.sp,
+                    color = tertiary,
+                    modifier = Modifier.padding(vertical = 6.dp),
+                )
+            }
+            ParamSliderRow(
+                label = "Q值",
+                sliderPos = ((band.q - 0.3f) / 5.7f).coerceIn(0f, 1f),
+                display = String.format(Locale.US, "%.2f", band.q),
+                onSlider = { p -> onUpdate(band.copy(q = 0.3f + p * 5.7f), true) },
+                onValueClick = {
+                    onRequestInput(
+                        ParamInputSpec(
+                            title = "频段 ${index + 1} Q 值",
+                            initialText = String.format(Locale.US, "%.2f", band.q),
+                            minValue = 0.3f,
+                            maxValue = 6f,
+                            hint = "范围 0.30 ~ 6.00（越大频带越窄；低架/高架建议 0.7 左右）",
+                        ) { v -> onUpdate(band.copy(q = v), true) },
+                    )
+                },
+            )
+            if (canDelete) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    Text(
+                        text = "删除此频段",
+                        fontSize = 12.sp,
+                        color = tertiary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onDelete)
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

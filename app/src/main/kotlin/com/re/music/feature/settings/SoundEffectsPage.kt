@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -61,7 +62,9 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
+import com.re.music.ui.design.SegmentedTabs
 import kotlin.math.log10
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
@@ -78,20 +81,18 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 音效广场（v-1.0.1 重做）。
+ * 音效广场（v1.0.126 信息架构降噪重构）。
  *
- * 重做的原因不是「页面不好看」，而是旧版把两条会互相打架的处理链并排摆着，
- * 用户很自然会两个都开 —— 结果就是炸麦。这一版按**信号流向**从上到下排：
+ * 旧版把信号链说明、风格、精调、参数 EQ、系统 EQ、设备音效、系统叠加、高解析直通、
+ * 淡入淡出、交叉淡化、音调共十余块内容纵向平铺在一屏里，普通用户一进来就要穿过一整面滑杆墙。
  *
- * ```
- * 解码 → [DSP：10 段 EQ + 低音 + 清晰度 + 宽度 + 峰值限制] → 输出
- *                      ↑ 点风格 / 拖精调都在这一段里完成
- * 系统均衡器 = 另一条链，开它就等于接管，DSP 自动退回原声
- * ```
+ * 现在按用户意图收拢为三个分页（复用全 App 统一的 [SegmentedTabs]）：
+ * - 风格（默认）：谁在发声的状态卡 + 风格横滑 + 可展开精调 + 切歌过渡合并卡；
+ * - 均衡器：系统图形均衡器与 App 内参数均衡器集中管理（两者互斥逻辑不变），参数 EQ 关闭即收起；
+ * - 设备与高级：厂商音效入口、系统叠加增强、高解析直通、音调与「全部旁路」兜底。
  *
- * 所以页面第一块是「信号链」，用一句话回答「现在到底谁在处理声音」。
- * 后面才是可操作的风格、精调、系统链、设备音效。最底下留了「全部旁路」，
- * 一键把所有处理（含系统 effect 句柄）真释放掉 —— 出问题时先按它。
+ * 红线保持：系统均衡器绝不在进页时探测建句柄（防 HyperOS 抢混音弹「音乐无法播放」）；
+ * DSP 与系统链互斥回调、所有持久化回调签名与参数 EQ smooth 语义全部保持不变。
  */
 @Composable
 fun SoundEffectsPage(
@@ -124,559 +125,586 @@ fun SoundEffectsPage(
         probe = withContext(Dispatchers.IO) { VendorSound.probe(context) }
     }
 
-    // 频段不再进入页面就探测（v-1.0.25）。
-    //
-    // 旧版进页就 refreshBands()，会在 session 0 上 new 一个 Equalizer 去读频段，
-    // 在 HyperOS/MIUI 上这个「建句柄」动作会跟正在播放的 ExoPlayer 抢全局混音输出，
-    // 是「选音效 / 进音效页弹『音乐无法播放』」的触发点之一。现在系统均衡器的频段
-    // 只在用户真正点预设 / 打开开关时才通过 ensureCreated 按需创建与读取。
-
+    // 系统均衡器频段只在用户点预设 / 打开开关时才建句柄读取，绝不进页自动探测。
     var editBand by remember { mutableStateOf<EqBand?>(null) }
     var showBands by remember { mutableStateOf(false) }
     var showAdvanced by remember { mutableStateOf(false) }
+    var showTune by remember { mutableStateOf(false) }
+    var topTab by remember { mutableStateOf(0) }
 
-    // 精调三联：本地 state 跟手，SoundProfile 才是真值来源。
-    // 换风格后要把三条滑杆摆回该风格的值，否则界面显示的还是上一套。
     var bass by remember { mutableStateOf(SoundProfile.bassDb) }
     var clarity by remember { mutableStateOf(SoundProfile.clarityDb) }
     var width by remember { mutableStateOf(SoundProfile.width) }
     var space by remember { mutableStateOf(SoundProfile.space) }
+    var paramEqConfig by remember { mutableStateOf(SoundProfile.paramEq) }
     LaunchedEffect(currentStyleId) {
         bass = SoundProfile.bassDb
         clarity = SoundProfile.clarityDb
         width = SoundProfile.width
         space = SoundProfile.space
+        // 互斥关闭（closeDspStyle / onBypassAll）也会改变 currentStyleId，顺带同步参数 EQ 开关真值
+        paramEqConfig = SoundProfile.paramEq
     }
 
-    var paramEqConfig by remember { mutableStateOf(SoundProfile.paramEq) }
+    // 三个分页各自记忆滚动位置，来回切换分页不丢阅读位置
+    val styleListState = rememberLazyListState()
+    val eqListState = rememberLazyListState()
+    val deviceListState = rememberLazyListState()
 
     val style = SoundStyles.byId(currentStyleId)
     val dspOn = currentStyleId != SoundStyles.OFF_ID
     val sysOn = eq.eqActive && eq.available
 
     val body: @Composable () -> Unit = {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 36.dp),
-    ) {
-        // ---- 信号链：先回答「现在谁在处理声音」 ----
-        item {
-            SignalChainCard(
-                dspOn = dspOn,
-                styleName = if (currentStyleId == SoundProfile.CUSTOM_ID) "自定义" else style?.name,
-                sysOn = sysOn,
-                sysAvailable = eq.available,
+        Column(Modifier.fillMaxSize()) {
+            SegmentedTabs(
+                items = listOf("风格", "均衡器", "设备与高级"),
+                selectedIndex = topTab,
+                onSelect = { topTab = it },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page + 4.dp, vertical = 4.dp),
             )
-        }
-
-        // ---- 风格 ----
-        item { GroupLabel("风格", icon = { GroupIcon(MiuixIcons.Symbol.Tune) }) }
-        item {
-            LazyRow(
-                contentPadding = PaddingValues(horizontal = Insets.page),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                items(SoundStyles.all, key = { it.id }) { s ->
-                    StyleCard(
-                        style = s,
-                        selected = s.id == currentStyleId,
-                        onClick = { onSelectStyle(s) },
-                        modifier = Modifier.width(150.dp),
-                    )
-                }
-            }
-        }
-        item {
-            Text(
-                text = "点一张卡就地生效。风格全部在 App 内算，系统那套效果会被自动关掉——" +
-                    "两条链同时染同一段频谱就会削波，这是上一版炸麦的原因。",
-                fontSize = 11.5.sp,
-                color = tertiary,
-                lineHeight = 17.sp,
-                modifier = Modifier.padding(horizontal = Insets.page + 4.dp, vertical = 6.dp),
-            )
-        }
-
-        // ---- 精调 ----
-        item { GroupLabel("精调", icon = { GroupIcon(MiuixIcons.Symbol.Filter) }) }
-        item {
-            SectionCard(
-                title = "在风格基础上微调",
-                subtitle = if (dspOn) {
-                    "改动会标记为「自定义」，冷启动后仍然保留"
-                } else {
-                    "现在是原声，拖任意一条会自动开启 DSP"
-                },
-                trailing = if (dspOn) {
-                    {
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(colors.surfaceVariant)
-                                .clickable {
-                                    bass = 0f
-                                    clarity = 0f
-                                    width = 1f
-                                    space = 0f
-                                    onTune(0f, 0f, 1f, 0f)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 5.dp),
-                        ) {
-                            Text("复位", fontSize = 11.5.sp, color = colors.primary)
-                        }
-                    }
-                } else {
-                    null
-                },
-            ) {
-                Spacer(Modifier.height(10.dp))
-                TuneSlider(
-                    label = "低音",
-                    value = bass,
-                    range = -8f..8f,
-                    unit = "dB",
-                    hint = "120Hz 以下的搁架。抬太多会吃掉动态余量",
-                    onChange = {
-                        bass = it
-                        onTune(bass, clarity, width, space)
-                    },
-                )
-                Spacer(Modifier.height(10.dp))
-                TuneSlider(
-                    label = "清晰度",
-                    value = clarity,
-                    range = -6f..6f,
-                    unit = "dB",
-                    hint = "2.8kHz 附近，人声与齿音的着力点",
-                    onChange = {
-                        clarity = it
-                        onTune(bass, clarity, width, space)
-                    },
-                )
-                Spacer(Modifier.height(10.dp))
-                TuneSlider(
-                    label = "宽度",
-                    value = width,
-                    range = 0.5f..DspAudioProcessorMaxWidth,
-                    unit = "x",
-                    hint = "只拉中高频的差信号，低频不动，所以人声不会被推薄",
-                    onChange = {
-                        width = it
-                        onTune(bass, clarity, width, space)
-                    },
-                )
-                Spacer(Modifier.height(10.dp))
-                TuneSlider(
-                    label = "空间",
-                    value = space,
-                    range = 0f..1f,
-                    unit = "",
-                    hint = "低频收成单声道 + side 早期反射；耳机上最明显，外放有限",
-                    onChange = {
-                        space = it
-                        onTune(bass, clarity, width, space)
-                    },
-                )
-            }
-        }
-
-        // ---- 参数均衡器（第 7.1 口：自研 DSP 内追加 Peak/Low Shelf/High Shelf） ----
-        item { GroupLabel("参数均衡器", icon = { GroupIcon(MiuixIcons.Symbol.Filter) }) }
-        item {
-            ParametricEqSection(
-                config = paramEqConfig,
-                onChange = { next, smooth ->
-                    paramEqConfig = next
-                    onParamEqChange(next, smooth)
-                },
-            )
-        }
-
-        // ---- 系统均衡器（另一条链） ----
-        item { GroupLabel("系统均衡器", icon = { GroupIcon(MiuixIcons.Symbol.VolumeUp) }) }
-        item {
-            SectionCard(
-                title = "均衡器",
-                subtitle = when {
-                    // 没探测过 ≠ 被拒绝。v-1.0.25 起不再进页就建句柄，所以冷启动时
-                    // available 一定是 false，旧文案会一进页就冤枉本机「拒绝了全局音效」。
-                    !eq.probed -> "频段增益 · 点预设或打开开关时才会接管音频"
-                    !eq.available -> "本机拒绝了全局音效（Android 9+ 限制），用上面的风格就够"
-                    eq.eqActive -> "频段增益 · 正在接管音频，DSP 已退回原声"
-                    else -> "频段增益 · 与 DSP 互斥，打开它会顶上"
-                },
-                trailing = {
-                    MiniSwitch(
-                        checked = eq.eqActive,
-                        onCheckedChange = { on -> onToggleSystemEq(on) },
-                    )
-                },
-            ) {
-                // 预设按钮始终显示，点它才会去创建系统均衡器（内部 ensureCreated + refreshBands）。
-                // 不再在进入页面时探测——那会在 session 0 上建句柄，跟正在播放的
-                // ExoPlayer 抢全局混音，HyperOS 上会弹「音乐无法播放」。
-                Spacer(Modifier.height(10.dp))
-                kEqPresets.chunked(4).forEach { rowItems ->
-                    Row(
-                        Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        rowItems.forEach { preset ->
-                            ChoiceChip(
-                                label = preset.name,
-                                selected = false,
-                                onClick = {
-                                    eq.applyEqPreset(preset)
-                                    onSystemEdited()
-                                },
-                            )
-                        }
-                    }
-                }
-                if (eq.bands.isNotEmpty()) {
-                    Spacer(Modifier.height(4.dp))
-                    Row(
-                        Modifier.fillMaxWidth().clickable { showBands = !showBands },
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (showBands) "收起频段" else "手动调频段（${eq.bands.size} 段）",
-                            fontSize = 12.sp,
-                            color = colors.primary,
-                        )
-                    }
-                    if (showBands) {
-                        Spacer(Modifier.height(6.dp))
-                        eq.bands.forEach { band ->
-                            BandRow(
-                                band = band,
-                                enabled = eq.eqActive,
-                                onGain = { db ->
-                                    onBandDb(band.index, db)
-                                },
-                                onEdit = { editBand = band },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
-        // ---- 设备音效 + 高级系统层 ----
-        item { GroupLabel("设备音效", icon = { GroupIcon(MiuixIcons.Symbol.Speaker) }) }
-        item {
-            val probed = probe
-            SectionCard(
-                title = "手机自带的音效",
-                subtitle = when {
-                    probed == null -> "正在探测…"
-                    probed.engines.isEmpty() -> "没检测到厂商音效（杜比 / DTS / Dirac）"
-                    else -> probed.engines.joinToString("、") { it.name }
-                },
-            ) {
-                Spacer(Modifier.height(8.dp))
-                val lines = probed?.engines?.joinToString("\n") { "${it.name} · ${it.evidence}" }
-                Text(
-                    text = lines?.takeIf { it.isNotBlank() }
-                        ?: "App 只能探测到厂商音效的存在，接不进去（AudioEffect 的 Descriptor 构造从 Android 9 起被隐藏 API 拦住）。" +
-                        "想用杜比/DTS，去系统设置里开，它会作用到所有 App。",
-                    fontSize = 11.5.sp,
-                    color = tertiary,
-                    lineHeight = 17.sp,
-                )
-                Spacer(Modifier.height(10.dp))
-                Row(
-                    Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(colors.primary.copy(alpha = 0.10f))
-                        .clickable { VendorSound.openSystemSound(context) }
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
+            when (topTab) {
+                0 -> LazyColumn(
+                    state = styleListState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(
+                        top = LocalSubPageTopInset.current + 4.dp,
+                        bottom = 36.dp,
+                    ),
                 ) {
-                    Text("打开系统声音设置", fontSize = 12.sp, color = colors.primary)
-                }
-            }
-        }
-
-        item {
-            SectionCard(
-                title = "高级：系统叠加项",
-                subtitle = "会与 DSP 叠加，可能削波；只在原声时用比较稳",
-                // 这里原来放的是 MiniSwitch(checked = showAdvanced)。那颗开关只是
-                // 展开/收起面板，长得却像「叠加项总开关」，点了没效果就被当成开关坏了。
-                // 换成明确的「展开 / 收起」。
-                trailing = {
-                    Box(
-                        Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(
-                                if (showAdvanced) colors.primary.copy(alpha = 0.12f)
-                                else colors.surfaceVariant,
-                            )
-                            .clickable { showAdvanced = !showAdvanced }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    ) {
-                        Text(
-                            text = if (showAdvanced) "收起" else "展开",
-                            fontSize = 12.sp,
-                            color = if (showAdvanced) colors.primary else colors.onBackgroundVariant,
+                    item {
+                        SignalChainCard(
+                            dspOn = dspOn,
+                            styleName = if (currentStyleId == SoundProfile.CUSTOM_ID) "自定义" else style?.name,
+                            sysOn = sysOn,
+                            sysAvailable = eq.available,
                         )
                     }
-                },
-            ) {
-                if (showAdvanced) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("空间与低音", fontSize = 12.5.sp, color = colors.onBackground)
-                            Text(
-                                text = when {
-                                    !eq.spatialEnabled -> "环绕 · 低音 · 混响三项，打开即生效"
-                                    else -> buildString {
-                                        append("环绕 ${eq.virtualizerStrength / 10}%")
-                                        append(" · 低音 ${eq.bassStrength / 10}%")
-                                        if (eq.reverbPreset > 0) {
-                                            append(" · ${PresetEq.reverbLabels[eq.reverbPreset]}")
-                                        }
-                                    }
-                                },
-                                fontSize = 11.sp,
-                                color = tertiary,
-                            )
+                    item { GroupLabel("风格", icon = { GroupIcon(MiuixIcons.Symbol.Tune) }) }
+                    item {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = Insets.page),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(SoundStyles.all, key = { it.id }) { s ->
+                                StyleCard(
+                                    style = s,
+                                    selected = s.id == currentStyleId,
+                                    onClick = { onSelectStyle(s) },
+                                    modifier = Modifier.width(150.dp),
+                                )
+                            }
                         }
-                        Spacer(Modifier.width(10.dp))
-                        MiniSwitch(
-                            checked = eq.spatialEnabled,
-                            onCheckedChange = { on ->
-                                eq.updateSpatialEnabled(on)
-                                onSystemEdited()
-                            },
-                        )
                     }
-                    if (eq.spatialEnabled) {
-                        Spacer(Modifier.height(8.dp))
-                        // 5 个 chip 挤一行会在窄屏上被裁掉，按 3 个一行排
-                        SpatialPresets.all.chunked(3).forEach { rowItems ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                rowItems.forEach { p ->
-                                    ChoiceChip(
-                                        label = p.label,
-                                        selected = eq.spatialPresetId == p.id,
-                                        onClick = {
-                                            eq.selectSpatialPreset(p)
-                                            onSystemEdited()
-                                        },
+
+                    // 音色精调默认收起成一张紧凑卡，副标题直接看当前数值；展开后才出 4 条滑杆
+                    item {
+                        val tuneSummary = "低音 ${fmt1(bass)} · 清晰度 ${fmt1(clarity)} · 空间 ${(space * 100).roundToInt()}%"
+                        SectionCard(
+                            title = "音色微调",
+                            subtitle = if (dspOn) tuneSummary else "微调低音、清晰度、宽度与空间（拖动即开启 DSP）",
+                            trailing = {
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (showTune) colors.primary.copy(alpha = 0.12f)
+                                            else colors.surfaceVariant,
+                                        )
+                                        .clickable { showTune = !showTune }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = if (showTune) "收起" else "展开",
+                                        fontSize = 12.sp,
+                                        color = if (showTune) colors.primary else colors.onBackgroundVariant,
+                                    )
+                                }
+                            },
+                        ) {
+                            if (showTune) {
+                                Spacer(Modifier.height(10.dp))
+                                TuneSlider(
+                                    label = "低音",
+                                    value = bass,
+                                    range = -8f..8f,
+                                    unit = "dB",
+                                    hint = "120Hz 以下低频量感，抬太高容易轰头",
+                                    onChange = {
+                                        bass = it
+                                        onTune(bass, clarity, width, space)
+                                    },
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                TuneSlider(
+                                    label = "清晰度",
+                                    value = clarity,
+                                    range = -6f..6f,
+                                    unit = "dB",
+                                    hint = "2.8kHz 附近，调整人声亮度与齿音",
+                                    onChange = {
+                                        clarity = it
+                                        onTune(bass, clarity, width, space)
+                                    },
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                TuneSlider(
+                                    label = "宽度",
+                                    value = width,
+                                    range = 0.5f..DspAudioProcessorMaxWidth,
+                                    unit = "x",
+                                    hint = "拉宽立体声声场，不影响低频与人声厚度",
+                                    onChange = {
+                                        width = it
+                                        onTune(bass, clarity, width, space)
+                                    },
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                TuneSlider(
+                                    label = "空间",
+                                    value = space,
+                                    range = 0f..1f,
+                                    unit = "%",
+                                    hint = "空间环绕感，佩戴耳机时更明显",
+                                    onChange = {
+                                        space = it
+                                        onTune(bass, clarity, width, space)
+                                    },
+                                )
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.End,
+                                ) {
+                                    Text(
+                                        text = "复位微调",
+                                        fontSize = 12.sp,
+                                        color = colors.primary,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .clickable {
+                                                bass = 0f
+                                                clarity = 0f
+                                                width = 1f
+                                                space = 0f
+                                                onTune(0f, 0f, 1f, 0f)
+                                            }
+                                            .padding(horizontal = 8.dp, vertical = 6.dp),
                                     )
                                 }
                             }
                         }
-                        Spacer(Modifier.height(4.dp))
-                        PercentSlider("环绕强度", eq.virtualizerStrength) {
-                            eq.setSpatialStrength(it)
-                            onSystemEdited()
-                        }
-                        Spacer(Modifier.height(8.dp))
-                        PercentSlider("低音增强", eq.bassStrength) {
-                            eq.setSpatialBass(it)
-                            onSystemEdited()
-                        }
-                        if (eq.probed && !eq.available) {
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "本机没让 App 挂上全局效果，这几项不会有听感变化；" +
-                                    "用上面的风格（DSP）更稳。",
-                                fontSize = 11.sp,
-                                color = tertiary,
-                                lineHeight = 16.sp,
-                            )
+                    }
+
+                    // 淡入淡出与交叉淡化合并为一张过渡卡，平时关闭只占两行开关
+                    item {
+                        LaunchedEffect(Unit) { player.syncCrossfadeFromStore() }
+                        val fadePrefs = remember { SettingsStore(context) }
+                        val crossfadeSeconds = player.crossfadeDurationMs / 1000
+                        SectionCard(
+                            title = "切歌过渡",
+                            subtitle = "淡入淡出与曲间交叉衔接",
+                        ) {
+                            Spacer(Modifier.height(10.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("淡入淡出", fontSize = 12.5.sp, color = colors.onBackground)
+                                    Text(
+                                        text = if (player.fadeEnabled) "起播淡入、暂停淡出 · ${player.fadeDurationMs}ms" else "关闭",
+                                        fontSize = 11.sp,
+                                        color = tertiary,
+                                    )
+                                }
+                                MiniSwitch(
+                                    checked = player.fadeEnabled,
+                                    onCheckedChange = {
+                                        player.updateFadeEnabled(it)
+                                        fadePrefs.fadeEnabled = it
+                                    },
+                                )
+                            }
+                            if (player.fadeEnabled) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(100, 200, 400, 800).forEach { ms ->
+                                        ChoiceChip(
+                                            label = "${ms}ms",
+                                            selected = player.fadeDurationMs == ms,
+                                            onClick = {
+                                                player.setFadeDuration(ms)
+                                                fadePrefs.fadeDurationMs = ms
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Column(Modifier.weight(1f)) {
+                                    Text("交叉淡入淡出", fontSize = 12.5.sp, color = colors.onBackground)
+                                    Text(
+                                        text = if (player.crossfadeEnabled) "切歌重叠过渡 · ${crossfadeSeconds} 秒" else "关闭",
+                                        fontSize = 11.sp,
+                                        color = tertiary,
+                                    )
+                                }
+                                MiniSwitch(
+                                    checked = player.crossfadeEnabled,
+                                    onCheckedChange = {
+                                        player.updateCrossfade(it, player.crossfadeDurationMs)
+                                    },
+                                )
+                            }
+                            if (player.crossfadeEnabled) {
+                                Spacer(Modifier.height(6.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(1, 2, 3, 5, 8).forEach { sec ->
+                                        ChoiceChip(
+                                            label = "${sec}秒",
+                                            selected = crossfadeSeconds == sec,
+                                            onClick = { player.updateCrossfade(true, sec * 1000) },
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Text(
+                                    text = "自然播放至结尾前重叠衔接（单曲循环与手动切歌不触发）",
+                                    fontSize = 11.sp,
+                                    color = tertiary,
+                                )
+                            }
                         }
                     }
-                    Spacer(Modifier.height(12.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("响度增强", fontSize = 12.5.sp, color = colors.onBackground)
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            text = if (eq.loudnessMb == 0) "关" else "+${fmt1(eq.loudnessMb / 100f)}dB",
-                            fontSize = 12.sp,
-                            color = if (eq.loudnessMb > 0) colors.primary else tertiary,
+                }
+
+                1 -> LazyColumn(
+                    state = eqListState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(
+                        top = LocalSubPageTopInset.current + 4.dp,
+                        bottom = 36.dp,
+                    ),
+                ) {
+                    item { GroupLabel("系统均衡器（全局）", icon = { GroupIcon(MiuixIcons.Symbol.VolumeUp) }) }
+                    item {
+                        SectionCard(
+                            title = "均衡器",
+                            subtitle = when {
+                                !eq.probed -> "与 App 音效互斥 · 点预设或开关时生效"
+                                !eq.available -> "系统音效不可用，请使用「风格」页的 DSP 音效"
+                                eq.eqActive -> "正在接管系统输出，App 音效已让位"
+                                else -> "已关闭 · 打开后将接管系统频段增益"
+                            },
+                            trailing = {
+                                MiniSwitch(
+                                    checked = eq.eqActive,
+                                    onCheckedChange = { on -> onToggleSystemEq(on) },
+                                )
+                            },
+                        ) {
+                            // 预设按钮始终显示，点它才会去创建系统均衡器（内部 ensureCreated + refreshBands）。
+                            Spacer(Modifier.height(10.dp))
+                            kEqPresets.chunked(4).forEach { rowItems ->
+                                Row(
+                                    Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    rowItems.forEach { preset ->
+                                        ChoiceChip(
+                                            label = preset.name,
+                                            selected = false,
+                                            onClick = {
+                                                eq.applyEqPreset(preset)
+                                                onSystemEdited()
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                            if (eq.bands.isNotEmpty()) {
+                                Spacer(Modifier.height(4.dp))
+                                Row(
+                                    Modifier.fillMaxWidth().clickable { showBands = !showBands },
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = if (showBands) "收起频段" else "手动调频段（${eq.bands.size} 段）",
+                                        fontSize = 12.sp,
+                                        color = colors.primary,
+                                    )
+                                }
+                                if (showBands) {
+                                    Spacer(Modifier.height(6.dp))
+                                    eq.bands.forEach { band ->
+                                        BandRow(
+                                            band = band,
+                                            enabled = eq.eqActive,
+                                            onGain = { db ->
+                                                onBandDb(band.index, db)
+                                            },
+                                            onEdit = { editBand = band },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    item { GroupLabel("参数均衡器（App 内 DSP）", icon = { GroupIcon(MiuixIcons.Symbol.Filter) }) }
+                    item {
+                        ParametricEqSection(
+                            config = paramEqConfig,
+                            onChange = { next, smooth ->
+                                paramEqConfig = next
+                                onParamEqChange(next, smooth)
+                            },
                         )
                     }
-                    Slider(
-                        value = (eq.loudnessMb / 100f).coerceIn(0f, 6f),
-                        onValueChange = { v -> onLoudness((v * 100f).toInt()) },
-                        valueRange = 0f..6f,
-                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                    )
-                    Text(
-                        text = "上限 +6dB。LoudnessEnhancer 是动态增益，安静段落会把底噪一起推上来，" +
-                            "这就是之前那种嘶嘶的电流声——所以不再给到 +20dB，也默认关闭。",
-                        fontSize = 11.sp,
-                        color = tertiary,
-                        lineHeight = 16.sp,
-                    )
                 }
-            }
-        }
 
-        // ---- 播放行为 ----
-        item { GroupLabel("播放", icon = { GroupIcon(MiuixIcons.Symbol.Music1) }) }
-        item {
-            // 高解析直通：跟音效互斥，所以放在音效页而不是「播放」设置里——
-            // 用户看到「音效怎么没反应」时，答案就在同一页。
-            val prefs = remember { SettingsStore(context) }
-            var hires by remember { mutableStateOf(prefs.hiresPassthrough) }
-            SectionCard(
-                title = "高解析直通",
-                subtitle = if (hires) {
-                    "24 位音源按原生位深输出 · 音效照常生效"
-                } else {
-                    "一律 16 位输出 · 更省电，个别机型浮点输出异常时可关"
-                },
-                trailing = {
-                    MiniSwitch(
-                        checked = hires,
-                        onCheckedChange = { on ->
-                            hires = on
-                            prefs.hiresPassthrough = on
-                            // 不能只说「重启 App」：这个开关是建 ExoPlayer 时定死的，
-                            // 而播放器活在常驻 Service 里 —— 后台还在播的时候，
-                            // 杀掉界面再打开也不会重建渲染链，开关看着变了其实没生效。
-                            Toast.makeText(
-                                context,
-                                "已保存 · 下次冷启动生效（正在后台播放时需先从最近任务划掉）",
-                                Toast.LENGTH_LONG,
-                            ).show()
-                        },
-                    )
-                },
-            ) {
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "16 位的歌走原有路径；24 位音源按原生位深送到输出，音效在输出层补上，" +
-                        "两条路都能用。想知道某首歌是 16 位还是 24 位，看播放页的「曲目信息」。",
-                    fontSize = 11.sp,
-                    color = tertiary,
-                )
-            }
-        }
-        item {
-            // 淡入淡出与倍速一样要落盘：以前只改内存，重启后开关自己变回「关闭」。
-            val fadePrefs = remember { SettingsStore(context) }
-            SectionCard(
-                title = "淡入淡出",
-                subtitle = if (player.fadeEnabled) "起播淡入、暂停淡出，${player.fadeDurationMs}ms" else "关闭",
-                trailing = {
-                    MiniSwitch(
-                        checked = player.fadeEnabled,
-                        onCheckedChange = {
-                            player.updateFadeEnabled(it)
-                            fadePrefs.fadeEnabled = it
-                        },
-                    )
-                },
-            ) {
-                if (player.fadeEnabled) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(100, 200, 400, 800).forEach { ms ->
-                            ChoiceChip(
-                                label = "${ms}ms",
-                                selected = player.fadeDurationMs == ms,
-                                onClick = {
-                                    player.setFadeDuration(ms)
-                                    fadePrefs.fadeDurationMs = ms
-                                },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-        item {
-            // 切歌交叉淡入淡出（v1.0.122）：切歌时新曲淡入与旧曲淡出重叠，默认关闭保持原切歌听感
-            LaunchedEffect(Unit) { player.syncCrossfadeFromStore() }
-            val crossfadeSeconds = player.crossfadeDurationMs / 1000
-            SectionCard(
-                title = "交叉淡入淡出",
-                subtitle = if (player.crossfadeEnabled) "切歌重叠过渡，时长 ${crossfadeSeconds} 秒" else "关闭",
-                trailing = {
-                    MiniSwitch(
-                        checked = player.crossfadeEnabled,
-                        onCheckedChange = {
-                            player.updateCrossfade(it, player.crossfadeDurationMs)
-                        },
-                    )
-                },
-            ) {
-                if (player.crossfadeEnabled) {
-                    Spacer(Modifier.height(10.dp))
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(1, 2, 3, 5, 8).forEach { sec ->
-                            ChoiceChip(
-                                label = "${sec}秒",
-                                selected = crossfadeSeconds == sec,
-                                onClick = { player.updateCrossfade(true, sec * 1000) },
-                            )
-                        }
-                    }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "歌曲自然播到结尾前双曲重叠过渡，切换期间显示旧曲封面，完成后切到新曲；" +
-                            "单曲循环与手动切歌不触发交叉淡化，开关关闭即时恢复原切歌方式。",
-                        fontSize = 11.sp,
-                        color = tertiary,
-                    )
-                }
-            }
-        }
-        item {
-            SectionCard(
-                title = "音调",
-                subtitle = "改了会保留倍速；1.00x 是原调",
-                trailing = {
-                    Text(
-                        text = "${fmt2(player.pitch)}x",
-                        fontSize = 12.sp,
-                        color = if (player.pitch == 1f) tertiary else colors.primary,
-                    )
-                },
-            ) {
-                Slider(
-                    value = player.pitch.coerceIn(0.5f, 2.0f),
-                    onValueChange = { player.updatePitch(it) },
-                    valueRange = 0.5f..2f,
-                    modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                )
-            }
-        }
-
-        // ---- 兜底 ----
-        item {
-            Column(Modifier.padding(horizontal = Insets.page).padding(top = 18.dp)) {
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(Radii.md))
-                        .background(colors.surfaceVariant)
-                        .clickable { onBypassAll() }
-                        .padding(vertical = 12.dp),
-                    horizontalArrangement = Arrangement.Center,
+                else -> LazyColumn(
+                    state = deviceListState,
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(
+                        top = LocalSubPageTopInset.current + 4.dp,
+                        bottom = 36.dp,
+                    ),
                 ) {
-                    Text("全部旁路（关掉所有处理）", fontSize = 13.sp, color = colors.primary)
+                    item { GroupLabel("设备音效", icon = { GroupIcon(MiuixIcons.Symbol.Speaker) }) }
+                    item {
+                        val probed = probe
+                        SectionCard(
+                            title = "手机自带音效",
+                            subtitle = when {
+                                probed == null -> "正在探测…"
+                                probed.engines.isEmpty() -> "未检测到厂商音效（杜比 / DTS / Dirac）"
+                                else -> probed.engines.joinToString("、") { it.name }
+                            },
+                            trailing = {
+                                Text(
+                                    text = "系统设置",
+                                    fontSize = 12.sp,
+                                    color = colors.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(colors.primary.copy(alpha = 0.10f))
+                                        .clickable { VendorSound.openSystemSound(context) }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                )
+                            },
+                        ) {
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "杜比、DTS 等厂商音效由手机系统全局提供，前往系统声音设置开启即可。",
+                                fontSize = 12.sp,
+                                color = tertiary,
+                            )
+                        }
+                    }
+                    item {
+                        SectionCard(
+                            title = "系统空间与响度",
+                            subtitle = when {
+                                eq.spatialEnabled || eq.loudnessMb > 0 -> {
+                                    buildString {
+                                        if (eq.spatialEnabled) {
+                                            append("空间 ${eq.virtualizerStrength / 10}% · 低音 ${eq.bassStrength / 10}%")
+                                        }
+                                        if (eq.loudnessMb > 0) {
+                                            if (isNotEmpty()) append(" · ")
+                                            append("响度 +${fmt1(eq.loudnessMb / 100f)}dB")
+                                        }
+                                    }
+                                }
+                                else -> "系统环绕、低音增强与响度提升"
+                            },
+                            trailing = {
+                                Box(
+                                    Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .background(
+                                            if (showAdvanced) colors.primary.copy(alpha = 0.12f)
+                                            else colors.surfaceVariant,
+                                        )
+                                        .clickable { showAdvanced = !showAdvanced }
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = if (showAdvanced) "收起" else "展开",
+                                        fontSize = 12.sp,
+                                        color = if (showAdvanced) colors.primary else colors.onBackgroundVariant,
+                                    )
+                                }
+                            },
+                        ) {
+                            if (showAdvanced) {
+                                Spacer(Modifier.height(10.dp))
+                                Text(
+                                    text = "系统层叠加效果，建议与「风格」页的 DSP 音效分开使用，避免叠加过重。",
+                                    fontSize = 11.5.sp,
+                                    color = tertiary,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("空间与低音", fontSize = 12.5.sp, color = colors.onBackground)
+                                        Text(
+                                            text = when {
+                                                !eq.spatialEnabled -> "环绕 · 低音 · 混响三项"
+                                                else -> buildString {
+                                                    append("环绕 ${eq.virtualizerStrength / 10}%")
+                                                    append(" · 低音 ${eq.bassStrength / 10}%")
+                                                    if (eq.reverbPreset > 0) {
+                                                        append(" · ${PresetEq.reverbLabels[eq.reverbPreset]}")
+                                                    }
+                                                }
+                                            },
+                                            fontSize = 11.sp,
+                                            color = tertiary,
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    MiniSwitch(
+                                        checked = eq.spatialEnabled,
+                                        onCheckedChange = { on ->
+                                            eq.updateSpatialEnabled(on)
+                                            onSystemEdited()
+                                        },
+                                    )
+                                }
+                                if (eq.spatialEnabled) {
+                                    Spacer(Modifier.height(8.dp))
+                                    SpatialPresets.all.chunked(3).forEach { rowItems ->
+                                        Row(
+                                            Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            rowItems.forEach { p ->
+                                                ChoiceChip(
+                                                    label = p.label,
+                                                    selected = eq.spatialPresetId == p.id,
+                                                    onClick = {
+                                                        eq.selectSpatialPreset(p)
+                                                        onSystemEdited()
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(Modifier.height(4.dp))
+                                    PercentSlider("环绕强度", eq.virtualizerStrength) {
+                                        eq.setSpatialStrength(it)
+                                        onSystemEdited()
+                                    }
+                                    Spacer(Modifier.height(8.dp))
+                                    PercentSlider("低音增强", eq.bassStrength) {
+                                        eq.setSpatialBass(it)
+                                        onSystemEdited()
+                                    }
+                                    if (eq.probed && !eq.available) {
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = "本机未开放全局音效接口，以上调节可能不生效。",
+                                            fontSize = 11.sp,
+                                            color = tertiary,
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(12.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("响度增强", fontSize = 12.5.sp, color = colors.onBackground)
+                                    Spacer(Modifier.weight(1f))
+                                    Text(
+                                        text = if (eq.loudnessMb == 0) "关" else "+${fmt1(eq.loudnessMb / 100f)}dB",
+                                        fontSize = 12.sp,
+                                        color = if (eq.loudnessMb > 0) colors.primary else tertiary,
+                                    )
+                                }
+                                Slider(
+                                    value = (eq.loudnessMb / 100f).coerceIn(0f, 6f),
+                                    onValueChange = { v -> onLoudness((v * 100f).toInt()) },
+                                    valueRange = 0f..6f,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                )
+                            }
+                        }
+                    }
+
+                    item { GroupLabel("播放与输出", icon = { GroupIcon(MiuixIcons.Symbol.Music1) }) }
+                    item {
+                        val prefs = remember { SettingsStore(context) }
+                        var hires by remember { mutableStateOf(prefs.hiresPassthrough) }
+                        SectionCard(
+                            title = "高解析直通",
+                            subtitle = if (hires) {
+                                "24 位音源按原生位深输出 · 下次冷启动生效"
+                            } else {
+                                "统一 16 位输出 · 更省电"
+                            },
+                            trailing = {
+                                MiniSwitch(
+                                    checked = hires,
+                                    onCheckedChange = { on ->
+                                        hires = on
+                                        prefs.hiresPassthrough = on
+                                        Toast.makeText(
+                                            context,
+                                            "已保存 · 下次冷启动生效（正在后台播放时需先从最近任务划掉）",
+                                            Toast.LENGTH_LONG,
+                                        ).show()
+                                    },
+                                )
+                            },
+                        ) {
+                        }
+                    }
+                    item {
+                        SectionCard(
+                            title = "音调",
+                            subtitle = if (player.pitch == 1f) "保持原调" else "变调播放（保留当前倍速）",
+                            trailing = {
+                                Text(
+                                    text = "${fmt2(player.pitch)}x",
+                                    fontSize = 12.sp,
+                                    color = if (player.pitch == 1f) tertiary else colors.primary,
+                                )
+                            },
+                        ) {
+                            Slider(
+                                value = player.pitch.coerceIn(0.5f, 2.0f),
+                                onValueChange = { player.updatePitch(it) },
+                                valueRange = 0.5f..2f,
+                                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+                            )
+                        }
+                    }
+
+                    item {
+                        Column(Modifier.padding(horizontal = Insets.page).padding(top = 14.dp)) {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(Radii.md))
+                                    .background(colors.surfaceVariant)
+                                    .clickable { onBypassAll() }
+                                    .padding(vertical = 12.dp),
+                                horizontalArrangement = Arrangement.Center,
+                            ) {
+                                Text("全部旁路（恢复原声）", fontSize = 13.sp, color = colors.primary)
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Text(
+                                text = "一键关闭 App 音效与系统效果，听到异常声音时先用它恢复。",
+                                fontSize = 11.sp,
+                                color = tertiary,
+                            )
+                        }
+                    }
                 }
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "有电流声、爆音时先按这个：它会关掉 DSP 并把系统效果句柄真正 release 掉，" +
-                        "比单独把某个开关拨到「关」更彻底。",
-                    fontSize = 11.sp,
-                    color = tertiary,
-                    lineHeight = 16.sp,
-                )
             }
         }
-    }
     }
     editBand?.let { band ->
         BandValueDialog(
@@ -762,10 +790,10 @@ private fun SignalChainCard(
         Spacer(Modifier.height(10.dp))
         Text(
             text = when {
-                dspOn && sysOn -> "两条链同时开着——这会削波，请把其中一个关掉"
-                dspOn -> "峰值限制已启用：输出不会越过 -1dBFS，正常不会再炸麦"
-                sysOn -> "系统均衡器在作用，App 内 DSP 已退回原声"
-                else -> "当前不做任何处理，解码器输出什么样就听到什么样"
+                dspOn && sysOn -> "两条音效链同时生效，建议只保留其中一条避免声音过重"
+                dspOn -> "App 音效处理中 · 已开启峰值保护，防止过载破音"
+                sysOn -> "系统均衡器处理中 · App 音效已自动让位"
+                else -> "原声直出，当前未开启任何音效处理"
             },
             fontSize = 11.5.sp,
             color = if (dspOn && sysOn) colors.primary else tertiary,
@@ -884,7 +912,11 @@ private fun TuneSlider(
             )
             Spacer(Modifier.width(10.dp))
             Text(
-                text = if (unit == "x") "${fmt2(value)}x" else "${fmt1(value)}dB",
+                text = when (unit) {
+                    "x" -> "${fmt2(value)}x"
+                    "%" -> "${(value * 100).roundToInt()}%"
+                    else -> "${fmt1(value)}dB"
+                },
                 fontSize = 12.sp,
                 color = colors.onBackgroundVariant,
                 textAlign = TextAlign.End,

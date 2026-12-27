@@ -494,3 +494,11 @@
 
 - **第 7 口参数 EQ 滤波器 3→8 扩展**：参照 RBJ Audio EQ Cookbook 标准双二阶，新增低通（LowPass）、高通（HighPass）、带通（BandPass，恒 0dB 峰值版）、陷波（Notch）、全通（AllPass，仅调相位）5 种滤波器类型，加原 Peak/LowShelf/HighShelf 共 8 种。适配差异处理：cutoff 类滤波器与 gainDb 解耦（用 `isNeutral` 统一中性判定），UI 隐藏其增益滑杆避免误导用户。第 7 口仅剩 7.3 卡拉 OK 人声消除（高风险）未做。
 - **第 8 口下载命名模板**：参考 Megurine 命名习惯并贴合 REmusic 设置结构，新增 `DownloadNameModel` 纯函数模板引擎（6 种占位符 + 示例实时预览 + 非法字符/扩展名/长度保护）与设置页弹窗，保持默认命名与旧版一致、不改已下载文件。第 8 口仍余自建歌单内歌曲拖拽（需先建本地歌单快照表才有意义）与物理标签写入（风险后置）。
+
+## 音效界面降噪重构补充记录（v1.0.126）
+
+- **参考来源**（只读参考，未改 `Example`）：
+  - Halcyon `ui/settings/ParametricEqualizerSection.kt`：`SwitchPreference` 后 `if (!enabled) return@Column` 的「开关关闭即收起内部」原则，被我们移植为参数均衡器 `if (!config.enabled)` 分支只渲染一行说明。
+  - Megurine `ui/screens/EqualizerScreen.kt`：单页只聚焦「预设 + 频段调节 + 一个高级音效开关」的克制结构，启发我们把音效页从 11 卡平铺拆成「风格 / 均衡器 / 设备与高级」三分页，并把高级系统叠加项收纳进独立分页。
+  - Halcyon `PeqBandRow` 的紧凑行式频段组织：我们结合 miuix 卡片风格进一步做成手风琴摘要行（一次只展开一段），避免多段全部摊开成滑杆墙。
+- **未照搬的部分**：Megurine 固定 10 段竖向推子台未照搬，因为本工程系统 EQ 频段数由厂商接口动态返回（不固定 10 段）。
