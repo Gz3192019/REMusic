@@ -46,6 +46,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -121,6 +122,11 @@ internal fun statusText(eq: PresetEq): String {
 /** 老版 _MiniSwitch：44×26、内 3 padding、pill 轨道、20dp 白圆 + 阴影。 */
 @Composable
 internal fun MiniSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
+    if (UiStylePrefs.isMiuix()) {
+        // miuix 风格统一走官方原生开关（与设置主页一致，带原生滑动动画），非 miuix 保留兼容实现
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
+        return
+    }
     val colors = MiuixTheme.colorScheme
     Box(
         Modifier

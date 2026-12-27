@@ -69,6 +69,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Filter
@@ -810,6 +811,15 @@ private fun GroupLabel(
 ) {
     val colors = MiuixTheme.colorScheme
     val sidePad = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page
+    if (UiStylePrefs.isMiuix()) {
+        // 与设置主页一致的小节标题：官方 SmallTitle 灰字、左对齐 12dp，不再用自绘小方块图标
+        SmallTitle(
+            text = text,
+            modifier = Modifier.padding(start = sidePad),
+            textColor = colors.onBackgroundVariant,
+        )
+        return
+    }
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
