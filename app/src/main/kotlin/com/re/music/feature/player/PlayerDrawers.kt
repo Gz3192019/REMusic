@@ -63,6 +63,9 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import com.re.music.feature.settings.SoundCardFrame
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 
 internal fun speedOptionLabel(v: Float): String {
     val text = if (v % 1f == 0f) v.toInt().toString() else v.toString().trimEnd('0')
@@ -194,12 +197,7 @@ internal fun TrackAudioSheet(
                 .fillMaxWidth()
                 .fillMaxHeight(0.88f),
         ) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp)
-                    .padding(top = 2.dp, bottom = 10.dp),
-            ) {
+            SoundCardFrame {
                 Row(
                     Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -217,17 +215,23 @@ internal fun TrackAudioSheet(
                         color = colors.primary,
                     )
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(10.dp))
                 LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(end = 4.dp),
                 ) {
                     items(speedLevels.distinct().sorted(), key = { it }) { value ->
                         val selected = kotlin.math.abs(value - speedValue) < 0.001f
+                        val chipBg by animateColorAsState(
+                            targetValue = if (selected) colors.primary else colors.surfaceVariant,
+                            animationSpec = tween(200),
+                            label = "speedChipBg",
+                        )
                         Box(
                             Modifier
                                 .clip(CircleShape)
-                                .background(if (selected) colors.primary else colors.surfaceVariant)
+                                .background(chipBg)
                                 .clickable { onSelectSpeed(value) }
                                 .padding(horizontal = 14.dp, vertical = 8.dp),
                         ) {

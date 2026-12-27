@@ -15,19 +15,21 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -56,6 +58,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,7 +68,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.re.music.feature.eq.MiniSwitch
-import com.re.music.feature.eq.SectionCard
 import com.re.music.play.dsp.MAX_PARAM_BANDS
 import com.re.music.play.dsp.ParamEqBand
 import com.re.music.play.dsp.ParamEqFilterType
@@ -89,13 +91,13 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 参数均衡器卡片（v1.0.131 常显编辑台版）：
+ * 参数均衡器卡片（v1.0.132 平面一体化版）：
  *
- * - 彻底移除「展开 / 收起」文字与频段手风琴：曲线、预设、频段矩阵与参数编辑台全部常显；
- * - 频响曲线实时弹性形变（开关开启时渐显主色），曲线上可直接点选频段节点；
- * - 全量频段以 5 列序号矩阵一览（启用状态点 + 频率），单段精调在下方固定编辑台内 Crossfade 切换，
- *   避免十套滑杆同时铺满屏幕造成视觉拥挤；
- * - 选预设、拖参数或拖滑杆即自动启用参数 EQ；8 种滤波类型、精确数值输入与 SAF JSON 导入导出保持不变。
+ * - 不再在 SectionCard 内嵌 SectionCard：预设、频段选择、参数编辑台统一在同一卡片内平铺对齐；
+ * - 参数编辑使用与卡片底色有明确层级差的 surfaceVariant 内嵌面板，面板内滑杆/类型胶囊用 surface 浮起；
+ * - 单段切换使用 Crossfade，面板高度变化用 animateContentSize 弹簧过渡，滤波类型切换增益槽位平滑交叉淡化；
+ * - 所有含文字的容器用 heightIn(min) 而非固定高度，网格列数按可用宽度与 fontScale 自适应；
+ * - 选预设、拖参数或拖滑杆即自动启用参数 EQ；精确数值输入与 SAF JSON 导入导出保留。
  */
 @Composable
 fun ParametricEqSection(
@@ -104,8 +106,8 @@ fun ParametricEqSection(
 ) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.72f)
     val scope = rememberCoroutineScope()
+    val fontScale = LocalDensity.current.fontScale
 
     var inputSpec by remember { mutableStateOf<ParamInputSpec?>(null) }
     var selectedBandIndex by remember { mutableIntStateOf(0) }
@@ -145,7 +147,7 @@ fun ParametricEqSection(
         }
     }
 
-    SectionCard(
+    SoundCard(
         title = "参数均衡器",
         subtitle = if (config.enabled) "App 内 DSP 多段滤波 · 正在处理" else "已旁路 · 选预设或拖参数会自动开启",
         trailing = {
@@ -155,43 +157,45 @@ fun ParametricEqSection(
             )
         },
     ) {
-        Spacer(Modifier.height(10.dp))
-        ParamEqCurveCard(
+        ParamEqCurve(
             config = config,
             selectedIndex = safeBandIndex,
             onSelectBand = { index -> selectedBandIndex = index },
         )
 
         Spacer(Modifier.height(12.dp))
-        SectionCaption("音色预设", if (config.enabled) "前级 ${formatSignedDb(config.preampDb)}" else "当前旁路")
-        Spacer(Modifier.height(6.dp))
         val activePresetId = remember(config) {
             ParamEqPresets.presets.firstOrNull { p ->
                 val applied = p.applyTo(config)
                 applied.preampDb == config.preampDb && applied.bands == config.bands
             }?.id
         }
-        ParamEqPresets.presets.chunked(4).forEach { rowItems ->
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                rowItems.forEach { preset ->
-                    AnimatedChip(
-                        label = preset.label,
-                        selected = activePresetId == preset.id,
-                        onClick = {
-                            onChange(preset.applyTo(config), false)
-                            selectedBandIndex = 0
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+        ParamSectionCaption("音色预设", "前级 ${formatSignedDb(config.preampDb)}")
+        Spacer(Modifier.height(6.dp))
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val presetCols = adaptiveGridColumns(
+                availableWidthDp = maxWidth.value,
+                preferredColumns = 4,
+                minCellWidthDp = 60f,
+                fontScale = fontScale,
+            )
+            EqualWidthGrid(
+                items = ParamEqPresets.presets,
+                columns = presetCols,
+            ) { preset, cellMod ->
+                AnimatedChip(
+                    label = preset.label,
+                    selected = activePresetId == preset.id,
+                    onClick = {
+                        onChange(preset.applyTo(config), false)
+                        selectedBandIndex = 0
+                    },
+                    modifier = cellMod,
+                )
             }
         }
 
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(4.dp))
         ParamSliderRow(
             label = "前级",
             sliderPos = ((config.preampDb - ParametricEqConfig.MIN_PREAMP_DB) /
@@ -213,38 +217,43 @@ fun ParametricEqSection(
             },
         )
 
-        Spacer(Modifier.height(10.dp))
-        SectionCaption("频段矩阵", "${config.bands.size} / $MAX_PARAM_BANDS 段 · 点序号或曲线节点切换")
+        SoundDivider()
+        ParamSectionCaption("频段选择", "${config.bands.size} / $MAX_PARAM_BANDS 段 · 点曲线节点或序号")
         Spacer(Modifier.height(6.dp))
-        config.bands.chunked(5).forEachIndexed { chunkIndex, rowItems ->
-            Row(
-                Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                rowItems.forEachIndexed { localIndex, band ->
-                    val globalIndex = chunkIndex * 5 + localIndex
-                    BandMatrixCell(
-                        number = globalIndex + 1,
-                        band = band,
-                        selected = globalIndex == safeBandIndex,
-                        onClick = { selectedBandIndex = globalIndex },
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-                repeat(5 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val bandCols = adaptiveGridColumns(
+                availableWidthDp = maxWidth.value,
+                preferredColumns = 5,
+                minCellWidthDp = 42f,
+                fontScale = fontScale,
+            )
+            EqualWidthGrid(
+                items = config.bands.withIndex().toList(),
+                columns = bandCols,
+            ) { (index, band), cellMod ->
+                BandMatrixCell(
+                    number = index + 1,
+                    band = band,
+                    selected = index == safeBandIndex,
+                    onClick = { selectedBandIndex = index },
+                    modifier = cellMod,
+                )
             }
         }
 
-        Spacer(Modifier.height(4.dp))
-        SectionCard(
-            title = "频段参数编辑",
-            subtitle = if (safeBandIndex < config.bands.size) {
-                "第 ${safeBandIndex + 1} 段 · ${config.bands[safeBandIndex].type.label} · ${formatParamFreq(config.bands[safeBandIndex].freqHz)}"
-            } else "暂无频段",
+        Spacer(Modifier.height(10.dp))
+        // 平面内嵌面板：与外层卡片同宽对齐（无额外外边距、无卡中卡标题）。
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(SoundInnerCorner))
+                .background(colors.surfaceVariant)
+                .padding(12.dp),
         ) {
             if (config.bands.isEmpty()) {
-                Spacer(Modifier.height(8.dp))
-                Text("当前没有频段，点击下方「添加频段」开始调音。", fontSize = 12.sp, color = tertiary)
+                Box(Modifier.fillMaxWidth().heightIn(min = 56.dp), contentAlignment = Alignment.CenterStart) {
+                    Text("当前没有频段，点击下方「添加频段」开始调音。", fontSize = 12.sp, color = colors.onBackgroundVariant)
+                }
             } else {
                 Column(
                     Modifier.animateContentSize(
@@ -253,7 +262,7 @@ fun ParametricEqSection(
                 ) {
                     Crossfade(
                         targetState = safeBandIndex,
-                        animationSpec = tween(240),
+                        animationSpec = tween(220),
                         label = "bandEditorFade",
                     ) { index ->
                         val band = config.bands.getOrNull(index)
@@ -262,6 +271,7 @@ fun ParametricEqSection(
                                 band = band,
                                 index = index,
                                 canDelete = config.bands.size > 1,
+                                fontScale = fontScale,
                                 onBandChange = { updated, smooth -> onChange(updateBandAt(config, index, updated), smooth) },
                                 onDelete = {
                                     val nextBands = config.bands.filterIndexed { i, _ -> i != index }
@@ -274,15 +284,17 @@ fun ParametricEqSection(
                     }
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            SubtleLine()
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextAction("＋ 添加频段", enabled = config.bands.size < MAX_PARAM_BANDS) {
+        }
+
+        Spacer(Modifier.height(10.dp))
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SoundActionButton(
+                label = "添加频段",
+                enabled = config.bands.size < MAX_PARAM_BANDS,
+                onClick = {
                     val added = ParamEqBand(
                         type = ParamEqFilterType.PEAK,
                         freqHz = suggestFreq(config.bands),
@@ -291,12 +303,21 @@ fun ParametricEqSection(
                     val next = (config.bands + added).take(MAX_PARAM_BANDS)
                     onChange(config.copy(bands = next, enabled = true).sanitized(), false)
                     selectedBandIndex = (next.size - 1).coerceAtLeast(0)
-                }
-                TextAction("导入 JSON", enabled = true) { importLauncher.launch(arrayOf("application/json", "text/*")) }
-                TextAction("导出 JSON", enabled = true) {
-                    exportLauncher.launch("remusic-param-eq.json")
-                }
-            }
+                },
+                modifier = Modifier.weight(1f),
+            )
+            SoundActionButton(
+                label = "导入配置",
+                enabled = true,
+                onClick = { importLauncher.launch(arrayOf("application/json", "text/*")) },
+                modifier = Modifier.weight(1f),
+            )
+            SoundActionButton(
+                label = "导出配置",
+                enabled = true,
+                onClick = { exportLauncher.launch("remusic-param-eq.json") },
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 
@@ -319,7 +340,9 @@ private fun updateBandAt(config: ParametricEqConfig, index: Int, updated: ParamE
 
 private fun suggestFreq(existing: List<ParamEqBand>): Float {
     val defaults = listOf(60f, 150f, 350f, 800f, 1_500f, 3_000f, 6_000f, 12_000f)
-    return defaults.firstOrNull { d -> existing.none { kotlin.math.abs(paramFreqToSlider(it.freqHz) - paramFreqToSlider(d)) < 0.08f } } ?: 1_000f
+    return defaults.firstOrNull { d ->
+        existing.none { kotlin.math.abs(paramFreqToSlider(it.freqHz) - paramFreqToSlider(d)) < 0.08f }
+    } ?: 1_000f
 }
 
 private data class ParamInputSpec(
@@ -332,21 +355,30 @@ private data class ParamInputSpec(
 )
 
 @Composable
-private fun SectionCaption(title: String, trailingText: String) {
+private fun ParamSectionCaption(title: String, trailingText: String) {
     val colors = MiuixTheme.colorScheme
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.onBackground, modifier = Modifier.weight(1f))
-        Text(trailingText, fontSize = 11.sp, color = colors.onBackgroundVariant, maxLines = 1)
+        Text(
+            title,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Medium,
+            color = colors.onBackground,
+            maxLines = 1,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            trailingText,
+            fontSize = 11.sp,
+            color = colors.onBackgroundVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
 @Composable
-private fun SubtleLine() {
-    Box(Modifier.fillMaxWidth().height(1.dp).background(MiuixTheme.colorScheme.surfaceVariant))
-}
-
-@Composable
-private fun ParamEqCurveCard(
+private fun ParamEqCurve(
     config: ParametricEqConfig,
     selectedIndex: Int,
     onSelectBand: (Int) -> Unit,
@@ -386,24 +418,31 @@ private fun ParamEqCurveCard(
         animationSpec = tween(280),
         label = "paramCurveStroke",
     )
-    val fillTop by animateColorAsState(
-        targetValue = if (config.enabled) colors.primary.copy(alpha = 0.22f) else colors.primary.copy(alpha = 0.07f),
+    val fillAlpha by animateFloatAsState(
+        targetValue = if (config.enabled) 0.2f else 0.07f,
         animationSpec = tween(280),
-        label = "paramCurveFill",
+        label = "paramCurveFillAlpha",
     )
-    val nodeInactiveColor by animateColorAsState(
+    val nodeFillColor by animateColorAsState(
         targetValue = colors.surface,
         animationSpec = tween(220),
         label = "paramNodeSurface",
     )
-    val padHorizontal = 10.dp
+    val curveBgColor by animateColorAsState(
+        targetValue = colors.surfaceVariant.copy(alpha = 0.72f),
+        animationSpec = tween(220),
+        label = "curveBgColor",
+    )
+    val shape = RoundedCornerShape(SoundInnerCorner)
+    val padHorizontal = 12.dp
 
     Box(
         Modifier
             .fillMaxWidth()
-            .height(144.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(colors.surfaceVariant.copy(alpha = 0.42f))
+            .heightIn(min = 148.dp)
+            .clip(shape)
+            .background(curveBgColor)
+            .border(1.dp, colors.dividerLine.copy(alpha = 0.45f), shape)
             .pointerInput(config.bands.map { it.freqHz }) {
                 detectTapGestures { offset ->
                     if (config.bands.isEmpty()) return@detectTapGestures
@@ -423,16 +462,25 @@ private fun ParamEqCurveCard(
                 }
             },
     ) {
-        Canvas(Modifier.fillMaxWidth().height(120.dp).padding(horizontal = 10.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(114.dp).padding(horizontal = padHorizontal, vertical = 6.dp)) {
             val w = size.width
             val h = size.height
-            val dbToY: (Float) -> Float = { db -> h / 2f - (db / 24f).coerceIn(-1f, 1f) * (h * 0.42f) }
-            val gridColor = colors.surfaceVariant
-            for (frac in listOf(0.16f, 0.32f, 0.5f, 0.68f, 0.84f)) {
+            val dbToY: (Float) -> Float = { db -> h / 2f - (db / 24f).coerceIn(-1f, 1f) * (h * 0.44f) }
+            // 频率轴为对数映射：20Hz→0、200Hz→1/3、2kHz→2/3、20kHz→1，网格线严格对齐刻度位置。
+            val gridColor = colors.dividerLine.copy(alpha = 0.55f)
+            for (frac in listOf(1f / 3f, 2f / 3f)) {
                 val x = w * frac
                 drawLine(gridColor, Offset(x, 0f), Offset(x, h), 1.dp.toPx())
             }
-            drawLine(colors.onBackgroundVariant.copy(alpha = 0.22f), Offset(0f, h / 2f), Offset(w, h / 2f), 1.dp.toPx())
+            for (db in listOf(12f, 0f, -12f)) {
+                val y = dbToY(db)
+                drawLine(
+                    color = if (db == 0f) colors.onBackgroundVariant.copy(alpha = 0.22f) else gridColor,
+                    start = Offset(0f, y),
+                    end = Offset(w, y),
+                    strokeWidth = 1.dp.toPx(),
+                )
+            }
 
             val points = shownCurve.value
             val path = Path()
@@ -441,30 +489,46 @@ private fun ParamEqCurveCard(
                 val y = dbToY(db)
                 if (i == 0) path.moveTo(x, y) else path.lineTo(x, y)
             }
-            val fill = Path().apply {
-                addPath(path)
-                lineTo(w, h)
-                lineTo(0f, h)
-                close()
+            if (fillAlpha > 0.005f) {
+                val fill = Path().apply {
+                    addPath(path)
+                    lineTo(w, h)
+                    lineTo(0f, h)
+                    close()
+                }
+                drawPath(
+                    path = fill,
+                    brush = Brush.verticalGradient(
+                        listOf(colors.primary.copy(alpha = fillAlpha), Color.Transparent),
+                        startY = 0f,
+                        endY = h,
+                    ),
+                )
             }
             drawPath(
-                path = fill,
-                brush = Brush.verticalGradient(listOf(fillTop, Color.Transparent), startY = 0f, endY = h),
+                path = path,
+                color = strokeColor,
+                style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
             )
-            drawPath(path = path, color = strokeColor, style = Stroke(width = 2.2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
 
             val previewCfg = config.copy(enabled = true)
             config.bands.forEachIndexed { index, band ->
                 val x = w * paramFreqToSlider(band.freqHz)
                 val yDb = parametricEqResponseDb(previewCfg, band.freqHz.toDouble(), 48_000).toFloat()
-                val y = dbToY(yDb).coerceIn(8.dp.toPx(), h - 8.dp.toPx())
+                val y = dbToY(yDb).coerceIn(7.dp.toPx(), h - 7.dp.toPx())
                 val selected = index == selectedIndex
-                val radius = if (selected) 5.5.dp.toPx() else 4.2.dp.toPx()
                 if (selected) {
-                    drawCircle(color = strokeColor.copy(alpha = 0.18f), radius = radius * 2f, center = Offset(x, y))
+                    drawLine(
+                        color = strokeColor.copy(alpha = 0.22f),
+                        start = Offset(x, y + 6.dp.toPx()),
+                        end = Offset(x, h),
+                        strokeWidth = 1.dp.toPx(),
+                    )
+                    drawCircle(color = strokeColor.copy(alpha = 0.18f), radius = 10.dp.toPx(), center = Offset(x, y))
                 }
+                val radius = if (selected) 5.dp.toPx() else 4.dp.toPx()
                 drawCircle(
-                    color = if (!band.enabled) nodeInactiveColor.copy(alpha = 0.6f) else if (selected) strokeColor else nodeInactiveColor,
+                    color = if (!band.enabled) nodeFillColor.copy(alpha = 0.7f) else nodeFillColor,
                     radius = radius,
                     center = Offset(x, y),
                 )
@@ -477,14 +541,17 @@ private fun ParamEqCurveCard(
             }
         }
         Row(
-            Modifier.fillMaxWidth().align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 6.dp),
+            Modifier
+                .fillMaxWidth()
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 12.dp, vertical = 7.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            val hintColor = colors.onBackgroundVariant.copy(alpha = 0.7f)
-            Text("20Hz", fontSize = 10.sp, color = hintColor)
-            Text("200Hz", fontSize = 10.sp, color = hintColor)
-            Text("2kHz", fontSize = 10.sp, color = hintColor)
-            Text("20kHz", fontSize = 10.sp, color = hintColor)
+            val hintColor = colors.onBackgroundVariant.copy(alpha = 0.85f)
+            Text("20Hz", fontSize = 10.sp, color = hintColor, maxLines = 1)
+            Text("200Hz", fontSize = 10.sp, color = hintColor, maxLines = 1)
+            Text("2kHz", fontSize = 10.sp, color = hintColor, maxLines = 1)
+            Text("20kHz", fontSize = 10.sp, color = hintColor, maxLines = 1)
         }
     }
 }
@@ -504,7 +571,11 @@ private fun BandMatrixCell(
         label = "bandCellBg",
     )
     val fg by animateColorAsState(
-        targetValue = if (selected) colors.onPrimary else colors.onBackground,
+        targetValue = when {
+            selected -> colors.onPrimary
+            !band.enabled -> colors.onBackgroundVariant.copy(alpha = 0.5f)
+            else -> colors.onBackground
+        },
         animationSpec = tween(220),
         label = "bandCellFg",
     )
@@ -523,86 +594,96 @@ private fun BandMatrixCell(
     Column(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .height(50.dp)
-            .clip(RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(SoundChipCorner))
             .background(bg)
             .clickable(interactionSource = source, indication = null, onClick = onClick)
-            .padding(horizontal = 2.dp, vertical = 4.dp),
+            .heightIn(min = 46.dp)
+            .padding(horizontal = 2.dp, vertical = 5.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(4.dp)
-                    .clip(RoundedCornerShape(2.dp))
-                    .background(if (band.enabled) fg else subFg.copy(alpha = 0.5f)),
-            )
-            Spacer(Modifier.width(3.dp))
-            Text("#$number", fontSize = 11.sp, fontWeight = FontWeight.Medium, color = fg, maxLines = 1)
-        }
-        Spacer(Modifier.height(2.dp))
-        Text(compactFreqLabel(band.freqHz), fontSize = 10.sp, color = subFg, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            text = "$number",
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = fg,
+            maxLines = 1,
+        )
+        Spacer(Modifier.height(1.dp))
+        Text(
+            text = compactBandFreq(band.freqHz),
+            fontSize = 10.sp,
+            color = subFg,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
-
-private fun compactFreqLabel(hz: Float): String =
-    if (hz >= 1_000f) {
-        String.format(Locale.US, "%.1fk", hz / 1_000f).replace(".0k", "k")
-    } else {
-        "${hz.roundToInt()}"
-    }
 
 @Composable
 private fun ParamBandEditor(
     band: ParamEqBand,
     index: Int,
     canDelete: Boolean,
+    fontScale: Float,
     onBandChange: (ParamEqBand, Boolean) -> Unit,
     onDelete: () -> Unit,
     onValueInput: (ParamInputSpec) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    Spacer(Modifier.height(10.dp))
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text("第 ${index + 1} 段", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.onBackground, modifier = Modifier.weight(1f))
-        if (canDelete) {
+        Column(Modifier.weight(1f)) {
             Text(
-                text = "删除",
-                fontSize = 12.sp,
+                "频段 ${index + 1}",
+                fontSize = 13.5.sp,
+                fontWeight = FontWeight.Medium,
+                color = colors.onBackground,
+                maxLines = 1,
+            )
+            Spacer(Modifier.height(1.dp))
+            Text(
+                text = "${band.type.label} · ${formatParamFreq(band.freqHz)}",
+                fontSize = 11.sp,
                 color = colors.onBackgroundVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (canDelete) {
+            Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onDelete)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-            )
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+            ) {
+                Text("删除", fontSize = 12.sp, color = colors.onBackgroundVariant, maxLines = 1)
+            }
         }
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(4.dp))
         MiniSwitch(checked = band.enabled, onCheckedChange = { on -> onBandChange(band.copy(enabled = on), false) })
     }
 
     Spacer(Modifier.height(8.dp))
-    ParamEqFilterType.entries.chunked(4).forEach { rowTypes ->
-        Row(
-            Modifier.fillMaxWidth().padding(bottom = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            rowTypes.forEach { type ->
-                AnimatedChip(
-                    label = type.shortLabel,
-                    selected = band.type == type,
-                    onClick = { onBandChange(band.copy(type = type).sanitized(), false) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
+    val typeCols = if (fontScale > 1.45f) 3 else 4
+    EqualWidthGrid(
+        items = ParamEqFilterType.entries,
+        columns = typeCols,
+    ) { type, cellMod ->
+        AnimatedChip(
+            label = type.shortLabel,
+            selected = band.type == type,
+            onClick = { onBandChange(band.copy(type = type, enabled = true).sanitized(), false) },
+            modifier = cellMod,
+            unselectedBg = colors.surface,
+        )
     }
 
-    Spacer(Modifier.height(2.dp))
+    Spacer(Modifier.height(4.dp))
     ParamSliderRow(
         label = "频率",
         sliderPos = paramFreqToSlider(band.freqHz),
         display = formatParamFreq(band.freqHz),
+        pillBackground = colors.surface,
         onSlider = { pos -> onBandChange(band.copy(freqHz = paramSliderToFreq(pos), enabled = true), true) },
         onValueClick = {
             onValueInput(
@@ -617,34 +698,37 @@ private fun ParamBandEditor(
         },
     )
     Crossfade(targetState = band.type.usesGain, animationSpec = tween(200), label = "gainSlot") { usesGain ->
-        if (usesGain) {
-            ParamSliderRow(
-                label = "增益",
-                sliderPos = ((band.gainDb - ParamEqBand.MIN_GAIN_DB) / (ParamEqBand.MAX_GAIN_DB - ParamEqBand.MIN_GAIN_DB)).coerceIn(0f, 1f),
-                display = formatSignedDb(band.gainDb),
-                onSlider = { pos ->
-                    val gain = ParamEqBand.MIN_GAIN_DB + pos * (ParamEqBand.MAX_GAIN_DB - ParamEqBand.MIN_GAIN_DB)
-                    onBandChange(band.copy(gainDb = gain, enabled = true), true)
-                },
-                onValueClick = {
-                    onValueInput(
-                        ParamInputSpec(
-                            title = "增益（dB）",
-                            hint = "范围 ${ParamEqBand.MIN_GAIN_DB.roundToInt()} ~ ${ParamEqBand.MAX_GAIN_DB.roundToInt()} dB",
-                            initialText = String.format(Locale.US, "%.1f", band.gainDb),
-                            minValue = ParamEqBand.MIN_GAIN_DB,
-                            maxValue = ParamEqBand.MAX_GAIN_DB,
-                        ) { v -> onBandChange(band.copy(gainDb = v, enabled = true), true) },
-                    )
-                },
-            )
-        } else {
-            Box(Modifier.fillMaxWidth().height(40.dp).padding(start = 38.dp), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 46.dp), contentAlignment = Alignment.CenterStart) {
+            if (usesGain) {
+                ParamSliderRow(
+                    label = "增益",
+                    sliderPos = ((band.gainDb - ParamEqBand.MIN_GAIN_DB) / (ParamEqBand.MAX_GAIN_DB - ParamEqBand.MIN_GAIN_DB)).coerceIn(0f, 1f),
+                    display = formatSignedDb(band.gainDb),
+                    pillBackground = colors.surface,
+                    onSlider = { pos ->
+                        val gain = ParamEqBand.MIN_GAIN_DB + pos * (ParamEqBand.MAX_GAIN_DB - ParamEqBand.MIN_GAIN_DB)
+                        onBandChange(band.copy(gainDb = gain, enabled = true), true)
+                    },
+                    onValueClick = {
+                        onValueInput(
+                            ParamInputSpec(
+                                title = "增益（dB）",
+                                hint = "范围 ${ParamEqBand.MIN_GAIN_DB.roundToInt()} ~ ${ParamEqBand.MAX_GAIN_DB.roundToInt()} dB",
+                                initialText = String.format(Locale.US, "%.1f", band.gainDb),
+                                minValue = ParamEqBand.MIN_GAIN_DB,
+                                maxValue = ParamEqBand.MAX_GAIN_DB,
+                            ) { v -> onBandChange(band.copy(gainDb = v, enabled = true), true) },
+                        )
+                    },
+                )
+            } else {
                 Text(
-                    text = "${band.type.shortLabel}滤波器的衰减形态由频率与 Q 值决定，不使用增益量",
-                    fontSize = 11.sp,
+                    text = "${band.type.shortLabel}滤波由频率与 Q 值决定，不使用增益",
+                    fontSize = 11.5.sp,
                     color = colors.onBackgroundVariant,
                     maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(start = 36.dp),
                 )
             }
         }
@@ -653,6 +737,7 @@ private fun ParamBandEditor(
         label = "Q 值",
         sliderPos = ((band.q - ParamEqBand.MIN_Q) / (ParamEqBand.MAX_Q - ParamEqBand.MIN_Q)).coerceIn(0f, 1f),
         display = String.format(Locale.US, "%.2f", band.q),
+        pillBackground = colors.surface,
         onSlider = { pos ->
             val q = ParamEqBand.MIN_Q + pos * (ParamEqBand.MAX_Q - ParamEqBand.MIN_Q)
             onBandChange(band.copy(q = q, enabled = true), true)
@@ -669,7 +754,6 @@ private fun ParamBandEditor(
             )
         },
     )
-    Spacer(Modifier.height(6.dp))
 }
 
 @Composable
@@ -679,51 +763,35 @@ private fun ParamSliderRow(
     display: String,
     onSlider: (Float) -> Unit,
     onValueClick: () -> Unit,
+    pillBackground: Color = MiuixTheme.colorScheme.surfaceVariant,
 ) {
     val colors = MiuixTheme.colorScheme
-    Row(Modifier.fillMaxWidth().padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, fontSize = 12.sp, color = colors.onBackground, modifier = Modifier.width(34.dp))
+    Row(Modifier.fillMaxWidth().heightIn(min = 46.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 12.sp, color = colors.onBackground, maxLines = 1, modifier = Modifier.width(34.dp))
         Slider(
             value = sliderPos.coerceIn(0f, 1f),
             onValueChange = onSlider,
             valueRange = 0f..1f,
             modifier = Modifier.weight(1f),
         )
-        Spacer(Modifier.width(6.dp))
+        Spacer(Modifier.width(8.dp))
         Box(
             modifier = Modifier
-                .width(74.dp)
+                .width(72.dp)
                 .clip(RoundedCornerShape(8.dp))
+                .background(pillBackground)
                 .clickable(onClick = onValueClick)
-                .padding(vertical = 4.dp),
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = display,
-                fontSize = 12.sp,
+                fontSize = 11.5.sp,
                 color = colors.primary,
-                textAlign = TextAlign.End,
-                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
             )
         }
-    }
-}
-
-@Composable
-private fun TextAction(label: String, enabled: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val alpha by animateFloatAsState(
-        targetValue = if (enabled) 1f else 0.4f,
-        animationSpec = tween(200),
-        label = "textActionAlpha",
-    )
-    Box(
-        Modifier
-            .graphicsLayer { this.alpha = alpha }
-            .clip(RoundedCornerShape(8.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 6.dp),
-    ) {
-        Text(label, fontSize = 12.sp, color = colors.primary)
     }
 }
 
