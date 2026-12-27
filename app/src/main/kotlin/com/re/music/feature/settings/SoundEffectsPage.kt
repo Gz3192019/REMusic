@@ -26,6 +26,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,9 +64,11 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
 import com.re.music.ui.design.SegmentedTabs
+import com.re.music.ui.design.UiStylePrefs
 import kotlin.math.log10
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Slider
@@ -86,7 +89,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 旧版把信号链说明、风格、精调、参数 EQ、系统 EQ、设备音效、系统叠加、高解析直通、
  * 淡入淡出、交叉淡化、音调共十余块内容纵向平铺在一屏里，普通用户一进来就要穿过一整面滑杆墙。
  *
- * 现在按用户意图收拢为三个分页（复用全 App 统一的 [SegmentedTabs]）：
+ * 现在按用户意图收拢为三个分页「风格 / 均衡 / 高级」（分段器置于列表首项，复用全 App 统一的 [SegmentedTabs]）：
  * - 风格（默认）：谁在发声的状态卡 + 风格横滑 + 可展开精调 + 切歌过渡合并卡；
  * - 均衡器：系统图形均衡器与 App 内参数均衡器集中管理（两者互斥逻辑不变），参数 EQ 关闭即收起；
  * - 设备与高级：厂商音效入口、系统叠加增强、高解析直通、音调与「全部旁路」兜底。
@@ -146,35 +149,39 @@ fun SoundEffectsPage(
         paramEqConfig = SoundProfile.paramEq
     }
 
-    // 三个分页各自记忆滚动位置，来回切换分页不丢阅读位置
-    val styleListState = rememberLazyListState()
-    val eqListState = rememberLazyListState()
-    val deviceListState = rememberLazyListState()
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
+    // 与 SectionCard 外边距一致（miuix 12dp / 非 miuix Insets.page），全页卡片左右边缘对齐成一条直线
+    val sidePad = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page
 
     val style = SoundStyles.byId(currentStyleId)
     val dspOn = currentStyleId != SoundStyles.OFF_ID
     val sysOn = eq.eqActive && eq.available
 
     val body: @Composable () -> Unit = {
-        Column(Modifier.fillMaxSize()) {
-            SegmentedTabs(
-                items = listOf("风格", "均衡器", "设备与高级"),
-                selectedIndex = topTab,
-                onSelect = { topTab = it },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Insets.page + 4.dp, vertical = 4.dp),
-            )
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 36.dp),
+        ) {
+            item(key = "sound-effect-tabs") {
+                SegmentedTabs(
+                    items = listOf("风格", "均衡", "高级"),
+                    selectedIndex = topTab,
+                    onSelect = { idx ->
+                        if (idx != topTab) {
+                            topTab = idx
+                            scope.launch { listState.scrollToItem(0) }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = sidePad, vertical = 4.dp),
+                )
+            }
             when (topTab) {
-                0 -> LazyColumn(
-                    state = styleListState,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(
-                        top = LocalSubPageTopInset.current + 4.dp,
-                        bottom = 36.dp,
-                    ),
-                ) {
-                    item {
+                0 -> {
+                    item(key = "signal-chain") {
                         SignalChainCard(
                             dspOn = dspOn,
                             styleName = if (currentStyleId == SoundProfile.CUSTOM_ID) "自定义" else style?.name,
@@ -185,7 +192,7 @@ fun SoundEffectsPage(
                     item { GroupLabel("风格", icon = { GroupIcon(MiuixIcons.Symbol.Tune) }) }
                     item {
                         LazyRow(
-                            contentPadding = PaddingValues(horizontal = Insets.page),
+                            contentPadding = PaddingValues(horizontal = sidePad),
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             items(SoundStyles.all, key = { it.id }) { s ->
@@ -379,14 +386,7 @@ fun SoundEffectsPage(
                     }
                 }
 
-                1 -> LazyColumn(
-                    state = eqListState,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(
-                        top = LocalSubPageTopInset.current + 4.dp,
-                        bottom = 36.dp,
-                    ),
-                ) {
+                1 -> {
                     item { GroupLabel("系统均衡器（全局）", icon = { GroupIcon(MiuixIcons.Symbol.VolumeUp) }) }
                     item {
                         SectionCard(
@@ -464,14 +464,7 @@ fun SoundEffectsPage(
                     }
                 }
 
-                else -> LazyColumn(
-                    state = deviceListState,
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    contentPadding = PaddingValues(
-                        top = LocalSubPageTopInset.current + 4.dp,
-                        bottom = 36.dp,
-                    ),
-                ) {
+                else -> {
                     item { GroupLabel("设备音效", icon = { GroupIcon(MiuixIcons.Symbol.Speaker) }) }
                     item {
                         val probed = probe
@@ -682,7 +675,7 @@ fun SoundEffectsPage(
                     }
 
                     item {
-                        Column(Modifier.padding(horizontal = Insets.page).padding(top = 14.dp)) {
+                        Column(Modifier.padding(horizontal = sidePad).padding(top = 10.dp)) {
                             Row(
                                 Modifier
                                     .fillMaxWidth()
@@ -747,16 +740,14 @@ private fun SignalChainCard(
 ) {
     val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-
-    Column(
-        Modifier
-            .padding(horizontal = Insets.page)
-            .padding(top = 4.dp, bottom = 12.dp)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.lg))
-            .background(colors.surface)
-            .padding(14.dp),
-    ) {
+    val statusText = when {
+        dspOn && sysOn -> "两条音效链同时生效，建议只保留其中一条避免声音过重"
+        dspOn -> "App 音效处理中 · 已开启峰值保护"
+        sysOn -> "系统均衡器处理中 · App 音效已自动让位"
+        else -> "原声直出，当前未开启任何音效处理"
+    }
+    SectionCard(title = "当前音效链路", subtitle = statusText) {
+        Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             ChainNode(
                 title = "解码",
@@ -787,18 +778,6 @@ private fun SignalChainCard(
                 modifier = Modifier.weight(1f),
             )
         }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            text = when {
-                dspOn && sysOn -> "两条音效链同时生效，建议只保留其中一条避免声音过重"
-                dspOn -> "App 音效处理中 · 已开启峰值保护，防止过载破音"
-                sysOn -> "系统均衡器处理中 · App 音效已自动让位"
-                else -> "原声直出，当前未开启任何音效处理"
-            },
-            fontSize = 11.5.sp,
-            color = if (dspOn && sysOn) colors.primary else tertiary,
-            lineHeight = 17.sp,
-        )
     }
 }
 
@@ -860,10 +839,11 @@ private fun GroupLabel(
     icon: @Composable () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
+    val sidePad = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
-            .padding(start = Insets.page + 4.dp, end = Insets.page, top = 8.dp, bottom = 8.dp),
+            .padding(start = sidePad + 4.dp, end = sidePad, top = 8.dp, bottom = 6.dp),
     ) {
         Box(
             Modifier
