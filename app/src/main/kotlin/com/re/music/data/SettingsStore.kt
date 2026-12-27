@@ -889,6 +889,7 @@ class SettingsStore(context: Context) {
         const val KEY_DESKTOP_LYRIC_HIDE_PAUSED = "desktop_lyric_hide_paused"
         const val KEY_DESKTOP_LYRIC_X = "desktop_lyric_x"
         const val KEY_DESKTOP_LYRIC_Y = "desktop_lyric_y"
+        const val KEY_DOWNLOAD_NAME_TEMPLATE = "download_name_template"
     }
 
     // ---------- HyperOS 超级岛 / 状态栏歌词（v1.0.123，置于类末尾保持原有行号稳定） ----------
@@ -973,6 +974,11 @@ class SettingsStore(context: Context) {
     var desktopLyricY: Int
         get() = prefs.getInt(KEY_DESKTOP_LYRIC_Y, -1)
         set(value) = prefs.edit { putInt(KEY_DESKTOP_LYRIC_Y, value) }
+
+    /** 下载文件命名模板（空字符串代表默认 `{artist} - {title}`）；只影响之后新开始的下载。 */
+    var downloadNameTemplate: String
+        get() = prefs.getString(KEY_DOWNLOAD_NAME_TEMPLATE, "") ?: ""
+        set(value) = prefs.edit { putString(KEY_DOWNLOAD_NAME_TEMPLATE, value.take(200)) }
 }
 
 /**

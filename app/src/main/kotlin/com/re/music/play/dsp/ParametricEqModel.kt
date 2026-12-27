@@ -15,22 +15,48 @@ import org.json.JSONObject
 /**
  * 第 7.1 口：自研参数均衡器纯 JVM 模型。
  *
- * 支持三种经典滤波：Peak（峰值）/ Low Shelf（低架）/ High Shelf（高架），外加前级增益（preamp）。
+ * 支持 8 种标准滤波：Peak（峰值）/ Low Shelf（低架）/ High Shelf（高架）/ Low Pass（低通）/ High Pass（高通）/
+ * Band Pass（带通）/ Notch（陷波）/ All Pass（全通），外加前级增益（preamp）。
  * 系数算法是标准 RBJ Audio EQ Cookbook 双二阶（biquad），做成纯函数方便在 JVM 上直接验证频响与稳定性。
  *
  * 挂接位置：不新建独立播放链，而是作为额外 biquad 段插进既有 [DspAudioProcessor] 串联段末尾，
  * 天然共享它的 DC 阻断、preGain 余量补偿、峰值限制器和软膝保护，对 Media3 播放链零改动。
  */
-enum class ParamEqFilterType(val label: String, val jsonKey: String) {
-    PEAK("Peak 峰值", "peak"),
-    LOW_SHELF("Low Shelf 低架", "low_shelf"),
-    HIGH_SHELF("High Shelf 高架", "high_shelf");
+enum class ParamEqFilterType(
+    val label: String,
+    val jsonKey: String,
+    /** 频段卡片上 2 字短标签，8 种类型排两行正好放下。 */
+    val shortLabel: String,
+    /** 是否使用 gainDb 增益滑杆（低通/高通/带通/陷波/全通的频响形状由频率与 Q 决定，gainDb 不参与系数）。 */
+    val usesGain: Boolean,
+) {
+    PEAK("Peak 峰值", "peak", "峰值", true),
+    LOW_SHELF("Low Shelf 低架", "low_shelf", "低架", true),
+    HIGH_SHELF("High Shelf 高架", "high_shelf", "高架", true),
+    LOW_PASS("Low Pass 低通", "low_pass", "低通", false),
+    HIGH_PASS("High Pass 高通", "high_pass", "高通", false),
+    BAND_PASS("Band Pass 带通", "band_pass", "带通", false),
+    NOTCH("Notch 陷波", "notch", "陷波", false),
+    ALL_PASS("All Pass 全通", "all_pass", "全通", false);
 
     companion object {
+        private val ALIASES: Map<String, ParamEqFilterType> = mapOf(
+            "lowpass" to LOW_PASS, "lpf" to LOW_PASS,
+            "highpass" to HIGH_PASS, "hpf" to HIGH_PASS,
+            "bandpass" to BAND_PASS, "bpf" to BAND_PASS,
+            "notch" to NOTCH, "bsf" to NOTCH,
+            "allpass" to ALL_PASS, "apf" to ALL_PASS,
+            "pk" to PEAK, "peak" to PEAK,
+            "ls" to LOW_SHELF, "lshelf" to LOW_SHELF, "lowshelf" to LOW_SHELF,
+            "hs" to HIGH_SHELF, "hshelf" to HIGH_SHELF, "highshelf" to HIGH_SHELF,
+        )
+
         fun fromJsonKey(raw: String?): ParamEqFilterType? {
             val s = raw?.trim().orEmpty()
             if (s.isEmpty()) return null
-            return entries.firstOrNull { it.jsonKey.equals(s, ignoreCase = true) || it.name.equals(s, ignoreCase = true) }
+            entries.firstOrNull { it.jsonKey.equals(s, ignoreCase = true) || it.name.equals(s, ignoreCase = true) }
+                ?.let { return it }
+            return ALIASES[s.lowercase().replace("_", "").replace(" ", "")]
         }
     }
 }
@@ -42,6 +68,10 @@ data class ParamEqBand(
     val q: Float = DEFAULT_Q,
     val enabled: Boolean = true,
 ) {
+    /** 该频段是否不会产生任何处理（关闭，或增益型滤波器增益为 0dB）。cutoff 类滤波器 0dB 时依然工作。 */
+    val isNeutral: Boolean
+        get() = !enabled || (type.usesGain && abs(gainDb) < 0.01f)
+
     fun sanitized(): ParamEqBand = ParamEqBand(
         type = type,
         freqHz = if (freqHz.isFinite()) freqHz.coerceIn(MIN_FREQ_HZ, MAX_FREQ_HZ) else DEFAULT_FREQ_HZ,
@@ -85,7 +115,7 @@ data class ParametricEqConfig(
 
     /** 是否有非中性处理值得让 DSP 跑起来（全 0dB 直通时不白烧 CPU，出声与开启时完全一致）。 */
     val isProcessingActive: Boolean
-        get() = enabled && (abs(preampDb) > 0.001f || bands.any { it.enabled && abs(it.gainDb) >= 0.01f })
+        get() = enabled && (abs(preampDb) > 0.001f || bands.any { !it.isNeutral })
 
     companion object {
         const val MIN_PREAMP_DB = -12f
@@ -115,7 +145,7 @@ val UNITY_BIQUAD = ParametricBiquad(1.0, 0.0, 0.0, 0.0, 0.0)
  */
 fun designParametricBiquad(band: ParamEqBand, sampleRateHz: Int): ParametricBiquad {
     val b = band.sanitized()
-    if (!b.enabled || abs(b.gainDb) < 0.01f || sampleRateHz <= 0) return UNITY_BIQUAD
+    if (b.isNeutral || sampleRateHz <= 0) return UNITY_BIQUAD
     val fs = sampleRateHz.toDouble()
     val freq = b.freqHz.toDouble().coerceIn(10.0, fs * 0.45)
     val q = b.q.toDouble()
@@ -159,6 +189,48 @@ fun designParametricBiquad(band: ParamEqBand, sampleRateHz: Int): ParametricBiqu
             a1 = 2.0 * ((a - 1.0) - (a + 1.0) * cosw)
             a2 = (a + 1.0) - (a - 1.0) * cosw - beta
         }
+        ParamEqFilterType.LOW_PASS -> {
+            b0 = (1.0 - cosw) * 0.5
+            b1 = 1.0 - cosw
+            b2 = (1.0 - cosw) * 0.5
+            a0 = 1.0 + alpha
+            a1 = -2.0 * cosw
+            a2 = 1.0 - alpha
+        }
+        ParamEqFilterType.HIGH_PASS -> {
+            b0 = (1.0 + cosw) * 0.5
+            b1 = -(1.0 + cosw)
+            b2 = (1.0 + cosw) * 0.5
+            a0 = 1.0 + alpha
+            a1 = -2.0 * cosw
+            a2 = 1.0 - alpha
+        }
+        ParamEqFilterType.BAND_PASS -> {
+            // 恒 0dB 峰值增益带通：中心频率不衰减不放大，两侧按 Q 衰减
+            b0 = alpha
+            b1 = 0.0
+            b2 = -alpha
+            a0 = 1.0 + alpha
+            a1 = -2.0 * cosw
+            a2 = 1.0 - alpha
+        }
+        ParamEqFilterType.NOTCH -> {
+            b0 = 1.0
+            b1 = -2.0 * cosw
+            b2 = 1.0
+            a0 = 1.0 + alpha
+            a1 = -2.0 * cosw
+            a2 = 1.0 - alpha
+        }
+        ParamEqFilterType.ALL_PASS -> {
+            // 全通：幅频恒 0dB，只改变相位；启用即生效（不归入 isNeutral）
+            b0 = 1.0 - alpha
+            b1 = -2.0 * cosw
+            b2 = 1.0 + alpha
+            a0 = 1.0 + alpha
+            a1 = -2.0 * cosw
+            a2 = 1.0 - alpha
+        }
     }
     if (a0 == 0.0 || !a0.isFinite() || !b0.isFinite() || !b1.isFinite() || !b2.isFinite() || !a1.isFinite() || !a2.isFinite()) {
         return UNITY_BIQUAD
@@ -190,7 +262,7 @@ fun parametricEqResponseDb(config: ParametricEqConfig, freqHz: Double, sampleRat
     if (!cfg.enabled) return 0.0
     var sum = cfg.preampDb.toDouble()
     for (band in cfg.bands) {
-        if (!band.enabled || abs(band.gainDb) < 0.01f) continue
+        if (band.isNeutral) continue
         sum += biquadMagnitudeDb(designParametricBiquad(band, sampleRateHz), freqHz, sampleRateHz)
     }
     return sum

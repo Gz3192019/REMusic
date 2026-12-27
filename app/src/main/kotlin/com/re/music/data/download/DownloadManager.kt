@@ -307,7 +307,19 @@ object DownloadManager {
         if (state == State.CANCELED || state == null) return
         update(id, persist = true) { it.copy(state = State.RUNNING, progress = 0f, detail = "") }
         val ext = extensionOf(url)
-        val name = sanitize(if (title.isBlank()) deriveName(url) else "$artist - $title.$ext")
+        val job = jobs.firstOrNull { it.id == id }
+        val rawSource = job?.onlineSource.orEmpty().ifBlank { job?.source.orEmpty() }
+        val sourceLabel = Source.entries.firstOrNull { it.name.equals(rawSource, ignoreCase = true) || it.label == rawSource }?.label
+            ?: rawSource.ifBlank { "在线" }
+        val name = DownloadNameModel.buildFileName(
+            template = SettingsStore(context).downloadNameTemplate,
+            title = title.ifBlank { deriveName(url).substringBeforeLast('.') },
+            artist = artist,
+            album = job?.album.orEmpty(),
+            sourceLabel = sourceLabel,
+            ext = ext,
+            fallbackName = sanitize(deriveName(url)),
+        )
         try {
             val saved = download(context, id, url, name)
             completedCount++

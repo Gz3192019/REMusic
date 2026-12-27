@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 274`，`versionName = "v-1.0.124.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 275`，`versionName = "v-1.0.125.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -48,7 +48,7 @@
 | `data/plugin/`（7） | 洛雪音源脚本引擎与运行时：`ScriptEngine`（QuickJS 执行 + `*Bridge` 接口）、`LxRuntime`（LX 运行时与 `HttpBridge`/`HostBridge` 接口）、`LxSources`（内置源与源管理）、`ScriptPlugin`、`PluginMarket`、`PluginDates`、`ScriptStore` |
 | `data/backup/`（2） | 备份与恢复：`BackupModel`（纯 JVM JSON 编解码与类型标签、校验摘要，v1.0.119）、`BackupStoreBridge`（Android SharedPreferences/Store/本地图片文件搬运，合并恢复） |
 | `data/track/`（9） | 单曲信息与操作：`TrackOverrideStore`（元信息本地覆盖层）、`TrackMetaModel`（元信息读取/编辑模型）、`TrackActionModel`（**曲目长按/更多菜单纯决策层**：决定显示哪些菜单项、什么动作）、`TrackShareModel` / `TrackShareLauncher`（分享）、`TrackText`、`CoverOverrideStore` / `CoverImageActions`（自定义封面与保存；`overrideOf`/`overrideOfOnline` 订阅 revision 驱动全列表同步，支持备份合并导出导入）、`MediaTrackDeleter`（本地文件删除） |
-| `data/download/`（1） | `DownloadManager`（在线下载任务与目录管理） |
+| `data/download/`（2） | `DownloadManager`（在线下载任务与目录管理）、`DownloadNameModel`（下载命名模板纯 JVM 渲染/非法字符清洗/扩展名保护，v1.0.125） |
 | `data/unlock/`（20） | 加密音乐解锁（NCM/KGM/QMC/XM 等格式解密、Ekey 获取与恢复、全文件权限扫描）：`UnlockRepository` 为对外协调入口 |
 | `data/util/`（3） | `AtomicWrite`（防半写坏原子落盘）、`DiagLog`（诊断日志环形缓冲）、`M3u8Codec`（歌单导入导出编码） |
 | `data/net/`、`data/stat/`、`data/report/` | `Http` 网络封装、`ListeningStatsStore` 听歌统计、`Scrobble` / `ScrobbleReporter` / `ReportQueue` / `ReportChannels` 播放上报与 Last.fm 类 Scrobble |
@@ -63,7 +63,7 @@
 | `feature/online/`（6）、`feature/search/`（3）、`feature/plugin/`（3） | 发现/榜单/网络歌单（`DiscoverPage` 等）、本地/全标签搜索（`SearchPage`/`LocalSearchRanker`/`LibraryTagQuery`）、源中心与插件页（`SourcesPage`/`PluginsPage`/`SourceWidgets`） |
 | `feature/account/`、`feature/download/`、`feature/eq/`、`feature/folders/`、`feature/unlock/` | 各对应独立功能页（账号登录、下载管理、音效主页、文件夹浏览、加密解锁页） |
 
-测试目录：`app/src/test/kotlin/`（当前 **75** 个测试文件、共 **432** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
+测试目录：`app/src/test/kotlin/`（当前 **77** 个测试文件、共 **442** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
 
 ---
 
@@ -184,6 +184,17 @@
   - `TrackInfoPanel` 年份展示优先级：`track.year.ifBlank { info?.year.orEmpty() }`（覆盖年份优先，其次 MediaMetadataRetriever 探测年份），另展示专辑艺术家、流派、音轨号。
 - **SettingsStore 行号基线保护补充**：新增 `const val KEY_...` 也必须放在 `companion object` **常量区最末尾**，插在中间同样会推后后面原有 setter 行号让 `UseKtx` 基线失配（本版把 `KEY_DESKTOP_*` 挪到常量区末尾后原有行号复原）。
 
+### 3.12 参数均衡器 8 滤波器与下载命名模板约定（v1.0.125 起）
+
+- **8 种滤波器系数与中性短路（最容易踩的坑）**：`ParamEqFilterType` 共 8 种（`PEAK/LOW_SHELF/HIGH_SHELF` 为增益型 `usesGain=true`，`LOW_PASS/HIGH_PASS/BAND_PASS/NOTCH/ALL_PASS` 为截止型 `usesGain=false`）。**绝不能再用 `abs(band.gainDb) < 0.01f` 判断一段是否直通**——低通/高通/带通/陷波在增益 0dB 时正是核心工作态！统一用 `ParamEqBand.isNeutral`（`!enabled || (type.usesGain && abs(gainDb) < 0.01f)`），`isProcessingActive`、`designParametricBiquad`、`parametricEqResponseDb` 三处已全部改用它。`ALL_PASS` 幅频恒 0dB 但改相位，属于非中性，开启即生效。
+- **RBJ 公式约束**：截止型 5 种系数全部使用 RBJ Cookbook 标准式（带通用恒 0dB 峰值版 `b0=alpha, b1=0, b2=-alpha`），频率上限仍夹在采样率 45%（`fs*0.45`）防奈奎斯特畸变，Q 范围 0.3~6 保证 Jury 稳定性。UI 上非增益类型**隐藏增益滑杆**改为用途说明文案，切回增益型时保留原 `gainDb` 值不丢用户数据。
+- **枚举与持久化兼容**：`ParamEqFilterType` 新 5 个枚举值**追加在末尾**（原 ordinal 0/1/2 不变），JSON 编码仍存字符串 `jsonKey`（如 `low_pass`）；`fromJsonKey` 兼容下划线、驼峰、`lpf/hpf/bpf` 等缩写；外部 Equalizer APO 数字编号 `1/2` 映射低架/高架的旧逻辑保持不变。
+- **曲线预览限幅**：低通/高通阻带频响可达 -80~-180dB，`ParamEqCurve` 绘制前已 `coerceIn(-rangeDb, rangeDb)` 限幅在画布内，后续改曲线代码不得去掉该限幅。
+- **下载命名模板**：
+  - 纯 JVM `DownloadNameModel.buildFileName` 统一生成最终文件名，`DownloadManager.run` 在发下载任务时读一次 `SettingsStore.downloadNameTemplate`（空串走默认 `{artist} - {title}`，与历史硬编码 `艺术家 - 歌名.ext` 完全一致）。SAF 自定义目录、Android 10+ MediaStore、旧版公共目录三分支共用同一个 `name` 变量，自动全部生效，**不要在分支内另行拼接文件名**。
+  - 清洗与边界规则（有单测覆盖，改规则先改测试）：非法字符 `[\\/:*?"<>|]` 与控制字符替换为 `_`；压缩连续空白；去掉首尾孤立 `-`/`_` 连接符及末尾空格/点（Windows 资源管理器硬性要求）；`{ext}` 已生成合法音频扩展名或结果已以目标扩展名结尾时**不重复追加扩展名**；总长上限 120 字符且超长只截断主体保留 `.ext`；模板清洗后为空依次回退默认模板 → `fallbackName` → `remusic_download`；未知 `{xxx}` 原样保留供用户在预览中发现拼错。
+  - 保存弹窗保存时 `value.take(200)` 截断模板长度防 prefs 膨胀；`SettingsStore` 新 KEY 常量放 companion 常量区最末尾、新属性放类体最末尾。
+
 ## 4. 数据与代码修改禁区（红线，碰了必出真机事故）
 
 1. **绝不直接写入用户原始音频文件的标签**（不改源 MP3/FLAC 的 ID3/Vorbis 元数据文件字节）！用户对歌名/歌手/封面等的修改一律走本地覆盖层 `TrackOverrideStore` / `CoverOverrideStore`。真机原始音频文件归用户所有。
@@ -261,11 +272,11 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 | 项目 | 达标标准 | 怎么核对 |
 |---|---|---|
-| 单元测试 | **432 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
+| 单元测试 | **442 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
 | `lintDebug` 非基线 | **15 warnings，0 errors**（14 个存量 `UseKtx` + 1 个在线 `NewerVersionAvailable` 版本检查；离线不查 Maven 新版本时可能少 1 个。非基线 txt 报告在 `app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
 | `lint-baseline.xml` | **204 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
-| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 274 v-1.0.124.MIUI`（两个数字/串改成当次版本） |
+| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 275 v-1.0.125.MIUI`（两个数字/串改成当次版本） |
 
 ### 6.2 Lint 基线与自定义规则维护
 
@@ -293,10 +304,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.124.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.124.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.124.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.124 发版时把 v1.0.123 三件移到 `archive/apk/v1.0.123/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.125.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.125.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.125.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.125 发版时把 v1.0.124 三件移到 `archive/apk/v1.0.124/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 5 份文档
 

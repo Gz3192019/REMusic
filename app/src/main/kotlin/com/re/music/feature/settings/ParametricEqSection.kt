@@ -346,12 +346,6 @@ private fun ParamBandEditor(
                 fontWeight = FontWeight.SemiBold,
                 color = if (band.enabled) colors.primary else tertiary,
             )
-            Spacer(Modifier.width(6.dp))
-            ParamChip("Peak", band.type == ParamEqFilterType.PEAK, onClick = { onUpdate(band.copy(type = ParamEqFilterType.PEAK), true) })
-            Spacer(Modifier.width(4.dp))
-            ParamChip("低架", band.type == ParamEqFilterType.LOW_SHELF, onClick = { onUpdate(band.copy(type = ParamEqFilterType.LOW_SHELF), true) })
-            Spacer(Modifier.width(4.dp))
-            ParamChip("高架", band.type == ParamEqFilterType.HIGH_SHELF, onClick = { onUpdate(band.copy(type = ParamEqFilterType.HIGH_SHELF), true) })
             Spacer(Modifier.weight(1f))
             MiniSwitch(checked = band.enabled, onCheckedChange = { onUpdate(band.copy(enabled = it), false) })
             if (canDelete) {
@@ -366,6 +360,16 @@ private fun ParamBandEditor(
                         .padding(horizontal = 6.dp, vertical = 4.dp),
                 )
             }
+        }
+        Spacer(Modifier.height(6.dp))
+        ParamEqFilterType.entries.chunked(4).forEach { rowTypes ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                rowTypes.forEachIndexed { chipIndex, type ->
+                    if (chipIndex > 0) Spacer(Modifier.width(4.dp))
+                    ParamChip(type.shortLabel, band.type == type, onClick = { onUpdate(band.copy(type = type), true) })
+                }
+            }
+            Spacer(Modifier.height(4.dp))
         }
 
         Spacer(Modifier.height(4.dp))
@@ -386,23 +390,38 @@ private fun ParamBandEditor(
                 )
             },
         )
-        ParamSliderRow(
-            label = "增益",
-            sliderPos = ((band.gainDb + 12f) / 24f).coerceIn(0f, 1f),
-            display = formatSignedDb(band.gainDb),
-            onSlider = { p -> onUpdate(band.copy(gainDb = -12f + p * 24f), true) },
-            onValueClick = {
-                onRequestInput(
-                    ParamInputSpec(
-                        title = "频段 ${index + 1} 增益",
-                        initialText = String.format(Locale.US, "%.1f", band.gainDb),
-                        minValue = -12f,
-                        maxValue = 12f,
-                        hint = "单位 dB，范围 -12.0 ~ 12.0",
-                    ) { v -> onUpdate(band.copy(gainDb = v), true) },
-                )
-            },
-        )
+        if (band.type.usesGain) {
+            ParamSliderRow(
+                label = "增益",
+                sliderPos = ((band.gainDb + 12f) / 24f).coerceIn(0f, 1f),
+                display = formatSignedDb(band.gainDb),
+                onSlider = { p -> onUpdate(band.copy(gainDb = -12f + p * 24f), true) },
+                onValueClick = {
+                    onRequestInput(
+                        ParamInputSpec(
+                            title = "频段 ${index + 1} 增益",
+                            initialText = String.format(Locale.US, "%.1f", band.gainDb),
+                            minValue = -12f,
+                            maxValue = 12f,
+                            hint = "单位 dB，范围 -12.0 ~ 12.0",
+                        ) { v -> onUpdate(band.copy(gainDb = v), true) },
+                    )
+                },
+            )
+        } else {
+            Text(
+                text = when (band.type) {
+                    ParamEqFilterType.ALL_PASS -> "全通只改变声音相位（不产生听感音量差，频响曲线保持 0dB 平直）"
+                    ParamEqFilterType.NOTCH -> "陷波在中心频率处深挖一个坑，Q 越大坑越窄（常用于消除 50Hz 电流声）"
+                    ParamEqFilterType.LOW_PASS -> "低通只保留截止频率以下的声音，截止频率以上衰减（截止点由频率决定）"
+                    ParamEqFilterType.HIGH_PASS -> "高通只保留截止频率以上的声音，截止频率以下衰减（常用于切除低频轰鸣）"
+                    else -> "带通只保留中心频率附近一段频带，两侧衰减；此类滤波器无需调节增益"
+                },
+                fontSize = 11.sp,
+                color = tertiary,
+                modifier = Modifier.padding(vertical = 6.dp),
+            )
+        }
         ParamSliderRow(
             label = "Q值",
             sliderPos = ((band.q - 0.3f) / 5.7f).coerceIn(0f, 1f),
