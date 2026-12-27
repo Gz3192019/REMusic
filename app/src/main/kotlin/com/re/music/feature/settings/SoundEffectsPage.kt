@@ -1,9 +1,22 @@
 package com.re.music.feature.settings
 
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,13 +30,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -31,19 +49,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 import com.re.music.data.SettingsStore
 import com.re.music.feature.eq.BandRow
 import com.re.music.feature.eq.BandValueDialog
-import com.re.music.feature.eq.ChoiceChip
 import com.re.music.feature.eq.MiniSwitch
 import com.re.music.feature.eq.SectionCard
 import com.re.music.play.EqBand
@@ -51,7 +74,6 @@ import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
 import com.re.music.play.SpatialPresets
 import com.re.music.play.VendorSound
-import com.re.music.play.dsp.DSP_BANDS
 import com.re.music.play.dsp.DspAudioProcessor
 import com.re.music.play.dsp.ParametricEqConfig
 import com.re.music.play.dsp.SoundProfile
@@ -63,7 +85,8 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
 import com.re.music.ui.design.UiStylePrefs
-import kotlin.math.log10
+import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -72,26 +95,19 @@ import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Filter
-import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Speaker
-import top.yukonga.miuix.kmp.icon.symbol.Tune
-import top.yukonga.miuix.kmp.icon.symbol.VolumeUp
-import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 音效广场（v1.0.128 整页连续展开版）。
+ * 音效广场（v1.0.131 全平铺与动效重做）：
  *
- * 经历 v1.0.126/127 的分段器尝试后，用户反馈分段切换按钮打断整页浏览节奏、观感割裂，
- * 本版彻底移除顶部的分段切换按钮，恢复单一 LazyColumn 从上到下连续展示所有模块：
- * - 当前音效链路 → 风格横滑 → 音色微调（折叠卡）→ 切歌过渡（合并卡）；
- * - 系统均衡器 → 参数均衡器（保持相邻，互斥关系清晰；内部为关闭收起 + 频段手风琴）；
- * - 设备音效（手机自带音效、系统空间与响度）→ 播放与输出（高解析直通、音调）→ 全部旁路兜底。
- *
- * 红线保持：系统均衡器绝不在进页时探测建句柄；DSP 与系统链互斥回调、所有持久化回调签名
- * 与参数 EQ smooth 语义全部保持不变；全页外边距统一 sidePad 与 SectionCard 对齐。
+ * - 全页取消「展开 / 收起」文字入口，滑杆、预设、频段推子全部直接平铺展示；
+ * - 信息架构收敛为四个主分区：音效风格、均衡与频响、空间与设备、切歌与输出；
+ * - 风格从横向隐藏滚动改为双列常显网格；参数 EQ 采用频响曲线节点 + 频段序号矩阵 + 常显编辑台，
+ *   兼顾「全部可见」与「不堆八套滑杆」的整洁度；
+ * - 选中态、数值、曲线、开关与条件按钮全部接入颜色 / 弹簧 / Crossfade 过渡动画；
+ * - 单页 LazyColumn 连续滚动，无分段 Tab；系统 EQ 句柄只在用户显式开启或点预设时创建。
  */
 @Composable
 fun SoundEffectsPage(
@@ -99,993 +115,937 @@ fun SoundEffectsPage(
     player: PlaybackController,
     currentStyleId: String,
     onSelectStyle: (SoundStyle) -> Unit,
-    /** 精调：低音 dB / 清晰度 dB / 宽度 / 空间强度。调用方负责落 SoundProfile 与持久化。 */
     onTune: (Float, Float, Float, Float) -> Unit,
-    /** 用户动了系统效果链（EQ 开关/曲线/频段/空间/声场）。调用方在这里让 DSP 退出。 */
     onSystemEdited: () -> Unit,
     onToggleSystemEq: (Boolean) -> Unit,
     onBandDb: (Int, Float) -> Unit,
     onLoudness: (Int) -> Unit,
-    /** 全部旁路：DSP 关掉 + 系统 effect 句柄释放。 */
     onBypassAll: () -> Unit,
     onBack: () -> Unit,
-    /** 参数均衡器变更：调用方负责落 SoundProfile、处理与系统链互斥并持久化。第二参为 smooth（滑杆微调=true）。 */
     onParamEqChange: (ParametricEqConfig, Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    /** true 时去掉沉浸顶栏/返回键，作为播放页「播放与音效」抽屉的正文（v1.0.74）。 */
     embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.72f)
 
     var probe by remember { mutableStateOf<VendorSound.Probe?>(null) }
     LaunchedEffect(Unit) {
         probe = withContext(Dispatchers.IO) { VendorSound.probe(context) }
+        player.syncCrossfadeFromStore()
     }
 
-    // 系统均衡器频段只在用户点预设 / 打开开关时才建句柄读取，绝不进页自动探测。
     var editBand by remember { mutableStateOf<EqBand?>(null) }
-    var showBands by remember { mutableStateOf(false) }
-    var showAdvanced by remember { mutableStateOf(false) }
-    var showTune by remember { mutableStateOf(false) }
+    var showPitchInput by remember { mutableStateOf(false) }
+    var systemPresetName by remember { mutableStateOf<String?>(null) }
 
-    var bass by remember { mutableStateOf(SoundProfile.bassDb) }
-    var clarity by remember { mutableStateOf(SoundProfile.clarityDb) }
-    var width by remember { mutableStateOf(SoundProfile.width) }
-    var space by remember { mutableStateOf(SoundProfile.space) }
+    var bass by remember { mutableFloatStateOf(SoundProfile.bassDb) }
+    var clarity by remember { mutableFloatStateOf(SoundProfile.clarityDb) }
+    var width by remember { mutableFloatStateOf(SoundProfile.width) }
+    var space by remember { mutableFloatStateOf(SoundProfile.space) }
     var paramEqConfig by remember { mutableStateOf(SoundProfile.paramEq) }
+    var hires by remember { mutableStateOf(SettingsStore(context).hiresPassthrough) }
+
     LaunchedEffect(currentStyleId) {
         bass = SoundProfile.bassDb
         clarity = SoundProfile.clarityDb
         width = SoundProfile.width
         space = SoundProfile.space
-        // 互斥关闭（closeDspStyle / onBypassAll）也会改变 currentStyleId，顺带同步参数 EQ 开关真值
         paramEqConfig = SoundProfile.paramEq
     }
 
     val listState = rememberLazyListState()
-    // 与 SectionCard 外边距一致（miuix 12dp / 非 miuix Insets.page），全页卡片左右边缘对齐成一条直线
     val sidePad = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page
 
-    val style = SoundStyles.byId(currentStyleId)
-    val dspOn = currentStyleId != SoundStyles.OFF_ID
+    val dspStyle = SoundStyles.byId(currentStyleId)
+    val dspOn = currentStyleId != SoundStyles.OFF_ID && !paramEqConfig.enabled
     val sysOn = eq.eqActive && eq.available
+    val spaceOn = eq.spatialEnabled || eq.loudnessMb > 0
 
     val body: @Composable () -> Unit = {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 36.dp),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 32.dp),
         ) {
-                item(key = "signal-chain") {
-                    SignalChainCard(
-                        dspOn = dspOn,
-                        styleName = if (currentStyleId == SoundProfile.CUSTOM_ID) "自定义" else style?.name,
-                        sysOn = sysOn,
-                        sysAvailable = eq.available,
-                    )
-                }
-                item { GroupLabel("风格", icon = { GroupIcon(MiuixIcons.Symbol.Tune) }) }
-                item {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = sidePad),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(SoundStyles.all, key = { it.id }) { s ->
-                            StyleCard(
-                                style = s,
-                                selected = s.id == currentStyleId,
-                                onClick = { onSelectStyle(s) },
-                                modifier = Modifier.width(150.dp),
-                            )
+            // ① 顶部链路总览
+            item(key = "signal-chain") {
+                SignalChainCard(
+                    dspOn = dspOn,
+                    paramEqOn = paramEqConfig.enabled,
+                    styleName = if (currentStyleId == SoundProfile.CUSTOM_ID) "自定义音色" else dspStyle?.name,
+                    sysOn = sysOn,
+                    spaceOn = spaceOn,
+                    onBypassAll = {
+                        onBypassAll()
+                        systemPresetName = null
+                    },
+                )
+            }
+
+            // ② 音效风格：风格全量平铺 + 音色精调常显
+            item(key = "label-style") { GroupLabel("音效风格") }
+            item(key = "style-grid") {
+                Column(
+                    modifier = Modifier.padding(horizontal = sidePad, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    SoundStyles.all.chunked(2).forEach { rowStyles ->
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rowStyles.forEach { s ->
+                                StyleTile(
+                                    style = s,
+                                    selected = s.id == currentStyleId,
+                                    onClick = {
+                                        systemPresetName = null
+                                        onSelectStyle(s)
+                                        paramEqConfig = SoundProfile.paramEq
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            if (rowStyles.size == 1) Spacer(Modifier.weight(1f))
                         }
                     }
                 }
-
-                // 音色精调默认收起成一张紧凑卡，副标题直接看当前数值；展开后才出 4 条滑杆
-                item {
-                    val tuneSummary = "低音 ${fmt1(bass)} · 清晰度 ${fmt1(clarity)} · 空间 ${(space * 100).roundToInt()}%"
-                    SectionCard(
-                        title = "音色微调",
-                        subtitle = if (dspOn) tuneSummary else "微调低音、清晰度、宽度与空间（拖动即开启 DSP）",
-                        trailing = {
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (showTune) colors.primary.copy(alpha = 0.12f)
-                                        else colors.surfaceVariant,
-                                    )
-                                    .clickable { showTune = !showTune }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text(
-                                    text = if (showTune) "收起" else "展开",
-                                    fontSize = 12.sp,
-                                    color = if (showTune) colors.primary else colors.onBackgroundVariant,
-                                )
-                            }
-                        },
-                    ) {
-                        if (showTune) {
-                            Spacer(Modifier.height(10.dp))
-                            TuneSlider(
-                                label = "低音",
-                                value = bass,
-                                range = -8f..8f,
-                                unit = "dB",
-                                hint = "120Hz 以下低频量感，抬太高容易轰头",
-                                onChange = {
-                                    bass = it
-                                    onTune(bass, clarity, width, space)
-                                },
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            TuneSlider(
-                                label = "清晰度",
-                                value = clarity,
-                                range = -6f..6f,
-                                unit = "dB",
-                                hint = "2.8kHz 附近，调整人声亮度与齿音",
-                                onChange = {
-                                    clarity = it
-                                    onTune(bass, clarity, width, space)
-                                },
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            TuneSlider(
-                                label = "宽度",
-                                value = width,
-                                range = 0.5f..DspAudioProcessorMaxWidth,
-                                unit = "x",
-                                hint = "拉宽立体声声场，不影响低频与人声厚度",
-                                onChange = {
-                                    width = it
-                                    onTune(bass, clarity, width, space)
-                                },
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            TuneSlider(
-                                label = "空间",
-                                value = space,
-                                range = 0f..1f,
-                                unit = "%",
-                                hint = "空间环绕感，佩戴耳机时更明显",
-                                onChange = {
-                                    space = it
-                                    onTune(bass, clarity, width, space)
-                                },
-                            )
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.End,
-                            ) {
-                                Text(
-                                    text = "复位微调",
-                                    fontSize = 12.sp,
-                                    color = colors.primary,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            bass = 0f
-                                            clarity = 0f
-                                            width = 1f
-                                            space = 0f
-                                            onTune(0f, 0f, 1f, 0f)
-                                        }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-
-                // 淡入淡出与交叉淡化合并为一张过渡卡，平时关闭只占两行开关
-                item {
-                    LaunchedEffect(Unit) { player.syncCrossfadeFromStore() }
-                    val fadePrefs = remember { SettingsStore(context) }
-                    val crossfadeSeconds = player.crossfadeDurationMs / 1000
-                    SectionCard(
-                        title = "切歌过渡",
-                        subtitle = "淡入淡出与曲间交叉衔接",
-                    ) {
-                        Spacer(Modifier.height(10.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("淡入淡出", fontSize = 12.5.sp, color = colors.onBackground)
-                                Text(
-                                    text = if (player.fadeEnabled) "起播淡入、暂停淡出 · ${player.fadeDurationMs}ms" else "关闭",
-                                    fontSize = 11.sp,
-                                    color = tertiary,
-                                )
-                            }
-                            MiniSwitch(
-                                checked = player.fadeEnabled,
-                                onCheckedChange = {
-                                    player.updateFadeEnabled(it)
-                                    fadePrefs.fadeEnabled = it
-                                },
-                            )
-                        }
-                        if (player.fadeEnabled) {
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(100, 200, 400, 800).forEach { ms ->
-                                    ChoiceChip(
-                                        label = "${ms}ms",
-                                        selected = player.fadeDurationMs == ms,
-                                        onClick = {
-                                            player.setFadeDuration(ms)
-                                            fadePrefs.fadeDurationMs = ms
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text("交叉淡入淡出", fontSize = 12.5.sp, color = colors.onBackground)
-                                Text(
-                                    text = if (player.crossfadeEnabled) "切歌重叠过渡 · ${crossfadeSeconds} 秒" else "关闭",
-                                    fontSize = 11.sp,
-                                    color = tertiary,
-                                )
-                            }
-                            MiniSwitch(
-                                checked = player.crossfadeEnabled,
-                                onCheckedChange = {
-                                    player.updateCrossfade(it, player.crossfadeDurationMs)
-                                },
-                            )
-                        }
-                        if (player.crossfadeEnabled) {
-                            Spacer(Modifier.height(6.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(1, 2, 3, 5, 8).forEach { sec ->
-                                    ChoiceChip(
-                                        label = "${sec}秒",
-                                        selected = crossfadeSeconds == sec,
-                                        onClick = { player.updateCrossfade(true, sec * 1000) },
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(6.dp))
-                            Text(
-                                text = "自然播放至结尾前重叠衔接（单曲循环与手动切歌不触发）",
-                                fontSize = 11.sp,
-                                color = tertiary,
-                            )
-                        }
-                    }
-                }
-
-                item { GroupLabel("系统均衡器（全局）", icon = { GroupIcon(MiuixIcons.Symbol.VolumeUp) }) }
-                item {
-                    SectionCard(
-                        title = "均衡器",
-                        subtitle = when {
-                            !eq.probed -> "与 App 音效互斥 · 点预设或开关时生效"
-                            !eq.available -> "系统音效不可用，请使用「风格」页的 DSP 音效"
-                            eq.eqActive -> "正在接管系统输出，App 音效已让位"
-                            else -> "已关闭 · 打开后将接管系统频段增益"
-                        },
-                        trailing = {
-                            MiniSwitch(
-                                checked = eq.eqActive,
-                                onCheckedChange = { on -> onToggleSystemEq(on) },
-                            )
-                        },
-                    ) {
-                        // 预设按钮始终显示，点它才会去创建系统均衡器（内部 ensureCreated + refreshBands）。
-                        Spacer(Modifier.height(10.dp))
-                        kEqPresets.chunked(4).forEach { rowItems ->
-                            Row(
-                                Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            ) {
-                                rowItems.forEach { preset ->
-                                    ChoiceChip(
-                                        label = preset.name,
-                                        selected = false,
-                                        onClick = {
-                                            eq.applyEqPreset(preset)
-                                            onSystemEdited()
-                                        },
-                                    )
-                                }
-                            }
-                        }
-                        if (eq.bands.isNotEmpty()) {
-                            Spacer(Modifier.height(4.dp))
-                            Row(
-                                Modifier.fillMaxWidth().clickable { showBands = !showBands },
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = if (showBands) "收起频段" else "手动调频段（${eq.bands.size} 段）",
-                                    fontSize = 12.sp,
-                                    color = colors.primary,
-                                )
-                            }
-                            if (showBands) {
-                                Spacer(Modifier.height(8.dp))
-                                // 按系统实际返回的频段数绘制只读增益柱预览（不硬凑 10 根推子）
-                                val barPosColor = colors.primary
-                                val barNegColor = colors.onBackgroundVariant.copy(alpha = 0.45f)
-                                val axisColor = colors.onBackgroundVariant.copy(alpha = 0.25f)
-                                androidx.compose.foundation.Canvas(
-                                    Modifier.fillMaxWidth().height(48.dp),
-                                ) {
-                                    val bands = eq.bands
-                                    if (bands.isEmpty()) return@Canvas
-                                    val w = size.width
-                                    val h = size.height
-                                    val midY = h / 2f
-                                    val gap = 3.dp.toPx()
-                                    val barW = ((w - gap * (bands.size - 1)) / bands.size).coerceAtLeast(2f)
-                                    drawLine(axisColor, androidx.compose.ui.geometry.Offset(0f, midY), androidx.compose.ui.geometry.Offset(w, midY), 1.dp.toPx())
-                                    bands.forEachIndexed { i, b ->
-                                        val frac = (b.db / 18f).coerceIn(-1f, 1f)
-                                        val bh = (kotlin.math.abs(frac) * (midY - 3.dp.toPx())).coerceAtLeast(2.dp.toPx())
-                                        val left = i * (barW + gap)
-                                        val topY = if (frac >= 0f) midY - bh else midY
-                                        drawRoundRect(
-                                            color = if (frac >= 0f) barPosColor else barNegColor,
-                                            topLeft = androidx.compose.ui.geometry.Offset(left, topY),
-                                            size = androidx.compose.ui.geometry.Size(barW, bh),
-                                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx(), 3.dp.toPx()),
-                                        )
-                                    }
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                eq.bands.forEach { band ->
-                                    BandRow(
-                                        band = band,
-                                        enabled = eq.eqActive,
-                                        onGain = { db ->
-                                            onBandDb(band.index, db)
-                                        },
-                                        onEdit = { editBand = band },
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-
-                item { GroupLabel("参数均衡器（App 内 DSP）", icon = { GroupIcon(MiuixIcons.Symbol.Filter) }) }
-                item {
-                    ParametricEqSection(
-                        config = paramEqConfig,
-                        onChange = { next, smooth ->
-                            paramEqConfig = next
-                            onParamEqChange(next, smooth)
-                        },
-                    )
-                }
-
-                item { GroupLabel("设备音效", icon = { GroupIcon(MiuixIcons.Symbol.Speaker) }) }
-                item {
-                    val probed = probe
-                    SectionCard(
-                        title = "手机自带音效",
-                        subtitle = when {
-                            probed == null -> "正在探测…"
-                            probed.engines.isEmpty() -> "未检测到厂商音效（杜比 / DTS / Dirac）"
-                            else -> probed.engines.joinToString("、") { it.name }
-                        },
-                        trailing = {
-                            Text(
-                                text = "系统设置",
-                                fontSize = 12.sp,
-                                color = colors.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(colors.primary.copy(alpha = 0.10f))
-                                    .clickable { VendorSound.openSystemSound(context) }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            )
-                        },
-                    ) {
-                        Spacer(Modifier.height(6.dp))
-                        Text(
-                            text = "杜比、DTS 等厂商音效由手机系统全局提供，前往系统声音设置开启即可。",
-                            fontSize = 12.sp,
-                            color = tertiary,
+            }
+            item(key = "tune-card") {
+                SectionCard(
+                    title = "音色微调",
+                    subtitle = if (dspOn) "低音 ${fmt1(bass)} · 清晰度 ${fmt1(clarity)} · 宽度 ${fmt2(width)}x" else "拖动滑杆即进入自定义 DSP 音色",
+                    trailing = {
+                        AccentPill(
+                            label = "复位",
+                            selected = false,
+                            onClick = {
+                                bass = 0f
+                                clarity = 0f
+                                width = 1f
+                                space = 0f
+                                onTune(0f, 0f, 1f, 0f)
+                            },
                         )
-                    }
+                    },
+                ) {
+                    Spacer(Modifier.height(8.dp))
+                    TuneSlider("低音", bass, -8f..8f) { v -> bass = v; onTune(v, clarity, width, space) }
+                    TuneSlider("清晰度", clarity, -6f..6f) { v -> clarity = v; onTune(bass, v, width, space) }
+                    TuneSlider("声场宽度", width, 0.5f..DspAudioProcessor.MAX_WIDTH) { v -> width = v; onTune(bass, clarity, v, space) }
+                    TuneSlider("空间氛围", space, 0f..1f) { v -> space = v; onTune(bass, clarity, width, v) }
                 }
-                item {
-                    SectionCard(
-                        title = "系统空间与响度",
-                        subtitle = when {
-                            eq.spatialEnabled || eq.loudnessMb > 0 -> {
-                                buildString {
-                                    if (eq.spatialEnabled) {
-                                        append("空间 ${eq.virtualizerStrength / 10}% · 低音 ${eq.bassStrength / 10}%")
-                                    }
-                                    if (eq.loudnessMb > 0) {
-                                        if (isNotEmpty()) append(" · ")
-                                        append("响度 +${fmt1(eq.loudnessMb / 100f)}dB")
-                                    }
-                                }
-                            }
-                            else -> "系统环绕、低音增强与响度提升"
-                        },
-                        trailing = {
-                            Box(
-                                Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(
-                                        if (showAdvanced) colors.primary.copy(alpha = 0.12f)
-                                        else colors.surfaceVariant,
-                                    )
-                                    .clickable { showAdvanced = !showAdvanced }
-                                    .padding(horizontal = 12.dp, vertical = 6.dp),
-                            ) {
-                                Text(
-                                    text = if (showAdvanced) "收起" else "展开",
-                                    fontSize = 12.sp,
-                                    color = if (showAdvanced) colors.primary else colors.onBackgroundVariant,
-                                )
-                            }
-                        },
-                    ) {
-                        if (showAdvanced) {
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                text = "系统层叠加效果，建议与「风格」页的 DSP 音效分开使用，避免叠加过重。",
-                                fontSize = 11.5.sp,
-                                color = tertiary,
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Column(Modifier.weight(1f)) {
-                                    Text("空间与低音", fontSize = 12.5.sp, color = colors.onBackground)
-                                    Text(
-                                        text = when {
-                                            !eq.spatialEnabled -> "环绕 · 低音 · 混响三项"
-                                            else -> buildString {
-                                                append("环绕 ${eq.virtualizerStrength / 10}%")
-                                                append(" · 低音 ${eq.bassStrength / 10}%")
-                                                if (eq.reverbPreset > 0) {
-                                                    append(" · ${PresetEq.reverbLabels[eq.reverbPreset]}")
-                                                }
-                                            }
-                                        },
-                                        fontSize = 11.sp,
-                                        color = tertiary,
-                                    )
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                MiniSwitch(
-                                    checked = eq.spatialEnabled,
-                                    onCheckedChange = { on ->
-                                        eq.updateSpatialEnabled(on)
+            }
+
+            // ③ 均衡与频响：系统 EQ 与参数 EQ 相邻，控制全部常显
+            item(key = "label-eq") { GroupLabel("均衡与频响") }
+            item(key = "system-eq") {
+                SectionCard(
+                    title = "系统均衡器",
+                    subtitle = when {
+                        sysOn -> "全局频段生效中 · App 音效已让位"
+                        eq.probed && !eq.available -> "本机未开放系统均衡接口"
+                        else -> "拖动频段或点选预设即自动开启"
+                    },
+                    trailing = {
+                        MiniSwitch(checked = sysOn, onCheckedChange = onToggleSystemEq)
+                    },
+                ) {
+                    Spacer(Modifier.height(10.dp))
+                    kEqPresets.chunked(4).forEach { rowItems ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            rowItems.forEach { preset ->
+                                AnimatedChip(
+                                    label = preset.name,
+                                    selected = sysOn && systemPresetName == preset.name,
+                                    onClick = {
+                                        systemPresetName = preset.name
+                                        eq.applyEqPreset(preset)
                                         onSystemEdited()
                                     },
+                                    modifier = Modifier.weight(1f),
                                 )
                             }
-                            if (eq.spatialEnabled) {
-                                Spacer(Modifier.height(8.dp))
-                                SpatialPresets.all.chunked(3).forEach { rowItems ->
-                                    Row(
-                                        Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    ) {
-                                        rowItems.forEach { p ->
-                                            ChoiceChip(
-                                                label = p.label,
-                                                selected = eq.spatialPresetId == p.id,
-                                                onClick = {
-                                                    eq.selectSpatialPreset(p)
-                                                    onSystemEdited()
-                                                },
-                                            )
-                                        }
-                                    }
-                                }
-                                Spacer(Modifier.height(4.dp))
-                                PercentSlider("环绕强度", eq.virtualizerStrength) {
-                                    eq.setSpatialStrength(it)
-                                    onSystemEdited()
-                                }
-                                Spacer(Modifier.height(8.dp))
-                                PercentSlider("低音增强", eq.bassStrength) {
-                                    eq.setSpatialBass(it)
-                                    onSystemEdited()
-                                }
-                                if (eq.probed && !eq.available) {
-                                    Spacer(Modifier.height(6.dp))
-                                    Text(
-                                        text = "本机未开放全局音效接口，以上调节可能不生效。",
-                                        fontSize = 11.sp,
-                                        color = tertiary,
-                                    )
-                                }
-                            }
-                            Spacer(Modifier.height(12.dp))
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text("响度增强", fontSize = 12.5.sp, color = colors.onBackground)
-                                Spacer(Modifier.weight(1f))
-                                Text(
-                                    text = if (eq.loudnessMb == 0) "关" else "+${fmt1(eq.loudnessMb / 100f)}dB",
-                                    fontSize = 12.sp,
-                                    color = if (eq.loudnessMb > 0) colors.primary else tertiary,
-                                )
-                            }
-                            Slider(
-                                value = (eq.loudnessMb / 100f).coerceIn(0f, 6f),
-                                onValueChange = { v -> onLoudness((v * 100f).toInt()) },
-                                valueRange = 0f..6f,
-                                modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                            )
+                            repeat(4 - rowItems.size) { Spacer(Modifier.weight(1f)) }
                         }
                     }
-                }
-
-                item { GroupLabel("播放与输出", icon = { GroupIcon(MiuixIcons.Symbol.Music1) }) }
-                item {
-                    val prefs = remember { SettingsStore(context) }
-                    var hires by remember { mutableStateOf(prefs.hiresPassthrough) }
-                    SectionCard(
-                        title = "高解析直通",
-                        subtitle = if (hires) {
-                            "24 位音源按原生位深输出 · 下次冷启动生效"
-                        } else {
-                            "统一 16 位输出 · 更省电"
-                        },
-                        trailing = {
-                            MiniSwitch(
-                                checked = hires,
-                                onCheckedChange = { on ->
-                                    hires = on
-                                    prefs.hiresPassthrough = on
-                                    Toast.makeText(
-                                        context,
-                                        "已保存 · 下次冷启动生效（正在后台播放时需先从最近任务划掉）",
-                                        Toast.LENGTH_LONG,
-                                    ).show()
-                                },
-                            )
-                        },
-                    ) {
-                    }
-                }
-                item {
-                    SectionCard(
-                        title = "音调",
-                        subtitle = if (player.pitch == 1f) "保持原调" else "变调播放（保留当前倍速）",
-                        trailing = {
-                            Text(
-                                text = "${fmt2(player.pitch)}x",
-                                fontSize = 12.sp,
-                                color = if (player.pitch == 1f) tertiary else colors.primary,
-                            )
-                        },
-                    ) {
-                        Slider(
-                            value = player.pitch.coerceIn(0.5f, 2.0f),
-                            onValueChange = { player.updatePitch(it) },
-                            valueRange = 0.5f..2f,
-                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-                        )
-                    }
-                }
-
-                item {
-                    Column(Modifier.padding(horizontal = sidePad).padding(top = 10.dp)) {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(Radii.md))
-                                .background(colors.surfaceVariant)
-                                .clickable { onBypassAll() }
-                                .padding(vertical = 12.dp),
-                            horizontalArrangement = Arrangement.Center,
-                        ) {
-                            Text("全部旁路（恢复原声）", fontSize = 13.sp, color = colors.primary)
-                        }
+                    if (eq.bands.isNotEmpty()) {
+                        Spacer(Modifier.height(4.dp))
+                        SubtleDivider()
                         Spacer(Modifier.height(6.dp))
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Text("频段微调", fontSize = 12.sp, color = colors.onBackgroundVariant, modifier = Modifier.weight(1f))
+                            Text("点左侧频率精确输入", fontSize = 11.sp, color = tertiary)
+                        }
+                        Spacer(Modifier.height(2.dp))
+                        SystemBandBars(eq.bands, sysOn)
+                        eq.bands.forEach { band ->
+                            BandRow(
+                                band = band,
+                                enabled = true,
+                                onGain = { db ->
+                                    systemPresetName = null
+                                    onBandDb(band.index, db)
+                                },
+                                onEdit = { editBand = band },
+                            )
+                        }
+                    } else if (!eq.probed || eq.available) {
+                        Spacer(Modifier.height(4.dp))
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterEnd) {
+                            AccentPill(
+                                label = "开启均衡器显示频段推子",
+                                selected = false,
+                                onClick = { onToggleSystemEq(true) },
+                            )
+                        }
+                    }
+                }
+            }
+            item(key = "param-eq") {
+                ParametricEqSection(
+                    config = paramEqConfig,
+                    onChange = { next, smooth ->
+                        paramEqConfig = next
+                        if (next.isProcessingActive) systemPresetName = null
+                        onParamEqChange(next, smooth)
+                    },
+                )
+            }
+
+            // ④ 空间与设备
+            item(key = "label-space") { GroupLabel("空间与设备") }
+            item(key = "spatial-card") {
+                SectionCard(
+                    title = "空间与响度",
+                    subtitle = when {
+                        eq.spatialEnabled -> "环绕 ${eq.virtualizerStrength / 10}% · 低音 ${eq.bassStrength / 10}%"
+                        eq.loudnessMb > 0 -> "响度 +${fmt1(eq.loudnessMb / 100f)}dB"
+                        else -> "拖动参数会自动开启空间增强"
+                    },
+                    trailing = {
+                        MiniSwitch(
+                            checked = eq.spatialEnabled,
+                            onCheckedChange = { on ->
+                                eq.updateSpatialEnabled(on)
+                                onSystemEdited()
+                            },
+                        )
+                    },
+                ) {
+                    Spacer(Modifier.height(10.dp))
+                    SpatialPresets.all.chunked(3).forEach { rowItems ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            rowItems.forEach { preset ->
+                                AnimatedChip(
+                                    label = preset.label,
+                                    selected = eq.spatialEnabled && eq.spatialPresetId == preset.id,
+                                    onClick = {
+                                        eq.selectSpatialPreset(preset)
+                                        onSystemEdited()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                            repeat(3 - rowItems.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    Spacer(Modifier.height(2.dp))
+                    SpatialStrengthSlider("环绕强度", eq.virtualizerStrength) { v ->
+                        eq.setSpatialStrength(v)
+                        onSystemEdited()
+                    }
+                    SpatialStrengthSlider("低音增强", eq.bassStrength) { v ->
+                        eq.setSpatialBass(v)
+                        onSystemEdited()
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    SubtleDivider()
+                    Spacer(Modifier.height(8.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("响度增强", fontSize = 13.sp, color = colors.onBackground, modifier = Modifier.weight(1f))
                         Text(
-                            text = "一键关闭 App 音效与系统效果，听到异常声音时先用它恢复。",
-                            fontSize = 11.sp,
-                            color = tertiary,
+                            text = if (eq.loudnessMb == 0) "关闭" else "+${fmt1(eq.loudnessMb / 100f)}dB",
+                            fontSize = 12.sp,
+                            color = if (eq.loudnessMb > 0) colors.primary else tertiary,
+                        )
+                    }
+                    Slider(
+                        value = (eq.loudnessMb / 100f).coerceIn(0f, 6f),
+                        onValueChange = { onLoudness((it * 100f).toInt()) },
+                        valueRange = 0f..6f,
+                        steps = 5,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    SubtleDivider()
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Speaker),
+                            contentDescription = null,
+                            tint = colors.primary,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("厂商音效", fontSize = 13.sp, color = colors.onBackground)
+                            Text(
+                                text = when {
+                                    probe == null -> "正在检测厂商音效…"
+                                    probe?.engines.isNullOrEmpty() -> "使用手机系统自带声音设置"
+                                    else -> probe?.engines.orEmpty().joinToString("、") { it.name }
+                                },
+                                fontSize = 11.sp,
+                                color = tertiary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Spacer(Modifier.width(8.dp))
+                        AccentPill(
+                            label = "系统设置",
+                            selected = false,
+                            onClick = {
+                                val opened = VendorSound.openSystemSound(context)
+                                if (!opened) Toast.makeText(context, "未找到系统音效面板", Toast.LENGTH_SHORT).show()
+                            },
                         )
                     }
                 }
+            }
+
+            // ⑤ 切歌与输出
+            item(key = "label-playback") { GroupLabel("切歌与输出") }
+            item(key = "transition-card") {
+                SectionCard(
+                    title = "切歌过渡",
+                    subtitle = "衔接时长可随时调整，开关独立控制启用",
+                ) {
+                    Spacer(Modifier.height(10.dp))
+                    TransitionHeader(
+                        title = "淡入淡出",
+                        status = if (player.fadeEnabled) "起播淡入、暂停淡出 · ${player.fadeDurationMs}ms" else "已关闭 · 当前预设 ${player.fadeDurationMs}ms",
+                        checked = player.fadeEnabled,
+                        onChecked = { on ->
+                            player.updateFadeEnabled(on)
+                            SettingsStore(context).fadeEnabled = on
+                        },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(100 to "0.1s", 200 to "0.2s", 400 to "0.4s", 800 to "0.8s").forEach { (ms, label) ->
+                            AnimatedChip(
+                                label = label,
+                                selected = player.fadeDurationMs == ms,
+                                onClick = {
+                                    player.setFadeDuration(ms)
+                                    SettingsStore(context).fadeDurationMs = ms
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    SubtleDivider()
+                    Spacer(Modifier.height(12.dp))
+                    TransitionHeader(
+                        title = "交叉淡入淡出",
+                        status = if (player.crossfadeEnabled) "曲间重叠衔接 · ${player.crossfadeDurationMs / 1000} 秒" else "已关闭 · 当前预设 ${player.crossfadeDurationMs / 1000} 秒",
+                        checked = player.crossfadeEnabled,
+                        onChecked = { player.updateCrossfade(it, player.crossfadeDurationMs) },
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(1, 2, 3, 5, 8).forEach { sec ->
+                            AnimatedChip(
+                                label = "${sec}秒",
+                                selected = player.crossfadeDurationMs == sec * 1000,
+                                onClick = { player.updateCrossfade(player.crossfadeEnabled, sec * 1000) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+            item(key = "output-card") {
+                SectionCard(
+                    title = "播放输出",
+                    subtitle = "高解析位深直通与音调微调",
+                ) {
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("高解析直通", fontSize = 13.5.sp, color = colors.onBackground)
+                            Text("下次冷启动按原生位深输出，开启后让位 App 音效", fontSize = 11.sp, color = tertiary)
+                        }
+                        MiniSwitch(
+                            checked = hires,
+                            onCheckedChange = { on ->
+                                hires = on
+                                SettingsStore(context).hiresPassthrough = on
+                                Toast.makeText(
+                                    context,
+                                    "已保存 · 下次冷启动生效（后台播放中需先从最近任务划掉）",
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    SubtleDivider()
+                    Spacer(Modifier.height(10.dp))
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Text("音调", fontSize = 13.5.sp, color = colors.onBackground, modifier = Modifier.weight(1f))
+                        AnimatedVisibility(
+                            visible = abs(player.pitch - 1f) >= 0.005f,
+                            enter = fadeIn(tween(180)) + expandHorizontally(tween(200)),
+                            exit = fadeOut(tween(150)) + shrinkHorizontally(tween(200)),
+                        ) {
+                            AccentPill(
+                                label = "还原",
+                                selected = false,
+                                onClick = { player.updatePitch(1f) },
+                                modifier = Modifier.padding(end = 6.dp),
+                            )
+                        }
+                        val pitchTextColor by animateColorAsState(
+                            targetValue = if (abs(player.pitch - 1f) < 0.005f) tertiary else colors.primary,
+                            animationSpec = tween(220),
+                            label = "pitchTextColor",
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(colors.surfaceVariant)
+                                .clickable { showPitchInput = true }
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            Text(String.format(Locale.US, "%.2fx", player.pitch), fontSize = 12.sp, color = pitchTextColor)
+                        }
+                    }
+                    Slider(
+                        value = player.pitch.coerceIn(0.5f, 2.0f),
+                        onValueChange = { player.updatePitch(it) },
+                        valueRange = 0.5f..2f,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+
+            item(key = "bypass") {
+                Column(Modifier.padding(horizontal = sidePad).padding(top = 10.dp)) {
+                    BypassBar(onClick = {
+                        onBypassAll()
+                        systemPresetName = null
+                    })
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "一键关闭 App 音效与系统效果，听到异常声音时先用它恢复。",
+                        fontSize = 11.sp,
+                        color = tertiary,
+                    )
+                }
+            }
         }
     }
+
     editBand?.let { band ->
         BandValueDialog(
             band = band,
             onDismiss = { editBand = null },
             onConfirm = { db ->
+                systemPresetName = null
                 onBandDb(band.index, db)
                 editBand = null
             },
         )
     }
+    if (showPitchInput) {
+        PitchInputDialog(
+            initialPitch = player.pitch,
+            onDismiss = { showPitchInput = false },
+            onConfirm = { value ->
+                player.updatePitch(value)
+                showPitchInput = false
+            },
+        )
+    }
+
     if (embedded) {
-        androidx.compose.runtime.CompositionLocalProvider(LocalSubPageTopInset provides 10.dp) {
+        CompositionLocalProvider(LocalSubPageTopInset provides 10.dp) {
             Box(modifier.fillMaxSize()) { body() }
         }
     } else {
-        ImmersiveSubPage(
-            title = "音效广场",
-            onBack = onBack,
-            modifier = modifier,
-        ) { body() }
+        ImmersiveSubPage(title = "音效广场", onBack = onBack, modifier = modifier) { body() }
     }
 }
 
-/** 宽度滑杆上限直接取 DSP 的常量，避免两边写死不一致。 */
-private val DspAudioProcessorMaxWidth = DspAudioProcessor.MAX_WIDTH
+@Composable
+private fun GroupLabel(text: String) {
+    val colors = MiuixTheme.colorScheme
+    val sidePad = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page
+    SmallTitle(
+        text = text,
+        modifier = Modifier.padding(start = sidePad + 2.dp, end = sidePad, top = 10.dp, bottom = 2.dp),
+        textColor = colors.onBackgroundVariant,
+    )
+}
 
-/**
- * 信号链卡：三段横向排列，说明声音经过谁。
- *
- * 这是重做页面的核心——旧版只写一句「DSP 风格 · 全景声」，用户看不出系统那张
- * Effect 还挂不挂着。把链画出来之后，「谁在生效」和「另一条为什么让位」就不用解释了。
- */
+@Composable
+private fun SubtleDivider() {
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(1.dp)
+            .background(MiuixTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)),
+    )
+}
+
 @Composable
 private fun SignalChainCard(
     dspOn: Boolean,
+    paramEqOn: Boolean,
     styleName: String?,
     sysOn: Boolean,
-    sysAvailable: Boolean,
+    spaceOn: Boolean,
+    onBypassAll: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.72f)
+    val anyOn = dspOn || paramEqOn || sysOn || spaceOn
     val statusText = when {
-        dspOn && sysOn -> "两条音效链同时生效，建议只保留其中一条避免声音过重"
-        dspOn -> "App 音效处理中 · 已开启峰值保护"
-        sysOn -> "系统均衡器处理中 · App 音效已自动让位"
-        else -> "原声直出，当前未开启任何音效处理"
+        sysOn && (dspOn || paramEqOn) -> "多条音效链同时生效，建议只保留一条"
+        paramEqOn -> "参数均衡器处理中 · 峰值保护已就绪"
+        dspOn -> "App DSP 音色处理中 · 峰值保护已开启"
+        sysOn -> "系统均衡器处理中 · App 音效已让位"
+        spaceOn -> "系统空间 / 响度增强生效中"
+        else -> "原声直出 · 当前未挂载音效处理"
     }
-    SectionCard(title = "当前音效链路", subtitle = statusText) {
-        Spacer(Modifier.height(10.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+    SectionCard(
+        title = "当前音效链路",
+        subtitle = statusText,
+        trailing = {
+            AnimatedVisibility(visible = anyOn, enter = fadeIn(tween(180)), exit = fadeOut(tween(180))) {
+                AccentPill(label = "一键原声", selected = false, onClick = onBypassAll)
+            }
+        },
+    ) {
+        Spacer(Modifier.height(12.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceVariant.copy(alpha = 0.45f))
+                .padding(horizontal = 8.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ChainNode("音源", "PCM 解码", true, Modifier.weight(1f))
+            Text("›", fontSize = 16.sp, color = tertiary, modifier = Modifier.padding(horizontal = 4.dp))
             ChainNode(
-                title = "解码",
-                value = "PCM 16bit",
-                active = true,
-                modifier = Modifier.weight(1f),
-            )
-            Text("›", fontSize = 18.sp, color = tertiary, modifier = Modifier.padding(horizontal = 4.dp))
-            ChainNode(
-                title = "App 内 DSP",
+                title = "处理",
                 value = when {
-                    !dspOn -> "旁路"
-                    styleName == "自定义" -> "自定义"
-                    else -> styleName ?: "旁路"
+                    paramEqOn -> "参数 EQ"
+                    sysOn -> "系统 EQ"
+                    dspOn -> styleName ?: "DSP 音色"
+                    else -> "直通旁路"
                 },
-                active = dspOn,
-                modifier = Modifier.weight(1.1f),
+                active = dspOn || paramEqOn || sysOn,
+                modifier = Modifier.weight(1.2f),
             )
-            Text("›", fontSize = 18.sp, color = tertiary, modifier = Modifier.padding(horizontal = 4.dp))
+            Text("›", fontSize = 16.sp, color = tertiary, modifier = Modifier.padding(horizontal = 4.dp))
             ChainNode(
                 title = "输出",
-                value = when {
-                    sysOn -> "系统 EQ"
-                    sysAvailable -> "干净"
-                    else -> "不可用"
-                },
-                active = sysOn,
-                modifier = Modifier.weight(1f),
+                value = if (spaceOn) "声场增强" else "扬声器",
+                active = spaceOn || sysOn || dspOn || paramEqOn,
+                modifier = Modifier.weight(1.05f),
             )
         }
     }
 }
 
 @Composable
-private fun ChainNode(
-    title: String,
-    value: String,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-) {
+private fun ChainNode(title: String, value: String, active: Boolean, modifier: Modifier = Modifier) {
     val colors = MiuixTheme.colorScheme
-    Column(modifier) {
+    val dotColor by animateColorAsState(
+        targetValue = if (active) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.32f),
+        animationSpec = tween(260),
+        label = "chainNodeDot",
+    )
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(5.dp)
-                    .clip(RoundedCornerShape(3.dp))
-                    .background(
-                        if (active) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.35f),
-                    ),
+            Box(Modifier.size(5.dp).clip(CircleShape).background(dotColor))
+            Spacer(Modifier.width(4.dp))
+            Text(title, fontSize = 11.sp, color = colors.onBackgroundVariant, maxLines = 1)
+        }
+        Spacer(Modifier.height(3.dp))
+        Text(value, fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.onBackground, maxLines = 1)
+    }
+}
+
+@Composable
+private fun StyleTile(style: SoundStyle, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val colors = MiuixTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.975f else 1f,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = Spring.StiffnessMedium),
+        label = "styleTileScale",
+    )
+    val tileBg by animateColorAsState(
+        targetValue = if (selected) colors.primary.copy(alpha = 0.12f) else colors.surface,
+        animationSpec = tween(260),
+        label = "styleTileBg",
+    )
+    val titleColor by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.onBackground,
+        animationSpec = tween(220),
+        label = "styleTitleColor",
+    )
+    val curveColor by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.6f),
+        animationSpec = tween(260),
+        label = "styleCurveColor",
+    )
+    val fillColor by animateColorAsState(
+        targetValue = if (selected) colors.primary.copy(alpha = 0.15f) else Color.Transparent,
+        animationSpec = tween(280),
+        label = "styleCurveFill",
+    )
+    val dotColor by animateColorAsState(
+        targetValue = if (selected) colors.primary else Color.Transparent,
+        animationSpec = tween(220),
+        label = "styleDotColor",
+    )
+
+    Box(
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(Radii.lg))
+            .background(tileBg)
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .height(112.dp)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+    ) {
+        Column {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = style.name,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = titleColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                Box(Modifier.size(6.dp).clip(CircleShape).background(dotColor))
+            }
+            Spacer(Modifier.height(6.dp))
+            StyleCurve(
+                gains = style.gains,
+                lineColor = curveColor,
+                fillColor = fillColor,
+                modifier = Modifier.fillMaxWidth().height(34.dp),
             )
-            Spacer(Modifier.width(5.dp))
+            Spacer(Modifier.height(5.dp))
             Text(
-                text = title,
-                fontSize = 11.sp,
+                text = style.subtitle,
+                fontSize = 10.5.sp,
                 color = colors.onBackgroundVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Spacer(Modifier.height(3.dp))
-        Text(
-            text = value,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (active) colors.onBackground else colors.onBackgroundVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+    }
+}
+
+@Composable
+private fun StyleCurve(gains: List<Float>, lineColor: Color, fillColor: Color, modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        if (gains.size < 2) return@Canvas
+        val w = size.width
+        val h = size.height
+        val pts = gains.mapIndexed { i, g ->
+            val x = w * i / (gains.size - 1).toFloat()
+            val y = h / 2f - (g / 10f).coerceIn(-1f, 1f) * (h * 0.44f)
+            Offset(x, y)
+        }
+        val path = Path().apply {
+            moveTo(pts.first().x, pts.first().y)
+            for (i in 0 until pts.size - 1) {
+                val a = pts[i]
+                val b = pts[i + 1]
+                quadraticTo(a.x, a.y, (a.x + b.x) / 2f, (a.y + b.y) / 2f)
+            }
+            lineTo(pts.last().x, pts.last().y)
+        }
+        if (fillColor.alpha > 0.01f) {
+            val fill = Path().apply {
+                addPath(path)
+                lineTo(w, h)
+                lineTo(0f, h)
+                close()
+            }
+            drawPath(path = fill, color = fillColor)
+        }
+        drawLine(
+            color = lineColor.copy(alpha = lineColor.alpha * 0.18f),
+            start = Offset(0f, h / 2f),
+            end = Offset(w, h / 2f),
+            strokeWidth = 1.dp.toPx(),
+        )
+        drawPath(path = path, color = lineColor, style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+    }
+}
+
+@Composable
+private fun TuneSlider(label: String, value: Float, range: ClosedFloatingPointRange<Float>, onChange: (Float) -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val valueText = when {
+        range.start < 0f -> String.format(Locale.US, "%+.1f dB", value)
+        range.endInclusive <= 1.01f -> "${(value * 100).roundToInt()}%"
+        else -> String.format(Locale.US, "%.2fx", value)
+    }
+    Column(Modifier.padding(vertical = 1.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 12.sp, color = colors.onBackground, modifier = Modifier.weight(1f))
+            Text(valueText, fontSize = 11.5.sp, color = colors.primary)
+        }
+        Slider(
+            value = value.coerceIn(range.start, range.endInclusive),
+            onValueChange = onChange,
+            valueRange = range,
         )
     }
 }
 
-/** 分组锚点图标：18dp 圆角小方块里放一个 13dp 的 symbol，统一视觉锚点。 */
 @Composable
-private fun GroupIcon(symbol: VariableSymbol) {
+private fun SystemBandBars(bands: List<EqBand>, active: Boolean) {
     val colors = MiuixTheme.colorScheme
-    Icon(
-        painter = rememberSymbolPainter(symbol),
-        contentDescription = null,
-        tint = colors.onBackgroundVariant,
-        modifier = Modifier.size(13.dp),
+    val animatedDb = bands.map { band ->
+        animateFloatAsState(targetValue = band.db, animationSpec = tween(220), label = "sysBandDb").value
+    }
+    val posColor by animateColorAsState(
+        targetValue = if (active) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.5f),
+        animationSpec = tween(260),
+        label = "sysBarPos",
     )
+    val negColor = colors.onBackgroundVariant.copy(alpha = 0.4f)
+    Canvas(Modifier.fillMaxWidth().height(46.dp).padding(vertical = 2.dp)) {
+        val w = size.width
+        val h = size.height
+        val midY = h / 2f
+        drawLine(colors.surfaceVariant, Offset(0f, midY), Offset(w, midY), 1.dp.toPx())
+        val slot = w / bands.size.coerceAtLeast(1)
+        val barW = (slot * 0.48f).coerceAtLeast(2f)
+        animatedDb.forEachIndexed { i, db ->
+            val frac = (db / 18f).coerceIn(-1f, 1f)
+            val barH = (abs(frac) * (h * 0.44f)).coerceAtLeast(2f)
+            drawRoundRect(
+                color = if (frac >= 0f) posColor else negColor,
+                topLeft = Offset(i * slot + (slot - barW) / 2f, if (frac >= 0f) midY - barH else midY),
+                size = androidx.compose.ui.geometry.Size(barW, barH),
+                cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+            )
+        }
+    }
 }
 
-/** 小节标题：图标锚点 + 标题，让滚动时能一眼定位分组。 */
 @Composable
-private fun GroupLabel(
-    text: String,
-    icon: @Composable () -> Unit,
+private fun SpatialStrengthSlider(label: String, value: Int, onChange: (Int) -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    Column(Modifier.padding(vertical = 1.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, fontSize = 12.sp, color = colors.onBackground, modifier = Modifier.weight(1f))
+            Text("${value.coerceIn(0, 1000) / 10}%", fontSize = 11.5.sp, color = colors.primary)
+        }
+        Slider(
+            value = value.coerceIn(0, 1000).toFloat(),
+            onValueChange = { onChange(it.roundToInt()) },
+            valueRange = 0f..1000f,
+        )
+    }
+}
+
+@Composable
+private fun TransitionHeader(
+    title: String,
+    status: String,
+    checked: Boolean,
+    onChecked: (Boolean) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val sidePad = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page
-    if (UiStylePrefs.isMiuix()) {
-        // 与设置主页一致的小节标题：官方 SmallTitle 灰字、左对齐 12dp，不再用自绘小方块图标
-        SmallTitle(
-            text = text,
-            modifier = Modifier.padding(start = sidePad),
-            textColor = colors.onBackgroundVariant,
-        )
-        return
-    }
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier
-            .padding(start = sidePad + 4.dp, end = sidePad, top = 8.dp, bottom = 6.dp),
-    ) {
-        Box(
-            Modifier
-                .size(18.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(colors.surfaceVariant),
-            contentAlignment = Alignment.Center,
-        ) {
-            icon()
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 13.5.sp, color = colors.onBackground)
+            Crossfade(targetState = status, animationSpec = tween(180), label = "transitionStatus") { text ->
+                Text(text, fontSize = 11.sp, color = colors.onBackgroundVariant)
+            }
         }
-        Spacer(Modifier.width(7.dp))
-        Text(
-            text = text,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onBackground,
-        )
+        MiniSwitch(checked = checked, onCheckedChange = onChecked)
     }
 }
 
-/** 带单位与说明的滑杆，精调区专用。 */
 @Composable
-private fun TuneSlider(
+internal fun AnimatedChip(
     label: String,
-    value: Float,
-    range: ClosedFloatingPointRange<Float>,
-    unit: String,
-    hint: String,
-    onChange: (Float) -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = label,
-                fontSize = 12.5.sp,
-                color = colors.onBackground,
-                modifier = Modifier.width(48.dp),
-            )
-            Slider(
-                value = value.coerceIn(range.start, range.endInclusive),
-                onValueChange = onChange,
-                valueRange = range,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = when (unit) {
-                    "x" -> "${fmt2(value)}x"
-                    "%" -> "${(value * 100).roundToInt()}%"
-                    else -> "${fmt1(value)}dB"
-                },
-                fontSize = 12.sp,
-                color = colors.onBackgroundVariant,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(52.dp),
-            )
-        }
-        Text(
-            text = hint,
-            fontSize = 10.5.sp,
-            color = tertiary,
-            modifier = Modifier.padding(start = 48.dp, top = 2.dp),
-        )
-    }
-}
-
-/** 0..1000 的强度滑杆，右侧显示百分比。 */
-@Composable
-private fun PercentSlider(
-    label: String,
-    value: Int,
-    onValue: (Int) -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                color = colors.onBackgroundVariant,
-                modifier = Modifier.width(72.dp),
-            )
-            Slider(
-                value = value.coerceIn(0, 1000).toFloat(),
-                onValueChange = { onValue(it.toInt()) },
-                valueRange = 0f..1000f,
-                modifier = Modifier.weight(1f),
-            )
-            Spacer(Modifier.width(10.dp))
-            Text(
-                text = "${value.coerceIn(0, 1000) / 10}%",
-                fontSize = 12.sp,
-                color = colors.onBackgroundVariant,
-                textAlign = TextAlign.End,
-                modifier = Modifier.width(44.dp),
-            )
-        }
-    }
-}
-
-/** 一张风格卡：选中时主色淡底 + 主色文字 + 小圆点，和在线列表的选中样式保持一套语言。 */
-@Composable
-private fun StyleCard(
-    style: SoundStyle,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
+    val bg by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.surfaceVariant,
+        animationSpec = tween(220),
+        label = "chipBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) colors.onPrimary else colors.onBackgroundVariant,
+        animationSpec = tween(220),
+        label = "chipFg",
+    )
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.95f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        label = "chipScale",
+    )
     Box(
-        modifier
-            .clip(RoundedCornerShape(Radii.md))
-            .background(if (selected) colors.primary.copy(alpha = 0.12f) else colors.surface)
-            .clickable { onClick() }
-            // 固定高度：subtitle 长度不一会让卡片高矮不齐，横向列表里滑动时
-            // 其它卡要补高度 → 重排 → 顿挫。这里统一卡高，subtitle 最多两行。
-            .height(134.dp)
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+        modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .height(34.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(bg)
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .padding(horizontal = 4.dp),
+        contentAlignment = Alignment.Center,
     ) {
-        Column {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = style.name,
-                    fontSize = 14.5.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                    color = if (selected) colors.primary else colors.onBackground,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                if (selected) {
-                    Spacer(Modifier.width(6.dp))
-                    Box(
-                        Modifier
-                            .size(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
-                            .background(colors.primary),
-                    )
-                }
-            }
-            Spacer(Modifier.height(6.dp))
-            // 迷你 EQ 曲线：把 10 段增益画成一条对数频率轴上的平滑曲线，
-            // 选中时主色、未选中时灰——用户一眼看出「超重低音」是左边翘、
-            // 「清澈人声」是中频凸，不用只靠文字想象。
-            StyleCurve(
-                gains = style.gains,
-                selected = selected,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-            )
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = style.subtitle,
-                fontSize = 11.sp,
-                color = colors.onBackgroundVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
+        Text(label, fontSize = 12.sp, color = fg, maxLines = 1)
     }
 }
 
-/**
- * 风格卡的迷你增益曲线。
- *
- * x 轴按中心频率取 log10（31Hz…16kHz 在听感上等距），y 轴把 dB 映射到卡内高度，
- * 0dB 画一条淡基线。曲线用 Catmull-Rom 平滑成三阶贝塞尔，避免 10 个点连成锯齿。
- */
 @Composable
-private fun StyleCurve(
-    gains: List<Float>,
+private fun AccentPill(
+    label: String,
     selected: Boolean,
+    onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val lineColor = if (selected) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.45f)
-    val baseColor = colors.onBackgroundVariant.copy(alpha = 0.22f)
-
-    // 频率轴的 log10 归一化值与 gains 都是静态数据，跟画布尺寸无关，
-    // 用 remember 缓存，滑动时每帧重绘不再重复算 log10 与 map。
-    val normX = remember(gains) {
-        if (gains.size < 2) return@remember emptyList<Float>()
-        val fMin = log10(DSP_BANDS.first().toDouble())
-        val fMax = log10(DSP_BANDS.last().toDouble())
-        gains.indices.map { i ->
-            val t = (log10(DSP_BANDS[i].toDouble()) - fMin) / (fMax - fMin)
-            0.04f + t.toFloat() * 0.92f
-        }
-    }
-
-    Canvas(modifier) {
-        if (normX.size < 2) return@Canvas
-
-        // dB 显示范围：收敛后的增益最大约 +6dB，留一点余量到 ±7dB。
-        val maxDb = 7f
-        val w = size.width
-        val h = size.height
-        val midY = h / 2f
-
-        fun yAt(db: Float): Float = midY - (db.coerceIn(-maxDb, maxDb) / maxDb) * (midY - 3.dp.toPx())
-
-        // 0dB 基线
-        drawLine(
-            color = baseColor,
-            start = Offset(0f, midY),
-            end = Offset(w, midY),
-            strokeWidth = 1.dp.toPx(),
-        )
-
-        // Catmull-Rom → 贝塞尔 平滑曲线
-        val pts = gains.indices.map { Offset(w * normX[it], yAt(gains[it])) }
-        val path = Path()
-        path.moveTo(pts[0].x, pts[0].y)
-        for (i in 0 until pts.size - 1) {
-            val p0 = pts[(i - 1).coerceAtLeast(0)]
-            val p1 = pts[i]
-            val p2 = pts[i + 1]
-            val p3 = pts[(i + 2).coerceAtMost(pts.size - 1)]
-            val c1 = Offset(p1.x + (p2.x - p0.x) / 6f, p1.y + (p2.y - p0.y) / 6f)
-            val c2 = Offset(p2.x - (p3.x - p1.x) / 6f, p2.y - (p3.y - p1.y) / 6f)
-            path.cubicTo(c1.x, c1.y, c2.x, c2.y, p2.x, p2.y)
-        }
-        drawPath(
-            path = path,
-            color = lineColor,
-            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round),
-        )
+    val bg by animateColorAsState(
+        targetValue = if (selected) colors.primary else colors.primary.copy(alpha = 0.10f),
+        animationSpec = tween(220),
+        label = "accentPillBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = if (selected) colors.onPrimary else colors.primary,
+        animationSpec = tween(220),
+        label = "accentPillFg",
+    )
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, fontSize = 12.sp, color = fg, maxLines = 1)
     }
 }
 
-private fun fmt1(v: Float): String = String.format("%.1f", v)
+@Composable
+private fun BypassBar(onClick: () -> Unit) {
+    val colors = MiuixTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.98f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = Spring.StiffnessMedium),
+        label = "bypassScale",
+    )
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(RoundedCornerShape(Radii.md))
+            .background(colors.surfaceVariant)
+            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .padding(vertical = 13.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("全部旁路（恢复原声）", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = colors.primary)
+    }
+}
 
-private fun fmt2(v: Float): String = String.format("%.2f", v)
+@Composable
+private fun PitchInputDialog(
+    initialPitch: Float,
+    onDismiss: () -> Unit,
+    onConfirm: (Float) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val field = remember { TextFieldState(String.format(Locale.US, "%.2f", initialPitch)) }
+    val parsed = field.text.toString().trim().toFloatOrNull()?.takeIf { it in 0.5f..2f }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.surface)
+                .padding(20.dp),
+        ) {
+            Text("精确设置音调", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
+            Spacer(Modifier.height(4.dp))
+            Text("范围 0.50x ~ 2.00x，1.00x 为原调", fontSize = 11.5.sp, color = colors.onBackgroundVariant)
+            Spacer(Modifier.height(14.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.background)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+            ) {
+                BasicTextField(
+                    state = field,
+                    lineLimits = TextFieldLineLimits.SingleLine,
+                    textStyle = TextStyle(fontSize = 16.sp, color = colors.onBackground),
+                    cursorBrush = SolidColor(colors.primary),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surfaceVariant)
+                        .clickable(onClick = onDismiss)
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("取消", fontSize = 14.sp, color = colors.onBackground) }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(if (parsed != null) colors.primary else colors.surfaceVariant)
+                        .clickable(enabled = parsed != null) { parsed?.let(onConfirm) }
+                        .padding(vertical = 11.dp),
+                    contentAlignment = Alignment.Center,
+                ) { Text("确定", fontSize = 14.sp, color = if (parsed != null) colors.onPrimary else colors.onBackgroundVariant) }
+            }
+        }
+    }
+}
+
+private fun fmt1(v: Float): String = String.format(Locale.US, "%.1f", v)
+
+private fun fmt2(v: Float): String = String.format(Locale.US, "%.2f", v)

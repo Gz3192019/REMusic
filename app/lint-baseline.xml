@@ -9,12 +9,6 @@
     <issue id="DefaultLocale" message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead" errorLine1="            if (k % 1f == 0f) &quot;${k.toInt()}K&quot; else String.format(&quot;%.1fK&quot;, k)" errorLine2="                                                   ~~~~~~~~~~~~~~~~~~~~~~~~~">
             <location file="src/main/kotlin/com/re/music/play/PresetEq.kt" line="548" column="52" />
         </issue>
-    <issue id="DefaultLocale" message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead" errorLine1="private fun fmt1(v: Float): String = String.format(&quot;%.1f&quot;, v)" errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~~~~~">
-            <location file="src/main/kotlin/com/re/music/feature/settings/SoundEffectsPage.kt" line="1031" column="38" />
-        </issue>
-    <issue id="DefaultLocale" message="Implicitly using the default locale is a common source of bugs: Use `String.format(Locale, ...)` instead" errorLine1="private fun fmt2(v: Float): String = String.format(&quot;%.2f&quot;, v)" errorLine2="                                     ~~~~~~~~~~~~~~~~~~~~~~~~">
-            <location file="src/main/kotlin/com/re/music/feature/settings/SoundEffectsPage.kt" line="1033" column="38" />
-        </issue>
     <issue id="PropertyEscape" message="Windows file separators (`\`) and drive letter separators (':') must be escaped (`\\`) in property files; use D\\:/Github/worktool/android-tools" errorLine1="sdk.dir=D:/Github/worktool/android-tools" errorLine2="         ~">
             <location file="../local.properties" line="1" column="10" />
         </issue>
@@ -269,18 +263,6 @@
         </issue>
     <issue id="AutoboxingStateCreation" message="Prefer `mutableIntStateOf` instead of `mutableStateOf`" errorLine1="    var playToken by mutableStateOf(0)" errorLine2="                     ~~~~~~~~~~~~~~">
             <location file="src/main/kotlin/com/re/music/feature/search/SearchPage.kt" line="126" column="22" />
-        </issue>
-    <issue id="AutoboxingStateCreation" message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`" errorLine1="    var bass by remember { mutableStateOf(SoundProfile.bassDb) }" errorLine2="                           ~~~~~~~~~~~~~~">
-            <location file="src/main/kotlin/com/re/music/feature/settings/SoundEffectsPage.kt" line="140" column="28" />
-        </issue>
-    <issue id="AutoboxingStateCreation" message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`" errorLine1="    var clarity by remember { mutableStateOf(SoundProfile.clarityDb) }" errorLine2="                              ~~~~~~~~~~~~~~">
-            <location file="src/main/kotlin/com/re/music/feature/settings/SoundEffectsPage.kt" line="141" column="31" />
-        </issue>
-    <issue id="AutoboxingStateCreation" message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`" errorLine1="    var width by remember { mutableStateOf(SoundProfile.width) }" errorLine2="                            ~~~~~~~~~~~~~~">
-            <location file="src/main/kotlin/com/re/music/feature/settings/SoundEffectsPage.kt" line="142" column="29" />
-        </issue>
-    <issue id="AutoboxingStateCreation" message="Prefer `mutableFloatStateOf` instead of `mutableStateOf`" errorLine1="    var space by remember { mutableStateOf(SoundProfile.space) }" errorLine2="                            ~~~~~~~~~~~~~~">
-            <location file="src/main/kotlin/com/re/music/feature/settings/SoundEffectsPage.kt" line="143" column="29" />
         </issue>
     <issue id="AutoboxingStateCreation" message="Prefer `mutableIntStateOf` instead of `mutableStateOf`" errorLine1="    var modeValue by mutableStateOf(0)" errorLine2="                     ~~~~~~~~~~~~~~">
             <location file="src/main/kotlin/com/re/music/ui/Theme.kt" line="43" column="22" />

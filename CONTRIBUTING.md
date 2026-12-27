@@ -195,17 +195,15 @@
   - 清洗与边界规则（有单测覆盖，改规则先改测试）：非法字符 `[\\/:*?"<>|]` 与控制字符替换为 `_`；压缩连续空白；去掉首尾孤立 `-`/`_` 连接符及末尾空格/点（Windows 资源管理器硬性要求）；`{ext}` 已生成合法音频扩展名或结果已以目标扩展名结尾时**不重复追加扩展名**；总长上限 120 字符且超长只截断主体保留 `.ext`；模板清洗后为空依次回退默认模板 → `fallbackName` → `remusic_download`；未知 `{xxx}` 原样保留供用户在预览中发现拼错。
   - 保存弹窗保存时 `value.take(200)` 截断模板长度防 prefs 膨胀；`SettingsStore` 新 KEY 常量放 companion 常量区最末尾、新属性放类体最末尾。
 
-### 3.13 音效广场信息架构与参数均衡器手风琴约定（v1.0.128 整页连续版定稿）
+### 3.13 音效广场信息架构与全平铺动效约定（v1.0.131 定稿）
 
-- **三分页收纳**：`SoundEffectsPage`（`feature/settings/SoundEffectsPage.kt`）**本音效广场不使用顶部分段切换 TabRow**（用户明确反馈分段按钮打断整页浏览、观感割裂，v1.0.128 已移除）。采用单一 `LazyColumn` 从上到下连续展开全部模块，顺序为：当前音效链路 → 风格横滑 → 音色微调（折叠卡）→ 切歌过渡（合并卡）→ 系统均衡器 → 参数均衡器 → 设备音效（手机自带音效、系统空间与响度）→ 播放与输出（高解析直通、音调）→ 全部旁路。通过卡片折叠与参数 EQ 手风琴控制信息密度，而不是靠 Tab 隐藏内容。
-  - 「风格」：信号链状态卡 + 风格横滑 + 「音色微调」折叠卡（默认收起，展开后才渲染 4 条 `TuneSlider`）+ 「切歌过渡」合并卡（淡入淡出与交叉淡入淡出合为一张卡内两行开关，开启才出时长档位）。
-  - 「均衡器」：系统图形均衡器（含预设胶囊与手动频段折叠）与 App 内参数均衡器集中放置，互斥关系一眼可见。
-  - 「设备与高级」：手机自带音效、系统空间与响度（原高级系统叠加项）、高解析直通、音调、「全部旁路（恢复原声）」。
-- **参数均衡器手风琴与开关收起**（`ParametricEqSection.kt`）：`!config.enabled` 时只画标题栏 + 一行说明，**绝不展开曲线、前级和频段编辑器**；开启后每个频段是 `ParamBandEditor` 紧凑摘要行（`#序号` + `shortLabel` 类型胶囊 + `频率 · 增益 · Q` 摘要 + 独立 `MiniSwitch` + 旋转箭头），由 `expandedBandIndex: Int?` 保证同一时间最多展开一段，删除某段时索引小于它的展开项减一、删除当前展开项则收起。底部导入/导出/添加用轻量文字按钮，不堆胶囊。
-- **状态同步红线**：`closeDspStyle` 与 `onBypassAll` 互斥关闭参数均衡器时会把 `currentStyleId` 切到 `OFF_ID`，页面在已有的 `LaunchedEffect(currentStyleId)` 里同步 `paramEqConfig = SoundProfile.paramEq`，保证开关显示与 DSP 真值一致。
-- **原生 miuix 组件约束**：miuix 模式下开关一律用官方 `top.yukonga.miuix.kmp.basic.Switch`（`feature/eq/EqPage.kt` 的 `MiniSwitch` 已在 miuix 分支内部转发官方 `Switch`），小节分组标题用官方 `SmallTitle`（`textColor = colors.onBackgroundVariant`、左 padding `12.dp`，与设置主页一致），不再使用自绘色块开关或自绘小方块图标标题。
-- **边距对齐约束**：`SectionCard` 在 miuix 分支外边距是固定 `12.dp`（非 miuix 分支为 `Insets.page = 20.dp`），页面内自定义横滑列表、分段器、按钮与 `GroupLabel` 必须统一使用 `sidePad = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page`，禁止混用 `Insets.page` / `12.dp` / `24.dp` 导致左右错位；顶部状态链路卡直接复用 `SectionCard` 外框。
-- **UI 与文案约束**：系统均衡器绝不进页探测建句柄；参数 EQ 滑杆 `smooth=true`、开关/增删 `smooth=false` 语义不改；`SectionCard` 无内容时传空 `content = {}` 不渲染占位 Spacer；面向用户的说明文案保持一句短话，不写内部调试复盘（削波/隐藏 API/版本炸麦史等术语不进界面）。
+- **全平铺、零「展开/收起」文案**：`SoundEffectsPage`（`feature/settings/SoundEffectsPage.kt`）**不使用顶部分段切换 TabRow，也不使用任何「展开 / 收起」文字按钮或隐藏面板**。采用单一 `LazyColumn` 连续滚动，按四个官方 `SmallTitle` 主分区组织：① 当前音效链路总览（卡内可一键恢复原声）→ ② `音效风格`（11 套风格双列常显网格 + 音色微调 4 滑杆常显卡）→ ③ `均衡与频响`（系统均衡器与参数均衡器相邻排布）→ ④ `空间与设备`（空间预设、环绕/低音、响度与厂商音效入口合并一卡）→ ⑤ `切歌与输出`（切歌过渡合并卡、高解析直通与音调合并卡、全部旁路）。
+- **参数均衡器常显编辑台（`ParametricEqSection.kt`）**：曲线、前级、8 套内置预设、频段矩阵与参数编辑台全部常显，取消开关关闭隐藏与 `expandedBandIndex` 手风琴。频响曲线用 `Animatable` 弹簧插值形变（点击曲线节点可切选频段）；频段以 5 列序号矩阵展示（启用点 + 序号 + 频率）；下方固定编辑台用 `Crossfade` + `Modifier.animateContentSize` 切换单段参数（8 种滤波类型 4×2 胶囊、频率/增益/Q 滑杆与数值精确输入）。拖动参数或点选预设自动开启参数 EQ；底部轻量文字按钮负责添加/导入/导出 JSON。
+- **过渡动画规范**：选中态背景/文字/描边色统一 `animateColorAsState`，自定义胶囊与风格卡带按压缩放弹簧反馈，条件按钮（如音调「还原」、链路卡「一键原声」）用 `AnimatedVisibility` 淡入淡出+横向伸缩，切歌时长选项常显（关闭时可先调预设时长）。避免对高频拖动数值套 `Crossfade` 造成叠层卡顿。
+- **状态同步红线**：`closeDspStyle` 与 `onBypassAll` 互斥关闭参数均衡器时会把 `currentStyleId` 切到 `OFF_ID`，页面在已有的 `LaunchedEffect(currentStyleId)` 里同步 `paramEqConfig = SoundProfile.paramEq`，保证开关显示与 DSP 真值一致。音色微调滑杆本地 `mutableFloatStateOf` 与 `SoundProfile` 同步。
+- **原生 miuix 组件约束**：miuix 模式下开关一律用官方 `top.yukonga.miuix.kmp.basic.Switch`（`feature/eq/EqPage.kt` 的 `MiniSwitch` 已在 miuix 分支内部转发官方 `Switch`），小节分组标题用官方 `SmallTitle`（`textColor = colors.onBackgroundVariant`，与设置主页一致），不使用自绘色块开关或自绘小方块图标标题。
+- **边距对齐约束**：`SectionCard` 在 miuix 分支外边距是固定 `12.dp`（非 miuix 分支为 `Insets.page = 20.dp`），页面内风格网格、`GroupLabel` 与底部按钮必须统一使用 `sidePad = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page`，禁止混用 `Insets.page` / `12.dp` 导致左右错位。
+- **系统 EQ 探测红线**：系统均衡器绝不进页探测建句柄；预设与频段滑杆常显，用户拖动频段或点「开启均衡器显示频段推子」时才触发开启/建句柄（`PresetEq.setBandDb` 内部会自动开启 EQ）。参数 EQ 滑杆 `smooth=true`、开关/增删/预设 `smooth=false` 语义不改；面向用户的说明文案保持一句短话，不写内部调试复盘术语。
 
 
 ## 4. 数据与代码修改禁区（红线，碰了必出真机事故）
@@ -287,7 +285,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 |---|---|---|
 | 单元测试 | **464 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
 | `lintDebug` 非基线 | **15 warnings，0 errors**（14 个存量 `UseKtx` + 1 个在线 `NewerVersionAvailable` 版本检查；离线不查 Maven 新版本时可能少 1 个。非基线 txt 报告在 `app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
-| `lint-baseline.xml` | **204 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
+| `lint-baseline.xml` | **198 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
 | `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 280 v-1.0.130.MIUI`（两个数字/串改成当次版本） |
 
