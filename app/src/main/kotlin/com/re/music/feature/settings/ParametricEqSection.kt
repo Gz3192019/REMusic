@@ -239,6 +239,60 @@ fun ParametricEqSection(
                 Spacer(Modifier.height(6.dp))
             }
 
+            // 内置预设包（第 8 口 / 音效页小尾巴，v1.0.130）：默认折叠，展开一键套用
+            var showPresets by remember { mutableStateOf(false) }
+            Column(Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable { showPresets = !showPresets }
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "内置预设（${com.re.music.play.dsp.ParamEqPresets.presets.size} 套）",
+                        fontSize = 12.5.sp,
+                        color = colors.primary,
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        text = if (showPresets) "收起" else "展开",
+                        fontSize = 11.5.sp,
+                        color = tertiary,
+                    )
+                }
+                if (showPresets) {
+                    val allPresets = com.re.music.play.dsp.ParamEqPresets.presets
+                    allPresets.chunked(2).forEach { rowPresets ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            rowPresets.forEach { preset ->
+                                Button(
+                                    onClick = {
+                                        onChange(preset.applyTo(config), false)
+                                        Toast.makeText(context, "已套用预设：${preset.label}（${preset.desc}）", Toast.LENGTH_SHORT).show()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                    cornerRadius = 12.dp,
+                                    minHeight = 34.dp,
+                                    minWidth = 0.dp,
+                                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                                ) {
+                                    Text(text = preset.label, fontSize = 12.sp, maxLines = 1)
+                                }
+                            }
+                            if (rowPresets.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                    Text(
+                        text = "点预设会覆盖当前频段曲线并开启参数 EQ；负前级已为叠加余量做预留",
+                        fontSize = 11.sp,
+                        color = tertiary,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 4.dp),
+                    )
+                }
+            }
+
             // 底部操作行用轻量文字按钮代替一排胶囊，减少视觉噪音
             Row(
                 modifier = Modifier.fillMaxWidth().padding(top = 2.dp),

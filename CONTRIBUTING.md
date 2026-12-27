@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 279`，`versionName = "v-1.0.129.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 280`，`versionName = "v-1.0.130.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -285,11 +285,11 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 | 项目 | 达标标准 | 怎么核对 |
 |---|---|---|
-| 单元测试 | **442 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
+| 单元测试 | **464 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
 | `lintDebug` 非基线 | **15 warnings，0 errors**（14 个存量 `UseKtx` + 1 个在线 `NewerVersionAvailable` 版本检查；离线不查 Maven 新版本时可能少 1 个。非基线 txt 报告在 `app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
 | `lint-baseline.xml` | **204 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
-| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 279 v-1.0.125.MIUI`（两个数字/串改成当次版本） |
+| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 280 v-1.0.130.MIUI`（两个数字/串改成当次版本） |
 
 ### 6.2 Lint 基线与自定义规则维护
 
@@ -317,10 +317,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.129.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.129.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.129.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.129 发版时把 v1.0.128 三件移到 `archive/apk/v1.0.128/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.130.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.130.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.130.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.130 发版时把 v1.0.129 三件移到 `archive/apk/v1.0.129/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 5 份文档
 
@@ -355,3 +355,13 @@ $git = "D:\Github\worktool\开发环境\PortableGit\cmd\git.exe"
 ## 9. 一句话工作流总结
 
 > **接任务先读说明书/工作区规则 → 定位对应功能包（别在 `data/` 根堆文件）→ 逻辑下沉纯函数并写单测 → 用 §5.2 的离线 `java` 命令编译与跑全量测试/lint → 改版本号打包并跑 `verify_release.py` → 归档上一版 APK 三件并放新版三件 → 更新 5 份文档与本说明书 → 本地 commit 回填哈希 → 交付 APK 给用户真机自测。**
+
+### 3.14 扩展能力中心、本地自建歌单与扩展元信息约定（v1.0.130 起）
+
+- **入口与路由**：设置主页「扩展」分组新增「扩展能力」入口（`SettingsCallbacks.onOpenExtensions` → `PushRoute.Extensions`）。`PushRoute` 总数 31 个（域 3 歌单 5 个含 `LocalPlaylists`，域 5 源与插件 3 个含 `Extensions`）。扩展中心 `feature/settings/ExtensionsPage.kt` 为单 `LazyColumn` 连续滚动的官方 miuix 分组页（禁加分段 Tab）。
+- **MusicFree 插件沙箱（与 LX 沙箱隔离）**：`data/musicfree/`（`MfModel` 纯 JVM 模型与 SSRF 拦截 / `MfPluginStore` 落盘与源码隔离存储 / `MfShim` axios+cheerio 桥 / `MfRuntime` WebView 沙箱池，最多 LRU 6 个 Session、单插件 `Mutex` 串行与 25s 超时、关文件/Content 访问）。搜索结果的 `OnlineSong.extra` 带 `mf:<pluginId>` 前缀，与 LX 插件共用 `Source.PLUGIN` 但解析与歌词均按前缀分流，互不干扰；`AppShell` 启动时调用 `MfRuntime.attachAppContext(context)`，停用/删除插件会立即 `invalidate` 释放对应 WebView。不支持依赖 Node 原生模块（如完整 `crypto-js`/`buffer` 原生实现）的插件。
+- **本地自建歌单**：`data/playlist/LocalPlaylistModel.kt`（纯 JVM，与 `OnlineTracks` 完全一致的负 id 公式，JSON 与 m3u8 导入导出——m3u8 每行附 `#EXT-X-REMUSIC:<compactJson>` 供本 App 无损回导，标准播放器也能读基础 m3u8）；落盘 `LocalPlaylistStore`（`filesDir/local_playlists.json`，`AtomicWrite.text`）；页面 `feature/playlist/LocalPlaylistsPage.kt`（固定行高 68dp 长按半行步进拖拽排序，`onDragEnd` 批量落盘；在线曲经 `Resolve.attempt` 解析后混排播放）。「我的」页入口卡进入，曲目长按菜单 `TrackActionSheet` 可直接「加入本地歌单」。本地自建歌单与 `OnlineTracks` 线上引用歌单完全独立。
+- **扩展元信息与歌词覆盖**：`Track` 与 `TrackMetaModel.Fields` 增 `composer` / `lyricist` / `rating`（0 = 不覆盖，1~5 有效；沿用「留空/与原值一致即不覆盖」规则）。自定义歌词文本覆盖独立存 `TrackOverrideStore.saveLyric / lyricFor`：`AppShell.loadLyricsFor` 与 `SystemLyricDataSource.loadLyrics` 在缓存判断之前短路返回 `LyricsLoader.parseText(overrideText)`，**不写回歌词缓存**，因此取消覆盖后原网络/本地歌词缓存自动恢复；`onSave` 第二参 `String?` 为 `null` 表示未改歌词。物理写回音频原文件标签**明确不做**（Android 11+ MediaStore 写权限与原文件损坏风险，坚持 App 内覆盖层）。
+- **超级岛分享卡片（第 9 口收官）**：`play/IslandShareProvider.kt` 包装原 `DefaultMediaNotificationProvider`（只重写 `createNotification` 与 `handleCustomCommand`），媒体通知 `extras` 塞 `miui.focus.param.media` 的 `shareData`；网易云/QQ/酷我直链优先，其它源后台走网易云 `OnlineSearch` 匹配链接并缓存（上限 512），回主线程核对曲目未变后静默 `notify` 更新。开关 `SettingsStore.islandShareEnabled`（默认 true）。
+- **音效预设与系统 EQ 预览**：`play/dsp/ParamEqPresets.kt` 8 套内置预设（带负前级防爆音），`ParametricEqSection` 底部默认折叠展开套用（复用 `onChange(config, false)` 持久化链路）；系统 EQ 顶部展示按厂商真实返回频段数绘制的 48.dp 只读增益预览 Canvas。
+- **扩展中心 5 模块后台归属**：Last.fm（`LastFmModel` 纯 JVM 签名与 `ScrobbleAccumulator` + `LastFmClient` 凭证/暂存队列 200 条 7 天过期）与局域网网页遥控（`play/web/` 纯 JDK `ServerSocket` 从 18880 起尝试 20 端口、token 校验、只路由 `/` `/api/state` `/api/cmd`）统一由 `play/ServiceExtensionHost.kt` 挂在 `PlaybackService` 的 `serviceScope` 生命周期内（每 5 秒在主线程采样 `mediaSession?.player` 跟随 crossfade 切 player，跳过 `format=="RADIO"` 直播流；`onDestroy` 停 ServerSocket）。UI 开关网页遥控后调 `PlaybackService.notifyWebRemoteChanged()` 即时启停，监听 URL 经 `ServiceExtensionHost.activeWebUrl` 状态同步给二维码。LISTEN.moe 用官方 `fallback` 流 + GraphQL `playStatistics` 拉最近曲目（非 WebSocket 实时曲）；AI 解读走 OpenAI 兼容 `/chat/completions`（12s 连接 / 45s 读超时、64 条缓存）。MV / 动态封面路线明文暂不做。

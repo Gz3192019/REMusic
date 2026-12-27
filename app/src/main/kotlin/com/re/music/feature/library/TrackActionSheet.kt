@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -24,6 +25,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.icon.symbol.Undo
 import com.re.music.data.Track
 import com.re.music.data.online.Source
 import com.re.music.quietly
@@ -58,7 +64,7 @@ import androidx.compose.runtime.setValue
  * 什么都不做（点了必然"没反应"）。现在下一首真插队、文件信息在同一个面板里展开、
  * 下载交给 [com.re.music.data.download.DownloadManager]。
  */
-private enum class SheetPanel { Actions, Info, LyricSource, EditMeta }
+private enum class SheetPanel { Actions, Info, LyricSource, EditMeta, AddPlaylist }
 
 @Composable
 fun TrackActionSheet(
@@ -82,11 +88,19 @@ fun TrackActionSheet(
     onDeleteFile: (() -> Unit)? = null,
     /** 分享歌曲（本地分享音频文件或歌曲信息链接）；为 null 时不显示该项。 */
     onShare: (() -> Unit)? = null,
+    /** 自定义歌词覆盖被保存或清空后回调（供 AppShell 刷新正在显示的歌词）。 */
+    onLyricOverrideSaved: (() -> Unit)? = null,
 ) {
     // 面板内切换「动作列表 / 文件信息 / 歌词换源 / 编辑信息」，不另开第二个 sheet（叠两层 overlay 会抢返回键）
     var panel by remember(track.id) { mutableStateOf(SheetPanel.Actions) }
+    val localCtx = LocalContext.current
 
     when (panel) {
+        SheetPanel.AddPlaylist -> AddToLocalPlaylistPanel(
+            track = track,
+            onBack = { panel = SheetPanel.Actions },
+            onDismiss = onDismiss,
+        )
         SheetPanel.Info -> TrackInfoPanel(
             track = track,
             onBack = { panel = SheetPanel.Actions },
@@ -104,13 +118,19 @@ fun TrackActionSheet(
         SheetPanel.EditMeta -> MetadataEditPanel(
             track = track,
             persistent = editMetaPersistent,
-            onSave = { fields ->
+            onSave = { fields, newLyric ->
                 onEditMetadata?.invoke(fields)
+                if (newLyric != null) {
+                    com.re.music.data.track.TrackOverrideStore.saveLyric(localCtx, track.id, newLyric)
+                    onLyricOverrideSaved?.invoke()
+                }
                 onDismiss()
             },
             onRestore = {
-                // 全空 Fields 走 resolve 全空分支清除全部覆盖恢复原标签（含新扩展字段）
+                // 全空 Fields 走 resolve 全空分支清除全部覆盖恢复原标签（含新扩展字段与歌词覆盖）
                 onEditMetadata?.invoke(com.re.music.data.track.TrackMetaModel.Fields())
+                com.re.music.data.track.TrackOverrideStore.saveLyric(localCtx, track.id, "")
+                onLyricOverrideSaved?.invoke()
                 onDismiss()
             },
             onDismiss = onDismiss,
@@ -130,6 +150,7 @@ fun TrackActionSheet(
             },
             onShowLyricSource = { panel = SheetPanel.LyricSource },
             onShowEditMeta = { panel = SheetPanel.EditMeta },
+            onShowAddPlaylist = { panel = SheetPanel.AddPlaylist },
             canEditMeta = onEditMetadata != null,
             onShare = onShare,
             onDeleteFile = onDeleteFile,
@@ -151,6 +172,7 @@ private fun ActionList(
     onRefreshLyrics: () -> Unit,
     onShowLyricSource: () -> Unit,
     onShowEditMeta: () -> Unit,
+    onShowAddPlaylist: () -> Unit,
     canEditMeta: Boolean,
     onShare: (() -> Unit)?,
     onDeleteFile: (() -> Unit)?,
@@ -209,6 +231,11 @@ private fun ActionList(
                 onToggleFavorite()
                 onDismiss()
             },
+        )
+        SheetAction(
+            label = "加入本地歌单",
+            icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+            onClick = onShowAddPlaylist,
         )
         // 只有在线曲目才给「下载」——本地曲目已经在磁盘上，摆一个点了没用的键是噪音
         if (track.id < 0L && onDownload != null) {
@@ -595,5 +622,109 @@ private fun SheetAction(
             color = colors.onBackground,
             modifier = Modifier.padding(start = 14.dp),
         )
+    }
+}
+
+
+/** 「加入本地歌单」面板（第 8 口）：直接读写 LocalPlaylistStore，选择已有歌单或现场新建。 */
+@Composable
+private fun AddToLocalPlaylistPanel(
+    track: Track,
+    onBack: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val context = LocalContext.current
+    var playlists by remember { mutableStateOf(com.re.music.data.playlist.LocalPlaylistStore.all(context)) }
+    var creatingNew by remember { mutableStateOf(false) }
+    val nameState = rememberTextFieldState("")
+
+    fun addTo(playlistId: String, playlistName: String) {
+        val added = com.re.music.data.playlist.LocalPlaylistStore.addTracks(context, playlistId, listOf(track))
+        val msg = if (added > 0) "已加入「$playlistName」" else "「$playlistName」里已有这首歌"
+        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+        onDismiss()
+    }
+
+    Column(Modifier.fillMaxWidth().padding(bottom = 20.dp)) {
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Undo),
+                    contentDescription = "返回",
+                    tint = colors.onBackground,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+            Text(text = "加入本地歌单", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = colors.onBackground)
+        }
+
+        if (creatingNew) {
+            Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+                top.yukonga.miuix.kmp.basic.TextField(
+                    state = nameState,
+                    label = "",
+                    useLabelAsPlaceholder = false,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(Modifier.fillMaxWidth()) {
+                    top.yukonga.miuix.kmp.basic.TextButton(
+                        text = "取消",
+                        onClick = { creatingNew = false },
+                        modifier = Modifier.weight(1f),
+                    )
+                    top.yukonga.miuix.kmp.basic.TextButton(
+                        text = "创建并加入",
+                        onClick = {
+                            val created = com.re.music.data.playlist.LocalPlaylistStore.create(
+                                context, nameState.text.toString(),
+                            )
+                            addTo(created.id, created.name)
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable { creatingNew = true }
+                    .padding(horizontal = 24.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = "+ 新建本地歌单", fontSize = 15.sp, color = colors.primary, fontWeight = FontWeight.Medium)
+            }
+            if (playlists.isEmpty()) {
+                Text(
+                    text = "还没有本地歌单，点上方新建一个（可离线保存、拖拽排序、导入导出）",
+                    fontSize = 12.sp,
+                    color = colors.onBackgroundVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                )
+            } else {
+                playlists.forEach { p ->
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .clickable { addTo(p.id, p.name) }
+                            .padding(horizontal = 24.dp, vertical = 11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(text = p.name, fontSize = 15.sp, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(text = "${p.items.size} 首 · 本地快照", fontSize = 12.sp, color = colors.onBackgroundVariant)
+                        }
+                        Text(text = "加入", fontSize = 12.sp, color = colors.primary)
+                    }
+                }
+            }
+        }
     }
 }

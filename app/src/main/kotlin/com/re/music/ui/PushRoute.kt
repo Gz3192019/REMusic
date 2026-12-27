@@ -5,7 +5,7 @@ import com.re.music.data.Track
 import com.re.music.data.online.Source
 
 /**
- * push 页路由：播放页、文件夹、歌单、在线发现、设置等二级页，共 29 个（按下方 6 个功能域分组排序）。
+ * push 页路由：播放页、文件夹、歌单、在线发现、设置等二级页，共 31 个（按下方 6 个功能域分组排序）。
  *
  * 抽出来只是为了给 AppShell 减负：路由表本身不含任何状态，
  * 而 AppShell 里对它的引用有 100 多处，分出去以后读路由定义不必再翻两千行。
@@ -40,7 +40,7 @@ internal sealed interface PushRoute {
     /** 解锁加密音乐页。 */
     data object Unlock : PushRoute
 
-    // ── 3. 收藏、账号与歌单（4 个） ──
+    // ── 3. 收藏、账号与歌单（5 个） ──
     /** 收藏；tab：0 本地 / 1 网络（v1.0.66 合并收藏）。 */
     data class Favorites(val tab: Int = 0) : PushRoute
     /** 账号登录页（D5）。 */
@@ -49,6 +49,8 @@ internal sealed interface PushRoute {
     data object Playlists : PushRoute
     /** 我的歌单：账号同步 + 发现页导入的合集（v0.15.47）；tab：0 自建 / 1 收藏（v1.0.69）。 */
     data class MyPlaylists(val tab: Int = 0) : PushRoute
+    /** 本地自建歌单（第 8 口：独立于云端引用歌单，快照持久化、拖拽排序、导入导出）。 */
+    data object LocalPlaylists : PushRoute
 
     // ── 4. 在线发现与搜索（4 个） ──
     /** 发现页：每日推荐 / 推荐歌单 / 歌单导入（v0.15.6）。 */
@@ -60,11 +62,13 @@ internal sealed interface PushRoute {
     /** 在线搜索页。 */
     data object Search : PushRoute
 
-    // ── 5. 源与插件（2 个） ──
+    // ── 5. 源与插件（3 个） ──
     /** 源中心：洛雪社区源的检测与安装（v0.15.7）。 */
     data object Sources : PushRoute
     /** 脚本插件。 */
     data object Plugins : PushRoute
+    /** 扩展能力中心：Last.fm / MusicFree 插件 / LISTEN.moe / AI 解读 / 局域网遥控（v1.0.130 第 10 口）。 */
+    data object Extensions : PushRoute
 
     // ── 6. 个性化、统计与系统设置（7 个） ──
     /** 个性化调色台（自选颜色 / 染色强度 / 明暗 / 取色来源，v0.15.29）。 */

@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -46,6 +47,7 @@ import com.re.music.data.track.TrackMetaModel
 import com.re.music.data.online.OnlineSearch
 import com.re.music.data.online.OnlineSong
 import com.re.music.data.track.CoverOverrideStore
+import com.re.music.data.track.TrackOverrideStore
 import com.re.music.data.track.dedupeCoverUrls
 import com.re.music.data.track.importCoverFromUri
 import com.re.music.data.track.saveCoverToGallery
@@ -86,7 +88,8 @@ private enum class EditMetaPage { Main, CoverPicker }
 internal fun MetadataEditPanel(
     track: Track,
     persistent: Boolean,
-    onSave: (TrackMetaModel.Fields) -> Unit,
+    /** 第二个参数为新的自定义歌词覆盖文本；null 表示歌词覆盖未被修改。 */
+    onSave: (TrackMetaModel.Fields, String?) -> Unit,
     onRestore: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -110,6 +113,13 @@ internal fun MetadataEditPanel(
     val genreState = rememberTextFieldState(track.genre)
     val yearState = rememberTextFieldState(track.year)
     val trackNumberState = rememberTextFieldState(track.trackNumber)
+    val initialComposer = remember(track.id) { track.composer }
+    val initialLyricist = remember(track.id) { track.lyricist }
+    val composerState = rememberTextFieldState(track.composer)
+    val lyricistState = rememberTextFieldState(track.lyricist)
+    var ratingValue by remember(track.id) { mutableIntStateOf(track.rating.coerceIn(0, 5)) }
+    val initialLyricText = remember(track.id) { TrackOverrideStore.lyricFor(context, track.id) }
+    val lyricState = rememberTextFieldState(initialLyricText)
 
     Column(
         Modifier
@@ -168,7 +178,11 @@ internal fun MetadataEditPanel(
                                 genre = genreState.text.toString(),
                                 year = rawYear,
                                 trackNumber = rawTrackNo,
+                                composer = composerState.text.toString(),
+                                lyricist = lyricistState.text.toString(),
+                                rating = ratingValue,
                             ),
+                            lyricState.text.toString().let { if (it == initialLyricText) null else it },
                         )
                     },
                     modifier = Modifier.align(Alignment.CenterEnd),
@@ -320,6 +334,63 @@ internal fun MetadataEditPanel(
                         label = "音轨号（如 3 或 3/12）",
                         initial = initialTrackNumber,
                         state = trackNumberState,
+                    )
+                }
+            }
+
+            // ②-b 创作与星级（第 8 口扩展字段，App 内覆盖层持久保存）
+            SectionHeader(text = "创作与评分")
+            EditGroupCard {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    MetadataUndoField(
+                        label = "作曲（如 周杰伦，留空不填）",
+                        initial = initialComposer,
+                        state = composerState,
+                    )
+                    Spacer(Modifier.height(10.dp))
+                    MetadataUndoField(
+                        label = "作词（如 方文山，留空不填）",
+                        initial = initialLyricist,
+                        state = lyricistState,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Text(text = "星级评分", fontSize = 13.sp, color = colors.onBackgroundVariant)
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        (1..5).forEach { star ->
+                            Text(
+                                text = if (star <= ratingValue) "★" else "☆",
+                                fontSize = 26.sp,
+                                color = if (star <= ratingValue) colors.primary else colors.onBackgroundVariant,
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .clickable { ratingValue = star }
+                                    .padding(horizontal = 8.dp, vertical = 4.dp),
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        TextButton(text = "清除", onClick = { ratingValue = 0 })
+                    }
+                }
+            }
+
+            // ②-c 自定义歌词覆盖（LRC 文本粘贴，优先于文件内嵌与在线歌词）
+            SectionHeader(text = "自定义歌词覆盖")
+            EditGroupCard {
+                Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+                    Text(
+                        text = "支持粘贴标准 LRC 时间轴歌词；留空保存则恢复使用文件或在线歌词。",
+                        fontSize = 12.sp,
+                        color = colors.onBackgroundVariant,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    TextField(
+                        state = lyricState,
+                        label = "",
+                        useLabelAsPlaceholder = false,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
                     )
                 }
             }

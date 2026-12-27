@@ -11,7 +11,7 @@
   <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc06-FF6900?style=flat-square">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.7.1-34A853?style=flat-square">
   <img alt="minSdk" src="https://img.shields.io/badge/minSdk-24-brightgreen?style=flat-square">
-  <img alt="version" src="https://img.shields.io/badge/version-v1.0.84.MIUI-blue?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v1.0.130.MIUI-blue?style=flat-square">
 </p>
 
 ## 预览
@@ -40,6 +40,7 @@
 - **澎湃 OS 观感**：默认「Miuix 原生」内容风格（官方色板 + 官方组件、实色卡片），并保留玻璃顶栏 / 迷你播放器，悬浮底栏为水透镜折射材质（低模糊清透 / 加宽边缘弯折 / 顶部高光与主色淡染指示块）；可在设置 → 外观一键切到「Melox 玻璃」（柔焦胶囊底栏 + 自定义染色 + 壁纸透明 + 全站玻璃）；预测式返回手势、动效与系统设置同源；动态取色、深浅色、宽屏自动切侧栏。
 - **后台播放不掉线**：MediaSessionService + ExoPlayer，锁屏 / 通知栏 / 耳机键 / 拔耳机暂停 / 断点续播全部可用。
 - **音效广场（自研 DSP）**：11 种风格 + 10 段均衡器 + 空间低音 / 响度 / 淡入淡出 / 音调；真峰值限幅与 3ms 淡入，避免炸麦与切风格爆音；与系统 EQ 互斥，不会双层染色。
+- **本地歌单与扩展能力中心**：支持自建本地歌单（拖拽排序、JSON/m3u8 导入导出，与线上引用歌单互不干扰）、自定义歌词覆盖与星级/作词/作曲标签；设置 → 扩展能力聚合 MusicFree 插件沙箱、Last.fm 听歌同步、LISTEN.moe 电台、AI 歌曲解读与局域网网页遥控扫码。
 - **歌词与封面**：同名 `.lrc` 自动加载、点行跳转 / 滑动浏览、四级字号；封面三级缓存 + 联网匹配。
 - **五平台在线**：网易云 / QQ / 酷狗 / 酷我 / 咪咕聚合搜索、榜单、歌单、扫码登录；播放记录可选择性回传。
 - **音源健康度与自愈**：内置音源有独立的可用性追踪——连续请求异常自动熔断（冷却倒计时），跨源搜索与取流兜底自动跳过故障源；源中心一键自测，用免费样本曲「搜索 → 取流 → 探测」判活，取不到直链的源自动暂停，恢复后重新参与解析。

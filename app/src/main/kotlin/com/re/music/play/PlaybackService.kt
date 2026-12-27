@@ -64,6 +64,7 @@ class PlaybackService : MediaSessionService() {
     private val allPlayers = LinkedHashSet<ExoPlayer>()
     private lateinit var crossfadeCoordinator: CrossfadeCoordinator
     private var systemLyricEngine: SystemLyricSyncEngine? = null
+    private val extensionHost: ServiceExtensionHost by lazy { ServiceExtensionHost(this, serviceScope) { mediaSession?.player } }
 
     private val mediaAudioAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
@@ -289,9 +290,11 @@ class PlaybackService : MediaSessionService() {
             .setChannelName(R.string.notification_channel_playback)
             .build()
         provider.setSmallIcon(R.drawable.ic_stat_music)
-        setMediaNotificationProvider(provider)
+        setMediaNotificationProvider(IslandShareNotificationProvider(this, provider, serviceScope) { mediaSession?.player })
         scheduleSleep(SettingsStore(this).sleepDeadlineMs)
         systemLyricEngine = SystemLyricSyncEngine(this, serviceScope) { mediaSession?.player }.also { it.start() }
+        activeInstance = this
+        runCatching { extensionHost.start() }
         runCatching {
             androidx.core.content.ContextCompat.registerReceiver(
                 this,
@@ -391,6 +394,8 @@ class PlaybackService : MediaSessionService() {
         runCatching { unregisterReceiver(systemLyricLocalReceiver) }
         systemLyricEngine?.stop()
         systemLyricEngine = null
+        runCatching { extensionHost.stop() }
+        if (activeInstance === this) activeInstance = null
         crossfadeCoordinator.release()
         serviceScope.cancel()
         mediaSession?.release()
@@ -460,6 +465,14 @@ class PlaybackService : MediaSessionService() {
     }
 
     companion object {
+        @Volatile
+        internal var activeInstance: PlaybackService? = null
+
+        /** 扩展页修改网页遥控开关后调用，立即同步监听服务生命周期。 */
+        fun notifyWebRemoteChanged() {
+            activeInstance?.extensionHost?.syncWebRemote()
+        }
+
         private const val LISTEN_TICK_MS = 5_000L
         const val CHANNEL_ID = "remusic_playback"
 

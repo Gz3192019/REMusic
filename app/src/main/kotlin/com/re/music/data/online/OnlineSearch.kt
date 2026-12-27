@@ -248,7 +248,7 @@ object OnlineSearch {
 
     /** 跑所有启用的脚本源，单个脚本炸了只丢它自己；并行跑、按启用顺序合并。 */
     private suspend fun fromPlugins(keyword: String, limit: Int): List<OnlineSong> = coroutineScope {
-        scriptProvider().map { plugin ->
+        val lx = scriptProvider().map { plugin ->
             async {
                 runCatching { ScriptEngine.search(plugin, keyword, limit) }.getOrElse { t ->
                     if (t is CancellationException) throw t
@@ -256,6 +256,9 @@ object OnlineSearch {
                 }
             }
         }.awaitAll().flatten()
+        // MusicFree 插件走独立 WebView 沙箱运行时，extra 带 "mf:" 前缀与洛雪脚本区分
+        val mf = runCatching { com.re.music.data.musicfree.MfRuntime.searchAll(keyword, limit) }.getOrDefault(emptyList())
+        lx + mf
     }
 
     /**
@@ -318,9 +321,17 @@ object OnlineSearch {
             Source.GD, Source.GD_JOOX, Source.GD_TIDAL, Source.GD_NETEASE, Source.GD_KUWO,
             Source.GD_EMBEAT, Source.GD_APPLE, Source.GD_BILIBILI ->
                 attemptOrReason(song.source, "${song.source.label}：没有返回播放地址") { GdMusic.playUrl(song) }
-            Source.PLUGIN -> attemptOrReason(song.source, "脚本源：脚本没给直链（可能只做了搜索）") {
-                val plugin = scriptProvider().firstOrNull { it.id == song.extra } ?: return@attemptOrReason null
-                ScriptEngine.resolveUrl(plugin, song.toScriptJson())
+            Source.PLUGIN -> {
+                if (com.re.music.data.musicfree.MfModel.isMfExtra(song.extra)) {
+                    val url = runCatching { com.re.music.data.musicfree.MfRuntime.resolveUrl(song) }.getOrNull()
+                    if (url.isNullOrBlank()) Attempt(null, "MusicFree 插件没返回可播放直链（可能失效或未装对应插件）", empty = true)
+                    else Attempt(url)
+                } else {
+                    attemptOrReason(song.source, "脚本源：脚本没给直链（可能只做了搜索）") {
+                        val plugin = scriptProvider().firstOrNull { it.id == song.extra } ?: return@attemptOrReason null
+                        ScriptEngine.resolveUrl(plugin, song.toScriptJson())
+                    }
+                }
             }
         }
         // 健康度埋点：只有「拿到直链」才算这个源真的活着。业务性失败（VIP / 下架 / 版权）
@@ -565,7 +576,7 @@ object OnlineSearch {
     }
 
     /** 只按歌曲当前所属源取词（不递归、不缓存）。 */
-    private fun lyricsFromSource(song: OnlineSong): List<LyricLine> = when (song.source) {
+    private suspend fun lyricsFromSource(song: OnlineSong): List<LyricLine> = when (song.source) {
         Source.NETEASE -> neteaseLyrics(song.id)
         Source.KUGOU -> kugouLyrics(song)
         Source.MIGU -> miguLyrics(song)
@@ -573,6 +584,9 @@ object OnlineSearch {
         Source.QQ -> qqLyrics(song.id)
         Source.GD, Source.GD_JOOX, Source.GD_TIDAL, Source.GD_NETEASE, Source.GD_KUWO,
         Source.GD_EMBEAT, Source.GD_APPLE, Source.GD_BILIBILI -> GdMusic.lyrics(song)
+        Source.PLUGIN -> if (com.re.music.data.musicfree.MfModel.isMfExtra(song.extra)) {
+            runCatching { com.re.music.data.musicfree.MfRuntime.getLyric(song) }.getOrDefault(emptyList())
+        } else emptyList()
         else -> emptyList()
     }
 

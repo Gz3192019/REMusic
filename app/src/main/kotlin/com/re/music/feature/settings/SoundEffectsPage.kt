@@ -411,7 +411,36 @@ fun SoundEffectsPage(
                                 )
                             }
                             if (showBands) {
-                                Spacer(Modifier.height(6.dp))
+                                Spacer(Modifier.height(8.dp))
+                                // 按系统实际返回的频段数绘制只读增益柱预览（不硬凑 10 根推子）
+                                val barPosColor = colors.primary
+                                val barNegColor = colors.onBackgroundVariant.copy(alpha = 0.45f)
+                                val axisColor = colors.onBackgroundVariant.copy(alpha = 0.25f)
+                                androidx.compose.foundation.Canvas(
+                                    Modifier.fillMaxWidth().height(48.dp),
+                                ) {
+                                    val bands = eq.bands
+                                    if (bands.isEmpty()) return@Canvas
+                                    val w = size.width
+                                    val h = size.height
+                                    val midY = h / 2f
+                                    val gap = 3.dp.toPx()
+                                    val barW = ((w - gap * (bands.size - 1)) / bands.size).coerceAtLeast(2f)
+                                    drawLine(axisColor, androidx.compose.ui.geometry.Offset(0f, midY), androidx.compose.ui.geometry.Offset(w, midY), 1.dp.toPx())
+                                    bands.forEachIndexed { i, b ->
+                                        val frac = (b.db / 18f).coerceIn(-1f, 1f)
+                                        val bh = (kotlin.math.abs(frac) * (midY - 3.dp.toPx())).coerceAtLeast(2.dp.toPx())
+                                        val left = i * (barW + gap)
+                                        val topY = if (frac >= 0f) midY - bh else midY
+                                        drawRoundRect(
+                                            color = if (frac >= 0f) barPosColor else barNegColor,
+                                            topLeft = androidx.compose.ui.geometry.Offset(left, topY),
+                                            size = androidx.compose.ui.geometry.Size(barW, bh),
+                                            cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx(), 3.dp.toPx()),
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
                                 eq.bands.forEach { band ->
                                     BandRow(
                                         band = band,

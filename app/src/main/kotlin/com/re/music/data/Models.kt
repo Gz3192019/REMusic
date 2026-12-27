@@ -64,6 +64,12 @@ data class Track(
     val year: String = "",
     /** App 内元信息覆盖层扩展字段（音轨号，如 "3" 或 "3/12"）。 */
     val trackNumber: String = "",
+    /** App 内元信息覆盖层扩展字段（作曲，第 8 口扩展；仅覆盖层，不写回文件）。 */
+    val composer: String = "",
+    /** App 内元信息覆盖层扩展字段（作词，第 8 口扩展；仅覆盖层，不写回文件）。 */
+    val lyricist: String = "",
+    /** App 内元信息覆盖层扩展字段（星级评分 0~5；0 表示无评分/未覆盖）。 */
+    val rating: Int = 0,
 )
 
 /** 文件夹条目。 */

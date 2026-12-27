@@ -56,6 +56,11 @@ class SystemLyricDataSource(context: Context) {
     }
 
     suspend fun loadLyrics(track: Track): List<LyricLine> {
+        val overrideText = com.re.music.data.track.TrackOverrideStore.lyricFor(appContext, track.id)
+        if (overrideText.isNotBlank()) {
+            val custom = LyricsLoader.parseText(overrideText)
+            if (custom.isNotEmpty()) return custom
+        }
         val memKey = lyricCacheKey(track)
         memoryCachedLyrics(track)?.let { return it }
 

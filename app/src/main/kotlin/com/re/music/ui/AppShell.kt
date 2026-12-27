@@ -920,6 +920,7 @@ private fun AppShell() {
         OnlineSearch.cookieSink = { source, cookie -> accounts.save(source, cookie) }
         // 脚本源：每次搜索现取启用的脚本，导入/停用后不用重启
         OnlineSearch.scriptProvider = { scriptStore.enabled() }
+            com.re.music.data.musicfree.MfRuntime.attachAppContext(context)
         // 洛雪源：v0.15.52 提到第一层（VIP 曲成功率最高），并在跨平台搜索后参与取流。
         // 这里不判空——provider 内部按 enabled() 遍历，没装源就是空循环；
         // 「有没有装」由 lxAvailable 单独回答，只在彻底失败时用来提示用户去装源。
@@ -1881,6 +1882,16 @@ private fun AppShell() {
      * 本地自带/在线本源歌词先出，普通 LRC 后台严匹配跨源补逐字；手动换源持久化（标签带「（手动）」后缀）。
      */
     suspend fun loadLyricsFor(track: Track, force: Boolean): List<LyricLine> {
+        val lyricOverride = com.re.music.data.track.TrackOverrideStore.lyricFor(context, track.id)
+        if (lyricOverride.isNotBlank()) {
+            val custom = LyricsLoader.parseText(lyricOverride)
+            if (custom.isNotEmpty()) {
+                com.re.music.data.lyrics.LyricOriginTracker.publish(
+                    custom, "自定义歌词", isWord = WordLyricMatchModel.hasUsableWordTiming(custom),
+                )
+                return custom
+            }
+        }
         val song = onlineSongOf(track)
         val cacheTarget = song ?: localWordCacheSong(track)
         if (force) OnlineSearch.clearLyrics(cacheTarget)
@@ -2317,6 +2328,7 @@ private fun AppShell() {
                                     onOpenFolders = { openPush(PushRoute.Folders) },
                                     onOpenFavoritesTab = { openPush(PushRoute.Favorites(it)) },
                                     onOpenMyPlaylistsTab = { openPush(PushRoute.MyPlaylists(it)) },
+                                     onOpenLocalPlaylists = { openPush(PushRoute.LocalPlaylists) },
                                     onOpenImportPlaylist = { goToTab(1) },
                                     onOpenFavoriteTrack = { track ->
                                         val index = tracks.indexOfFirst { it.id == track.id }
@@ -2903,6 +2915,21 @@ private fun AppShell() {
                         )
                     }
 
+                    is PushRoute.Extensions -> com.re.music.feature.settings.ExtensionsPage(
+                        currentTrack = player.current,
+                        currentLyrics = lyrics,
+                        onBack = { closePush() },
+                        onPlayTracks = { list, index -> player.playAll(list, index) },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.LocalPlaylists -> com.re.music.feature.playlist.LocalPlaylistsPage(
+                        localTracks = tracks,
+                        onBack = { closePush() },
+                        onPlayTracks = { list, index -> player.playAll(list, index) },
+                        modifier = pageModifier,
+                    )
+
                     is PushRoute.MyPlaylists -> MyPlaylistsPage(
                         initialTab = route.tab,
                         onBack = { closePush() },
@@ -3191,6 +3218,7 @@ private fun AppShell() {
                             },
                             onRescan = { rescanRequested = true; scanTick++ },
                             onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
+                            onOpenExtensions = { openPush(PushRoute.Extensions) },
                             onOpenReport = { openPush(PushRoute.Report) },
                             onToggleSkipSilence = {
                                 val next = !skipSilenceOn
@@ -3358,6 +3386,7 @@ private fun AppShell() {
                         }
                     },
                     onRefreshLyrics = { refreshTrackLyrics(current) },
+                    onLyricOverrideSaved = { refreshTrackLyrics(current) },
                     onPickLyricSource = { source -> changeTrackLyricSource(current, source) },
                     onEditMetadata = { fields ->
                         val base = tracks.firstOrNull { it.id == current.id } ?: current
@@ -3369,6 +3398,7 @@ private fun AppShell() {
                                 val saved = TrackOverrideStore.save(
                                     context, target, f.title, f.artist, f.album, f.albumArtist,
                                     f.genre, f.year, f.trackNumber,
+                                    f.composer, f.lyricist, f.rating,
                                 )
                                 saved to !TrackOverrideStore.hasOverride(context, target.id)
                             },

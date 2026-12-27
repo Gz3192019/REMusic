@@ -35,6 +35,9 @@ internal object TrackSnapshot {
         put("dateModified", track.dateModified)
         put("replayGainDb", track.replayGainDb.toDouble())
         put("replayGainScanned", track.replayGainScanned)
+        put("composer", track.composer)
+        put("lyricist", track.lyricist)
+        put("rating", track.rating)
     }.toString()
 
     fun decode(raw: String?): Track? {
@@ -65,6 +68,9 @@ internal object TrackSnapshot {
             dateModified = json.optLong("dateModified", 0L),
             replayGainDb = json.optDouble("replayGainDb", 0.0).toFloat(),
             replayGainScanned = json.optBoolean("replayGainScanned", false),
+            composer = json.optString("composer", ""),
+            lyricist = json.optString("lyricist", ""),
+            rating = json.optInt("rating", 0),
         )
     }
 }

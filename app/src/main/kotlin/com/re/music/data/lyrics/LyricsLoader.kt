@@ -51,7 +51,12 @@ object LyricsLoader {
         path: String,
         title: String = "",
         artist: String = "",
+        /** 第 8 口：用户自定义歌词覆盖文本（非空时优先于旁挂与内嵌歌词）。 */
+        overrideText: String = "",
     ): List<LyricLine> {
+        if (overrideText.isNotBlank()) {
+            return withContext(Dispatchers.IO) { parse(overrideText) }
+        }
         if (path.isBlank()) return emptyList()
         return withContext(Dispatchers.IO) {
             // 同目录旁挂歌词：除 .lrc 外也认 .krc / .qrc / .ttml（本地逐字歌词）；多份都有时选词时间更全的

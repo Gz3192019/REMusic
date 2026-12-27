@@ -510,3 +510,16 @@
 ## 音效页改回整页纵向滚动（v1.0.128）
 
 - 参考 Melox / HyperOS 设置页与 Halcyon `EqualizerScreen` 的纵向分组流：用户反馈分页 Tab 割裂后，移除分段器，改回单一连续列表，靠卡片折叠与手风琴（借鉴 Halcyon `if (!enabled) return` 开关收起原则）保持页面清爽。
+## 第 8 口补齐、第 9 口收官与第 10 口扩展能力落地（v1.0.130）
+
+- **第 8 口剩余项落地**：
+  - 本地自建歌单独立于线上引用歌单：纯 JVM `LocalPlaylistModel`（负 id 公式与 `OnlineTracks` 严格一致）+ `LocalPlaylistStore` 原子落盘 + `LocalPlaylistsPage` 固定行高半行步进长按拖拽排序、JSON/m3u8 导入导出（m3u8 附自定义 `#EXT-X-REMUSIC` 元数据行实现无损回导，同时兼容普通 m3u8 播放器）。
+  - 元信息补全：`composer` / `lyricist` / `rating`（1~5 星，0 不覆盖）并入 `TrackMetaModel` 覆盖体系；自定义歌词文本独立存 `TrackOverrideStore`，在 `AppShell.loadLyricsFor` 与 `SystemLyricDataSource.loadLyrics` 缓存前短路且不写缓存，恢复原歌词零成本。物理写回原文件标签因 Android 11+ 权限与文件风险继续不做。
+- **第 9 口收官（超级岛长按拖拽分享）**：Halcyon 的超级岛分享依赖系统媒体通知内 `miui.focus.param.media` 的 `shareData`。我们包装 Media3 `DefaultMediaNotificationProvider` 注入该字段（Media3 1.7.1 的 `MediaNotification.Provider` 无 `getNotificationChannelInfo`，只需实现 `createNotification` 与 `handleCustomCommand`），非直连平台后台网易云搜索匹配链接并缓存后原地静默 `notify` 刷新，设置开关默认开启。
+- **第 10 口扩展能力落地（5/5 规划子项）**：
+  - Last.fm：纯 JVM 签名与 `ScrobbleAccumulator` 状态机（防暂停/跳变累计真实时长，NowPlaying 开播即发，Scrobble ≥30s 且播过半或满 4 分钟只发一次），由 `PlaybackService` 下挂的 `ServiceExtensionHost` 每 5 秒采样（支持本地与在线歌，跳过直播流），失败队列落盘重试。
+  - MusicFree 插件：未采用把 Node 整套搬进 QuickJS 的重方案，而是每插件独立 WebView 沙箱 + `MfShim` 桥接 `axios`（含 arraybuffer/base64 与 gzip）和基于 `DOMParser` 的轻量 `cheerio` 子集；搜索结果打 `mf:` extra 前缀接入 `Source.PLUGIN`，与原 LX QuickJS 插件并行共存互不干扰。
+  - LISTEN.moe：官方 `fallback` 流媒体地址作为 `format = "RADIO"` 曲目播放（Last.fm 自动跳过、回放进度逻辑兼容），GraphQL `playStatistics` 拉最近播放列表（不伪装成 WebSocket 实时当前曲）。
+  - AI 歌曲解读：OpenAI 兼容接口 + 内置三段短评提示词（限定 260 字内），结果 LRU 缓存。
+  - 局域网网页遥控：纯 JDK `ServerSocket`（不引第三方 Web 服务器依赖，控制包体），深色单页内嵌每 1.5s 轮询状态，随机 token 校验，ZXing 本地生成二维码。
+- **第 10 口明确不做**：MV / 动态封面全套（第七节「暂不做」项维持）；Shizuku 绕白名单、物理写回标签不做。

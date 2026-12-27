@@ -279,6 +279,26 @@ fun MyPage(
             }
         }
 
+        item(key = "my-local-playlists-entry") {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = Insets.page)
+                    .padding(top = 10.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(colors.surfaceVariant)
+                    .clickable { actions.onOpenLocalPlaylists() }
+                    .padding(horizontal = 14.dp, vertical = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(text = "本地自建歌单", fontSize = 14.sp, color = colors.onSurface, fontWeight = FontWeight.Medium)
+                    Text(text = "离线快照 · 拖拽排序 · JSON / m3u8 导入导出", fontSize = 11.5.sp, color = colors.onBackgroundVariant)
+                }
+                Text(text = "›", fontSize = 18.sp, color = colors.primary)
+            }
+        }
+
         // ---------- 歌单（半展开，直接平铺） ----------
         item(key = "playlist-header") {
             ExpandableTabsHeader(
@@ -347,6 +367,7 @@ class MyPageCallbacks(
     val onOpenFolders: () -> Unit,
     val onOpenFavoritesTab: (Int) -> Unit = {},
     val onOpenMyPlaylistsTab: (Int) -> Unit = {},
+    val onOpenLocalPlaylists: () -> Unit = {},
     val onOpenImportPlaylist: () -> Unit = {},
     val onOpenFavoriteTrack: (Track) -> Unit = {},
     val onOpenOnlineFavorite: (OnlineFavorite) -> Unit = {},

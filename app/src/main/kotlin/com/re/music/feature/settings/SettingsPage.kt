@@ -194,6 +194,7 @@ fun SettingsPage(
     var showBackupRestore by remember { mutableStateOf(false) }
     val settingsStore = SettingsStore(context)
     var superIslandOn by remember { mutableStateOf(settingsStore.superIslandLyricEnabled) }
+    var islandShareOn by remember { mutableStateOf(SettingsStore(context).islandShareEnabled) }
     var islandCoverOn by remember { mutableStateOf(settingsStore.superIslandShowCover) }
     var islandThemeOn by remember { mutableStateOf(settingsStore.superIslandThemeColor) }
     var statusBarOn by remember { mutableStateOf(settingsStore.statusBarLyricEnabled) }
@@ -375,6 +376,18 @@ fun SettingsPage(
                     superIslandOn = next
                     SettingsStore(context).superIslandLyricEnabled = next
                     syncSystemLyricService(context)
+                },
+            ))
+            add(Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                title = "超级岛长按拖拽分享",
+                subtitle = if (islandShareOn) "在超级岛媒体卡片上长按拖拽即可分享歌曲链接" else "开启后超级岛媒体卡片可长按拖拽分享",
+                switchState = islandShareOn,
+                showChevron = false,
+                onClick = {
+                    val next = !islandShareOn
+                    islandShareOn = next
+                    SettingsStore(context).islandShareEnabled = next
                 },
             ))
             if (superIslandOn) {
@@ -754,6 +767,12 @@ fun SettingsPage(
                 subtitle = "LX 式 JS · QuickJS 沙箱",
                 onClick = actions.onOpenPlugins,
             ),
+            Entry(
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Widget),
+                title = "扩展能力",
+                subtitle = "Last.fm · MusicFree 插件 · LISTEN.moe · AI 解读 · 网页遥控",
+                onClick = actions.onOpenExtensions,
+            ),
         )),
         Section("关于", listOf(
             Entry(
@@ -874,6 +893,7 @@ class SettingsCallbacks(
     val onRescan: () -> Unit,
     val onOpenUnlock: () -> Unit,
     val onOpenPlugins: () -> Unit = {},
+    val onOpenExtensions: () -> Unit = {},
     val onOpenSources: () -> Unit = {},
     val onOpenAbout: () -> Unit = {},
     val onOpenPersonalize: () -> Unit = {},

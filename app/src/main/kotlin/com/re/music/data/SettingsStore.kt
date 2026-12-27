@@ -793,6 +793,8 @@ class SettingsStore(context: Context) {
         const val KEY_CROSSFADE_ENABLED = "crossfade_enabled"
         const val KEY_CROSSFADE_MS = "crossfade_ms"
         const val KEY_SUPER_ISLAND_ENABLED = "super_island_lyric_enabled"
+        const val KEY_ISLAND_SHARE_ENABLED = "island_share_enabled"
+        const val KEY_WEB_REMOTE_ENABLED = "web_remote_enabled"
         const val KEY_SUPER_ISLAND_COVER = "super_island_show_cover"
         const val KEY_SUPER_ISLAND_THEME = "super_island_theme_color"
         const val KEY_STATUS_BAR_LYRIC_ENABLED = "status_bar_lyric_enabled"
@@ -896,6 +898,16 @@ class SettingsStore(context: Context) {
     var superIslandLyricEnabled: Boolean
         get() = prefs.getBoolean(KEY_SUPER_ISLAND_ENABLED, false)
         set(value) = prefs.edit { putBoolean(KEY_SUPER_ISLAND_ENABLED, value) }
+
+    /** 第 9 口：超级岛长按拖拽分享卡片（媒体通知 param_island.shareData），默认开启。 */
+    var islandShareEnabled: Boolean
+        get() = prefs.getBoolean(KEY_ISLAND_SHARE_ENABLED, true)
+        set(value) = prefs.edit { putBoolean(KEY_ISLAND_SHARE_ENABLED, value) }
+
+    /** 第 10 口：局域网网页遥控服务开关，默认关闭（手动开启才监听端口）。 */
+    var webRemoteEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WEB_REMOTE_ENABLED, false)
+        set(value) = prefs.edit { putBoolean(KEY_WEB_REMOTE_ENABLED, value) }
 
     var superIslandShowCover: Boolean
         get() = prefs.getBoolean(KEY_SUPER_ISLAND_COVER, false)
