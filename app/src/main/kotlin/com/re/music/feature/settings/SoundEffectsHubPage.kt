@@ -231,12 +231,13 @@ fun SoundEffectsHubPage(
 ) {
     val colors = MiuixTheme.colorScheme
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    val subPageTop = LocalSubPageTopInset.current
     val sidePad = soundSidePad()
     val fontScale = LocalConfiguration.current.fontScale
     val s = rememberSoundModuleSummaries(eq, player, currentStyleId)
 
     ImmersiveSubPage(title = "音效", onBack = onBack, modifier = modifier) {
+        // 顶部留白必须在 ImmersiveSubPage 的 content 内读取：外层读到的是默认值 0.dp，会顶进状态栏与顶栏
+        val subPageTop = LocalSubPageTopInset.current
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
             val availableWidthDp = (maxWidth - sidePad * 2).value.coerceAtLeast(0f)
             val columns = adaptiveGridColumns(

@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 285`，`versionName = "v-1.0.135.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 286`，`versionName = "v-1.0.136.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -202,6 +202,7 @@
 - **模块入口行（`ModuleEntryRow`，仅抽屉紧凑版 `SoundEffectsHub` 使用）**：抽屉入口层为复用 `internal OverviewCard` + `SoundCardFrame` 包裹的 5 行模块列表（行间 `dividerLine` 缩进 50.dp 对齐文字左缘）。每行左为 `colors.primary` 10% 透明圆角方块图标底（20.dp Symbol 图标），中为 15sp Medium 模块名 + 12sp 动态状态摘要（生效中显示 `colors.primary`，未开启显示 `colors.onBackgroundVariant`），右为 `ChevronForward` 箭头；按压 `0.98f` 弹簧缩放。
 - **设置整页音效大气版式（`SoundEffectsHubPage` 专用）**：① 顶部 `SoundHeroCard`（24.dp 圆角、`colors.primary` 16%→6%→`surface` 柔和主题渐变底，状态胶囊 + 仅开启时 `AnimatedVisibility` 淡入淡出的「恢复原声」主色实心胶囊 + 24sp SemiBold 当前听感大标题 + 3 列链路状态项，颜色切换走 `animateColorAsState`）；② 前 4 个模块为 2×2 宫格大卡 `ModuleTileCard`（20.dp 圆角、`surface` 底、46.dp 图标底座、16sp 模块名、最多 2 行实时摘要、底部 `soundModuleNote(section)` 功能说明小字，`adaptiveGridColumns(minCellWidthDp = 136f)` 在常规与 1.15x 字体下保持 2 列、窄屏或 ≥1.35x 大字体自动降 1 列）；③ 第 5 个模块「切歌与输出」用通栏横幅大卡 `ModuleBannerCard` 收尾。所有卡按压 `0.965f` 弹簧缩放 + 裁剪内涟漪，不做文字「展开/收起」折叠。
 - **播放页音效详情返回自动重开抽屉（v1.0.135）**：播放页音效抽屉点模块时先置 `soundDetailFromDrawer = true`、再 `audioSheetOpen = false` 让位、然后 `openPush(SoundDetail(section))`。返回落位统一走 `restoreSoundDetailDrawer(restore)`（覆盖 `closePush` 退场动画完成落位与 `PredictiveBackHandler` 松手提交落位，Android 13- `BackHandler` 也调 `closePush`）：仅当 `soundDetailFromDrawer == true` 且恢复目标为 `PushRoute.TrackPage` 时重开 `audioSheetOpen = true` 并清标记；落点非 `TrackPage` 或用户手动关闭抽屉（`onDismiss`）或清栈直达（`openPushClearStack`）时清标记。从设置音效中心进入详情返回时标记为 false，不会误弹播放页抽屉。
+- **ImmersiveSubPage 顶部留白读取位置红线（v1.0.136 修复）**：`LocalSubPageTopInset` 由 `ImmersiveSubPage` 内部的 `CompositionLocalProvider` 下发，默认值为 `0.dp`。**严禁在调用 `ImmersiveSubPage` 的外层函数体里提前 `val subPageTop = LocalSubPageTopInset.current`**（拿到的是默认 `0.dp`，首卡会直接顶进状态栏与顶栏重叠）；必须在 `content` lambda 内读取（如 `padding(top = LocalSubPageTopInset.current)`，或 content 首行 `val subPageTop = LocalSubPageTopInset.current`），或像 `SoundEffectsPage` 那样在 content 内调用 `body()`。v1.0.136 修复了 `SoundEffectsHubPage` 的该类问题。
 - **严禁卡中卡与嵌套 `SectionCard`**：详情页统一用本文件 `internal` 的 `SoundCardFrame` / `SoundCard`（外边距 `sidePad` = miuix `12.dp` / 非 miuix `Insets.page = 20.dp`，圆角 `16.dp`，内边距 `14.dp`，表头 15sp Medium + 可选 11.5sp 副标题，可选 `trailing`）。图形均衡器的预设横排、实时读数与 10 根纵向推子全部平铺在同一张 `SoundCard` 内；系统均衡器卡同样直接平铺预设与频段行，**不再套 `SectionCard`**。
 - **背景与填充色层级（适配抽屉 `OverlayBottomSheet` 与独立页）**：miuix 浅色下 `background = surface`（`#F7F7F7` 底），卡片用官方 `Card`（`surfaceContainer` 白卡）；`OverlayBottomSheet` 底色可能是 `surfaceContainerHigh`（`#F0F0F0`），因此抽屉内卡片也必须落在 `Card`（`surface`）上，卡内填充格/轨道用 `colors.surfaceVariant`，灰底内嵌面板上的胶囊/数值丸底必须显式传 `unselectedBg` / `pillBackground = colors.surface` 浮起（防止灰底灰丸隐形）；分割线用 `colors.dividerLine`。
 - **防裁切与自适应栅格**：所有含文字胶囊、风格格、频段格禁止写死固定 `height`（改用 `heightIn(min = ...)`），长副标题用短标签 `soundStyleTagline`（风格副标题全文留作曲线图/详情，不在窄格里硬塞省略号）。网格统一走 `EqualWidthGrid`（`internal`，末行残格自动加等重 `Spacer` 补位，不把末行拉伸成全宽）+ `adaptiveGridColumns`（`SoundEffectsLayoutSpec.kt` 纯函数，按 `maxWidth` 与 `fontScale` 缩放 `minCellWidth` 自动降列）。频率缩写用 `compactBandFreq`（10kHz 以上取整，输出恒 ≤ 4 字符）。
@@ -289,7 +290,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 | `lintDebug` 非基线 | **15 warnings、2 hints，0 errors**（14 个存量 `UseKtx` + 1 个在线 `NewerVersionAvailable` 警告，以及 `AutoboxingStateCreation` / `LintBaseline` 各 1 条 hint；离线不查 Maven 新版本时警告可能少 1 个。非基线 txt 报告在 `app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
 | `lint-baseline.xml` | **198 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
-| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 285 v-1.0.135.MIUI`（两个数字/串改成当次版本） |
+| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 286 v-1.0.136.MIUI`（两个数字/串改成当次版本） |
 
 ### 6.2 Lint 基线与自定义规则维护
 
@@ -317,8 +318,8 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.135.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.135.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.136.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.136.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
   - `REmusic-v1.0.135.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
 - 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.135 发版时把 v1.0.134 三件移到 `archive/apk/v1.0.134/`），**不要删除历史正式版 APK**。
 
