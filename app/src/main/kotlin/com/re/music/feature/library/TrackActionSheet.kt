@@ -42,9 +42,12 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Download
+import top.yukonga.miuix.kmp.icon.symbol.Cycle
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.icon.symbol.Next
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Share
@@ -218,7 +221,7 @@ private fun ActionList(
         )
         SheetAction(
             label = "下一首播放",
-            icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+            icon = rememberSymbolPainter(MiuixIcons.Symbol.Next),
             onClick = {
                 onPlayNext()
                 onDismiss()
@@ -261,12 +264,12 @@ private fun ActionList(
         if (hasLyricActions) {
             SheetAction(
                 label = "重新获取歌词",
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                 onClick = onRefreshLyrics,
             )
             SheetAction(
                 label = "歌词换源",
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Cycle),
                 onClick = onShowLyricSource,
             )
         }

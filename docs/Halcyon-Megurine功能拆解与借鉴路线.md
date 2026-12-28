@@ -543,3 +543,7 @@
 ### 补充记录：音效对标 Melox 三级模块入口与详情页（v1.0.134 / 284，2026-12-28）
 
 本轮对标的是 Melox 的信息架构而非单个控件（`AudioEffectPreferences.kt` 的 `ArrowPreference` 列表 + `PlaybackSettingsSheets.kt` 的 `AudioSettingsSheet` 紧凑抽屉 + `FullPlayerScreen.kt` 中 `showAudioSettings = false; onOpenEqualizer()` 先关抽屉再跳 `EqualizerScreen` 独立页的跳转模型）。REmusic 据此把音效拆成三级：第一层入口层（播放页紧凑半屏抽屉与设置「音效」整页模块中心共用 `SoundEffectsHub`）只呈现链路总览和 5 个带当前状态摘要的模块行；第二层详情层（`PushRoute.SoundDetail(section)`）经现有 `openPush` 页面栈滑入，带独立大标题、返回键与预测性返回，每页只放该模块 1~2 张卡。借鉴经验：在功能类型多且互斥关系复杂的音效页里，「控制密度管理」比「同屏塞满后靠样式降噪」更根本——入口层只给状态和导航、详情层只给单一职责控件，既不牺牲任何功能，又彻底切断跨模块误触。
+
+### 补充记录：音效抽屉/整页分流与全栈常驻导航（v1.0.135 / 285，2026-12-28）
+
+本轮继续参照 Melox 的音效信息架构，但修正了 v1.0.134 两处「形似而神不似」的细节：一是 Melox `AudioSettingsSheet` 从弹层进入子设置后回到外层弹层语义仍在，而我们之前把「先关抽屉」做成了返回后彻底收起——现在改为「临时让位 + 返回落点自动重开抽屉」（`restoreSoundDetailDrawer`），既避免详情滑出时两层界面重叠，又保证返回后还在音效菜单里继续挑选；二是 Melox 的详情栈天然保留各层实例状态，我们据此把 `AppShell` 的 push 渲染从「只画上下两层」升级为 `pushStack` 全栈 `key(route)` 常驻（隐藏层 `alpha=0` 且拦截触摸、`LocalPushLayerActive` 屏蔽隐藏页局部 `BackHandler`），彻底修好多级二级页返回位置重置。视觉规划上把「半屏抽屉求快」与「整页设置求舒展」拆开：抽屉保留高密度 5 行列表，设置整页采用主题色柔和渐变 Hero 与 2×2 大图标宫格 + 底部通栏横幅，延续「不多、不乱、不杂」的入口层降噪原则。

@@ -119,4 +119,19 @@ class SoundEffectsLayoutSpecTest {
         assertFalse(SoundSections.isValid("unknown"))
         assertEquals("音效", SoundSections.titleOf("unknown"))
     }
+
+    @Test
+    fun `sound module feature notes are non-blank and unique for five sections`() {
+        val notes = SoundSections.all.map { soundModuleNote(it) }
+        for (note in notes) assertTrue(note.isNotBlank())
+        assertEquals(SoundSections.all.size, notes.toSet().size)
+        assertEquals("", soundModuleNote("unknown"))
+    }
+
+    @Test
+    fun `adaptive hub grid keeps two columns at normal and slightly larger font`() {
+        assertEquals(2, adaptiveGridColumns(336f, 2, 136f, 12f, 1.0f))
+        assertEquals(2, adaptiveGridColumns(336f, 2, 136f, 12f, 1.15f))
+        assertEquals(1, adaptiveGridColumns(336f, 2, 136f, 12f, 1.35f))
+    }
 }

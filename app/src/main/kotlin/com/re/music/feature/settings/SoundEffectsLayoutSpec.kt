@@ -62,6 +62,15 @@ internal fun compactBandFreq(hz: Float): String {
     }
 }
 
+/** 设置页整页大气模块卡底部的功能说明小字（区别于实时状态摘要，描述模块能做什么，未知模块返回空串）。 */
+internal fun soundModuleNote(section: String): String = when (section) {
+    SoundSections.STYLE -> "预设听感一键切换"
+    SoundSections.EQ -> "多段推子精细调校"
+    SoundSections.SYSTEM_EQ -> "跟随系统音效链路"
+    SoundSections.SPACE -> "声场与响度听感增强"
+    SoundSections.PLAYBACK -> "切歌过渡与导出处理"
+    else -> ""
+}
 /**
  * Melox 式三级音效页模块分区常量（v1.0.134）：
  * 音效入口层只列这 5 个模块，每个模块进入对应独立详情页（[titleOf] 为详情页大标题）。

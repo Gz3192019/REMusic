@@ -49,6 +49,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -151,6 +152,7 @@ import com.re.music.quietly
 import com.re.music.readCrashLog
 import com.re.music.ui.design.AdaptiveLayout
 import com.re.music.ui.design.GlassBarMetrics
+import com.re.music.ui.design.LocalPushLayerActive
 import com.re.music.ui.design.TopBarMetrics
 import com.re.music.ui.shell.AlbumArtCache
 import com.re.music.ui.shell.BottomCapsuleBox
@@ -301,6 +303,7 @@ private fun AppShell() {
     var queueOpen by remember { mutableStateOf(false) }
     // 播放页「播放与音效」抽屉（v1.0.74）：倍速 + 音效广场内嵌，不再跳二级页
     var audioSheetOpen by remember { mutableStateOf(false) }
+    var soundDetailFromDrawer by remember { mutableStateOf(false) }
 
     // A7 push 页：进入时下层缩放变暗、上层从右侧滑入并带圆角裁切
     var pushRoute by remember { mutableStateOf<PushRoute?>(null) }
@@ -383,6 +386,17 @@ private fun AppShell() {
             (if (sheetDragging) sheetFollow else sheetProgress.value).coerceIn(0f, 1f)
         }
     }
+    // v1.0.135：从播放页音效抽屉进入三级详情时仅临时收起抽屉；
+    // 详情返回落到播放页时自动重开抽屉（音效菜单不收回），用户主动关抽屉或离开播放页时清标记。
+    fun restoreSoundDetailDrawer(target: PushRoute?) {
+        if (soundDetailFromDrawer && target is PushRoute.TrackPage) {
+            soundDetailFromDrawer = false
+            audioSheetOpen = true
+        } else if (target !is PushRoute.TrackPage) {
+            soundDetailFromDrawer = false
+        }
+    }
+
     val closePush: () -> Unit = {
         entryAnimJob?.cancel()
         entryAnimJob = null
@@ -432,6 +446,7 @@ private fun AppShell() {
         entryAnimJob?.cancel()
         entryAnimJob = null
         pushStack.clear()
+        soundDetailFromDrawer = false
         underRoute = null
         snapToTop = false
         sheetDragging = false
@@ -467,6 +482,7 @@ private fun AppShell() {
                 // 顶层 translationX=width 会把播放页整个推到屏幕外，下一帧才 snap 回来——表现为「闪一下」。
                 pushProgress.snapTo(1f)
                 pushRoute = restore
+                restoreSoundDetailDrawer(restore)
                 snapToTop = true
                 pushVisible = true
             } else {
@@ -529,6 +545,7 @@ private fun AppShell() {
                 if (restore != null) {
                     // 目标页提升为顶层，位置归位（不走 pushVisible 动画，避免闪回）
                     pushRoute = restore
+                    restoreSoundDetailDrawer(restore)
                     pushProgress.snapTo(1f)
                 } else {
                     // 栈空（从主界面直接进的二级页）：顶层消失回主界面
@@ -2494,10 +2511,34 @@ private fun AppShell() {
                 )
             }
 
-            // push 页本体：顶层从右侧滑入；返回时底层先放好目标页，避免中途露出曲库
-            val pushLayers = listOfNotNull(underRoute, pushRoute)
-            pushLayers.forEachIndexed { index, route ->
-                val isTop = index == pushLayers.lastIndex
+            // push 页本体：顶层从右侧滑入；返回时底层先放好目标页，避免中途露出曲库。
+            // v1.0.135：栈内被盖住的页面按 key(route) 常驻不销毁（外层 alpha=0 隐藏），
+            // 修复二级页再进一层返回后 remember 状态与 LazyListState 滚动位置被重置的问题。
+            val pushLayers = buildList {
+                addAll(pushStack)
+                underRoute?.let { add(it) }
+                pushRoute?.let { add(it) }
+            }.distinct()
+            pushLayers.forEach { route ->
+                key(route) {
+                val isTop = route == pushRoute
+                val isVisibleLayer = isTop || route == underRoute
+                CompositionLocalProvider(LocalPushLayerActive provides isVisibleLayer) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = if (isVisibleLayer) 1f else 0f }
+                        .pointerInput(isVisibleLayer) {
+                            if (!isVisibleLayer) {
+                                awaitPointerEventScope {
+                                    while (true) {
+                                        val ev = awaitPointerEvent(PointerEventPass.Main)
+                                        ev.changes.forEach { it.consume() }
+                                    }
+                                }
+                            }
+                        },
+                ) {
                 // 整屏高度（sheet 的位移基准）。offset 的 lambda 只有 Density 接收者、
                 // 拿不到 size，所以这里先按窗口高度算好。
                 val sheetTravelPx = with(LocalDensity.current) {
@@ -2691,7 +2732,6 @@ private fun AppShell() {
                             // 真正点预设或打开开关时再按需 ensureCreated。
                             audioSheetOpen = true
                         },
-                        onOpenQueue = { queueOpen = true },
                         onBack = { closePush() },
                         // 几何由页面自己的下拉手势 + 外层的升起进度负责，这里只铺满
                         modifier = Modifier.fillMaxSize(),
@@ -3295,6 +3335,9 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
                 }
+                }
+                }
+                }
             }
         }
 
@@ -3354,7 +3397,7 @@ private fun AppShell() {
             },
         )
 
-        // 播放与音效抽屉（v1.0.134 对标 Melox AudioSettingsSheet）：倍速 + 模块入口层；点模块先关抽屉再打开详情页
+        // 播放与音效抽屉（Melox AudioSettingsSheet）：倍速 + 紧凑模块入口层；点模块临时让位打开详情页，详情返回自动重开抽屉
         TrackAudioSheet(
             show = audioSheetOpen,
             speedLevels = speedLevels,
@@ -3364,11 +3407,15 @@ private fun AppShell() {
             player = player,
             currentStyleId = soundStyleId,
             onOpenModule = { section ->
+                soundDetailFromDrawer = true
                 audioSheetOpen = false
                 openPush(PushRoute.SoundDetail(section))
             },
             onBypassAll = resetAllAudioToNeutral,
-            onDismiss = { audioSheetOpen = false },
+            onDismiss = {
+                soundDetailFromDrawer = false
+                audioSheetOpen = false
+            },
         )
 
         // 曲目操作表：Miuix 的 Overlay 组件，挂在 Scaffold 的弹层容器里。

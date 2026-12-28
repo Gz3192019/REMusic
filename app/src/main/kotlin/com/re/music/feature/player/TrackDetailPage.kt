@@ -92,10 +92,9 @@ import androidx.compose.runtime.setValue
  *   歌曲信息 / 下一首播放 / 下载都在「更多」抽屉（[TrackActionSheet]）里。
  * - 封面页：大圆角封面（播放时弹簧放大、暂停时稍微收回，照 Melox 的 artworkPadding），
  *   换歌绕 Y 轴定向翻转；下面依次是 Melox 进度条、三颗主控制（上一首 / 纯图标播放键 /
- *   下一首，主键不再套彩色圆底）、底部六颗细线图标（播放模式 / 定时 / 音效与倍速 / 歌词 /
- *   队列 / 更多）。
+ *   下一首，主键不再套彩色圆底）、底部五颗细线图标（播放模式 / 定时 / 音效与倍速 / 歌词 / 更多）。
  * - 播放页不再有二级页：定时是抽屉（[SleepTimerSheet]），音效与倍速是抽屉（AppShell
- *   `TrackAudioSheet` 内嵌音效广场），队列 / 歌曲操作原本就是 BottomSheet 抽屉。
+ *   `TrackAudioSheet` 内嵌音效广场），歌曲操作在 BottomSheet 抽屉（播放队列从迷你条/胶囊队列入口进入）。
  * - 封面页上下滑不再是换歌，改成跟顶栏一致的下拉收起（Melox 的 sheet dismiss 手感）。
  */
 @Composable
@@ -120,7 +119,6 @@ fun TrackDetailPage(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
-    onOpenQueue: () -> Unit = {},
     onOpenEq: () -> Unit = {},
     /** 单键三态：顺序 / 单曲循环 / 随机。 */
     onCyclePlayMode: () -> Unit = {},
@@ -339,7 +337,6 @@ fun TrackDetailPage(
                 onNext = onNext,
                 onPrevious = onPrevious,
                 onSeek = onSeek,
-                onOpenQueue = onOpenQueue,
                 onOpenEq = onOpenEq,
                 onCyclePlayMode = onCyclePlayMode,
                 onShowSleep = { showSleepPicker = true },
@@ -372,7 +369,6 @@ fun TrackDetailPage(
                 onNext = onNext,
                 onPrevious = onPrevious,
                 onSeek = onSeek,
-                onOpenQueue = onOpenQueue,
                 onOpenEq = onOpenEq,
                 onCyclePlayMode = onCyclePlayMode,
                 onShowSleep = { showSleepPicker = true },
@@ -636,18 +632,6 @@ fun TrackDetailPage(
                 ) { tint ->
                     Icon(
                         painter = rememberSymbolPainter(MiuixIcons.Symbol.NotesFill),
-                        contentDescription = null,
-                        modifier = Modifier.size(24.dp),
-                        tint = tint,
-                    )
-                }
-                BottomPlayerButton(
-                    onClick = onOpenQueue,
-                    description = "播放队列",
-                    active = false,
-                ) { tint ->
-                    Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                         contentDescription = null,
                         modifier = Modifier.size(24.dp),
                         tint = tint,

@@ -104,7 +104,6 @@ internal fun LandscapeFormLayout(
     onNext: () -> Unit,
     onPrevious: () -> Unit,
     onSeek: (Long) -> Unit,
-    onOpenQueue: () -> Unit,
     onOpenEq: () -> Unit,
     onCyclePlayMode: () -> Unit,
     onShowSleep: () -> Unit,
@@ -399,18 +398,6 @@ internal fun LandscapeFormLayout(
                                     ) { tint ->
                                         Icon(
                                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Audio),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(24.dp),
-                                            tint = tint,
-                                        )
-                                    }
-                                    BottomPlayerButton(
-                                        onClick = onOpenQueue,
-                                        description = "播放队列",
-                                        active = false,
-                                    ) { tint ->
-                                        Icon(
-                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                                             contentDescription = null,
                                             modifier = Modifier.size(24.dp),
                                             tint = tint,

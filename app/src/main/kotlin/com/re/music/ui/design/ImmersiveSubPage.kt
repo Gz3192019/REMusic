@@ -120,6 +120,8 @@ fun ImmersiveTopBar(
  * 各页把它加到 LazyColumn 的 contentPadding.top（或 verticalScroll 的首个 Spacer）。
  */
 val LocalSubPageTopInset = compositionLocalOf { 0.dp }
+/** 当前 push 层是否可见（栈内常驻隐藏页为 false，用于让隐藏页的局部 BackHandler 失效）。 */
+val LocalPushLayerActive = compositionLocalOf { true }
 
 /**
  * 本页自己的采样层，供**画在采样层外面**的控件取用（悬浮底栏、顶栏）。

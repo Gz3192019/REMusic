@@ -57,6 +57,7 @@ import com.re.music.data.playlist.LocalPlaylistModel
 import com.re.music.data.playlist.LocalPlaylistStore
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalPushLayerActive
 import com.re.music.ui.design.LocalSubPageTopInset
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
@@ -95,7 +96,8 @@ fun LocalPlaylistsPage(
         playlists = LocalPlaylistStore.all(context)
     }
 
-    BackHandler(enabled = openId != null) { openId = null }
+    val layerActive = LocalPushLayerActive.current
+    BackHandler(enabled = openId != null && layerActive) { openId = null }
 
     var showNewInput by remember { mutableStateOf(false) }
     val newNameState = rememberTextFieldState("")

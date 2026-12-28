@@ -123,7 +123,6 @@ internal fun TrackDetailHost(
     onFavoriteChanged: () -> Unit,
     onMore: () -> Unit,
     onOpenEq: () -> Unit,
-    onOpenQueue: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -165,7 +164,6 @@ internal fun TrackDetailHost(
         onNext = { player.next() },
         onPrevious = { player.previous() },
         onSeek = { ms -> player.seekTo(ms) },
-        onOpenQueue = onOpenQueue,
         onOpenEq = onOpenEq,
         onBack = onBack,
         progressGlow = progressGlow,

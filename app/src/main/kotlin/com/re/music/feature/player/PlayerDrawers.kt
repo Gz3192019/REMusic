@@ -254,7 +254,6 @@ internal fun TrackAudioSheet(
                 currentStyleId = currentStyleId,
                 onOpenModule = onOpenModule,
                 onBypassAll = onBypassAll,
-                embedded = true,
             )
             Spacer(Modifier.height(bottomInset + 12.dp))
         }
