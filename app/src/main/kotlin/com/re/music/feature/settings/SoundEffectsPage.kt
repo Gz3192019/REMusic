@@ -46,7 +46,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -101,7 +100,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -113,20 +111,19 @@ internal val SoundChipCorner = 10.dp
 internal fun soundSidePad(): Dp = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page
 
 /**
- * 音效广场（v1.0.132 布局与兼容性修订）：
+ * 音效模块独立详情页（v1.0.134 对标 Melox 三级页面结构）：
  *
- * - 全页无「展开 / 收起」文字与折叠面板，单页 LazyColumn 连续滚动；
- * - 统一卡片框架（SoundCard / SoundCardFrame）：相同外边距、16dp 圆角、14dp 内边距、固定表头间距；
- * - 分组标题 SmallTitle 显式传 insideMargin，覆盖官方默认 28dp 水平内边距，杜绝标题与卡片左缘错位；
- * - 不嵌套 SectionCard、不写死文字容器高度，配合自适应列数保证窄屏与大字体下不裁字、不挤压；
- * - 不使用 stock miuix 中同为白色的 surfaceVariant 画分割线，分割线统一走 colors.dividerLine；
- * - SoundProfile 为非快照 @Volatile 总线，系统链路让位 DSP 或一键原声后主动同步本地状态镜像。
+ * - 不再把全部音效控制平铺在一个长页/抽屉里，而是按 [section]（见 [SoundSections]）只渲染对应模块的 1~2 张卡；
+ * - 独立 [ImmersiveSubPage] 大标题壳 + 原生页面栈返回，抽屉里不再直接摆滑杆与网格，杜绝滚动误触；
+ * - 统一 `SoundCard` / `SoundCardFrame` 容器，页面大标题即模块名，不再叠加分组小标题；
+ * - 非快照 `SoundProfile` 状态通过 `LaunchedEffect(currentStyleId)` 与每次本页操作后的 `syncProfileState()` 同步镜像。
  */
 @Composable
 fun SoundEffectsPage(
     eq: PresetEq,
     player: PlaybackController,
     currentStyleId: String,
+    section: String,
     onSelectStyle: (SoundStyle) -> Unit,
     onTune: (Float, Float, Float, Float) -> Unit,
     onSystemEdited: () -> Unit,
@@ -137,7 +134,6 @@ fun SoundEffectsPage(
     onBack: () -> Unit,
     onGraphicEqChange: (List<Float>, Boolean) -> Unit,
     modifier: Modifier = Modifier,
-    embedded: Boolean = false,
 ) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
@@ -146,9 +142,13 @@ fun SoundEffectsPage(
     val sidePad = soundSidePad()
 
     var probe by remember { mutableStateOf<VendorSound.Probe?>(null) }
-    LaunchedEffect(Unit) {
-        probe = withContext(Dispatchers.IO) { VendorSound.probe(context) }
-        player.syncCrossfadeFromStore()
+    LaunchedEffect(section) {
+        if (section == SoundSections.SPACE) {
+            probe = withContext(Dispatchers.IO) { VendorSound.probe(context) }
+        }
+        if (section == SoundSections.PLAYBACK) {
+            player.syncCrossfadeFromStore()
+        }
     }
 
     var editBand by remember { mutableStateOf<EqBand?>(null) }
@@ -186,7 +186,6 @@ fun SoundEffectsPage(
     val dspStyle = SoundStyles.byId(currentStyleId)
     val dspOn = dspEnabled
     val sysOn = eq.eqActive && eq.available
-    val spaceOn = eq.spatialEnabled || eq.loudnessMb > 0
 
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val body: @Composable () -> Unit = {
@@ -194,31 +193,12 @@ fun SoundEffectsPage(
             state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
-                top = if (embedded) 2.dp else LocalSubPageTopInset.current,
-                bottom = if (embedded) 20.dp else navBottomInset + 28.dp,
+                top = LocalSubPageTopInset.current,
+                bottom = navBottomInset + 28.dp,
             ),
         ) {
-            // ① 紧凑链路总览 + 唯一的一键恢复原声入口（放在首屏无需滚到底部）
-            item(key = "overview") {
-                OverviewCard(
-                    dspOn = dspOn,
-                    styleName = when {
-                        currentStyleId == SoundProfile.CUSTOM_ID -> "自定义音色"
-                        dspStyle != null -> dspStyle.name
-                        else -> "App DSP"
-                    },
-                    sysOn = sysOn,
-                    spaceOn = spaceOn,
-                    onBypassAll = {
-                        onBypassAll()
-                        systemPresetName = null
-                        syncProfileState()
-                    },
-                )
-            }
+            if (section == SoundSections.STYLE) {
 
-            // ② 音效风格
-            item(key = "label-style") { GroupLabel("音效风格") }
             item(key = "style-grid") {
                 val tonalStyles = remember { SoundStyles.all.filter { it.id != SoundStyles.OFF_ID } }
                 val offStyle = remember { SoundStyles.byId(SoundStyles.OFF_ID) }
@@ -283,9 +263,9 @@ fun SoundEffectsPage(
                     TuneSlider("空间氛围", space, 0f..1f) { v -> space = v; onTune(bass, clarity, width, v) }
                 }
             }
+            }
 
-            // ③ 均衡与频响
-            item(key = "label-eq") { GroupLabel("均衡与频响") }
+            if (section == SoundSections.SYSTEM_EQ) {
             item(key = "system-eq") {
                 SoundCard(
                     title = "系统均衡器",
@@ -355,10 +335,14 @@ fun SoundEffectsPage(
                     }
                 }
             }
+            }
+
+            if (section == SoundSections.EQ) {
             item(key = "graphic-eq") {
                 GraphicEqSection(
                     enabled = dspEnabled,
                     gains = bandGains,
+                    trackHeight = 212.dp,
                     onToggleEnabled = { on ->
                         if (on) {
                             onGraphicEqChange(bandGains, false)
@@ -386,9 +370,9 @@ fun SoundEffectsPage(
                     },
                 )
             }
+            }
 
-            // ④ 空间与设备
-            item(key = "label-space") { GroupLabel("空间与设备") }
+            if (section == SoundSections.SPACE) {
             item(key = "spatial-card") {
                 SoundCard(
                     title = "空间音效",
@@ -485,9 +469,9 @@ fun SoundEffectsPage(
                     }
                 }
             }
+            }
 
-            // ⑤ 切歌与输出
-            item(key = "label-playback") { GroupLabel("切歌与输出") }
+            if (section == SoundSections.PLAYBACK) {
             item(key = "transition-card") {
                 SoundCard(
                     title = "切歌过渡",
@@ -612,6 +596,7 @@ fun SoundEffectsPage(
                     )
                 }
             }
+            }
         }
     }
 
@@ -637,26 +622,9 @@ fun SoundEffectsPage(
         )
     }
 
-    if (embedded) {
-        CompositionLocalProvider(LocalSubPageTopInset provides 4.dp) {
-            Box(modifier.fillMaxSize()) { body() }
-        }
-    } else {
-        ImmersiveSubPage(title = "音效广场", onBack = onBack, modifier = modifier) { body() }
-    }
+    ImmersiveSubPage(title = SoundSections.titleOf(section), onBack = onBack, modifier = modifier) { body() }
 }
 
-@Composable
-private fun GroupLabel(text: String) {
-    val colors = MiuixTheme.colorScheme
-    val sidePad = soundSidePad()
-    SmallTitle(
-        text = text,
-        textColor = colors.onBackgroundVariant,
-        // 显式覆盖 SmallTitleDefaults.InsideMargin（默认 28dp 左右），避免叠出 40dp+ 的错位缩进。
-        insideMargin = PaddingValues(start = sidePad + 4.dp, end = sidePad, top = 14.dp, bottom = 4.dp),
-    )
-}
 
 /** 统一卡片容器：miuix 走官方 Card，非 miuix 走圆角 surface，边距/圆角/内边距完全一致。 */
 @Composable
@@ -760,7 +728,7 @@ internal fun <T> EqualWidthGrid(
 }
 
 @Composable
-private fun OverviewCard(
+internal fun OverviewCard(
     dspOn: Boolean,
     styleName: String,
     sysOn: Boolean,
@@ -1180,7 +1148,7 @@ internal fun SoundActionButton(
 }
 
 @Composable
-private fun AccentPill(
+internal fun AccentPill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,

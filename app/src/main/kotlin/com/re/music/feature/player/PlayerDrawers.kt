@@ -11,6 +11,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,15 +20,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -64,6 +65,9 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.re.music.feature.settings.SoundCardFrame
+import com.re.music.feature.settings.SoundEffectsHub
+import com.re.music.play.PlaybackController
+import com.re.music.play.PresetEq
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 
@@ -167,11 +171,9 @@ internal fun SleepTimerSheet(
 }
 
 /**
- * 播放与音效抽屉（v1.0.74）：照 Melox `AudioSettingsSheet`，把「播放倍速」和「音效」
- * 合并到一个底部抽屉里，播放页不再跳二级「音效广场」页面。
- *
- * 上半截是倍速胶囊，下半截直接内嵌 [SoundEffectsPage] 的 embedded 正文（风格、精调、
- * 系统均衡器、设备音效、全部旁路都保留）；页面自己的沉浸壳/返回键不再出现。
+ * 播放页的「播放与音效」底部抽屉（v1.0.134 对标 Melox `AudioSettingsSheet` 的紧凑菜单形态）：
+ * 只放播放倍速卡 + [SoundEffectsHub] 模块入口层（链路状态摘要 + 5 个模块行），高度包裹内容，
+ * 不再把 88% 屏高的推子与网格长页塞进抽屉里；点模块由调用方先关抽屉再压栈打开独立详情页。
  */
 @Composable
 internal fun TrackAudioSheet(
@@ -179,12 +181,15 @@ internal fun TrackAudioSheet(
     speedLevels: List<Float>,
     speedValue: Float,
     onSelectSpeed: (Float) -> Unit,
+    eq: PresetEq,
+    player: PlaybackController,
+    currentStyleId: String,
+    onOpenModule: (String) -> Unit,
+    onBypassAll: () -> Unit,
     onDismiss: () -> Unit,
-    effectsContent: @Composable (Modifier) -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-
     OverlayBottomSheet(
         show = show,
         title = "播放与音效",
@@ -193,65 +198,65 @@ internal fun TrackAudioSheet(
         onDismissRequest = onDismiss,
     ) {
         Column(
-            Modifier
+            modifier = Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.88f),
+                .verticalScroll(rememberScrollState()),
         ) {
             SoundCardFrame {
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "播放倍速",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.onBackground,
-                    )
-                    Text(
-                        text = speedOptionLabel(speedValue),
-                        fontSize = 13.sp,
-                        color = colors.primary,
-                    )
-                }
+                Text(
+                    text = "播放倍速",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.onBackground,
+                )
                 Spacer(Modifier.height(10.dp))
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(end = 4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
                 ) {
-                    items(speedLevels.distinct().sorted(), key = { it }) { value ->
-                        val selected = kotlin.math.abs(value - speedValue) < 0.001f
-                        val chipBg by animateColorAsState(
+                    items(speedLevels.size, key = { "speed-$it" }) { idx ->
+                        val value = speedLevels[idx]
+                        val selected = abs(value - speedValue) < 0.001f
+                        val bg by animateColorAsState(
                             targetValue = if (selected) colors.primary else colors.surfaceVariant,
                             animationSpec = tween(200),
-                            label = "speedChipBg",
+                            label = "speedBg",
+                        )
+                        val fg by animateColorAsState(
+                            targetValue = if (selected) colors.onPrimary else colors.onBackgroundVariant,
+                            animationSpec = tween(200),
+                            label = "speedFg",
                         )
                         Box(
-                            Modifier
+                            modifier = Modifier
+                                .size(44.dp)
                                 .clip(CircleShape)
-                                .background(chipBg)
-                                .clickable { onSelectSpeed(value) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                .background(bg)
+                                .clickable { onSelectSpeed(value) },
+                            contentAlignment = Alignment.Center,
                         ) {
                             Text(
                                 text = speedOptionLabel(value),
-                                fontSize = 13.sp,
-                                color = if (selected) colors.onPrimary else colors.onBackground,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = fg,
+                                maxLines = 1,
                             )
                         }
                     }
                 }
             }
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .weight(1f),
-            ) {
-                effectsContent(Modifier.fillMaxSize())
-            }
-            Spacer(Modifier.height(bottomInset))
+
+            SoundEffectsHub(
+                eq = eq,
+                player = player,
+                currentStyleId = currentStyleId,
+                onOpenModule = onOpenModule,
+                onBypassAll = onBypassAll,
+                embedded = true,
+            )
+            Spacer(Modifier.height(bottomInset + 12.dp))
         }
     }
 }

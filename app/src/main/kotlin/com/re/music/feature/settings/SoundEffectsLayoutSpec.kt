@@ -61,3 +61,28 @@ internal fun compactBandFreq(hz: Float): String {
         else -> "${hz.roundToInt()}"
     }
 }
+
+/**
+ * Melox 式三级音效页模块分区常量（v1.0.134）：
+ * 音效入口层只列这 5 个模块，每个模块进入对应独立详情页（[titleOf] 为详情页大标题）。
+ */
+object SoundSections {
+    const val STYLE = "style"
+    const val EQ = "eq"
+    const val SYSTEM_EQ = "system_eq"
+    const val SPACE = "space"
+    const val PLAYBACK = "playback"
+
+    val all: List<String> = listOf(STYLE, EQ, SYSTEM_EQ, SPACE, PLAYBACK)
+
+    fun isValid(section: String): Boolean = section in all
+
+    fun titleOf(section: String): String = when (section) {
+        STYLE -> "音效风格"
+        EQ -> "均衡器"
+        SYSTEM_EQ -> "系统均衡器"
+        SPACE -> "空间与增强"
+        PLAYBACK -> "切歌与输出"
+        else -> "音效"
+    }
+}

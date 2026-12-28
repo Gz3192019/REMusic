@@ -45,6 +45,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -82,6 +83,7 @@ internal fun GraphicEqSection(
     onGainChange: (Int, Float, Boolean) -> Unit,
     onReset: () -> Unit,
     modifier: Modifier = Modifier,
+    trackHeight: Dp = 184.dp,
 ) {
     val colors = MiuixTheme.colorScheme
     val activePreset = remember(gains) { matchGraphicEqPreset(gains) }
@@ -181,7 +183,6 @@ internal fun GraphicEqSection(
         Spacer(Modifier.height(6.dp))
         BoxWithConstraints(Modifier.fillMaxWidth()) {
             val railWidth = 12.dp
-            val trackHeight = 184.dp
             val firstCenterOffset = 12.dp
             val colPitch = ((maxWidth - firstCenterOffset * 2) / (GRAPHIC_EQ_BAND_COUNT - 1))
                 .coerceAtLeast(20.dp)
@@ -255,8 +256,8 @@ private fun GraphicEqFader(
     gain: Float,
     enabled: Boolean,
     dragging: Boolean,
-    railWidth: androidx.compose.ui.unit.Dp,
-    trackHeight: androidx.compose.ui.unit.Dp,
+    railWidth: Dp,
+    trackHeight: Dp,
     onGainChange: (Float, Boolean) -> Unit,
     onDragEnd: () -> Unit,
 ) {

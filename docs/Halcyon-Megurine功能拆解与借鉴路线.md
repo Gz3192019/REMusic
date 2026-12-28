@@ -539,3 +539,7 @@
 ### 补充记录：均衡器对标 Melox 原生图形推子（v1.0.133 / 283，2026-12-28）
 
 本轮直接对标 Melox EqualizerScreen.kt 与 EqualizerSettings.kt（上游 ce39a58）重做音效广场的自定义均衡器：不再在自研面板上暴露专业参数滤波器的 Q 值、滤波器类型与前级增益，而是复用 Melox「开关 + 曲风预设横排 + 10 根纵向推子 + 重置」的极简模型。推子采用 Melox 已验证的「自绘圆角轨道与圆点 + 全透明官方 VerticalSlider 覆盖」方案，并用固定 width 对齐轨道半径，使触摸滑块位移与绘制圆点完全一致。音频层不照搬 Melox 的 AudioTrack 处理器，而是驱动 REmusic 原生 SoundProfile 10 段 peaking DSP（±6dB 与预设 0.5dB 步进对齐 Melox），因此与上方音色风格共用同一条 DSP、同一套快照持久化与冷启动恢复；首次接管时自动关闭遗留参数 EQ，杜绝隐形双层染色。
+
+### 补充记录：音效对标 Melox 三级模块入口与详情页（v1.0.134 / 284，2026-12-28）
+
+本轮对标的是 Melox 的信息架构而非单个控件（`AudioEffectPreferences.kt` 的 `ArrowPreference` 列表 + `PlaybackSettingsSheets.kt` 的 `AudioSettingsSheet` 紧凑抽屉 + `FullPlayerScreen.kt` 中 `showAudioSettings = false; onOpenEqualizer()` 先关抽屉再跳 `EqualizerScreen` 独立页的跳转模型）。REmusic 据此把音效拆成三级：第一层入口层（播放页紧凑半屏抽屉与设置「音效」整页模块中心共用 `SoundEffectsHub`）只呈现链路总览和 5 个带当前状态摘要的模块行；第二层详情层（`PushRoute.SoundDetail(section)`）经现有 `openPush` 页面栈滑入，带独立大标题、返回键与预测性返回，每页只放该模块 1~2 张卡。借鉴经验：在功能类型多且互斥关系复杂的音效页里，「控制密度管理」比「同屏塞满后靠样式降噪」更根本——入口层只给状态和导航、详情层只给单一职责控件，既不牺牲任何功能，又彻底切断跨模块误触。

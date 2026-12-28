@@ -5,7 +5,7 @@ import com.re.music.data.Track
 import com.re.music.data.online.Source
 
 /**
- * push 页路由：播放页、文件夹、歌单、在线发现、设置等二级页，共 31 个（按下方 6 个功能域分组排序）。
+ * push 页路由：播放页、文件夹、歌单、在线发现、设置等二级页，共 32 个（按下方 6 个功能域分组排序）。
  *
  * 抽出来只是为了给 AppShell 减负：路由表本身不含任何状态，
  * 而 AppShell 里对它的引用有 100 多处，分出去以后读路由定义不必再翻两千行。
@@ -14,12 +14,14 @@ import com.re.music.data.online.Source
  * 路由比较（`pushRoute == route`）才不会退化成引用比较。
  */
 internal sealed interface PushRoute {
-    // ── 1. 播放与音效（3 个） ──
+    // ── 1. 播放与音效（4 个） ──
     data class TrackPage(val track: Track) : PushRoute
     /** 音效页（从播放页右上角调音图标进，v0.15.18）。 */
     data object Eq : PushRoute
-    /** 音效中心：风格预设 + 设备杜比/DTS 探测（v0.15.57）。 */
+    /** 音效模块中心（v1.0.134 对标 Melox：模块入口层，原 v0.15.57 平铺长页改为模块详情页）。 */
     data object SoundEffects : PushRoute
+    /** 音效模块独立详情页：section 取 [com.re.music.feature.settings.SoundSections] 常量。 */
+    data class SoundDetail(val section: String) : PushRoute
 
     // ── 2. 曲库与本地管理（9 个） ──
     /** 文件夹列表（从「我的」进入）。 */

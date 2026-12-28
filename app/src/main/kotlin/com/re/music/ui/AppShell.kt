@@ -137,7 +137,9 @@ import com.re.music.feature.settings.ReportPage
 import com.re.music.feature.settings.ScanRulesPage
 import com.re.music.feature.settings.SettingsCallbacks
 import com.re.music.feature.settings.SettingsPage
+import com.re.music.feature.settings.SoundEffectsHubPage
 import com.re.music.feature.settings.SoundEffectsPage
+import com.re.music.feature.settings.SoundSections
 import com.re.music.feature.unlock.UnlockPage as UnlockScreen
 import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
@@ -261,7 +263,7 @@ fun RemusicApp(coldStart: Boolean = true, skipPoster: Boolean = false) {
  *
  * 函数内代码分区索引（顶部至底部固定顺序，搜索「①」～「⑧」可快速跳转）：
  * - ① 导航栈与返回手势：pushStack / openPush / closePush / 预返回进度
- * - ② 音效面板内容构造：soundEffectsContent（内嵌与弹层共用）
+ * - ② 音效详情页内容构造：soundDetailContent（按模块 section 渲染）
  * - ③ 睡眠定时与外部请求监听：定时停止、桌面快捷方式、外部唤起播放页
  * - ④ 曲库扫描与删除确认：扫描调度、系统删除授权
  * - ⑤ 元数据覆盖与封面匹配：TrackOverrideStore 应用、本地封面回填、下载刷新
@@ -961,13 +963,29 @@ private fun AppShell() {
      * 播放页「播放与音效」抽屉走嵌入正文（embedded=true），两处共用同一份回调逻辑。
      */
     // ════════════════════════════════════════════════════════════════
-    // ② 音效面板内容构造（soundEffectsContent：页面内嵌与弹层两种形态共用）
+    // ② 音效详情页内容构造（soundDetailContent：按模块 section 独立成页）
     // ════════════════════════════════════════════════════════════════
-    val soundEffectsContent: @Composable (Modifier, Boolean) -> Unit = { mod, embedded ->
+    val resetAllAudioToNeutral: () -> Unit = {
+        SoundProfile.disable()
+            if (SoundProfile.paramEq.enabled) {
+                SoundProfile.setParamEq(SoundProfile.paramEq.copy(enabled = false), smooth = false)
+                settings.paramEqJson = ParametricEqJson.encode(SoundProfile.paramEq)
+            }
+            settings.soundStyleId = SoundStyles.OFF_ID
+            settings.soundTuning = ""
+            soundStyleId = SoundStyles.OFF_ID
+            eq.bypass()
+            settings.eqEnabled = false
+            settings.loudnessMb = 0
+            settings.virtualizerOn = false
+    }
+
+    val soundDetailContent: @Composable (String, Modifier) -> Unit = { section, mod ->
         SoundEffectsPage(
             eq = eq,
             player = player,
             currentStyleId = soundStyleId,
+            section = section,
             onSelectStyle = { style ->
                 // 风格只走 DSP 一条链（v-1.0.1）。
                 //
@@ -1041,25 +1059,9 @@ private fun AppShell() {
                 settings.soundTuning = SoundProfile.snapshot()
             },
             // 兜底：出问题时一键把所有处理（含系统句柄）真关掉
-            onBypassAll = {
-                SoundProfile.disable()
-                if (SoundProfile.paramEq.enabled) {
-                    SoundProfile.setParamEq(SoundProfile.paramEq.copy(enabled = false), smooth = false)
-                    settings.paramEqJson = ParametricEqJson.encode(SoundProfile.paramEq)
-                }
-                settings.soundStyleId = SoundStyles.OFF_ID
-                settings.soundTuning = ""
-                soundStyleId = SoundStyles.OFF_ID
-                eq.bypass()
-                settings.eqEnabled = false
-                settings.loudnessMb = 0
-                settings.virtualizerOn = false
-            },
-            onBack = {
-                if (embedded) audioSheetOpen = false else closePush()
-            },
+            onBypassAll = resetAllAudioToNeutral,
+            onBack = { closePush() },
             modifier = mod,
-            embedded = embedded,
         )
     }
     // 在线收藏播放（v1.0.69 提取）：收藏二级页与「我的」页收藏预览共用
@@ -2698,7 +2700,31 @@ private fun AppShell() {
                     }
                     }
 
-                    is PushRoute.Eq, is PushRoute.SoundEffects -> soundEffectsContent(pageModifier, false)
+                    is PushRoute.Eq, is PushRoute.SoundEffects -> SoundEffectsHubPage(
+                        eq = eq,
+                        player = player,
+                        currentStyleId = soundStyleId,
+                        onOpenModule = { section -> openPush(PushRoute.SoundDetail(section)) },
+                        onBypassAll = resetAllAudioToNeutral,
+                        onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.SoundDetail -> {
+                        if (SoundSections.isValid(route.section)) {
+                            soundDetailContent(route.section, pageModifier)
+                        } else {
+                            SoundEffectsHubPage(
+                                eq = eq,
+                                player = player,
+                                currentStyleId = soundStyleId,
+                                onOpenModule = { section -> openPush(PushRoute.SoundDetail(section)) },
+                                onBypassAll = resetAllAudioToNeutral,
+                                onBack = { closePush() },
+                                modifier = pageModifier,
+                            )
+                        }
+                    }
 
                     is PushRoute.Folders -> FoldersListPage(
                         folders = folders,
@@ -2881,8 +2907,9 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
-                    // 音效只有一个入口（v1.0.74）：设置里的「音效」落到整页音效广场；
-                    // 播放页的「播放与音效」是底部抽屉（TrackAudioSheet），两者共用 soundEffectsContent 正文。
+                    // 音效入口层与详情层分离（v1.0.134 对标 Melox 三级结构）：
+                    // 设置里的「音效」落到整页模块中心 SoundEffectsHubPage，点模块压栈进 SoundDetail 详情页；
+                    // 播放页的「播放与音效」是底部模块抽屉（TrackAudioSheet），点模块先关抽屉再压栈进详情页。
 
                     is PushRoute.Accounts -> AccountsPage(
                         accountStore = accounts,
@@ -3327,14 +3354,21 @@ private fun AppShell() {
             },
         )
 
-        // 播放与音效抽屉（v1.0.74）：照 Melox AudioSettingsSheet，倍速 + 音效广场内嵌
+        // 播放与音效抽屉（v1.0.134 对标 Melox AudioSettingsSheet）：倍速 + 模块入口层；点模块先关抽屉再打开详情页
         TrackAudioSheet(
             show = audioSheetOpen,
             speedLevels = speedLevels,
             speedValue = speedLevels[speedIndex],
             onSelectSpeed = setPlaybackSpeed,
+            eq = eq,
+            player = player,
+            currentStyleId = soundStyleId,
+            onOpenModule = { section ->
+                audioSheetOpen = false
+                openPush(PushRoute.SoundDetail(section))
+            },
+            onBypassAll = resetAllAudioToNeutral,
             onDismiss = { audioSheetOpen = false },
-            effectsContent = { mod -> if (audioSheetOpen) soundEffectsContent(mod, true) },
         )
 
         // 曲目操作表：Miuix 的 Overlay 组件，挂在 Scaffold 的弹层容器里。

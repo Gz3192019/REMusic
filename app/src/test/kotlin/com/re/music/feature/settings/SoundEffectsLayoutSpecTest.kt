@@ -1,6 +1,7 @@
 package com.re.music.feature.settings
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -99,5 +100,23 @@ class SoundEffectsLayoutSpecTest {
             assertTrue("tag for $id should fit single line: $tag", tag.length <= 5)
         }
         assertEquals("自定义回退", soundStyleTagline("unknown", "自定义回退"))
+    }
+
+    @Test
+    fun `sound sections list five distinct modules with non-blank titles`() {
+        assertEquals(5, SoundSections.all.size)
+        assertEquals(5, SoundSections.all.toSet().size)
+        for (section in SoundSections.all) {
+            assertTrue(SoundSections.isValid(section))
+            assertTrue(SoundSections.titleOf(section).isNotBlank())
+        }
+    }
+
+    @Test
+    fun `sound sections reject unknown routes and give fallback title`() {
+        assertFalse(SoundSections.isValid(""))
+        assertFalse(SoundSections.isValid("parametric"))
+        assertFalse(SoundSections.isValid("unknown"))
+        assertEquals("音效", SoundSections.titleOf("unknown"))
     }
 }
