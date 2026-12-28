@@ -81,13 +81,14 @@ import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private const val GITHUB_URL = "https://github.com/Gz3192019"
+private const val REPO_URL = "https://github.com/Gz3192019/REMusic"
 private const val MIUIX_URL = "https://github.com/compose-miuix-ui/miuix"
 private const val MEDIA3_URL = "https://github.com/androidx/media"
 private const val QUICKJS_URL = "https://bellard.org/quickjs/"
 private const val LX_MUSIC_URL = "https://github.com/lyswhut/lx-music-desktop"
 private const val KOTLIN_URL = "https://github.com/JetBrains/kotlin"
 private const val COMPOSE_MULTIPLATFORM_URL = "https://github.com/JetBrains/compose-multiplatform"
-private const val MELOX_URL = "https://github.com/Inefy-03/Melox"
+private const val ZXING_URL = "https://github.com/zxing/zxing"
 
 /**
  * 关于页（二级页，从设置进入）。
@@ -97,7 +98,10 @@ private const val MELOX_URL = "https://github.com/Inefy-03/Melox"
  *  - 顶部居中大头图 + 大号「Remusic」+ 版本号，滚动时按 版本 → 名字 → 图标 的顺序
  *    依次缩小淡出；
  *  - 顶栏初始只有返回键，滚动后渐显玻璃带与居中「关于」小标题；
- *  - 下方功能/开发者/致谢卡片改为半透明磨砂材质，能透出背后的鎏光。
+ *  - 下方功能/开源项目/致谢/技术线卡片改为半透明磨砂材质，能透出背后的鎏光。
+ *
+ * v1.0.137 参考 Megurine 关于页收敛分组为：开源项目 / 致谢 / 技术线 / 功能，
+ * 去掉「界面参考」（不再单列 Melox），「开发框架」并入「技术线」（补 ZXing 扫码）。
  *
  * 原有内容全部保留：关于本软件、作者 GitHub、Miuix 致谢、复制版本信息、页脚版权说明，
  * 以及连点版本号 7 次抓取诊断日志的隐藏入口。
@@ -218,9 +222,16 @@ fun AboutPage(
                     )
                 }
 
-                item(key = "dev-title") { GroupTitle("开发者") }
-                item(key = "dev") {
+                item(key = "oss-title") { GroupTitle("开源项目") }
+                item(key = "oss") {
                     GroupCard {
+                        AboutRow(
+                            title = "REmusic",
+                            subtitle = "Gz3192019/REMusic · 开源项目主页",
+                            badge = "R",
+                            onClick = { openUrl(context, REPO_URL) },
+                        )
+                        AboutDivider()
                         AboutRow(
                             title = "Gz3192019",
                             subtitle = "Remusic 作者 · GitHub",
@@ -230,7 +241,7 @@ fun AboutPage(
                     }
                 }
 
-                item(key = "thanks-title") { GroupTitle("开源项目") }
+                item(key = "thanks-title") { GroupTitle("致谢") }
                 item(key = "thanks") {
                     GroupCard {
                         AboutRow(
@@ -263,8 +274,8 @@ fun AboutPage(
                     }
                 }
 
-                item(key = "stack-title") { GroupTitle("开发框架") }
-                item(key = "stack") {
+                item(key = "tech-title") { GroupTitle("技术线") }
+                item(key = "tech") {
                     GroupCard {
                         AboutRow(
                             title = "Kotlin",
@@ -279,17 +290,12 @@ fun AboutPage(
                             badge = "C",
                             onClick = { openUrl(context, COMPOSE_MULTIPLATFORM_URL) },
                         )
-                    }
-                }
-
-                item(key = "design-ref-title") { GroupTitle("界面参考") }
-                item(key = "design-ref") {
-                    GroupCard {
+                        AboutDivider()
                         AboutRow(
-                            title = "Melox",
-                            subtitle = "Inefy-03/Melox · 界面与交互设计参考",
-                            badge = "M",
-                            onClick = { openUrl(context, MELOX_URL) },
+                            title = "ZXing",
+                            subtitle = "zxing/zxing · 扫码登录二维码生成",
+                            badge = "Z",
+                            onClick = { openUrl(context, ZXING_URL) },
                         )
                     }
                 }
