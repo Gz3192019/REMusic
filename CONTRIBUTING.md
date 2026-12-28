@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 282`，`versionName = "v-1.0.132.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 283`，`versionName = "v-1.0.133.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -195,14 +195,14 @@
   - 清洗与边界规则（有单测覆盖，改规则先改测试）：非法字符 `[\\/:*?"<>|]` 与控制字符替换为 `_`；压缩连续空白；去掉首尾孤立 `-`/`_` 连接符及末尾空格/点（Windows 资源管理器硬性要求）；`{ext}` 已生成合法音频扩展名或结果已以目标扩展名结尾时**不重复追加扩展名**；总长上限 120 字符且超长只截断主体保留 `.ext`；模板清洗后为空依次回退默认模板 → `fallbackName` → `remusic_download`；未知 `{xxx}` 原样保留供用户在预览中发现拼错。
   - 保存弹窗保存时 `value.take(200)` 截断模板长度防 prefs 膨胀；`SettingsStore` 新 KEY 常量放 companion 常量区最末尾、新属性放类体最末尾。
 
-### 3.13 音效广场信息架构与平面自适应约定（v1.0.132 修订）
+### 3.13 音效广场信息架构与图形均衡器约定（v1.0.133 修订）
 
-- **全平铺、零「展开/收起」文案**：`SoundEffectsPage`（`feature/settings/SoundEffectsPage.kt`）不使用顶部分段 TabRow，也不使用任何「展开 / 收起」文字按钮。采用单一 `LazyColumn` 连续滚动 + 5 个官方 `SmallTitle` 分组（`GroupLabel`）：① 链路总览（紧凑卡 + 唯一「恢复原声」胶囊）→ ② `音效风格`（原声通栏行 + 其余 10 风格短标签 2 列网格 + 4 滑杆音色微调卡）→ ③ `均衡与频响`（系统均衡器卡 + 参数均衡器单卡）→ ④ `空间与设备`（空间预设、环绕/低音、响度与厂商音效）→ ⑤ `切歌与输出`（切歌过渡、高解析直通与音调）。底部不再重复放「全部旁路」条，避免与顶部入口冗余。
-- **严禁卡中卡与嵌套 `SectionCard`**：页面统一用本文件 `internal` 的 `SoundCardFrame` / `SoundCard`（外边距 `sidePad` = miuix `12.dp` / 非 miuix `Insets.page = 20.dp`，圆角 `16.dp`，内边距 `14.dp`，表头 15sp Medium + 可选 11.5sp 副标题，可选 `trailing`）。参数 EQ 的曲线、预设、频段矩阵、单段编辑面板、底部「添加频段 / 导入配置 / 导出配置」三等宽按钮全部平铺在同一张 `SoundCard` 内；单段编辑面板只做一层灰底圆角内嵌盒（`colors.surfaceVariant` 底），**不再套 `SectionCard`**。
+- **全平铺、零「展开/收起」文案**：`SoundEffectsPage`（`feature/settings/SoundEffectsPage.kt`）不使用顶部分段 TabRow，也不使用任何「展开 / 收起」文字按钮。采用单一 `LazyColumn` 连续滚动 + 5 个官方 `SmallTitle` 分组（`GroupLabel`）：① 链路总览（紧凑卡 + 唯一「恢复原声」胶囊）→ ② `音效风格`（原声通栏行 + 其余 10 风格短标签 2 列网格 + 4 滑杆音色微调卡）→ ③ `均衡与频响`（系统均衡器卡 + Melox 式 10 段图形均衡器卡）→ ④ `空间与设备`（空间预设、环绕/低音、响度与厂商音效）→ ⑤ `切歌与输出`（切歌过渡、高解析直通与音调）。底部不再重复放「全部旁路」条，避免与顶部入口冗余。
+- **严禁卡中卡与嵌套 `SectionCard`**：页面统一用本文件 `internal` 的 `SoundCardFrame` / `SoundCard`（外边距 `sidePad` = miuix `12.dp` / 非 miuix `Insets.page = 20.dp`，圆角 `16.dp`，内边距 `14.dp`，表头 15sp Medium + 可选 11.5sp 副标题，可选 `trailing`）。图形均衡器的预设横排、实时读数与 10 根纵向推子全部平铺在同一张 `SoundCard` 内；系统均衡器卡同样直接平铺预设与频段行，**不再套 `SectionCard`**。
 - **背景与填充色层级（适配抽屉 `OverlayBottomSheet` 与独立页）**：miuix 浅色下 `background = surface`（`#F7F7F7` 底），卡片用官方 `Card`（`surfaceContainer` 白卡）；`OverlayBottomSheet` 底色可能是 `surfaceContainerHigh`（`#F0F0F0`），因此抽屉内卡片也必须落在 `Card`（`surface`）上，卡内填充格/轨道用 `colors.surfaceVariant`，灰底内嵌面板上的胶囊/数值丸底必须显式传 `unselectedBg` / `pillBackground = colors.surface` 浮起（防止灰底灰丸隐形）；分割线用 `colors.dividerLine`。
 - **`SmallTitle` 内边距红线**：miuix `SmallTitle` 默认 `insideMargin = PaddingValues(28.dp, 8.dp)`，绝不可再叠一层 `start = sidePad` 的 modifier padding（v1.0.131 曾因此叠出 42.dp 左缩进）。统一由 `GroupLabel` 显式传 `insideMargin = PaddingValues(start = sidePad + 4.dp, end = sidePad, top = 14.dp, bottom = 4.dp)`，使分组标题文字与卡内文字左缘对齐。
 - **防裁切与自适应栅格**：所有含文字胶囊、风格格、频段格禁止写死固定 `height`（改用 `heightIn(min = ...)`），长副标题用短标签 `soundStyleTagline`（风格副标题全文留作曲线图/详情，不在窄格里硬塞省略号）。网格统一走 `EqualWidthGrid`（`internal`，末行残格自动加等重 `Spacer` 补位，不把末行拉伸成全宽）+ `adaptiveGridColumns`（`SoundEffectsLayoutSpec.kt` 纯函数，按 `maxWidth` 与 `fontScale` 缩放 `minCellWidth` 自动降列）。频率缩写用 `compactBandFreq`（10kHz 以上取整，输出恒 ≤ 4 字符）。
-- **参数均衡器常显编辑台（`ParametricEqSection.kt`）**：8 套预设自适应网格、前级滑杆、5 列（自适应降列）序号+频率频段矩阵（1..N 数字不带 `#`，禁用段文字降 alpha）、滤波类型 4×2 胶囊、频率/增益/Q 滑杆全部常显。点击曲线节点按对数频率轴（20Hz/200Hz/2kHz/20kHz，网格线严格对齐 1/3 与 2/3）找最近频段；单段切换 `Crossfade`、面板高度 `animateContentSize`、无增益滤波类型提示槽位 `Crossfade`（两者 `heightIn(min=46.dp)` 对齐避免跳变）。数值精确输入弹窗与 SAF JSON 导入导出保留，导入成功自动启用并复位选中频段。
+- **Melox 式 10 段图形均衡器（`GraphicEqSection.kt`，v1.0.133 起）**：用户拍板放弃参数均衡器编辑器 UI（`ParametricEqSection.kt` 已删除，不再暴露曲线图、8 滤波类型、Q 值、前级或频段序号矩阵；`ParametricEqModel` / `ParamEqPresets` 底层类与 DSP 链保留用于兼容旧 `paramEqJson` 解码和既有单测）。新卡结构对标 Melox `EqualizerScreen`：`SoundCard` 表头右侧「重置」+ `MiniSwitch` 总开关 → 横向 `LazyRow` 曲风预设胶囊（自定义/流行/摇滚/电子/古典/爵士/人声/重低音，选中项自动滚入可视区）→ 固定单行实时读数槽（`heightIn(min = 22.dp)`，拖动时显示当前频段频率与 dB）→ 10 根纵向推子（下排频率短标签 `graphicFreqShortLabel` 与增益 `graphicGainLabel`）。滑轨采用 Melox 同款「自绘圆角轨道+圆点 + 透明官方 `VerticalSlider` 覆盖手势」结构（`valueRange = -6f..6f`、`steps = 23` 对应 0.5dB 一档、`width = railWidth` 与绘制轨道严格同宽保证圆点与触摸滑块像素级重合、`SliderHapticEffect.Step` 步进震动），绘制值在拖动时 `snap()` 跟手、预设/重置切换时 `spring` 归位，**严禁对推子区域使用 Crossfade 叠层或 animateContentSize 切换横向滑杆**。底层直接驱动 `SoundProfile.setGraphicGains(gains, smooth)`（原生 `DSP_BANDS` 10 段，`styleId = CUSTOM_ID`，持久化复用 `settings.soundStyleId` + `soundTuning` 快照，冷启动由既有 `restoreTuning` 恢复），与上方音色风格卡共用同一条 DSP 链。互斥顺序仍为先 `eq.bypass()` 再写 `SoundProfile`；首次接管时若旧 `paramEq.enabled` 为 true 会自动关闭并落盘 `paramEqJson` 防双层叠加染色；均衡器开关关闭走 `onBypassAll()` 确保彻底回到原声。
 - **状态同步红线（非快照状态）**：`SoundProfile` 字段是 `@Volatile` 普通属性而非 Compose State，修改后不会自动触发重组。页面必须同时保留 ① `LaunchedEffect(currentStyleId)` 同步 `syncProfileState()` ② 每次系统侧操作（`runSystemEdit`：开关/预设/推子/空间/立体声展宽）执行完立刻调用 `syncProfileState()` ③ `LifecycleResumeEffect` 回到前台时重新读取。这样即便 `currentStyleId` 已经是 `off`，系统 EQ/空间让位或「恢复原声」执行后本地镜像也不会假亮。互斥顺序（先 `eq.bypass()` 再写 `SoundProfile`）与持久化语义在 `AppShell` 保持原样不改。
 - **过渡与原生 miuix 组件**：开关用 `MiniSwitch`（miuix 分支内部转发官方 `Switch`），标题用 `SmallTitle`；胶囊/卡片选中背景、文字、描边用 `animateColorAsState`（220ms tween），按压缩放用欠阻尼 `spring`（0.68~0.78 dampingRatio），条件按钮（音调「还原」、顶部「恢复原声」）用 `AnimatedVisibility` 淡入淡出+横向伸缩，`Crossfade` 统一 `tween(220~280)` 不叠层拖慢拖动。抽屉（`PlayerDrawers.kt` `TrackAudioSheet`）内「播放倍速」也使用同一个 `SoundCardFrame` 框架与颜色过渡，倍速胶囊随抽屉外层 `weight(1f)` 音效列表自然衔接。
 
@@ -283,16 +283,16 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 | 项目 | 达标标准 | 怎么核对 |
 |---|---|---|
-| 单元测试 | **469 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
+| 单元测试 | **475 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
 | `lintDebug` 非基线 | **15 warnings、2 hints，0 errors**（14 个存量 `UseKtx` + 1 个在线 `NewerVersionAvailable` 警告，以及 `AutoboxingStateCreation` / `LintBaseline` 各 1 条 hint；离线不查 Maven 新版本时警告可能少 1 个。非基线 txt 报告在 `app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
 | `lint-baseline.xml` | **198 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
-| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 282 v-1.0.132.MIUI`（两个数字/串改成当次版本） |
+| `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 283 v-1.0.133.MIUI`（两个数字/串改成当次版本） |
 
 ### 6.2 Lint 基线与自定义规则维护
 
 - **什么时候允许更新 `lint-baseline.xml` 的 `<location file>`**：当你搬移了文件路径（改包名）或把函数原封不动拆到另一个新文件，AGP 按 `id + message + file` 匹配基线，原基线条目的 `file` 路径失配就会暴露成「非基线 warning」。
-  - **正确做法**：从 `lint-results-debug.txt` 找出这些「非新增、只是换了文件位置」的条目，到 `app/lint-baseline.xml` 里把对应 `<issue>` 的 `file` 更新为新路径（行号 `line=` 偏差 AGP 有容差，或同步修正为新行号），使基线条目数仍保持 204（`<issue ` 计数，注意别把根标签 `<issues>` 数进去）、非基线仍回到 13。
+  - **正确做法**：从 `lint-results-debug.txt` 找出这些「非新增、只是换了文件位置」的条目，到 `app/lint-baseline.xml` 里把对应 `<issue>` 的 `file` 更新为新路径（行号 `line=` 偏差 AGP 有容差，或同步修正为新行号），使基线条目数仍保持 198（`<issue ` 计数，注意别把根标签 `<issues>` 数进去）、非基线回到存量水平。
   - **错误做法**：为了让 lint 通过，把新引入的真 Error 直接塞进 baseline 充数——禁止这么做。新写的代码必须 0 lint error。
 - **自定义 Lint 规则 `ModifierParameter`**：项目 lint 检查要求**带默认值的参数不能排在无默认值参数前面**（常见出现在 `modifier: Modifier = Modifier` 之后跟了没默认值的参数）。新增页面参数时：所有无默认值参数放前面，`modifier` 和其它带默认值参数放后面。
   - 例如 `SettingsPage(actions: SettingsCallbacks, ...)` 中 `actions` **故意不加默认值**且放在签名最前，既符合该规则，又强制所有调用处显式传入回调包。
@@ -315,10 +315,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.132.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.132.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.132.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.132 发版时把 v1.0.131 三件移到 `archive/apk/v1.0.131/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.133.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.133.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.133.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.133 发版时把 v1.0.132 三件移到 `archive/apk/v1.0.132/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 5 份文档
 

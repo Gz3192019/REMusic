@@ -286,8 +286,6 @@ private fun AppShell() {
     )
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
-    // 参数 EQ 持久化防抖 Job：滑杆每帧只更新 DSP，停止拖动 250ms 后再写一次设置；只写不读不触发重组
-    var paramEqSaveJob by remember { mutableStateOf<Job?>(null) }
     val pagerNav = remember(pagerState, scope) { RootPagerState(pagerState, scope) }
     val selected = pagerNav.selectedPage
     val goToTab: (Int) -> Unit = { index -> pagerNav.animateToPage(index) }
@@ -1025,25 +1023,22 @@ private fun AppShell() {
                 settings.loudnessMb = mb
                 eq.setLoudness(mb)
             },
-            onParamEqChange = { cfg, smooth ->
-                // 参数 EQ 跑在自研 DSP 内：开启/编辑时先释放系统效果句柄，遵循「一条链」互斥约定。
-                // 互斥开关只在值非默认时写盘，避免拖滑杆每帧重复 SharedPreferences.apply()。
-                if (cfg.isProcessingActive) {
-                    eq.bypass()
-                    if (settings.loudnessMb != 0) settings.loudnessMb = 0
-                    if (settings.virtualizerOn) settings.virtualizerOn = false
-                    if (settings.eqEnabled) settings.eqEnabled = false
-                }
-                SoundProfile.setParamEq(cfg, smooth = smooth)
-                paramEqSaveJob?.cancel()
-                if (smooth) {
-                    paramEqSaveJob = scope.launch {
-                        delay(250)
-                        settings.paramEqJson = ParametricEqJson.encode(SoundProfile.paramEq)
-                    }
-                } else {
+            onGraphicEqChange = { gains, smooth ->
+                // Melox 式 10 段图形均衡器直接驱动 SoundProfile 原生 10 段 DSP（与音色风格共用同一链路）。
+                // 顺序与 onTune / onSelectStyle 一致：先释放系统 EQ 句柄，再改 DSP，最后写快照落盘。
+                eq.bypass()
+                settings.loudnessMb = 0
+                settings.virtualizerOn = false
+                settings.eqEnabled = false
+                // 旧参数均衡器 UI 已由 10 段纵向推子替代：首次接管时同步关闭旧 paramEq，防止两层 EQ 隐形叠加染色。
+                if (SoundProfile.paramEq.enabled) {
+                    SoundProfile.setParamEq(SoundProfile.paramEq.copy(enabled = false), smooth = false)
                     settings.paramEqJson = ParametricEqJson.encode(SoundProfile.paramEq)
                 }
+                SoundProfile.setGraphicGains(gains, smooth = smooth)
+                settings.soundStyleId = SoundProfile.CUSTOM_ID
+                soundStyleId = SoundProfile.CUSTOM_ID
+                settings.soundTuning = SoundProfile.snapshot()
             },
             // 兜底：出问题时一键把所有处理（含系统句柄）真关掉
             onBypassAll = {

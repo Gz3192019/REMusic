@@ -86,7 +86,6 @@ import com.re.music.play.PresetEq
 import com.re.music.play.SpatialPresets
 import com.re.music.play.VendorSound
 import com.re.music.play.dsp.DspAudioProcessor
-import com.re.music.play.dsp.ParametricEqConfig
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.play.dsp.SoundStyle
 import com.re.music.play.dsp.SoundStyles
@@ -136,7 +135,7 @@ fun SoundEffectsPage(
     onLoudness: (Int) -> Unit,
     onBypassAll: () -> Unit,
     onBack: () -> Unit,
-    onParamEqChange: (ParametricEqConfig, Boolean) -> Unit,
+    onGraphicEqChange: (List<Float>, Boolean) -> Unit,
     modifier: Modifier = Modifier,
     embedded: Boolean = false,
 ) {
@@ -160,7 +159,8 @@ fun SoundEffectsPage(
     var clarity by remember { mutableFloatStateOf(SoundProfile.clarityDb) }
     var width by remember { mutableFloatStateOf(SoundProfile.width) }
     var space by remember { mutableFloatStateOf(SoundProfile.space) }
-    var paramEqConfig by remember { mutableStateOf(SoundProfile.paramEq) }
+    var dspEnabled by remember { mutableStateOf(SoundProfile.enabled) }
+    var bandGains by remember { mutableStateOf(SoundProfile.gains.toList()) }
     var hires by remember { mutableStateOf(prefs.hiresPassthrough) }
 
     fun syncProfileState() {
@@ -168,7 +168,8 @@ fun SoundEffectsPage(
         clarity = SoundProfile.clarityDb
         width = SoundProfile.width
         space = SoundProfile.space
-        paramEqConfig = SoundProfile.paramEq
+        dspEnabled = SoundProfile.enabled
+        bandGains = SoundProfile.gains.toList()
     }
 
     LaunchedEffect(currentStyleId) { syncProfileState() }
@@ -183,7 +184,7 @@ fun SoundEffectsPage(
     val listState = rememberLazyListState()
 
     val dspStyle = SoundStyles.byId(currentStyleId)
-    val dspOn = currentStyleId != SoundStyles.OFF_ID && !paramEqConfig.enabled
+    val dspOn = dspEnabled
     val sysOn = eq.eqActive && eq.available
     val spaceOn = eq.spatialEnabled || eq.loudnessMb > 0
 
@@ -201,7 +202,6 @@ fun SoundEffectsPage(
             item(key = "overview") {
                 OverviewCard(
                     dspOn = dspOn,
-                    paramEqOn = paramEqConfig.enabled,
                     styleName = when {
                         currentStyleId == SoundProfile.CUSTOM_ID -> "自定义音色"
                         dspStyle != null -> dspStyle.name
@@ -355,13 +355,34 @@ fun SoundEffectsPage(
                     }
                 }
             }
-            item(key = "param-eq") {
-                ParametricEqSection(
-                    config = paramEqConfig,
-                    onChange = { next, smooth ->
-                        paramEqConfig = next
-                        if (next.isProcessingActive) systemPresetName = null
-                        onParamEqChange(next, smooth)
+            item(key = "graphic-eq") {
+                GraphicEqSection(
+                    enabled = dspEnabled,
+                    gains = bandGains,
+                    onToggleEnabled = { on ->
+                        if (on) {
+                            onGraphicEqChange(bandGains, false)
+                        } else {
+                            // 关闭均衡器即回到原声（同时旁路旧 paramEq 残留与系统 EQ，避免关不掉的声音染色）。
+                            onBypassAll()
+                        }
+                        syncProfileState()
+                    },
+                    onSelectPreset = { preset ->
+                        onGraphicEqChange(preset.presetGains ?: bandGains.map { 0f }, false)
+                        syncProfileState()
+                    },
+                    onGainChange = { index, value, smooth ->
+                        val next = bandGains.toMutableList().also { list ->
+                            if (index in list.indices) list[index] = value
+                        }
+                        bandGains = next
+                        onGraphicEqChange(next, smooth)
+                    },
+                    onReset = {
+                        val flat = bandGains.map { 0f }
+                        onGraphicEqChange(flat, false)
+                        syncProfileState()
                     },
                 )
             }
@@ -741,24 +762,21 @@ internal fun <T> EqualWidthGrid(
 @Composable
 private fun OverviewCard(
     dspOn: Boolean,
-    paramEqOn: Boolean,
     styleName: String,
     sysOn: Boolean,
     spaceOn: Boolean,
     onBypassAll: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val anyOn = dspOn || paramEqOn || sysOn || spaceOn
+    val anyOn = dspOn || sysOn || spaceOn
     val title = when {
-        paramEqOn -> "参数均衡器生效中"
         dspOn -> "App DSP · $styleName"
         sysOn -> "系统均衡器生效中"
         spaceOn -> "系统空间 / 响度生效中"
         else -> "原声直出"
     }
     val subtitle = when {
-        sysOn && (dspOn || paramEqOn) -> "多条音效链同时生效，建议只保留一条"
-        paramEqOn -> "App 内多段滤波处理中 · 峰值保护已就绪"
+        sysOn && dspOn -> "多条音效链同时生效，建议只保留一条"
         dspOn -> "App DSP 音色处理中 · 峰值保护已开启"
         sysOn -> "系统频段全局生效 · App DSP 已让位"
         spaceOn -> "系统环绕或响度增强正在生效"

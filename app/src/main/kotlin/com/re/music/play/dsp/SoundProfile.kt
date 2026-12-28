@@ -230,6 +230,26 @@ object SoundProfile {
         revision++
     }
 
+    /**
+     * 写入图形均衡器（Melox 式 10 根纵向推子）的 10 段增益并启用 DSP。
+     *
+     * 只改 [gainsRef]，保留当前 width / space / bassDb / clarityDb（低频与人声微调仍在同一 DSP 里生效），
+     * [styleId] 标为 [CUSTOM_ID] 表示手调状态；持久化沿用既有 `soundTuning` 快照与 `CUSTOM_ID` 恢复逻辑。
+     * [smooth] = true 用于拖动推子（只换系数不清状态），false 用于预设/开关/重置（清状态 + 3ms 淡入）。
+     */
+    fun setGraphicGains(gains: List<Float>, smooth: Boolean = true) {
+        val next = FloatArray(DSP_BANDS.size) { i ->
+            val v = gains.getOrElse(i) { 0f }
+            if (v.isFinite()) v.coerceIn(-12f, 12f) else 0f
+        }
+        if (enabled && styleId == CUSTOM_ID && gainsRef.contentEquals(next) && tuningOnly == smooth) return
+        gainsRef = next
+        enabled = true
+        styleId = CUSTOM_ID
+        tuningOnly = smooth
+        revision++
+    }
+
     /** 设置当前曲目的 ReplayGain 增益；带 3ms 淡入避免切歌瞬间电平跳变。 */
     fun setReplayGain(db: Float) {
         val next = if (db.isFinite()) db.coerceIn(-24f, 24f) else 0f
