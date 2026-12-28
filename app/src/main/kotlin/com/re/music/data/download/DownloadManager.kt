@@ -5,6 +5,7 @@ import android.content.Context
 import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +19,7 @@ import com.re.music.data.online.Resolve
 import com.re.music.data.online.Source
 import com.re.music.data.util.AtomicWrite
 import com.re.music.data.util.DiagLog
+import com.re.music.data.util.runCancellableCatching
 import com.re.music.quietly
 import java.io.File
 import java.net.HttpURLConnection
@@ -49,6 +51,12 @@ import org.json.JSONObject
  *
  * 并发上限 [MAX_PARALLEL] 个：连点十几个下载时不会十几个线程一起抢带宽，
  * 剩下的在 [State.QUEUED] 里排队。
+ *
+ * v1.0.138 并发修复：任务表 [jobs] 会被主线程（入队/取消/删除）和 IO 线程（进度/完成/失败）
+ * 同时读改写，原来无锁的 `jobs = jobs.map { ... }` 可能互相覆盖——进度写回可能把已取消的
+ * 任务写回运行中、`enqueue` 新加的记录可能被并发的进度更新整条抹掉。现在所有读改写都进
+ * [jobsLock]，状态流转走 [transition]（带前置状态校验，取消与完成谁先到谁生效），
+ * 落盘快照与写盘任务也按同一把锁排序，保证磁盘上最后写下的一定是最新状态。
  */
 object DownloadManager {
 
@@ -108,6 +116,9 @@ object DownloadManager {
     private val gate = Semaphore(MAX_PARALLEL)
     private val handles = ConcurrentHashMap<Long, CoroutineJob>()
 
+    /** 保护 [jobs] 的全部读改写（主线程 UI 操作与 IO 线程下载生命周期回调都会进来）。 */
+    private val jobsLock = Any()
+
     @Volatile
     private var appContext: Context? = null
 
@@ -121,31 +132,42 @@ object DownloadManager {
     var completedCount by mutableStateOf(0)
         private set
 
+    /** 同一首歌（或同一个直链）已经在排队/在跑/已下好就不再重复插。 */
+    internal fun isDuplicateJob(job: Job, identity: String, url: String): Boolean =
+        if (identity.isNotBlank()) {
+            job.identity == identity &&
+                (job.state == State.QUEUED || job.state == State.RUNNING || job.state == State.DONE)
+        } else {
+            job.url == url && job.state != State.FAILED && job.state != State.CANCELED
+        }
+
     /** 启动时读一次任务表；重复调用安全。 */
-    @Synchronized
     fun init(context: Context) {
         val app = context.applicationContext
         appContext = app
         if (loaded) return
-        loaded = true
-        val saved = runCatching { readJobs(app) }.getOrDefault(emptyList())
-        if (saved.isNotEmpty()) {
-            val maxId = saved.maxOfOrNull { it.id } ?: 0L
-            if (maxId >= nextId.get()) nextId.set(maxId + 1)
-            var changed = false
-            jobs = saved.map { job ->
-                if (job.state == State.QUEUED || job.state == State.RUNNING) {
-                    changed = true
-                    job.copy(
-                        state = State.FAILED,
-                        progress = 0f,
-                        detail = "上次下载中断，点「重试」继续",
-                    )
-                } else {
-                    job
+        synchronized(jobsLock) {
+            if (loaded) return
+            loaded = true
+            val saved = runCatching { readJobs(app) }.getOrDefault(emptyList())
+            if (saved.isNotEmpty()) {
+                val maxId = saved.maxOfOrNull { it.id } ?: 0L
+                if (maxId >= nextId.get()) nextId.set(maxId + 1)
+                var changed = false
+                jobs = saved.map { job ->
+                    if (job.state == State.QUEUED || job.state == State.RUNNING) {
+                        changed = true
+                        job.copy(
+                            state = State.FAILED,
+                            progress = 0f,
+                            detail = "上次下载中断，点「重试」继续",
+                        )
+                    } else {
+                        job
+                    }
                 }
+                if (changed) persistNow()
             }
-            if (changed) persistNow()
         }
     }
 
@@ -164,35 +186,28 @@ object DownloadManager {
         if (url.isBlank()) return
         init(context)
         val identity = song?.let { "${it.source.name}:${it.id}" }.orEmpty()
-        // 同一首歌（或同一个直链）已经在排队/在跑/已下好就不再重复插
-        val dup = jobs.any { job ->
-            val sameSong = if (identity.isNotBlank()) {
-                job.identity == identity &&
-                    (job.state == State.QUEUED || job.state == State.RUNNING || job.state == State.DONE)
-            } else {
-                job.url == url && job.state != State.FAILED && job.state != State.CANCELED
-            }
-            sameSong
+        val id = synchronized(jobsLock) {
+            // 去重判断和插入必须在同一个临界区里：否则两次连点会同时通过判断、插出两条同一首歌
+            if (jobs.any { isDuplicateJob(it, identity, url) }) return
+            val newId = nextId.getAndIncrement()
+            jobs = jobs + Job(
+                id = newId,
+                title = title,
+                artist = artist,
+                source = source,
+                state = State.QUEUED,
+                url = url,
+                album = song?.album.orEmpty(),
+                coverUrl = song?.coverUrl.orEmpty(),
+                durationMs = song?.durationMs ?: 0L,
+                onlineSource = song?.source?.name.orEmpty(),
+                onlineId = song?.id.orEmpty(),
+                onlineExtra = song?.extra.orEmpty(),
+                onlineMediaMid = song?.mediaMid.orEmpty(),
+                createdAt = System.currentTimeMillis(),
+            )
+            newId
         }
-        if (dup) return
-        val id = nextId.getAndIncrement()
-        val job = Job(
-            id = id,
-            title = title,
-            artist = artist,
-            source = source,
-            state = State.QUEUED,
-            url = url,
-            album = song?.album.orEmpty(),
-            coverUrl = song?.coverUrl.orEmpty(),
-            durationMs = song?.durationMs ?: 0L,
-            onlineSource = song?.source?.name.orEmpty(),
-            onlineId = song?.id.orEmpty(),
-            onlineExtra = song?.extra.orEmpty(),
-            onlineMediaMid = song?.mediaMid.orEmpty(),
-            createdAt = System.currentTimeMillis(),
-        )
-        jobs = jobs + job
         persistNow()
         launchDownload(context.applicationContext, id)
     }
@@ -200,80 +215,137 @@ object DownloadManager {
     /** 重试一条失败/取消的任务；在线曲目会先重新解析直链，避免旧直链过期。 */
     fun retry(context: Context, id: Long) {
         init(context)
-        val current = jobs.firstOrNull { it.id == id } ?: return
-        if (current.state == State.QUEUED || current.state == State.RUNNING || current.state == State.DONE) return
         val app = context.applicationContext
-        update(id, persist = true) {
-            it.copy(state = State.QUEUED, progress = 0f, detail = "", finishedAt = 0L)
+        if (!transition(id, setOf(State.FAILED, State.CANCELED)) {
+                it.copy(state = State.QUEUED, progress = 0f, detail = "", finishedAt = 0L)
+            }
+        ) {
+            return
         }
+        persistNow()
         val handle = scope.launch {
             gate.withPermit {
-                var job = jobs.firstOrNull { it.id == id } ?: return@withPermit
-                if (job.state == State.CANCELED) return@withPermit
+                val job = synchronized(jobsLock) { jobs.firstOrNull { it.id == id } } ?: return@withPermit
+                // 排队期间可能已经被 cancel() 标成 CANCELED（协程还没真正跑起来）
+                if (job.state != State.QUEUED) return@withPermit
                 var url = job.url
                 if (job.onlineId.isNotBlank()) {
-                    val outcome = runCatching { Resolve.attempt(songOf(job), force = true) }.getOrNull()
+                    val outcome = runCancellableCatching { Resolve.attempt(songOf(job), force = true) }.getOrNull()
                     val fresh = outcome?.url
                     if (!fresh.isNullOrBlank()) {
                         url = fresh
                         update(id) { it.copy(url = fresh) }
-                        job = job.copy(url = fresh)
                     } else if (url.isBlank()) {
-                        update(id, persist = true) {
-                            it.copy(
-                                state = State.FAILED,
-                                detail = outcome?.reason?.ifBlank { null } ?: "重新解析直链失败",
-                            )
+                        if (transition(id, setOf(State.QUEUED)) {
+                                it.copy(
+                                    state = State.FAILED,
+                                    detail = outcome?.reason?.ifBlank { null } ?: "重新解析直链失败",
+                                )
+                            }
+                        ) {
+                            persistNow()
                         }
                         return@withPermit
                     }
                 }
                 if (url.isBlank()) {
-                    update(id, persist = true) { it.copy(state = State.FAILED, detail = "没有可用下载地址") }
+                    if (transition(id, setOf(State.QUEUED)) {
+                            it.copy(state = State.FAILED, detail = "没有可用下载地址")
+                        }
+                    ) {
+                        persistNow()
+                    }
                     return@withPermit
                 }
                 run(app, id, url, job.title, job.artist)
             }
         }
         handles[id] = handle
-        handle.invokeOnCompletion { handles.remove(id) }
+        handle.invokeOnCompletion { handles.remove(id, handle) }
     }
 
     /** 取消一条排队中/进行中的任务；已经完成的不动。 */
     fun cancel(id: Long) {
-        val current = jobs.firstOrNull { it.id == id } ?: return
-        if (current.state != State.QUEUED && current.state != State.RUNNING) return
-        val handle = handles.remove(id)
-        // 还在等闸门（没真正开始）的，协程体根本不会跑，状态得在这里落；
-        // 已经在跑的交给 run() 的 CancellationException 分支去标。
-        update(id, persist = true) {
-            if (it.state == State.QUEUED) it.copy(state = State.CANCELED, detail = "已取消") else it
+        var stateChanged = false
+        val handle = synchronized(jobsLock) {
+            val current = jobs.firstOrNull { it.id == id } ?: return
+            if (current.state != State.QUEUED && current.state != State.RUNNING) return
+            // 还在等闸门（没真正开始）的，协程体根本不会跑，状态得在这里落；
+            // 已经在跑的交给 run() 的 CancellationException 分支去标。
+            if (current.state == State.QUEUED) {
+                jobs = jobs.map { if (it.id == id) it.copy(state = State.CANCELED, detail = "已取消") else it }
+                stateChanged = true
+            }
+            handles.remove(id)
         }
+        if (stateChanged) persistNow()
         handle?.cancel()
     }
 
     /** 清理失败/取消的任务记录（保留已下载列表）。 */
     fun clearInactive() {
-        jobs = jobs.filter { it.state == State.QUEUED || it.state == State.RUNNING || it.state == State.DONE }
+        synchronized(jobsLock) {
+            jobs = jobs.filter { it.state == State.QUEUED || it.state == State.RUNNING || it.state == State.DONE }
+        }
         persistNow()
     }
 
     /** 删除一条失败/取消记录（不碰文件）。 */
     fun removeRecord(id: Long) {
-        val job = jobs.firstOrNull { it.id == id } ?: return
-        if (job.state == State.QUEUED || job.state == State.RUNNING) return
-        jobs = jobs.filterNot { it.id == id }
+        synchronized(jobsLock) {
+            val job = jobs.firstOrNull { it.id == id } ?: return
+            if (job.state == State.QUEUED || job.state == State.RUNNING) return
+            jobs = jobs.filterNot { it.id == id }
+        }
         persistNow()
     }
 
     /** 删除一首已下载的曲目：同时删掉媒体库文件与任务记录。 */
-    @Suppress("UseKtx")
     fun deleteDownloaded(context: Context, id: Long) {
-        val job = jobs.firstOrNull { it.id == id } ?: return
-        if (job.state != State.DONE) return
         val app = context.applicationContext
+        val job = synchronized(jobsLock) {
+            val cur = jobs.firstOrNull { it.id == id } ?: return
+            if (cur.state != State.DONE) return
+            cur
+        }
+        // 文件删除走磁盘 IO，不占着任务表锁
+        implicitlyDeleteFile(app, job)
+        val removed = synchronized(jobsLock) {
+            val cur = jobs.firstOrNull { it.id == id }
+            if (cur == null || cur.state != State.DONE) {
+                false
+            } else {
+                jobs = jobs.filterNot { it.id == id }
+                completedCount++
+                true
+            }
+        }
+        if (removed) persistNow()
+    }
+
+    /**
+     * 删已下载文件。
+     *
+     * SAF 树里创建的文档（`content://com.android.externalstorage.documents/tree/.../document/...`）
+     * 必须走 `DocumentsContract.deleteDocument`；直接 `contentResolver.delete` 对 DocumentsProvider
+     * 一般会抛 UnsupportedOperationException，结果是任务记录删了、文件还留在用户选的目录里。
+     */
+    @Suppress("UseKtx")
+    private fun implicitlyDeleteFile(app: Context, job: Job) {
         if (job.fileUri.isNotBlank()) {
-            quietly { app.contentResolver.delete(job.fileUri.toUri(), null, null) }
+            val uri = job.fileUri.toUri()
+            quietly {
+                if (DocumentsContract.isDocumentUri(app, uri)) {
+                    // 先走 DocumentsContract；个别提供方只实现 DocumentFile.delete（内部也是同一入口，兜个底）
+                    try {
+                        DocumentsContract.deleteDocument(app.contentResolver, uri)
+                    } catch (ignored: Exception) {
+                        DocumentFile.fromSingleUri(app, uri)?.delete()
+                    }
+                } else {
+                    app.contentResolver.delete(uri, null, null)
+                }
+            }
         } else if (job.filePath.isNotBlank()) {
             val file = File(job.filePath)
             quietly {
@@ -282,32 +354,63 @@ object DownloadManager {
                 }
             }
         }
-        jobs = jobs.filterNot { it.id == id }
-        persistNow()
-        completedCount++
     }
 
     private fun launchDownload(app: Context, id: Long) {
-        val job = jobs.firstOrNull { it.id == id } ?: return
+        val job = synchronized(jobsLock) { jobs.firstOrNull { it.id == id } } ?: return
         val handle = scope.launch {
             gate.withPermit { run(app, id, job.url, job.title, job.artist) }
         }
         handles[id] = handle
-        handle.invokeOnCompletion { handles.remove(id) }
+        handle.invokeOnCompletion { handles.remove(id, handle) }
+    }
+
+    /**
+     * 仅当任务当前状态属于 [from] 时才应用 [transform]；返回是否真的改到了。
+     *
+     * 取消（UI 线程）与进度/完成/失败（IO 线程）都在抢同一行，靠前置状态校验保证
+     * 「谁先把状态翻过去谁生效」，不会互相覆盖回旧状态。
+     */
+    private inline fun transition(
+        id: Long,
+        from: Set<State>,
+        crossinline transform: (Job) -> Job,
+    ): Boolean = synchronized(jobsLock) {
+        var changed = false
+        val next = jobs.map { job ->
+            if (job.id == id && job.state in from) {
+                changed = true
+                transform(job)
+            } else {
+                job
+            }
+        }
+        if (changed) jobs = next
+        changed
     }
 
     private fun update(id: Long, persist: Boolean = false, block: (Job) -> Job) {
-        jobs = jobs.map { if (it.id == id) block(it) else it }
+        synchronized(jobsLock) {
+            jobs = jobs.map { if (it.id == id) block(it) else it }
+        }
         if (persist) persistNow()
     }
 
+    /** 进度只在任务仍处于 RUNNING 时写回：已取消/已失败的行不再被旧进度覆盖。 */
+    private fun updateProgress(id: Long, progress: Float, persist: Boolean) {
+        val changed = transition(id, setOf(State.RUNNING)) { it.copy(progress = progress) }
+        if (changed && persist) persistNow()
+    }
+
     private suspend fun run(context: Context, id: Long, url: String, title: String, artist: String) {
-        // 从队列里出来时可能已经被 cancel() 标成取消了（一两毫秒的窗口），再守一次
-        val state = jobs.firstOrNull { it.id == id }?.state
-        if (state == State.CANCELED || state == null) return
-        update(id, persist = true) { it.copy(state = State.RUNNING, progress = 0f, detail = "") }
+        // 从队列里出来时可能已经被 cancel() 标成取消了（一两毫秒的窗口）：
+        // 这里的 QUEUED → RUNNING 是原子的，抢不到就直接退出，绝不把 CANCELED 改回 RUNNING。
+        if (!transition(id, setOf(State.QUEUED)) { it.copy(state = State.RUNNING, progress = 0f, detail = "") }) {
+            return
+        }
+        persistNow()
         val ext = extensionOf(url)
-        val job = jobs.firstOrNull { it.id == id }
+        val job = synchronized(jobsLock) { jobs.firstOrNull { it.id == id } }
         val rawSource = job?.onlineSource.orEmpty().ifBlank { job?.source.orEmpty() }
         val sourceLabel = Source.entries.firstOrNull { it.name.equals(rawSource, ignoreCase = true) || it.label == rawSource }?.label
             ?: rawSource.ifBlank { "在线" }
@@ -322,8 +425,7 @@ object DownloadManager {
         )
         try {
             val saved = download(context, id, url, name)
-            completedCount++
-            update(id, persist = true) {
+            val marked = transition(id, setOf(State.RUNNING)) {
                 it.copy(
                     state = State.DONE,
                     progress = 1f,
@@ -335,13 +437,25 @@ object DownloadManager {
                     finishedAt = System.currentTimeMillis(),
                 )
             }
+            if (marked) {
+                synchronized(jobsLock) { completedCount++ }
+                persistNow()
+            }
         } catch (c: CancellationException) {
-            update(id, persist = true) { it.copy(state = State.CANCELED, progress = 0f, detail = "已取消") }
+            if (transition(id, setOf(State.RUNNING)) {
+                    it.copy(state = State.CANCELED, progress = 0f, detail = "已取消")
+                }
+            ) {
+                persistNow()
+            }
             throw c
         } catch (e: Exception) {
             DiagLog.event("download", "下载失败（$name）：${e.javaClass.simpleName}: ${e.message ?: "无消息"}")
-            update(id, persist = true) {
-                it.copy(state = State.FAILED, progress = 0f, detail = e.message ?: "下载失败")
+            if (transition(id, setOf(State.RUNNING)) {
+                    it.copy(state = State.FAILED, progress = 0f, detail = e.message ?: "下载失败")
+                }
+            ) {
+                persistNow()
             }
         }
     }
@@ -355,6 +469,21 @@ object DownloadManager {
 
     private suspend fun download(context: Context, id: Long, url: String, name: String): SavedFile {
         val connection = Http.open(url, tier = Http.Tier.DOWNLOAD, ua = Http.UA_WINDOWS)
+        try {
+            return saveToDisk(connection, context, id, name)
+        } catch (e: Throwable) {
+            // 失败或取消时把连接掐掉：半截下载的 socket 留着只会占资源、拖慢重试
+            quietly { connection.disconnect() }
+            throw e
+        }
+    }
+
+    private suspend fun saveToDisk(
+        connection: HttpURLConnection,
+        context: Context,
+        id: Long,
+        name: String,
+    ): SavedFile {
         require(connection.responseCode in 200..299) { "HTTP ${connection.responseCode}" }
 
         // 用户选了自定义目录（SAF）：优先写这里；目录被删除/权限被回收就退回默认目录。
@@ -456,12 +585,12 @@ object DownloadManager {
                         // 每 10% 才落一次盘，避免高频写 JSON
                         val save = p - lastSaved >= PROGRESS_SAVE_STEP || p >= 1f
                         if (save) lastSaved = p
-                        update(id, persist = save) { it.copy(progress = p) }
+                        updateProgress(id, p, persist = save)
                     }
                 }
             }
         }
-        if (total > 0 && lastShown < 1f) update(id) { it.copy(progress = 1f) }
+        if (total > 0 && lastShown < 1f) updateProgress(id, 1f, persist = false)
     }
 
     private fun songOf(job: Job): OnlineSong = OnlineSong(
@@ -478,12 +607,20 @@ object DownloadManager {
 
     // ---------- 任务表持久化 ----------
 
+    /**
+     * 把当前任务表快照写盘。
+     *
+     * 快照与「投递写盘任务」在锁内一起完成：[saveScope] 单并发按投递顺序执行，所以最后落盘的
+     * 一定是最新快照；不会出现「旧快照的协程后启动、把新状态覆盖回去」。
+     */
     private fun persistNow() {
         val app = appContext ?: return
-        val snapshot = jobs
-        saveScope.launch {
-            runCatching { writeToDisk(app, snapshot) }
-                .onFailure { DiagLog.event("download", "任务表写入失败：${it.javaClass.simpleName}: ${it.message ?: "无消息"}") }
+        synchronized(jobsLock) {
+            val snapshot = jobs
+            saveScope.launch {
+                runCatching { writeToDisk(app, snapshot) }
+                    .onFailure { DiagLog.event("download", "任务表写入失败：${it.javaClass.simpleName}: ${it.message ?: "无消息"}") }
+            }
         }
     }
 

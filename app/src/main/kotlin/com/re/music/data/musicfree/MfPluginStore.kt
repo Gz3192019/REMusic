@@ -2,6 +2,7 @@ package com.re.music.data.musicfree
 
 import android.content.Context
 import com.re.music.data.util.AtomicWrite
+import com.re.music.quietly
 import java.io.File
 import java.security.MessageDigest
 import org.json.JSONArray
@@ -21,9 +22,17 @@ data class MfPlugin(
         .put("url", url).put("description", description).put("enabled", enabled)
 
     companion object {
+        /** 插件 id 的安全字符集，和 [MfPluginStore.upsert] 生成 id 时的规则一致（仅 ASCII 字母数字、下划线、连字符）。 */
+        fun isValidPluginId(id: String): Boolean =
+            id.isNotEmpty() && id.length <= 128 && id.all {
+                it in 'a'..'z' || it in 'A'..'Z' || it in '0'..'9' || it == '_' || it == '-'
+            }
+
         fun fromJson(o: JSONObject): MfPlugin? {
             val id = o.optString("id").trim()
-            if (id.isEmpty()) return null
+            // 索引文件可能来自旧版本或被手工改过：带路径分隔符/点号的 id 直接拒收，
+            // 否则后续按 "$id.js" 拼路径会读写到 mf_sources 目录之外
+            if (!isValidPluginId(id)) return null
             return MfPlugin(
                 id = id,
                 name = o.optString("name").ifBlank { id },
@@ -65,8 +74,7 @@ object MfPluginStore {
     fun find(pluginId: String): MfPlugin? = all().firstOrNull { it.id == pluginId }
 
     fun codeOf(pluginId: String): String? {
-        val dir = sourceDir() ?: return null
-        val f = File(dir, "$pluginId.js")
+        val f = sourceFile(pluginId) ?: return null
         return if (f.exists()) runCatching { f.readText(Charsets.UTF_8) }.getOrNull() else null
     }
 
@@ -86,7 +94,7 @@ object MfPluginStore {
             description = meta.description,
             enabled = existing?.enabled ?: true,
         )
-        val srcFile = File(sourceDir()!!, "$id.js")
+        val srcFile = sourceFile(id) ?: error("插件 id 非法：$id")
         AtomicWrite.text(srcFile, sourceCode)
         val next = listOf(plugin) + all().filterNot { it.id == id }
         writeIndex(next)
@@ -102,13 +110,20 @@ object MfPluginStore {
 
     fun remove(pluginId: String) {
         writeIndex(all().filterNot { it.id == pluginId })
-        runCatching { File(sourceDir()!!, "$pluginId.js").delete() }
+        sourceFile(pluginId)?.let { f -> quietly { f.delete() } }
         MfRuntime.invalidate(pluginId)
     }
 
     private fun indexFile(): File? = appContext?.let { File(it.filesDir, "musicfree_plugins.json") }
     private fun sourceDir(): File? = appContext?.let {
         File(it.filesDir, "mf_sources").apply { mkdirs() }
+    }
+
+    /** 插件源码文件；id 不合法（含路径分隔符等）返回 null，绝不拼出目录外的路径。 */
+    private fun sourceFile(pluginId: String): File? {
+        if (!MfPlugin.isValidPluginId(pluginId)) return null
+        val dir = sourceDir() ?: return null
+        return File(dir, "$pluginId.js")
     }
 
     private fun writeIndex(list: List<MfPlugin>) {

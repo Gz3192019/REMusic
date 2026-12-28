@@ -197,6 +197,9 @@ class PlaybackController(private val context: Context) {
             currentIndex = controller?.currentMediaItemIndex ?: 0
             positionMs = 0
             durationMs = controller?.duration?.coerceAtLeast(0L) ?: 0L
+            // 重试计数只对「当前这首」有意义：切了歌就清零，否则长会话里这张表只增不减
+            // （handlePlaybackFailure 的注释本来就约定「成功切换曲目后清零」，此前只在 playAll 清）
+            retryCounts.clear()
             beginStat()
             refreshBorders()
         }
@@ -877,7 +880,7 @@ class PlaybackController(private val context: Context) {
                 // v1.0.98：跨源换源成功后同步更新 format 里的来源标签，信息面板/动作面板立即反映真实来源
                 val updated = track.copy(
                     uri = url,
-                    format = outcome?.actualSource?.let { "在线 · ${it.label}" } ?: track.format,
+                    format = outcome.actualSource?.let { "在线 · ${it.label}" } ?: track.format,
                 )
                 tracksById[updated.id.toString()] = updated
                 queue = queue.toMutableList().also { list ->

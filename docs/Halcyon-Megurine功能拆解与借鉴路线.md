@@ -547,3 +547,7 @@
 ### 补充记录：音效抽屉/整页分流与全栈常驻导航（v1.0.135 / 285，2026-12-28）
 
 本轮继续参照 Melox 的音效信息架构，但修正了 v1.0.134 两处「形似而神不似」的细节：一是 Melox `AudioSettingsSheet` 从弹层进入子设置后回到外层弹层语义仍在，而我们之前把「先关抽屉」做成了返回后彻底收起——现在改为「临时让位 + 返回落点自动重开抽屉」（`restoreSoundDetailDrawer`），既避免详情滑出时两层界面重叠，又保证返回后还在音效菜单里继续挑选；二是 Melox 的详情栈天然保留各层实例状态，我们据此把 `AppShell` 的 push 渲染从「只画上下两层」升级为 `pushStack` 全栈 `key(route)` 常驻（隐藏层 `alpha=0` 且拦截触摸、`LocalPushLayerActive` 屏蔽隐藏页局部 `BackHandler`），彻底修好多级二级页返回位置重置。视觉规划上把「半屏抽屉求快」与「整页设置求舒展」拆开：抽屉保留高密度 5 行列表，设置整页采用主题色柔和渐变 Hero 与 2×2 大图标宫格 + 底部通栏横幅，延续「不多、不乱、不杂」的入口层降噪原则。
+
+### 补充记录：纯工程治理，无交互与 UI 变化（v1.0.138 / 288，2026-12-28）
+
+本轮不涉及 HALCYON / Megurine / Melox 借鉴路线的任何 UI 或音频链路变更：音效三级入口、全栈常驻 push 导航、关于页分组等均保持 v1.0.137 现状。仅做代码审计修复（下载管理器并发与 SAF 删除、挂起链路取消传播 `runCancellableCatching`、内置网易云脚本 404 与 shiliu 洛雪源地址、源健康 `lastReason` 清理、`Resolve.searchCandidates` 阈值）以及 `CONTRIBUTING.md` 目录地图与基线对齐；外部接口全量复核结论见 `docs/优化待办清单.md` 本轮记录。对后续借鉴路线的影响：`data/util/Cancellable.kt` 与 `CONTRIBUTING.md` §3.15 成为新增在线源/插件适配代码的硬约定（挂起调用不得用裸 `runCatching`、外部标识拼路径前必须校验字符集）。

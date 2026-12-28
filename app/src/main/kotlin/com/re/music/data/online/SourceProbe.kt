@@ -1,5 +1,6 @@
 package com.re.music.data.online
 
+import com.re.music.data.util.runCancellableCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -78,8 +79,8 @@ object SourceProbe {
             var hits = fetch("$title $artist")
             if (hits.isEmpty() && business == null) hits = fetch(title)
             if (hits.isEmpty()) {
-                if (business != null) {
-                    val why = business!!
+                val why = business
+                if (why != null) {
                     reasons += "「$title」暂时不可用：$why"
                     outcomes += SampleOutcome.Rejected(why)
                 } else {
@@ -93,7 +94,7 @@ object SourceProbe {
             var rejected: String? = null
             var broken: String? = null
             for (hit in hits.take(2)) {
-                when (val r = runCatching { Resolve.urlFrom(hit) }.getOrElse { t ->
+                when (val r = runCancellableCatching { Resolve.urlFrom(hit) }.getOrElse { t ->
                     Resolve.ProbeOutcome.Broken(t.message?.ifBlank { null } ?: t.javaClass.simpleName)
                 }) {
                     is Resolve.ProbeOutcome.Playable -> {

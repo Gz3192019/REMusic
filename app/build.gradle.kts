@@ -162,8 +162,8 @@ android {
         // 6.1–6.4 操作逻辑与软件适配核查修复（API 29 删除、已匹配本地歌去重/删除、批次富化刷新等）。
         // 287 / v-1.0.137.MIUI：关于页分组重排——开发者→开源项目（补项目主页）、开源项目→致谢、
         // 去掉界面参考并合并开发框架为技术线（补 ZXing）。
-        versionCode = 287
-        versionName = "v-1.0.137.MIUI"
+        versionCode = 288
+        versionName = "v-1.0.138.MIUI"
     }
 
     lint {

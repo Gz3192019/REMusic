@@ -1,6 +1,7 @@
 package com.re.music.data.online
 
 import com.re.music.data.net.Http
+import com.re.music.data.util.runCancellableCatching
 import com.re.music.quietly
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
@@ -257,7 +258,7 @@ object Resolve {
         // 两条路并行，先给洛雪一个短窗口抢优先，拿不到就立刻吃本平台的结果。
         // 熔断冷却期内根本不发 lxJob，本平台解析立即出结果，不再白等 2.5s。
         val lxJob = if (lxApplicable && !lxSuppressed) {
-            lxScope.async { runCatching { provider(song) }.getOrNull() }
+            lxScope.async { runCancellableCatching { provider(song) }.getOrNull() }
         } else null
         val directJob = async { resolveDirectWithRetry(song, deadline) }
 
@@ -425,7 +426,7 @@ object Resolve {
                 else -> FailureKind.ERROR
             }
             val result = DirectResult(attempt, kind, attempts)
-            if (kind == FailureKind.NONE || kind != FailureKind.ERROR) return result
+            if (kind != FailureKind.ERROR) return result
             lastResult = result
             if (!retryOnError || attempts >= 2) return result
         }
@@ -453,7 +454,7 @@ object Resolve {
      * 自测据此知道「样本曲是 VIP / 版权曲，不能据此判源死」。
      */
     suspend fun urlFrom(song: OnlineSong): ProbeOutcome = withContext(Dispatchers.IO) {
-        val attempt = runCatching { OnlineSearch.resolve(song) }.getOrElse { t ->
+        val attempt = runCancellableCatching { OnlineSearch.resolve(song) }.getOrElse { t ->
             return@withContext ProbeOutcome.Broken(t.message?.ifBlank { null } ?: t.javaClass.simpleName)
         }
         if (!attempt.url.isNullOrBlank()) {
@@ -765,7 +766,7 @@ object Resolve {
             // 跨源兜底最多试十几个候选，每一条都等脚本走完自己的 10s 超时就是几分钟。
             // 单条给 3.5s；超时的这一条照样 cancel 掉（call guard 会断开它正在等的连接）。
             // 熔断冷却期内直接跳过，不再为每个候选白等。
-            val job = lxScope.async { runCatching { lx(hit) }.getOrNull() }
+            val job = lxScope.async { runCancellableCatching { lx(hit) }.getOrNull() }
             val quick = try {
                 withTimeoutOrNull(LX_CANDIDATE_MS) { job.await() }
             } finally {
@@ -848,7 +849,7 @@ object Resolve {
         val keywords = listOf("$title ${song.artist}".trim(), title).distinct()
         for (keyword in keywords) {
             // 每轮取前 12 条先按歌名/歌手/时长筛出合规候选，再按匹配分从高到低截前 limit 条
-            val hits = runCatching { OnlineSearch.search(source, keyword, 12) }.getOrDefault(emptyList())
+            val hits = runCancellableCatching { OnlineSearch.search(source, keyword, 12) }.getOrDefault(emptyList())
             for (hit in hits) {
                 val match = if (loose) sameTitle(hit.title, title) else exactTitle(hit.title, title)
                 if (!match) continue
@@ -864,7 +865,8 @@ object Resolve {
                 if (!seen.add(hit.source.name + "#" + hit.id)) continue
                 out += hit
             }
-            if (out.size >= MAX_CANDIDATES) break
+            // 带歌手的完整关键词已经凑够本轮需要的候选，就不必再用纯歌名多打一次搜索
+            if (out.size >= limit) break
         }
         return out
             .sortedByDescending {

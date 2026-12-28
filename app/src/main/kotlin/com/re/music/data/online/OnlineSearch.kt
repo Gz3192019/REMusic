@@ -1,18 +1,16 @@
 package com.re.music.data.online
 
 import android.content.Context
-import android.util.Base64
-import com.re.music.data.lyrics.LyricFormatParser
 import com.re.music.data.lyrics.LyricLine
 import com.re.music.data.lyrics.LyricsLoader
+import com.re.music.data.lyrics.WordLyricMatchModel
 import com.re.music.data.net.Http
 import com.re.music.data.plugin.ScriptEngine
 import com.re.music.data.plugin.ScriptPlugin
-import com.re.music.data.util.AtomicWrite
+import com.re.music.data.util.runCancellableCatching
 import com.re.music.quietly
 import java.io.File
 import java.net.URLEncoder
-import java.security.MessageDigest
 import java.util.Locale
 import kotlin.random.Random
 import kotlinx.coroutines.CancellationException
@@ -23,7 +21,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
-import com.re.music.data.lyrics.WordLyricMatchModel
 
 /**
  * 多平台搜索聚合（D1）。
@@ -178,11 +175,8 @@ object OnlineSearch {
         if (sources.isEmpty() || keyword.isBlank()) return@coroutineScope emptyList()
         val merged = sources.map { source ->
             async {
-                runCatching { fetch(source, keyword, limitPerSource) }.getOrElse { t ->
-                    // 协程取消不能被当成「这个源没结果」吞掉
-                    if (t is CancellationException) throw t
-                    emptyList()
-                }
+                // 协程取消不能被当成「这个源没结果」吞掉
+                runCancellableCatching { fetch(source, keyword, limitPerSource) }.getOrElse { emptyList() }
             }
         }.awaitAll().flatten()
         // 各源自己排过一次，这里再按跨源相关度归并一次：
@@ -250,14 +244,12 @@ object OnlineSearch {
     private suspend fun fromPlugins(keyword: String, limit: Int): List<OnlineSong> = coroutineScope {
         val lx = scriptProvider().map { plugin ->
             async {
-                runCatching { ScriptEngine.search(plugin, keyword, limit) }.getOrElse { t ->
-                    if (t is CancellationException) throw t
-                    emptyList()
-                }
+                runCancellableCatching { ScriptEngine.search(plugin, keyword, limit) }.getOrElse { emptyList() }
             }
         }.awaitAll().flatten()
         // MusicFree 插件走独立 WebView 沙箱运行时，extra 带 "mf:" 前缀与洛雪脚本区分
-        val mf = runCatching { com.re.music.data.musicfree.MfRuntime.searchAll(keyword, limit) }.getOrDefault(emptyList())
+        val mf = runCancellableCatching { com.re.music.data.musicfree.MfRuntime.searchAll(keyword, limit) }
+            .getOrDefault(emptyList())
         lx + mf
     }
 
@@ -323,7 +315,7 @@ object OnlineSearch {
                 attemptOrReason(song.source, "${song.source.label}：没有返回播放地址") { GdMusic.playUrl(song) }
             Source.PLUGIN -> {
                 if (com.re.music.data.musicfree.MfModel.isMfExtra(song.extra)) {
-                    val url = runCatching { com.re.music.data.musicfree.MfRuntime.resolveUrl(song) }.getOrNull()
+                    val url = runCancellableCatching { com.re.music.data.musicfree.MfRuntime.resolveUrl(song) }.getOrNull()
                     if (url.isNullOrBlank()) Attempt(null, "MusicFree 插件没返回可播放直链（可能失效或未装对应插件）", empty = true)
                     else Attempt(url)
                 } else {
@@ -448,12 +440,12 @@ object OnlineSearch {
                 return@withContext it
             }
         }
-        val own = runCatching { lyricsFromSource(song) }.getOrDefault(emptyList())
+        val own = runCancellableCatching { lyricsFromSource(song) }.getOrDefault(emptyList())
         if (own.isNotEmpty()) {
             cacheOwnLyrics(key, own, now)
             return@withContext own
         }
-        val fallback = runCatching { lyricsFromOtherSource(song) }.getOrDefault(emptyList())
+        val fallback = runCancellableCatching { lyricsFromOtherSource(song) }.getOrDefault(emptyList())
         if (fallback.isNotEmpty()) {
             cacheOwnLyrics(key, fallback, now)
         } else {
@@ -487,7 +479,7 @@ object OnlineSearch {
 
     /** 只取本源歌词（不跨源、不读缓存），供「先出本源词、后台跨源补逐字」使用。 */
     suspend fun fetchOwnLyrics(song: OnlineSong): List<LyricLine> = withContext(Dispatchers.IO) {
-        runCatching { lyricsFromSource(song) }.getOrDefault(emptyList())
+        runCancellableCatching { lyricsFromSource(song) }.getOrDefault(emptyList())
     }
 
     /**
@@ -517,7 +509,7 @@ object OnlineSearch {
     ): List<LyricLine>? {
         val artistKnown = artist.isNotBlank() && artist !in UNKNOWN_ARTISTS
         val keyword = if (artistKnown) "$title $artist" else title
-        val candidates = runCatching { search(source, keyword, limit = 8) }.getOrDefault(emptyList())
+        val candidates = runCancellableCatching { search(source, keyword, limit = 8) }.getOrDefault(emptyList())
         val origin = OnlineSong(
             source = source, id = "", title = title, artist = artist, album = "", durationMs = durationMs,
         )
@@ -527,7 +519,7 @@ object OnlineSearch {
             .sortedByDescending { it.second }
             .take(2)
         for ((candidate, _) in matched) {
-            val lines = runCatching { lyricsFromSource(candidate) }.getOrDefault(emptyList())
+            val lines = runCancellableCatching { lyricsFromSource(candidate) }.getOrDefault(emptyList())
             if (WordLyricMatchModel.hasUsableWordTiming(lines)) return lines
         }
         return null
@@ -554,7 +546,7 @@ object OnlineSearch {
         if (title.isBlank()) return@withContext emptyList()
         val artistKnown = artist.isNotBlank() && artist !in UNKNOWN_ARTISTS
         val keyword = if (artistKnown) "$title $artist" else title
-        val candidates = runCatching { search(source, keyword, limit = 6) }.getOrDefault(emptyList())
+        val candidates = runCancellableCatching { search(source, keyword, limit = 6) }.getOrDefault(emptyList())
         val origin = OnlineSong(
             source = source,
             id = "",
@@ -569,7 +561,7 @@ object OnlineSearch {
             .sortedByDescending { it.second }
             .take(3)
         for ((candidate, _) in matched) {
-            val lines = runCatching { lyricsFromSource(candidate) }.getOrDefault(emptyList())
+            val lines = runCancellableCatching { lyricsFromSource(candidate) }.getOrDefault(emptyList())
             if (lines.isNotEmpty()) return@withContext lines
         }
         emptyList()
@@ -585,9 +577,8 @@ object OnlineSearch {
         Source.GD, Source.GD_JOOX, Source.GD_TIDAL, Source.GD_NETEASE, Source.GD_KUWO,
         Source.GD_EMBEAT, Source.GD_APPLE, Source.GD_BILIBILI -> GdMusic.lyrics(song)
         Source.PLUGIN -> if (com.re.music.data.musicfree.MfModel.isMfExtra(song.extra)) {
-            runCatching { com.re.music.data.musicfree.MfRuntime.getLyric(song) }.getOrDefault(emptyList())
+            runCancellableCatching { com.re.music.data.musicfree.MfRuntime.getLyric(song) }.getOrDefault(emptyList())
         } else emptyList()
-        else -> emptyList()
     }
 
     /**
@@ -607,7 +598,7 @@ object OnlineSearch {
         val keyword = if (artistKnown) "${song.title} ${song.artist}" else song.title
         for (source in order) {
             if (source == song.source) continue
-            val candidates = runCatching { search(source, keyword, limit = 6) }.getOrDefault(emptyList())
+            val candidates = runCancellableCatching { search(source, keyword, limit = 6) }.getOrDefault(emptyList())
             val matched = candidates
                 .filter { candidate ->
                     candidate.title.isNotBlank() && lyricTitleMatch(song.title, candidate.title)
@@ -617,7 +608,7 @@ object OnlineSearch {
                 .take(2)
             for ((candidate, _) in matched) {
                 if (candidate.source == song.source && candidate.id == song.id) continue
-                val lines = runCatching { lyricsFromSource(candidate) }.getOrDefault(emptyList())
+                val lines = runCancellableCatching { lyricsFromSource(candidate) }.getOrDefault(emptyList())
                 if (lines.isNotEmpty()) return lines
             }
         }
@@ -654,7 +645,8 @@ object OnlineSearch {
 
     private val UNKNOWN_ARTISTS = setOf("未知", "未知歌手", "未知艺术家", "<unknown>")
 
-    /** 咪咕歌词就在取流响应的 `data.lrcUrl` 里，地址本身是 UTF-8 的 LRC 文本。 */    private fun miguLyrics(song: OnlineSong): List<LyricLine> {
+    /** 咪咕歌词就在取流响应的 `data.lrcUrl` 里，地址本身是 UTF-8 的 LRC 文本。 */
+    private fun miguLyrics(song: OnlineSong): List<LyricLine> {
         val parts = song.extra.split('|')
         val copyrightId = parts.getOrNull(0).orEmpty().ifBlank { song.id }
         val contentId = parts.getOrNull(1).orEmpty().ifBlank { song.id }

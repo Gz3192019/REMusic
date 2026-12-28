@@ -38,7 +38,9 @@ class ScriptStore(context: Context) {
         // 市场旧实现用内容哈希作 id，脚本一更新就新旧并存；现在按 @name 找旧插件直接覆盖，
         // 复用旧 id（调用方/数据不用变）并沿用原来的启停状态。
         val existing = list().filter { !it.builtin && it.name == name }
-        val fileId = existing.firstOrNull()?.id ?: id ?: ("p" + md5(name).take(10))
+        val fileId = safeId(existing.firstOrNull()?.id).ifBlank {
+            safeId(id).ifBlank { "p" + md5(name).take(10) }
+        }
         val wasDisabled = existing.firstOrNull()?.let { !it.enabled } ?: (fileId in disabledIds())
         existing.filter { it.id != fileId }.forEach { old ->
             File(dir, "${old.id}.js").delete()
@@ -53,8 +55,11 @@ class ScriptStore(context: Context) {
     }
 
     fun remove(id: String) {
-        File(dir, "$id.js").delete()
-        prefs.edit().remove(KEY_BUILTIN_VERSION + id).apply()
+        val fileId = safeId(id)
+        if (fileId.isNotBlank()) {
+            File(dir, "$fileId.js").delete()
+            prefs.edit().remove(KEY_BUILTIN_VERSION + fileId).apply()
+        }
         invalidate()
     }
 
@@ -106,10 +111,14 @@ class ScriptStore(context: Context) {
         private const val KEY_BUILTIN_VERSION = "builtin_version_"
         private const val KEY_MARKET = "market_url"
 
+        /** 插件文件 id 只保留安全字符：id 可能来自市场索引或旧文件，防止 "../" 之类拼出 plugins 目录外路径。 */
+        private fun safeId(raw: String?): String =
+            raw.orEmpty().filter { it.isLetterOrDigit() || it == '-' || it == '_' }.take(64)
+
         private val NETEASE_SCRIPT = """
             // @name 网易云（内置）
-            // @version 2.0
-            // @desc 公开搜索接口 + enhance 直链（outer 已 302 到 404）；VIP/高音质建议在设置里登录账号
+            // @version 3.0
+            // @desc 公开搜索接口 + song/enhance 直链（outer 已 302 到 404、旧 enhance 路径是 404 接口未找到）；VIP/高音质建议在设置里登录账号
             function search(keyword) {
               var api = 'https://music.163.com/api/search/get?s=' + encodeURIComponent(keyword) + '&type=1&limit=20&offset=0';
               var body = http.get(api, JSON.stringify({ Referer: 'https://music.163.com/' }));
@@ -136,7 +145,7 @@ class ScriptStore(context: Context) {
             }
             function getUrl(song) {
               try {
-                var api = 'https://music.163.com/api/enhance/player/url/v1?ids=[' + encodeURIComponent(song.id) + ']&level=exhigh&encodeType=mp3';
+                var api = 'https://music.163.com/api/song/enhance/player/url/v1?ids=[' + encodeURIComponent(song.id) + ']&level=exhigh&encodeType=mp3';
                 var r = JSON.parse(http.get(api, JSON.stringify({ Referer: 'https://music.163.com/' })));
                 var first = r.data && r.data[0];
                 if (first && first.url) return first.url;
@@ -202,7 +211,7 @@ class ScriptStore(context: Context) {
         """.trimIndent()
 
         val BUILTINS: List<Builtin> = listOf(
-            Builtin("builtin-netease", NETEASE_SCRIPT, version = 2),
+            Builtin("builtin-netease", NETEASE_SCRIPT, version = 3),
             Builtin("builtin-itunes", ITUNES_SCRIPT),
             Builtin("builtin-migu", MIGU_SCRIPT),
         )

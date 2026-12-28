@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 287`，`versionName = "v-1.0.137.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 288`，`versionName = "v-1.0.138.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -25,7 +25,7 @@
 | 路径 | 职责 | 注意事项 |
 |---|---|---|
 | `app/` | 唯一 Android 应用模块（`build.gradle.kts` 含 R8 / Lint / 版本配置，`proguard-rules.pro` 是混淆规则） | 改版本号只改这里；R8 开启 |
-| `app/lint-baseline.xml` | Lint 基线文件（当前 **204** 条 `<issue>`） | 改函数归属/包路径时要同步 `<location file>`（`src/main/kotlin/...` 前缀） |
+| `app/lint-baseline.xml` | Lint 基线文件（当前 **198** 条 `<issue>`：36 errors + 129 warnings + 33 hints） | 改函数归属/包路径时要同步 `<location file>`（`src/main/kotlin/...` 前缀） |
 | `scripts/verify_release.py` | Release 包产物验收脚本（14 项 PASS） | **打包 Release 后必跑**，不过不能交付 |
 | `build.ps1` | PowerShell 构建入口（`pwsh` 7 运行，支持 `assembleDebug` / `assembleRelease` / `release`） | 部分机器缺 aapt2 参数时需直接用本文 §5 的离线 `java` 命令 |
 | `docs/` | 规划、回归清单、借鉴路线、发布规则与截图 | 部分文档被 gitignore（见 §8） |
@@ -44,26 +44,28 @@
 | `data/`（根目录只留 2 个） | `Models.kt`（`Track` 等全局核心数据类）、`SettingsStore.kt`（全局设置持久化中心，prefs 读写）——**其它 `data` 类一律放进子包，禁止再往 `data/` 根目录平铺新文件** |
 | `data/library/`（8） | 曲库扫描与整理：`MediaStoreScanner`（两阶段扫描与增量缓存）、`LibraryScanModel`、`LibraryNormalizer`、`DuplicateDetectModel`、`AudioQuality`、`ReplayGainTags`、`RecentHistory`、`ArtistFavoritesStore` |
 | `data/lyrics/`（8） | 歌词解析、加载与逐字同步：`LyricFormatParser`、`LyricsLoader`、`LyricsPreloadManager`、`EmbeddedLyricsExtractor`、`LyricWordTiming`（纯 JVM 词区间映射与填色进度）、`LyricWordColoringPrefs`（逐字变色/跨源补齐/词源优先 Compose 状态）、`WordLyricMatchModel`（跨源严匹配与整首逐字门槛纯函数，v1.0.121）、`LyricOriginTracker`（底部来源标签与指纹防串） |
-| `data/online/`（21） | 在线音乐与账号：`OnlineSearch`（对外搜索/取流门面）、`OnlineLyricCache`（内存/磁盘歌词缓存与各源歌词抓取，v1.0.115 从 `OnlineSearch` 拆出）、`OnlineSearchSupport`（HTTP/JSON/QQ 鉴权/解析惩罚辅助，同版拆出）、`Resolve`（在线解析/换源）、`SourceHealth` / `SourceProbe`（源健康与熔断）、`StreamPolicy`（播放策略，内含 `StreamSourcePreferences` 源顺序持久化）、`SourceOrderModel`（源优先级移动纯逻辑，v1.0.119）、`NeteaseApi`、`GdMusic`、`QqEkey`、`QqZzcSign`、`AccountStore`、`QrLogin`、`OnlineFavorite`（在线收藏）、`MyPlaylistStore` / `PlaylistHub` / `OnlinePlaylist` 模型、`LocalMatcher` / `SourceUrlCache` |
+| `data/online/`（23） | 在线音乐与账号：`OnlineSearch`（对外搜索/取流门面）、`OnlineSearchSupport`（HTTP/JSON/QQ 鉴权/解析惩罚辅助）、`OnlineLyricCache`（内存/磁盘歌词缓存与各源歌词抓取，v1.0.115 从 `OnlineSearch` 拆出）、`Resolve`（在线解析/换源）、`SourceHealth` / `SourceProbe`（源健康与熔断）、`StreamPolicy`（播放策略，内含 `StreamSourcePreferences` 源顺序持久化）、`SourceOrderModel`（源优先级移动纯逻辑，v1.0.119）、`NeteaseApi`、`GdMusic`、`QqEkey`、`QqZzcSign`、`AccountStore`、`QrLogin`、`OnlineFavorite`（在线收藏）、`MyPlaylistStore` / `PlaylistHub` / `OnlineSong` / `OnlineTracks`（在线曲目模型与本地引用歌单）、`ListenMoeClient` / `ListenMoeModel`（LISTEN.moe 电台 GraphQL 拉近期曲目）、`LocalMatcher` / `SourceUrlCache` |
 | `data/plugin/`（7） | 洛雪音源脚本引擎与运行时：`ScriptEngine`（QuickJS 执行 + `*Bridge` 接口）、`LxRuntime`（LX 运行时与 `HttpBridge`/`HostBridge` 接口）、`LxSources`（内置源与源管理）、`ScriptPlugin`、`PluginMarket`、`PluginDates`、`ScriptStore` |
 | `data/backup/`（2） | 备份与恢复：`BackupModel`（纯 JVM JSON 编解码与类型标签、校验摘要，v1.0.119）、`BackupStoreBridge`（Android SharedPreferences/Store/本地图片文件搬运，合并恢复） |
 | `data/track/`（9） | 单曲信息与操作：`TrackOverrideStore`（元信息本地覆盖层）、`TrackMetaModel`（元信息读取/编辑模型）、`TrackActionModel`（**曲目长按/更多菜单纯决策层**：决定显示哪些菜单项、什么动作）、`TrackShareModel` / `TrackShareLauncher`（分享）、`TrackText`、`CoverOverrideStore` / `CoverImageActions`（自定义封面与保存；`overrideOf`/`overrideOfOnline` 订阅 revision 驱动全列表同步，支持备份合并导出导入）、`MediaTrackDeleter`（本地文件删除） |
 | `data/download/`（2） | `DownloadManager`（在线下载任务与目录管理）、`DownloadNameModel`（下载命名模板纯 JVM 渲染/非法字符清洗/扩展名保护，v1.0.125） |
 | `data/unlock/`（20） | 加密音乐解锁（NCM/KGM/QMC/XM 等格式解密、Ekey 获取与恢复、全文件权限扫描）：`UnlockRepository` 为对外协调入口 |
-| `data/util/`（3） | `AtomicWrite`（防半写坏原子落盘）、`DiagLog`（诊断日志环形缓冲）、`M3u8Codec`（歌单导入导出编码） |
+| `data/util/`（4） | `AtomicWrite`（防半写坏原子落盘）、`DiagLog`（诊断日志环形缓冲）、`M3u8Codec`（歌单导入导出编码）、`Cancellable`（`runCancellableCatching`：捕异常但原样抛协程取消，v1.0.138） |
 | `data/net/`、`data/stat/`、`data/report/` | `Http` 网络封装、`ListeningStatsStore` 听歌统计、`Scrobble` / `ScrobbleReporter` / `ReportQueue` / `ReportChannels` 播放上报与 Last.fm 类 Scrobble |
-| `play/`（9）+ `play/dsp/`（3）+ `play/lyric/`（7） | 播放内核：`PlaybackController`（UI 侧遥控器与队列状态）、`PlaybackService`（Media3 前台播放服务，维护双 ExoPlayer 实例池与 Session 切换）、`RemusicAudioSink`（自定义音频输出挂接 DSP 与交叉淡化 PCM 包络）、`CrossfadeModel` / `CrossfadeCoordinator`（交叉淡化模型与双播放器状态机，v1.0.122）；`play/lyric/` 系统歌词（v1.0.123）：`SystemLyricModel`（纯 JVM 分栏/窗口/行索引/副行/几何计算）、`SystemLyricDataSource`（歌词与封面缓存/取色）、`SuperIslandFocusBuilder`（纯原生 `miui.focus.param` 构造）、`SuperIslandLyricService`（独立 specialUse FGS 发焦点通知）、`StatusBarLyricOverlay`（状态栏穿透悬浮窗）、`DesktopLyricOverlay`（可拖拽/可锁定的桌面大字歌词原生 View 悬浮窗与行内跟唱绘制，v1.0.124）、`SystemLyricSyncEngine`（统一节流同步引擎） |
+| `data/ai/`（2）、`data/lastfm/`（2）、`data/share/`（1） | `AiExplainClient` / `AiExplainModel`（OpenAI 兼容「AI 解读」）、`LastFmClient` / `LastFmModel`（Last.fm 签名与 Scrobble 状态机）、`IslandShareModel`（超级岛分享卡片模型） |
+| `data/musicfree/`（4）、`data/playlist/`（2） | MusicFree 插件沙箱（`MfModel` / `MfPluginStore` / `MfShim` / `MfRuntime`）与本地自建歌单（`LocalPlaylistModel` / `LocalPlaylistStore`） |
+| `play/`（11）+ `play/dsp/`（5）+ `play/lyric/`（7） | 播放内核：`PlaybackController`（UI 侧遥控器与队列状态）、`PlaybackService`（Media3 前台播放服务，维护双 ExoPlayer 实例池与 Session 切换）、`RemusicAudioSink`（自定义音频输出挂接 DSP 与交叉淡化 PCM 包络）、`CrossfadeModel` / `CrossfadeCoordinator`（交叉淡化模型与双播放器状态机，v1.0.122）、`PresetEq`、`TrackSnapshot`、`VendorSound`、`NotificationArtwork`、`IslandShareProvider`（超级岛分享卡片通知，v1.0.130）、`ServiceExtensionHost`（Last.fm / 网页遥控等扩展能力宿主）；`play/dsp/` 为 `DspAudioProcessor`、`GraphicEqPreset`、`ParamEqPresets`、`ParametricEqModel`、`SoundProfile`；`play/lyric/` 系统歌词（v1.0.123）：`SystemLyricModel`（纯 JVM 分栏/窗口/行索引/副行/几何计算）、`SystemLyricDataSource`（歌词与封面缓存/取色）、`SuperIslandFocusBuilder`（纯原生 `miui.focus.param` 构造）、`SuperIslandLyricService`（独立 specialUse FGS 发焦点通知）、`StatusBarLyricOverlay`（状态栏穿透悬浮窗）、`DesktopLyricOverlay`（可拖拽/可锁定的桌面大字歌词原生 View 悬浮窗与行内跟唱绘制，v1.0.124）、`SystemLyricSyncEngine`（统一节流同步引擎） |
 | `ui/`（根 8 个） | **应用外壳与导航**：`AppShell.kt`（单一大外壳，所有一级/二级页组合与导航调度中心）、`PushRoute.kt`（二级页 sealed 路由）、`PushStackMath.kt`（push 栈操作数学纯函数）、`BackGestureMath.kt`（预测性返回手势几何）、`RootPagerState.kt`（底栏三主页 pager 状态）、`Theme.kt`、`ColorPicker.kt`、`AppPlayerHosts.kt` |
 | `ui/shell/`（17） | 外壳视觉件：底栏胶囊与液态折射（`PlaybackCapsule.kt` 内含 `BottomCapsuleBox`、`LiquidLens`、`LiquidNavBarModel`）、悬浮底栏 `FloatingNavBar` / `GlassNavBar`、顶栏 `GlassTopBar`、迷你播放条 `MiniPlayer` / `MiniLyricLine`、封面共享飞行状态 `PlayerCoverMorph`、开屏海报 `SplashPoster`、壁纸 `HomeWallpaper` / `WallpaperCrop`、玻璃实验室 `GlassLab` / `Glass` |
 | `ui/design/`（20） | 设计系统与通用件：`Tokens`（间距/圆角/字号 Token，如 `Insets.page`）、`ImmersiveSubPage` / `SubPage`（二级页防透底/状态栏容器）、`GlassKit` / `GlassMotion` / `GlassPrefs`（玻璃材质与参数）、`ComponentKit`、`ResponsiveGrid`、`AlphabetSideBar`、`SleepTimerDialog` 等 |
 | `ui/playback/`（2） | 播放页动态流背景 `DynamicFlowBackground` 与抖动绘制器 |
 | `feature/library/`（14） | 曲库主页「曲库/我的」及曲库子页：`LibraryPage`、`MyPage`（含同文件内 `MyPageCallbacks`）、`AllSongsPage`、`FavoritesPage`、`DuplicatesPage`（重复歌曲去重）、`LibraryTaxonomyPage`、`ListeningStatsPage`、`TrackActionSheet`（长按歌曲菜单 UI 壳，仅切子面板不叠开第二层 BottomSheet）、`MetadataEditPanel`（对标 Halcyon 的元信息编辑面板，含封面卡/选封面内嵌子页/字段撤销重做/清空，v1.0.116）、`MetadataEditModel`（字段撤销重做纯逻辑）、`FolderTracksPage` 等 |
 | `feature/player/`（12） | 播放详情页全家桶（v1.0.115 从 2146 行的 `TrackDetailPage.kt` 拆为 5 个实现文件 + 原 7 个组件文件）：主文件 `TrackDetailPage.kt`（主 `TrackDetailPage` 函数与 Activity 查找），布局拆分 `WidePlayerLayout.kt`（平板分栏）/ `LandscapePlayerLayout.kt`（手机横屏 + 封面页）/ `PlayerArtwork.kt`（封面羽化/共享飞行封面/翻转封面）/ `PlayerControls.kt`（底栏图标按钮/顶栏行/时长格式化），另有 `TrackDetailLyrics`（滚动歌词、阴影条与 5 秒无滑动自动回正）、`TrackDetailScrubber`（辉光进度条）、`PlayerDrawers`（队列/音效/更多抽屉）、`QueuePage`、`PlayerFormModel`（手机竖屏/横屏/平板/小窗形态判定）、`CoverFlipLogic`、`TrackSwipeModel`（封面页上下滑切歌纯逻辑与手势扩展；原封面长按浮层 `CoverEditOverlay` 已于 v1.0.116 删除） |
-| `feature/settings/`（9） | 设置与各子设置页：`SettingsPage.kt`（含 `SettingsCallbacks`，音乐库组「备份与恢复」、播放组「跨源优先级」两个就地弹层面板入口，、播放组「逐字歌词变色」「跨源补齐逐字歌词」真实 Switch 与「逐字词源优先」切换 Entry）、`PersonalizePage`（壁纸/字体阴影/底栏切换等个性化）、`SoundEffectsPage`、`ParametricEqSection`（参数均衡器频段编辑）、`SourcePrioritySheet`（跨源优先级长按拖拽+上下移面板，v1.0.119）、`BackupRestoreSheet`（SAF JSON 导出/先预览确认再合并恢复面板，v1.0.119）、`ScanRulesPage`、`AboutPage`（含关于页鎏光与版本彩蛋）、`ReportPage` |
+| `feature/settings/`（12） | 设置与各子设置页：`SettingsPage.kt`（含 `SettingsCallbacks`，音乐库组「备份与恢复」、播放组「跨源优先级」两个就地弹层面板入口，播放组「逐字歌词变色」「跨源补齐逐字歌词」真实 Switch 与「逐字词源优先」切换 Entry）、`PersonalizePage`（壁纸/字体阴影/底栏切换等个性化）、`SoundEffectsPage.kt` / `SoundEffectsHubPage.kt` / `SoundEffectsLayoutSpec.kt`（v1.0.132～135 音效广场与三级模块：播放页抽屉与设置页整页两套入口、模块入口 → 详情页）、`GraphicEqSection.kt`（对标 Melox 的 10 段图形均衡器）、`SourcePrioritySheet`（跨源优先级长按拖拽+上下移面板，v1.0.119）、`BackupRestoreSheet`（SAF JSON 导出/先预览确认再合并恢复面板，v1.0.119）、`ExtensionsPage.kt`（扩展能力中心，v1.0.130）、`ScanRulesPage`、`AboutPage`（含关于页鎏光与版本彩蛋）、`ReportPage` |
 | `feature/online/`（6）、`feature/search/`（3）、`feature/plugin/`（3） | 发现/榜单/网络歌单（`DiscoverPage` 等）、本地/全标签搜索（`SearchPage`/`LocalSearchRanker`/`LibraryTagQuery`）、源中心与插件页（`SourcesPage`/`PluginsPage`/`SourceWidgets`） |
 | `feature/account/`、`feature/download/`、`feature/eq/`、`feature/folders/`、`feature/unlock/` | 各对应独立功能页（账号登录、下载管理、音效主页、文件夹浏览、加密解锁页） |
 
-测试目录：`app/src/test/kotlin/`（当前 **77** 个测试文件、共 **442** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
+测试目录：`app/src/test/kotlin/`（当前 **90** 个测试文件 / 90 个测试套件、共 **487** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
 
 ---
 
@@ -286,7 +288,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 | 项目 | 达标标准 | 怎么核对 |
 |---|---|---|
-| 单元测试 | **479 条全绿**（0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
+| 单元测试 | **487 条全绿**（90 套件，0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
 | `lintDebug` 非基线 | **15 warnings、2 hints，0 errors**（14 个存量 `UseKtx` + 1 个在线 `NewerVersionAvailable` 警告，以及 `AutoboxingStateCreation` / `LintBaseline` 各 1 条 hint；离线不查 Maven 新版本时警告可能少 1 个。非基线 txt 报告在 `app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
 | `lint-baseline.xml` | **198 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
@@ -305,7 +307,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ## 7. 代码风格与结构治理约定（v1.0.111～v1.0.115 一路收拢下来的规矩）
 
 1. **import 卫生**：禁止通配 import（`import xxx.*`）；新增或移动类后，用 `compileDebugKotlin --rerun-tasks` 看编译器 `w: ... Unused import` 警告，清到 **Unused import = 0**；import 块按字母序排序去重（块与 `package` 之间空一行，块与类声明之间空一行）。
-2. **目录摆放按职责归位**：`data/` 根目录只留 `Models.kt` 和 `SettingsStore.kt`；新数据类放进 `data/library|lyrics|online|track|download|backup|unlock|util|net|stat|report|plugin` 对应子包；播放器组件进 `feature/player/`，纯曲库页进 `feature/library/`，避免哪个文件夹都塞爆。
+2. **目录摆放按职责归位**：`data/` 根目录只留 `Models.kt` 和 `SettingsStore.kt`；新数据类放进 `data/library|lyrics|online|track|download|backup|unlock|util|net|stat|report|plugin|ai|lastfm|musicfree|playlist|share` 对应子包；播放器组件进 `feature/player/`，纯曲库页进 `feature/library/`，避免哪个文件夹都塞爆。
 3. **包内声明顺序**：
    - `AppShell()` 保持 ①～⑧ 分区注释，不跨分区挪动局部状态声明；
    - 类/对象内部成员保持「属性/companion/公开函数在前，`private fun` 私有实现函数统一归拢在类的后部」的习惯；移动 `private fun` 时必须连同它上方的 KDoc 与 `@注解` 整块一起搬，不拆散注释与函数。
@@ -318,10 +320,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.137.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.137.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.137.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.137 发版时把 v1.0.136 三件移到 `archive/apk/v1.0.136/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.138.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.138.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.138.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.138 发版时把 v1.0.137 三件移到 `archive/apk/v1.0.137/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 5 份文档
 
@@ -364,5 +366,15 @@ $git = "D:\Github\worktool\开发环境\PortableGit\cmd\git.exe"
 - **本地自建歌单**：`data/playlist/LocalPlaylistModel.kt`（纯 JVM，与 `OnlineTracks` 完全一致的负 id 公式，JSON 与 m3u8 导入导出——m3u8 每行附 `#EXT-X-REMUSIC:<compactJson>` 供本 App 无损回导，标准播放器也能读基础 m3u8）；落盘 `LocalPlaylistStore`（`filesDir/local_playlists.json`，`AtomicWrite.text`）；页面 `feature/playlist/LocalPlaylistsPage.kt`（固定行高 68dp 长按半行步进拖拽排序，`onDragEnd` 批量落盘；在线曲经 `Resolve.attempt` 解析后混排播放）。「我的」页入口卡进入，曲目长按菜单 `TrackActionSheet` 可直接「加入本地歌单」。本地自建歌单与 `OnlineTracks` 线上引用歌单完全独立。
 - **扩展元信息与歌词覆盖**：`Track` 与 `TrackMetaModel.Fields` 增 `composer` / `lyricist` / `rating`（0 = 不覆盖，1~5 有效；沿用「留空/与原值一致即不覆盖」规则）。自定义歌词文本覆盖独立存 `TrackOverrideStore.saveLyric / lyricFor`：`AppShell.loadLyricsFor` 与 `SystemLyricDataSource.loadLyrics` 在缓存判断之前短路返回 `LyricsLoader.parseText(overrideText)`，**不写回歌词缓存**，因此取消覆盖后原网络/本地歌词缓存自动恢复；`onSave` 第二参 `String?` 为 `null` 表示未改歌词。物理写回音频原文件标签**明确不做**（Android 11+ MediaStore 写权限与原文件损坏风险，坚持 App 内覆盖层）。
 - **超级岛分享卡片（第 9 口收官）**：`play/IslandShareProvider.kt` 包装原 `DefaultMediaNotificationProvider`（只重写 `createNotification` 与 `handleCustomCommand`），媒体通知 `extras` 塞 `miui.focus.param.media` 的 `shareData`；网易云/QQ/酷我直链优先，其它源后台走网易云 `OnlineSearch` 匹配链接并缓存（上限 512），回主线程核对曲目未变后静默 `notify` 更新。开关 `SettingsStore.islandShareEnabled`（默认 true）。
-- **音效预设与系统 EQ 预览**：`play/dsp/ParamEqPresets.kt` 8 套内置预设（带负前级防爆音），`ParametricEqSection` 底部默认折叠展开套用（复用 `onChange(config, false)` 持久化链路）；系统 EQ 顶部展示按厂商真实返回频段数绘制的 48.dp 只读增益预览 Canvas。
+- **音效预设与图形 EQ**：v1.0.133 起参数均衡器改为对标 Melox 的 10 段图形均衡器 `feature/settings/GraphicEqSection.kt`（频段/增益模型在 `play/dsp/GraphicEqPreset.kt`，旧 `ParamEqPresets` / `ParametricEqModel` 仅作底层持久化兼容保留）；`play/PresetEq.kt` 存音效页预设，套用走既有 `onChange(config, false)` 持久化链路。
+
+### 3.15 代码审计后新增的硬约定（v1.0.138 起）
+
+- **挂起链路禁止裸 `runCatching`**：任何 `runCatching { ... }` 里若可能调用 `suspend`（含间接调用阻塞 IO 的 `withContext` 代码），一律改用 `data/util/Cancellable.kt` 的 `runCancellableCatching`，保证协程取消时 `CancellationException` 原样抛出（禁止被 `Result.failure` 吞掉导致取消失效/卡住加载框）。纯同步的阻塞调用（如 `PlaylistHub` 的 recommend/daily）不受此限。
+- **下载任务表并发约束**：`DownloadManager.jobs` 是 `mutableStateOf<List<DownloadJob>>`，**所有读写必须在 `synchronized(jobsLock)` 内**；状态流转统一走 `transition(id, fromStates, transform): Boolean`（带前置状态校验，避免取消后被进度/完成回调覆盖），`updateProgress` 只在 `RUNNING` 时写，`persistNow()` 在锁内取快照投递 `saveScope` 单并发保序。`enqueue` 去重与插入同一临界区，id 仅入队成功才递增。新增回调用 `runCancellableCatching` 而非 `runCatching`。
+- **SAF 文档删除**：`DownloadManager.deleteDownloaded` 删除 `content://...documents/tree/.../document/...` 必须经 `DocumentsContract.isDocumentUri` → `deleteDocument` → 异常回退 `DocumentFile.fromSingleUri(...).delete()`；直接 `contentResolver.delete` 对 SAF 树内文档会抛 `UnsupportedOperationException` 留下孤儿文件。
+- **外部标识拼路径前过滤**：`ScriptStore.safeId(raw)`（仅保留字母数字 `_` `-`，截 64）用于安装落盘文件名与 `remove(id)`；`MfPlugin.isValidPluginId(id)`（仅 ASCII 字母数字 `_` `-`，长度 ≤128）在 `fromJson` 校验、`sourceFile(pluginId)` 统一收口，不合法返回 `null`。
+- **内置脚本/外部源地址**：内置网易云脚本取流必须用 `https://music.163.com/api/song/enhance/player/url/v1`（少 `song/` 会 404）；改动 `ScriptStore` 内置脚本必须同步升 `Builtin(version = n+1)` 与脚本头 `@version`，并改 `ScriptStoreBuiltinTest`。`LxSources` 两条 shiliu 独立源跟随上游改名后的真实文件名：`.../shiliu6924/lx-music-source/main/星海3.2.23.js`、`.../main/墨澜2.4.0.js`（上游再改名会 404，发版前用 `curl.exe -I https://gh-proxy.com/<url>` 抽查）；`LxSources.fetch` 超时回空，`download` 在 raw 失败时自动改走 `https://gh-proxy.com/<url>` 镜像。目录源优先挑作者维护的稳定别名（`lx-source.js` 等），避免文件名带版本号。
+- **源健康**：`SourceHealth.recordSuccess` 会同时清空 `lastReason = ""`，UI 不残留旧失败原因；`recordFailure` 才写原因并累计熔断。`Resolve.searchCandidates` 第二轮纯歌名搜索阈值是 `out.size >= limit`（不是 `MAX_CANDIDATES`），小 `limit` 跨源调用不再多打一轮。
+- **接口有效性复核工具**：`scripts/` 下临时探测脚本与 `tools/*.py` 可在发版前抽查各平台接口（网易云/QQ/酷狗/酷我/咪咕/GD/ListenMoe/iTunes/DeepSeek 等）；本轮实测结论见 `docs/优化待办清单.md` 的「外部接口实测记录（2026-12-28）」。已知天然不稳（代码已兜底，勿当回归失败）：酷我移动歌词常返回 301、酷我网页歌单未带 `kw_token` 报 illegal、酷狗 play getdata 匿名 20010、网易云日推未登录 301、raw.githubusercontent 直连时好时坏。
 - **扩展中心 5 模块后台归属**：Last.fm（`LastFmModel` 纯 JVM 签名与 `ScrobbleAccumulator` + `LastFmClient` 凭证/暂存队列 200 条 7 天过期）与局域网网页遥控（`play/web/` 纯 JDK `ServerSocket` 从 18880 起尝试 20 端口、token 校验、只路由 `/` `/api/state` `/api/cmd`）统一由 `play/ServiceExtensionHost.kt` 挂在 `PlaybackService` 的 `serviceScope` 生命周期内（每 5 秒在主线程采样 `mediaSession?.player` 跟随 crossfade 切 player，跳过 `format=="RADIO"` 直播流；`onDestroy` 停 ServerSocket）。UI 开关网页遥控后调 `PlaybackService.notifyWebRemoteChanged()` 即时启停，监听 URL 经 `ServiceExtensionHost.activeWebUrl` 状态同步给二维码。LISTEN.moe 用官方 `fallback` 流 + GraphQL `playStatistics` 拉最近曲目（非 WebSocket 实时曲）；AI 解读走 OpenAI 兼容 `/chat/completions`（12s 连接 / 45s 读超时、64 条缓存）。MV / 动态封面路线明文暂不做。

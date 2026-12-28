@@ -87,4 +87,18 @@ class SourceHealthTest {
         assertTrue(SourceHealth.isUsable(Source.NETEASE))
         assertEquals(0, SourceHealth.status(Source.NETEASE).failures)
     }
+
+    @Test
+    fun 一次成功要清掉旧的失败原因() {
+        // v1.0.138：此前 recordSuccess 只清 failures/cooledUntil，lastReason 会一直挂着，
+        // 源已经恢复健康，源中心却还显示上一次的「超时 / 需要付费」误导用户
+        SourceHealth.recordBusinessReason(Source.QQ, "需要付费")
+        SourceHealth.recordHardFail(Source.KUWO, "超时")
+        SourceHealth.recordSuccess(Source.QQ)
+        SourceHealth.recordSuccess(Source.KUWO)
+        assertEquals("", SourceHealth.status(Source.QQ).lastReason)
+        assertEquals("", SourceHealth.status(Source.KUWO).lastReason)
+        assertEquals(0, SourceHealth.status(Source.KUWO).failures)
+        assertEquals(1, SourceHealth.status(Source.KUWO).successes)
+    }
 }

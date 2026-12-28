@@ -121,6 +121,8 @@ object SourceHealth {
             successes = s.successes + 1,
             total = s.total + 1,
             cooledUntil = 0L,
+            // 源已经恢复：上一条失败原因不能再挂在健康的源下面误导用户
+            lastReason = "",
         )
         schedulePersist()
     }
