@@ -57,7 +57,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.re.music.R
 import com.re.music.data.util.DiagLog
 import com.re.music.exportTextFile
@@ -71,10 +70,13 @@ import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Back
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -556,21 +558,14 @@ private fun DiagDialog(result: DiagResult, onDismiss: () -> Unit) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(18.dp),
-        ) {
-            Text(
-                text = if (result.path != null) "诊断日志已导出" else "日志没能写出去",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.onBackground,
-            )
-            Spacer(Modifier.height(8.dp))
+    var visible by remember { mutableStateOf(true) }
+    OverlayDialog(
+        show = visible,
+        title = if (result.path != null) "诊断日志已导出" else "日志没能写出去",
+        onDismissRequest = { visible = false },
+        onDismissFinished = onDismiss,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
             Text(
                 text = result.path?.let {
                     "已保存到：\n$it\n\n在「文件管理 → 下载 → REmusic」里能找到，直接发给开发者就行。"
@@ -580,33 +575,22 @@ private fun DiagDialog(result: DiagResult, onDismiss: () -> Unit) {
                 lineHeight = 18.sp,
             )
             Spacer(Modifier.height(16.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.surfaceVariant)
-                        .clickable {
-                            val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                            cb.setPrimaryClip(ClipData.newPlainText("diag", result.text))
-                            Toast.makeText(context, "已复制全文", Toast.LENGTH_SHORT).show()
-                        }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("复制全文", fontSize = 14.sp, color = colors.onBackground)
-                }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.primary.copy(alpha = 0.12f))
-                        .clickable { onDismiss() }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("知道了", fontSize = 14.sp, color = colors.primary)
-                }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                TextButton(
+                    text = "复制全文",
+                    onClick = {
+                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cb.setPrimaryClip(ClipData.newPlainText("diag", result.text))
+                        Toast.makeText(context, "已复制全文", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "知道了",
+                    onClick = { visible = false },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
         }
     }

@@ -31,7 +31,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
@@ -42,7 +41,6 @@ import com.re.music.ui.design.AlphabetSideBar
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
-import com.re.music.ui.design.UiStylePrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -440,37 +438,20 @@ private fun SelectionAction(
 
 @Composable
 private fun FilterChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    if (UiStylePrefs.isMiuix()) {
-        Button(
-            onClick = onClick,
-            cornerRadius = 12.dp,
-            minHeight = 32.dp,
-            minWidth = 0.dp,
-            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
-        ) {
-            Text(
-                text = label,
-                fontSize = 12.5.sp,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                maxLines = 1,
-            )
-        }
-        return
+    Button(
+        onClick = onClick,
+        cornerRadius = 12.dp,
+        minHeight = 32.dp,
+        minWidth = 0.dp,
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.5.sp,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+            maxLines = 1,
+        )
     }
-    Text(
-        text = label,
-        fontSize = 12.5.sp,
-        fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-        color = if (selected) colors.primary else colors.onBackgroundVariant,
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
-        modifier = Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) colors.primary.copy(alpha = 0.14f) else colors.surface)
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-    )
 }
 

@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -57,34 +56,30 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.re.music.data.SettingsStore
 import com.re.music.data.download.DownloadManager
 import com.re.music.data.download.DownloadNameModel
 import com.re.music.quietly
 import kotlin.math.roundToInt
 import com.re.music.ui.design.ImmersiveSubPage
-import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
-import com.re.music.ui.design.meloxGlass
-import com.re.music.ui.isInDarkTheme
 import com.re.music.ui.shell.SpeedLevels
 import com.re.music.ui.shell.formatSpeedLabel
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.SmallTitle
-import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.ContactsCircle
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
 import top.yukonga.miuix.kmp.icon.symbol.Filter
@@ -98,7 +93,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.Theme
-import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.Audio
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Widget
@@ -843,7 +837,7 @@ fun SettingsPage(
                     ),
                 ) {
                     item(key = sections[selectedSection.coerceIn(sections.indices)].title) {
-                        SectionCard(sections[selectedSection.coerceIn(sections.indices)], backdrop)
+                        SectionCard(sections[selectedSection.coerceIn(sections.indices)])
                         Spacer(Modifier.height(14.dp))
                     }
                     item { Spacer(Modifier.height(24.dp)) }
@@ -861,7 +855,7 @@ fun SettingsPage(
             modifier = Modifier.fillMaxSize(),
         ) {
             items(sections, key = { it.title }) { section ->
-                SectionCard(section, backdrop)
+                SectionCard(section)
                 Spacer(Modifier.height(14.dp))
             }
             item { Spacer(Modifier.height(24.dp)) }
@@ -924,53 +918,34 @@ private fun SectionNavItem(
 /** 倍速选择弹窗：一次列全 7 档（与 AppShell / 播放页共用 [SpeedLevels]），点谁是谁。 */
 @Composable
 private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(18.dp),
-        ) {
-            Text("播放倍速", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
-            Spacer(Modifier.height(4.dp))
-            Text("点一下直接换，长按曲目弹窗里也能改。", fontSize = 11.sp, color = tertiary)
-            Spacer(Modifier.height(12.dp))
+    var visible by remember { mutableStateOf(true) }
+    var pending by remember { mutableStateOf<Float?>(null) }
+    OverlayDialog(
+        show = visible,
+        title = "播放倍速",
+        summary = "点一下直接换，长按曲目弹窗里也能改。",
+        onDismissRequest = { visible = false },
+        onDismissFinished = {
+            val v = pending
+            if (v != null) onPick(v) else onDismiss()
+        },
+    ) {
+        Column(Modifier.fillMaxWidth()) {
             SpeedLevels.forEach { value ->
                 val selected = kotlin.math.abs(value - current) < 0.001f
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(if (selected) colors.surfaceVariant else androidx.compose.ui.graphics.Color.Transparent)
-                        .clickable { onPick(value) }
-                        .padding(horizontal = 14.dp, vertical = 13.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = formatSpeedLabel(value),
-                        fontSize = 15.sp,
-                        color = colors.onBackground,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (selected) {
-                        Text("使用中", fontSize = 11.5.sp, color = colors.primary)
-                    }
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.surfaceVariant)
-                    .clickable { onDismiss() }
-                    .padding(vertical = 12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text("取消", fontSize = 14.sp, color = colors.onBackground)
+                TextButton(
+                    text = formatSpeedLabel(value) + if (selected) " · 使用中" else "",
+                    onClick = {
+                        pending = value
+                        visible = false
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = if (selected) {
+                        ButtonDefaults.textButtonColorsPrimary()
+                    } else {
+                        ButtonDefaults.textButtonColors()
+                    },
+                )
             }
         }
     }
@@ -978,74 +953,34 @@ private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -
 
 
 /**
- * 小标题 + 玻璃卡（lab11 对标 Melox 的设置材质）。
+ * 小标题 + 官方 Miuix Card 设置分组（v1.0.141 起统一为原生语言）。
  *
- * 之前是 16 圆角的纯色 surface，和播放页的玻璃不在一个语言里；
- * 现在圆角抬到 22、叠 `textureBlur`（同一块 backdrop、24 半径、只压一层薄 blend），
- * 再补 1dp 极淡描边——曲库/播放页里的卡片和这里终于是一套材质。
- * blur 不可用（低版本或壁纸模式下 backdrop 为 null）就退成 0.86 半透明 surface，不硬编码实色。
- * 行间分隔线由 `dividerLine` 换成 6% 的 `onBackground`，在玻璃上不会显成一条黑杠。
+ * 圆角 16dp，行间分隔线用官方 `dividerLine`；不再保留旧 Melox 玻璃卡分支。
  */
 @Composable
-private fun SectionCard(section: Section, backdrop: Backdrop? = null) {
+private fun SectionCard(section: Section) {
     val colors = MiuixTheme.colorScheme
-    // v1.0.141 统一 Miuix 后恒走此分支：SmallTitle 小标题 + 官方 Card（squircle 16dp）+ BasicComponent 行，
-    // 分隔线用官方 Divider 并在起点留出图标缩进；下方旧分支已不可达，待后续清理。
-    if (com.re.music.ui.design.UiStylePrefs.isMiuix()) {
-        Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-            SmallTitle(
-                text = section.title,
-                modifier = Modifier.padding(start = 12.dp),
-                textColor = colors.onBackgroundVariant,
-            )
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp),
-                cornerRadius = 16.dp,
-            ) {
-                section.rows.forEachIndexed { index, entry ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 46.dp),
-                            thickness = 0.5.dp,
-                            color = colors.dividerLine,
-                        )
-                    }
-                    MiuixSettingRow(entry)
-                }
-            }
-        }
-        return
-    }
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    val dark = isInDarkTheme()
-    val shape = RoundedCornerShape(22.dp)
-    Column(Modifier.fillMaxWidth()) {
-        Text(
+    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        SmallTitle(
             text = section.title,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = tertiary,
-            modifier = Modifier.padding(start = Insets.page + 4.dp, bottom = 8.dp),
+            modifier = Modifier.padding(start = 12.dp),
+            textColor = colors.onBackgroundVariant,
         )
-        Column(
-            Modifier
+        Card(
+            modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = Insets.page)
-                .meloxGlass(backdrop = backdrop, cornerRadius = 22.dp),
+                .padding(horizontal = 12.dp),
+            cornerRadius = 16.dp,
         ) {
             section.rows.forEachIndexed { index, entry ->
                 if (index > 0) {
-                    Spacer(
-                        Modifier
-                            .padding(start = 52.dp)
-                            .height(1.dp)
-                            .fillMaxWidth()
-                            .background(colors.onBackground.copy(alpha = 0.06f)),
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 46.dp),
+                        thickness = 0.5.dp,
+                        color = colors.dividerLine,
                     )
                 }
-                SettingRow(entry)
+                MiuixSettingRow(entry)
             }
         }
     }
@@ -1124,80 +1059,6 @@ private fun MiuixSettingRow(entry: Entry) {
     )
 }
 
-/** 老版 _Row：左 20dp 图标 + 14dp 间距 + 标题/一行副标题 + 右侧文字或箭头。 */
-@Composable
-private fun SettingRow(entry: Entry) {
-    val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(
-                if (entry.onClick != null) Modifier.clickable { entry.onClick() } else Modifier
-            )
-            .padding(start = 14.dp, top = 11.dp, end = 12.dp, bottom = 11.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            painter = entry.icon,
-            contentDescription = null,
-            modifier = Modifier.size(20.dp),
-            tint = colors.onBackgroundVariant,
-        )
-        Spacer(Modifier.width(14.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = entry.title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Medium,
-                color = if (entry.onClick != null) colors.onBackground else tertiary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (entry.subtitle != null) {
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = entry.subtitle,
-                    fontSize = 11.5.sp,
-                    color = tertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (entry.switchState != null) {
-            Spacer(Modifier.width(8.dp))
-            Switch(
-                checked = entry.switchState,
-                onCheckedChange = { entry.onClick?.invoke() },
-            )
-        } else if (entry.trailingText != null) {
-            Spacer(Modifier.width(8.dp))
-            Text(
-                text = entry.trailingText,
-                fontSize = 12.sp,
-                color = colors.primary,
-                maxLines = 1,
-            )
-        }
-        // 行尾图标按「点了会发生什么」区分：
-        // 就地执行且正在跑 → 转圈；没有二级页 → 什么都不画；
-        // 进二级页 → 朝右的 ›（系统惯例，表示还有一层）；
-        // 弹窗选择（倍速 / 睡眠）→ 朝下的 ▾，表示就地展开一个面板。
-        if (entry.busy) {
-            Spacer(Modifier.width(8.dp))
-            RowProgressSpinner(colors.primary)
-        } else if (entry.onClick != null && entry.showChevron) {
-            Spacer(Modifier.width(8.dp))
-            Icon(
-                painter = rememberSymbolPainter(if (entry.expandable) MiuixIcons.Symbol.ExpandMore1 else MiuixIcons.Symbol.ChevronForward),
-                contentDescription = if (entry.expandable) "展开" else "进入",
-                modifier = Modifier.size(18.dp),
-                tint = tertiary,
-            )
-        }
-    }
-}
 
 /** 就地执行的忙碌指示：18dp 旋转弧线，不引新依赖，也不占二级页箭头的位置。 */
 @Composable
@@ -1230,11 +1091,12 @@ private fun RowProgressSpinner(color: Color) {
 private fun StatusBarTuneDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
     val store = remember { SettingsStore(context) }
     var xOffset by remember { mutableIntStateOf(store.statusBarLyricXOffsetDp) }
     var topOffset by remember { mutableIntStateOf(store.statusBarLyricTopOffsetDp) }
     var fontSp by remember { mutableIntStateOf(store.statusBarLyricFontSp) }
+    var visible by remember { mutableStateOf(true) }
+    var confirmed by remember { mutableStateOf(false) }
 
     fun applyTune() {
         store.statusBarLyricXOffsetDp = xOffset
@@ -1243,72 +1105,63 @@ private fun StatusBarTuneDialog(onDismiss: () -> Unit) {
         syncSystemLyricService(context)
     }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Text(
-                    text = "微调状态栏歌词",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onBackground,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "拖动时可直接观察状态栏歌词位置变化；歌词已设为触摸穿透，不会挡住下拉状态栏。",
-                    fontSize = 11.sp,
-                    color = tertiary,
-                )
-                Spacer(Modifier.height(14.dp))
+    OverlayDialog(
+        show = visible,
+        title = "微调状态栏歌词",
+        summary = "拖动时可直接观察状态栏歌词位置变化；歌词已设为触摸穿透，不会挡住下拉状态栏。",
+        onDismissRequest = { visible = false },
+        onDismissFinished = {
+            if (confirmed) applyTune()
+            onDismiss()
+        },
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Text("水平偏移：${xOffset} dp（正数向右移）", fontSize = 13.sp, color = colors.onBackground)
+            top.yukonga.miuix.kmp.basic.Slider(
+                value = xOffset.toFloat(),
+                onValueChange = { xOffset = it.roundToInt() },
+                valueRange = -180f..180f,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
 
-                Text("水平偏移：${xOffset} dp（正数向右移）", fontSize = 13.sp, color = colors.onBackground)
-                top.yukonga.miuix.kmp.basic.Slider(
-                    value = xOffset.toFloat(),
-                    onValueChange = { xOffset = it.roundToInt() },
-                    valueRange = -180f..180f,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
+            Text("顶部偏移：${topOffset} dp（微调上下对齐系统时间）", fontSize = 13.sp, color = colors.onBackground)
+            top.yukonga.miuix.kmp.basic.Slider(
+                value = topOffset.toFloat(),
+                onValueChange = { topOffset = it.roundToInt() },
+                valueRange = -4f..36f,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(10.dp))
 
-                Text("顶部偏移：${topOffset} dp（微调上下对齐系统时间）", fontSize = 13.sp, color = colors.onBackground)
-                top.yukonga.miuix.kmp.basic.Slider(
-                    value = topOffset.toFloat(),
-                    onValueChange = { topOffset = it.roundToInt() },
-                    valueRange = -4f..36f,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(10.dp))
+            Text("主行字号：${fontSp} sp", fontSize = 13.sp, color = colors.onBackground)
+            top.yukonga.miuix.kmp.basic.Slider(
+                value = fontSp.toFloat(),
+                onValueChange = { fontSp = it.roundToInt() },
+                valueRange = 10f..20f,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(14.dp))
 
-                Text("主行字号：${fontSp} sp", fontSize = 13.sp, color = colors.onBackground)
-                top.yukonga.miuix.kmp.basic.Slider(
-                    value = fontSp.toFloat(),
-                    onValueChange = { fontSp = it.roundToInt() },
-                    valueRange = 10f..20f,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                Spacer(Modifier.height(14.dp))
-
-                top.yukonga.miuix.kmp.basic.Button(
-                    onClick = {
-                        xOffset = 0
-                        topOffset = 14
-                        fontSp = 13
-                        applyTune()
-                    },
-                ) {
-                    Text("恢复默认位置", fontSize = 13.sp)
-                }
-                Spacer(Modifier.height(8.dp))
-                top.yukonga.miuix.kmp.basic.Button(
-                    onClick = {
-                        applyTune()
-                        onDismiss()
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text("完成", fontSize = 14.sp)
-                }
+            top.yukonga.miuix.kmp.basic.Button(
+                onClick = {
+                    xOffset = 0
+                    topOffset = 14
+                    fontSp = 13
+                    applyTune()
+                },
+            ) {
+                Text("恢复默认位置", fontSize = 13.sp)
+            }
+            Spacer(Modifier.height(8.dp))
+            top.yukonga.miuix.kmp.basic.Button(
+                onClick = {
+                    confirmed = true
+                    visible = false
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text("完成", fontSize = 14.sp)
             }
         }
     }
@@ -1335,20 +1188,20 @@ private fun DownloadNameDialog(
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
     val fieldState = rememberTextFieldState(initialTemplate)
     val current = fieldState.text.toString()
+    var visible by remember { mutableStateOf(true) }
+    var pending by remember { mutableStateOf<String?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(18.dp),
-        ) {
-            Text("下载命名模板", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
-            Spacer(Modifier.height(4.dp))
-            Text("只影响之后新下载的文件，已下载的歌不改名；留空保存即恢复默认。", fontSize = 11.sp, color = tertiary)
-            Spacer(Modifier.height(12.dp))
-
+    OverlayDialog(
+        show = visible,
+        title = "下载命名模板",
+        summary = "只影响之后新下载的文件，已下载的歌不改名；留空保存即恢复默认。",
+        onDismissRequest = { visible = false },
+        onDismissFinished = {
+            val v = pending
+            if (v != null) onSave(v) else onDismiss()
+        },
+    ) {
+        Column(Modifier.fillMaxWidth()) {
             TextField(
                 state = fieldState,
                 label = "命名模板",
@@ -1401,36 +1254,29 @@ private fun DownloadNameDialog(
 
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
+                TextButton(
                     text = "恢复默认",
-                    fontSize = 13.sp,
-                    color = colors.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { fieldState.setTextAndPlaceCursorAtEnd("") }
-                        .padding(horizontal = 8.dp, vertical = 8.dp),
+                    onClick = { fieldState.setTextAndPlaceCursorAtEnd("") },
+                    minWidth = 0.dp,
+                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
                 )
                 Spacer(Modifier.weight(1f))
-                Text(
+                TextButton(
                     text = "取消",
-                    fontSize = 14.sp,
-                    color = colors.onBackground,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    onClick = { visible = false },
+                    minWidth = 0.dp,
+                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
                 )
-                Spacer(Modifier.width(4.dp))
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.primary)
-                        .clickable { onSave(current.trim()) }
-                        .padding(horizontal = 18.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("保存", fontSize = 14.sp, color = colors.onPrimary)
-                }
+                TextButton(
+                    text = "保存",
+                    onClick = {
+                        pending = current.trim()
+                        visible = false
+                    },
+                    minWidth = 0.dp,
+                    insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
         }
     }

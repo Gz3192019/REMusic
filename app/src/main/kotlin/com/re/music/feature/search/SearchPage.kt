@@ -69,7 +69,6 @@ import com.re.music.data.track.TrackText
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
-import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -533,38 +532,18 @@ private fun ResultRow(
 
 @Composable
 private fun SourceChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    if (UiStylePrefs.isMiuix()) {
-        Button(
-            onClick = onClick,
-            cornerRadius = 12.dp,
-            minHeight = 32.dp,
-            minWidth = 0.dp,
-            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
-        ) {
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                maxLines = 1,
-                softWrap = false,
-            )
-        }
-        return
-    }
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) colors.primary.copy(alpha = 0.18f) else colors.surface)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+    Button(
+        onClick = onClick,
+        cornerRadius = 12.dp,
+        minHeight = 32.dp,
+        minWidth = 0.dp,
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
     ) {
         Text(
             text = label,
             fontSize = 12.sp,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-            color = if (selected) colors.primary else colors.onBackground,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
             softWrap = false,
         )

@@ -42,7 +42,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.re.music.data.SettingsStore
 import com.re.music.data.Track
 import com.re.music.data.online.MyPlaylistStore
@@ -60,8 +59,11 @@ import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.rememberAdaptiveLayoutInfo
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 private data class RecommendSection(
@@ -847,71 +849,41 @@ fun DiscoverTab(
         item { Spacer(Modifier.height(24.dp)) }
     }
 
-    if (showImport) {
-        Dialog(onDismissRequest = { if (!importing) showImport = false }) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(Radii.md))
-                    .background(colors.surface)
-                    .padding(16.dp),
+    OverlayDialog(
+        show = showImport,
+        title = "导入歌单",
+        summary = "粘链接或 ID：网易云 / QQ / 酷狗（前 10 首）/ 酷我（需登录）",
+        onDismissRequest = { if (!importing) showImport = false },
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            TextField(
+                state = inputField,
+                label = "https://music.163.com/playlist?id=…",
+                useLabelAsPlaceholder = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            if (message.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(text = message, fontSize = 12.sp, color = colors.onBackgroundVariant)
+            }
+            Spacer(Modifier.height(14.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(
-                    text = "导入歌单",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onBackground,
+                TextButton(
+                    text = "取消",
+                    onClick = { showImport = false },
+                    enabled = !importing,
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "粘链接或 ID：网易云 / QQ / 酷狗（前 10 首）/ 酷我（需登录）",
-                    fontSize = 12.sp,
-                    color = colors.onBackgroundVariant,
+                TextButton(
+                    text = if (importing) "打开中…" else "导入",
+                    onClick = { submitImport() },
+                    enabled = !importing,
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    modifier = Modifier.weight(1f),
                 )
-                Spacer(Modifier.height(10.dp))
-                TextField(
-                    state = inputField,
-                    label = "https://music.163.com/playlist?id=…",
-                    useLabelAsPlaceholder = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (message.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(text = message, fontSize = 12.sp, color = colors.onBackgroundVariant)
-                }
-                Spacer(Modifier.height(14.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                ) {
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.surfaceVariant)
-                            .clickable(enabled = !importing) { showImport = false }
-                            .padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text("取消", fontSize = 14.sp, color = colors.onBackground)
-                    }
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(colors.primary.copy(alpha = 0.16f))
-                            .clickable(enabled = !importing) { submitImport() }
-                            .padding(vertical = 11.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = if (importing) "打开中…" else "导入",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = colors.primary,
-                        )
-                    }
-                }
             }
         }
     }

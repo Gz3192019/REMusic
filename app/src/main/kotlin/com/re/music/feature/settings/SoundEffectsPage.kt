@@ -86,9 +86,7 @@ import com.re.music.play.dsp.SoundStyle
 import com.re.music.play.dsp.SoundStyles
 import com.re.music.play.kEqPresets
 import com.re.music.ui.design.ImmersiveSubPage
-import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
-import com.re.music.ui.design.UiStylePrefs
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -107,8 +105,8 @@ internal val SoundCardCorner = 16.dp
 internal val SoundInnerCorner = 12.dp
 internal val SoundChipCorner = 10.dp
 
-/** 卡片外边距：v1.0.141 统一 Miuix 后固定 12dp，与设置页官方 Card 对齐。 */
-internal fun soundSidePad(): Dp = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page
+/** 卡片外边距：统一 Miuix 后固定 12dp，与设置页官方 Card 对齐。 */
+internal fun soundSidePad(): Dp = 12.dp
 
 /**
  * 音效模块独立详情页（v1.0.134 对标 Melox 三级页面结构）：
@@ -626,34 +624,21 @@ fun SoundEffectsPage(
 }
 
 
-/** 统一卡片容器：v1.0.141 统一 Miuix 后恒走官方 Card（下方旧非 Miuix 分支已不可达，待后续清理）。 */
+/** 统一卡片容器：恒走官方 Card。 */
 @Composable
 internal fun SoundCardFrame(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     val sidePad = soundSidePad()
-    if (UiStylePrefs.isMiuix()) {
-        Card(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = sidePad, vertical = 5.dp),
-            cornerRadius = SoundCardCorner,
-            insideMargin = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
-            content = content,
-        )
-    } else {
-        Column(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(horizontal = sidePad, vertical = 5.dp)
-                .clip(RoundedCornerShape(SoundCardCorner))
-                .background(colors.surface)
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            content = content,
-        )
-    }
+    Card(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = sidePad, vertical = 5.dp),
+        cornerRadius = SoundCardCorner,
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 14.dp),
+        content = content,
+    )
 }
 
 @Composable

@@ -51,7 +51,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.re.music.data.Track
 import com.re.music.data.stat.ListeningStatsStore
 import com.re.music.data.track.CoverOverrideStore
@@ -59,7 +58,6 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.SoftButton
-import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.shell.rememberAlbumArt
 import com.re.music.ui.shell.rememberRemoteArt
 import java.text.SimpleDateFormat
@@ -72,7 +70,10 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
@@ -267,7 +268,7 @@ fun ListeningStatsPage(
                     Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
-                        .background(cardBackground(colors.surface))
+                        .background(colors.surface)
                         .padding(16.dp),
                 ) {
                     Text(
@@ -318,7 +319,7 @@ fun ListeningStatsPage(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(22.dp))
-                            .background(cardBackground(colors.surface)),
+                            .background(colors.surface),
                     ) {
                         sortedTracks.forEachIndexed { index, stat ->
                             val localTrack = if (stat.localTrackId != 0L) trackById[stat.localTrackId] else {
@@ -379,52 +380,31 @@ fun ListeningStatsPage(
         }
     }
 
-    if (showClear) {
-        Dialog(onDismissRequest = { showClear = false }) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(colors.surface)
-                    .padding(20.dp),
-            ) {
-                Text(
-                    text = "清空听歌统计",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onBackground,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "会删除本机全部听歌时长、次数与排行记录，且无法恢复。",
-                    fontSize = 13.sp,
-                    color = colors.onBackgroundVariant,
-                )
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SoftButton(
-                        text = "取消",
-                        onClick = { showClear = false },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SoftButton(
-                        text = "清空",
-                        onClick = {
-                            ListeningStatsStore.clear(context)
-                            tick++
-                            showClear = false
-                        },
-                        modifier = Modifier.weight(1f),
-                        filled = true,
-                    )
-                }
-            }
+    OverlayDialog(
+        show = showClear,
+        title = "清空听歌统计",
+        summary = "会删除本机全部听歌时长、次数与排行记录，且无法恢复。",
+        onDismissRequest = { showClear = false },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(
+                text = "取消",
+                onClick = { showClear = false },
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                text = "清空",
+                onClick = {
+                    ListeningStatsStore.clear(context)
+                    tick++
+                    showClear = false
+                },
+                modifier = Modifier.weight(1f),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+            )
         }
     }
 }
-
-private fun cardBackground(surface: Color): Color =
-    if (UiStylePrefs.isMiuix()) surface else surface.copy(alpha = 0.88f)
 
 @Composable
 private fun PeriodTabs(period: Int, onSelect: (Int) -> Unit) {
@@ -433,7 +413,7 @@ private fun PeriodTabs(period: Int, onSelect: (Int) -> Unit) {
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(colors.surfaceVariant.copy(alpha = if (UiStylePrefs.isMiuix()) 1f else 0.55f))
+            .background(colors.surfaceVariant)
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -596,7 +576,7 @@ private fun NamedStatCard(list: List<ListeningStatsStore.NamedStat>, metric: Int
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(cardBackground(colors.surface))
+            .background(colors.surface)
             .padding(horizontal = 14.dp, vertical = 4.dp),
     ) {
         list.forEachIndexed { index, item ->

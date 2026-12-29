@@ -1,7 +1,6 @@
 package com.re.music.ui.design
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -9,48 +8,32 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
@@ -85,80 +68,14 @@ fun SegmentedTabs(
     height: Dp = 36.dp,
 ) {
     if (items.isEmpty()) return
-    val colors = MiuixTheme.colorScheme
     val index = selectedIndex.coerceIn(0, items.lastIndex)
-    // Miuix 原生风格：直接用官方 TabRow（squircle 指示块、官方高度与文字样式）。
-    if (UiStylePrefs.isMiuix()) {
-        TabRow(
-            tabs = items,
-            selectedTabIndex = index,
-            onTabSelected = onSelect,
-            modifier = modifier,
-            height = height.coerceAtLeast(40.dp),
-        )
-        return
-    }
-    val density = LocalDensity.current
-    BoxWithConstraints(
-        modifier
-            .fillMaxWidth()
-            .height(height)
-            .clip(RoundedCornerShape(50))
-            .background(colors.onBackground.copy(alpha = 0.05f)),
-    ) {
-        val tabWidthPx = with(density) { (maxWidth / items.size).toPx() }
-        val left = remember { Animatable(index * tabWidthPx) }
-        val right = remember { Animatable(index * tabWidthPx + tabWidthPx) }
-        var previous by remember { mutableIntStateOf(index) }
-        LaunchedEffect(index, tabWidthPx) {
-            val targetLeft = index * tabWidthPx
-            val targetRight = targetLeft + tabWidthPx
-            val movingRight = index > previous
-            previous = index
-            // 前缘用快弹簧、后缘用慢弹簧：横移时胶囊先伸后收，就是 Melox 那种「拖一下」的手感
-            launch {
-                left.animateTo(
-                    targetLeft,
-                    if (movingRight) GlassMotion.navIndicatorTrail() else GlassMotion.navIndicator(),
-                )
-            }
-            launch {
-                right.animateTo(
-                    targetRight,
-                    if (movingRight) GlassMotion.navIndicator() else GlassMotion.navIndicatorTrail(),
-                )
-            }
-        }
-        Box(
-            Modifier
-                .offset { IntOffset(left.value.roundToInt(), 0) }
-                .width(with(density) { (right.value - left.value).coerceAtLeast(0f).toDp() })
-                .fillMaxHeight()
-                .padding(vertical = 3.dp)
-                .clip(RoundedCornerShape(50))
-                .background(colors.primary),
-        )
-        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
-            items.forEachIndexed { i, label ->
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .fillMaxHeight()
-                        .clickable(onClick = { onSelect(i) }),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = label,
-                        fontSize = 12.5.sp,
-                        fontWeight = if (i == index) FontWeight.SemiBold else FontWeight.Normal,
-                        color = if (i == index) colors.onPrimary else colors.onBackgroundVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-        }
-    }
+    TabRow(
+        tabs = items,
+        selectedTabIndex = index,
+        onTabSelected = onSelect,
+        modifier = modifier,
+        height = height.coerceAtLeast(40.dp),
+    )
 }
 
 /** 展开区：标题行 + 箭头旋转 + 内容纵向展开，展开慢、收起快（Miuix 顶栏同一套弹簧）。 */
@@ -177,80 +94,36 @@ fun ExpandableSection(
         animationSpec = if (expanded) GlassMotion.barExpand() else GlassMotion.barCollapse(),
         label = "expandChevron",
     )
-    // Miuix 原生风格：小标题用官方 subtitle 样式 + 官方箭头图标，行内节奏对齐设置页分组。
-    if (UiStylePrefs.isMiuix()) {
-        Column(modifier.fillMaxWidth()) {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .clickable { expanded = !expanded }
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = title,
-                        style = MiuixTheme.textStyles.subtitle,
-                        color = colors.onBackground,
-                    )
-                    if (!subtitle.isNullOrBlank()) {
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = subtitle,
-                            style = MiuixTheme.textStyles.body2,
-                            color = colors.onBackgroundVariant,
-                        )
-                    }
-                }
-                Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
-                    contentDescription = if (expanded) "收起" else "展开",
-                    modifier = Modifier
-                        .size(20.dp)
-                        .rotate(rotation),
-                    tint = colors.onBackgroundVariant,
-                )
-            }
-            AnimatedVisibility(
-                visible = expanded,
-                enter = expandVertically(
-                    animationSpec = androidx.compose.animation.core.tween(
-                        durationMillis = 300,
-                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                    ),
-                ),
-                exit = shrinkVertically(
-                    animationSpec = androidx.compose.animation.core.tween(
-                        durationMillis = 160,
-                        easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                    ),
-                ),
-            ) {
-                Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), content = content)
-            }
-        }
-        return
-    }
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clickable { expanded = !expanded }
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text(text = title, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = colors.onBackground)
+                Text(
+                    text = title,
+                    style = MiuixTheme.textStyles.subtitle,
+                    color = colors.onBackground,
+                )
                 if (!subtitle.isNullOrBlank()) {
                     Spacer(Modifier.height(2.dp))
-                    Text(text = subtitle, fontSize = 11.5.sp, color = colors.onBackgroundVariant)
+                    Text(
+                        text = subtitle,
+                        style = MiuixTheme.textStyles.body2,
+                        color = colors.onBackgroundVariant,
+                    )
                 }
             }
-            Text(
-                text = "▾",
-                fontSize = 13.sp,
-                color = colors.onBackgroundVariant,
-                modifier = Modifier.rotate(rotation),
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
+                contentDescription = if (expanded) "收起" else "展开",
+                modifier = Modifier
+                    .size(20.dp)
+                    .rotate(rotation),
+                tint = colors.onBackgroundVariant,
             )
         }
         AnimatedVisibility(
@@ -268,7 +141,7 @@ fun ExpandableSection(
                 ),
             ),
         ) {
-            Column(Modifier.padding(start = 14.dp, end = 14.dp, bottom = 12.dp), content = content)
+            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), content = content)
         }
     }
 }

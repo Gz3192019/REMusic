@@ -42,7 +42,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.re.music.data.Track
 import com.re.music.data.online.QqEkey
 import com.re.music.data.unlock.AllFilesAccess
@@ -61,6 +60,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -875,14 +875,13 @@ private fun DetailRow(label: String, value: String, danger: Boolean = false) {
 @Composable
 private fun DetailShell(title: String, onDismiss: () -> Unit, content: @Composable () -> Unit) {
     val colors = MiuixTheme.colorScheme
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(20.dp),
-        ) {
+    var visible by remember { mutableStateOf(true) }
+    OverlayDialog(
+        show = visible,
+        onDismissRequest = { visible = false },
+        onDismissFinished = onDismiss,
+    ) {
+        Column(Modifier.fillMaxWidth()) {
             SelectionContainer {
                 Text(
                     text = title,
@@ -896,7 +895,7 @@ private fun DetailShell(title: String, onDismiss: () -> Unit, content: @Composab
             Spacer(Modifier.height(10.dp))
             content()
             Spacer(Modifier.height(10.dp))
-            KeyButton(label = "关闭", filled = true, onClick = onDismiss, modifier = Modifier.fillMaxWidth())
+            KeyButton(label = "关闭", filled = true, onClick = { visible = false }, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -983,7 +982,7 @@ private fun TraceDialog(trace: List<String>, onDismiss: () -> Unit) {
     }
 }
 
-/** 点一下切的开关行（尾缀文字版）：Miuix 0.9.5 已有官方 Switch，后续可统一迁过去。 */
+/** 点一下切的开关行：官方 Switch，整行 clickable 统一切换（Switch 不挂第二个点击源）。 */
 @Composable
 private fun ToggleRow(
     title: String,
@@ -1009,11 +1008,7 @@ private fun ToggleRow(
             Text(text = subtitle, fontSize = 11.5.sp, color = colors.onBackgroundVariant, maxLines = 2)
         }
         Spacer(Modifier.width(8.dp))
-        Text(
-            text = if (on) "开" else "关",
-            fontSize = 12.sp,
-            color = if (on) colors.primary else colors.onBackgroundVariant,
-        )
+        Switch(checked = on, onCheckedChange = null, enabled = enabled)
     }
 }
 

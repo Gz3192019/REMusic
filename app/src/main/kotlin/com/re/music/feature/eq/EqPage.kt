@@ -1,6 +1,4 @@
 package com.re.music.feature.eq
-
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,9 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
@@ -35,9 +31,6 @@ import androidx.compose.ui.unit.sp
 import com.re.music.play.CUSTOM_SOUND_PRESET
 import com.re.music.play.EqBand
 import com.re.music.play.PresetEq
-import com.re.music.ui.design.Insets
-import com.re.music.ui.design.Radii
-import com.re.music.ui.design.UiStylePrefs
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
@@ -70,41 +63,18 @@ internal fun SectionCard(
     content: @Composable () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    if (UiStylePrefs.isMiuix()) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            cornerRadius = 16.dp,
-            insideMargin = PaddingValues(16.dp),
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(text = title, style = MiuixTheme.textStyles.title4, color = colors.onBackground)
-                    Spacer(Modifier.height(2.dp))
-                    Text(text = subtitle, style = MiuixTheme.textStyles.body2, color = colors.onBackgroundVariant)
-                }
-                if (trailing != null) trailing()
-            }
-            content()
-        }
-        return
-    }
-    Column(
-        Modifier
+    Card(
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Insets.page)
-            .padding(top = 10.dp)
-            .clip(RoundedCornerShape(Radii.lg))
-            .background(colors.surface)
-            .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 14.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        cornerRadius = 16.dp,
+        insideMargin = PaddingValues(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
+                Text(text = title, style = MiuixTheme.textStyles.title4, color = colors.onBackground)
                 Spacer(Modifier.height(2.dp))
-                Text(text = subtitle, fontSize = 11.5.sp, color = tertiary)
+                Text(text = subtitle, style = MiuixTheme.textStyles.body2, color = colors.onBackgroundVariant)
             }
             if (trailing != null) trailing()
         }
@@ -118,67 +88,27 @@ internal fun statusText(eq: PresetEq): String {
     return if (preset == null) "当前：自定义" else "当前：${preset.name} · 点选即生效"
 }
 
-/** 老版 _MiniSwitch：44×26、内 3 padding、pill 轨道、20dp 白圆 + 阴影。 */
+/** 音效页统一开关：走 miuix 官方 [Switch]。 */
 @Composable
 internal fun MiniSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
-    if (UiStylePrefs.isMiuix()) {
-        // v1.0.141 统一 Miuix 后恒走此分支（下方旧兼容实现已不可达，待后续清理）
-        Switch(checked = checked, onCheckedChange = onCheckedChange)
-        return
-    }
-    val colors = MiuixTheme.colorScheme
-    Box(
-        Modifier
-            .size(width = 44.dp, height = 26.dp)
-            .clip(RoundedCornerShape(50))
-            .background(if (checked) colors.primary else colors.secondary)
-            .clickable { onCheckedChange(!checked) }
-            .padding(3.dp),
-        contentAlignment = if (checked) Alignment.CenterEnd else Alignment.CenterStart,
-    ) {
-        Box(
-            Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(androidx.compose.ui.graphics.Color.White),
-        )
-    }
+    Switch(checked = checked, onCheckedChange = onCheckedChange)
 }
 
-/** 老版 _ChoiceChip：内边距 12/6、pill、选中实心 accent + onAccent 12sp，否则 surfaceHigh + hairline。 */
+/** 音效页统一选项按钮：走 miuix 官方 [Button]。 */
 @Composable
 internal fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    if (UiStylePrefs.isMiuix()) {
-        Button(
-            onClick = onClick,
-            cornerRadius = 12.dp,
-            minHeight = 32.dp,
-            minWidth = 0.dp,
-            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
-        ) {
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                maxLines = 1,
-            )
-        }
-        return
-    }
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) colors.primary else colors.surfaceVariant)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+    Button(
+        onClick = onClick,
+        cornerRadius = 12.dp,
+        minHeight = 32.dp,
+        minWidth = 0.dp,
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
     ) {
         Text(
             text = label,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (selected) colors.onPrimary else colors.onBackgroundVariant,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
         )
     }

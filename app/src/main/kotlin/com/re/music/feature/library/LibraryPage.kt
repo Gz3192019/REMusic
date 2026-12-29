@@ -56,7 +56,6 @@ import com.re.music.ui.design.AdaptiveLayout
 import com.re.music.ui.design.AdaptiveMultiColumn
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.SoftButton
-import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.design.rememberAdaptiveLayoutInfo
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlin.random.Random
@@ -589,7 +588,7 @@ private fun StatsSummaryCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    val bg = if (UiStylePrefs.isMiuix()) colors.surface else colors.surface.copy(alpha = 0.88f)
+    val bg = colors.surface
     Column(
         modifier
             .fillMaxWidth()

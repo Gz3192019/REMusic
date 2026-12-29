@@ -260,10 +260,9 @@ internal class StreamNegativeCache(
     }
 
     private fun evictLocked(map: LinkedHashMap<String, Expiry>) {
-        val it = map.keys.iterator()
-        while (map.size > maxEntries && it.hasNext()) {
-            it.next()
-            it.remove()
+        val iter = map.keys.iterator()
+        while (map.size > maxEntries && iter.hasNext()) {
+            iter.next().let { _ -> iter.remove() }
         }
     }
 
@@ -409,10 +408,12 @@ internal object StreamSourcePreferences {
         for (part in raw.split(';')) {
             val eq = part.indexOf('=')
             if (eq <= 0) continue
-            runCatching {
+            try {
                 val k = URLDecoder.decode(part.substring(0, eq), "UTF-8")
                 val v = URLDecoder.decode(part.substring(eq + 1), "UTF-8")
                 if (Source.entries.any { it.name == v }) out[k] = v
+            } catch (_: Exception) {
+                // 忽略编码损坏的单项，不拖垮整条偏好
             }
         }
         return out

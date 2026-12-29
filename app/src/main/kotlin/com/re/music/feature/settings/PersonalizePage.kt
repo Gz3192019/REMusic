@@ -61,8 +61,6 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
-import com.re.music.ui.design.SoftButton
-import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.shell.clearHomeWallpaper
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -1068,71 +1066,34 @@ private fun SectionCard(
     content: @Composable () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    if (UiStylePrefs.isMiuix()) {
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            cornerRadius = 16.dp,
-            insideMargin = PaddingValues(16.dp),
-        ) {
-            Text(text = title, style = MiuixTheme.textStyles.title4, color = colors.onBackground)
-            Spacer(Modifier.height(2.dp))
-            Text(text = subtitle, style = MiuixTheme.textStyles.body2, color = colors.onBackgroundVariant)
-            content()
-        }
-        return
-    }
-    Column(
-        Modifier
+    Card(
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Insets.page)
-            .padding(top = 10.dp)
-            .clip(RoundedCornerShape(Radii.lg))
-            .background(colors.surface)
-            .padding(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 14.dp),
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        cornerRadius = 16.dp,
+        insideMargin = PaddingValues(16.dp),
     ) {
-        Text(text = title, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
+        Text(text = title, style = MiuixTheme.textStyles.title4, color = colors.onBackground)
         Spacer(Modifier.height(2.dp))
-        Text(text = subtitle, fontSize = 11.5.sp, color = tertiary)
+        Text(text = subtitle, style = MiuixTheme.textStyles.body2, color = colors.onBackgroundVariant)
         content()
     }
 }
 
 @Composable
 private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    if (UiStylePrefs.isMiuix()) {
-        Button(
-            onClick = onClick,
-            cornerRadius = 12.dp,
-            minHeight = 32.dp,
-            minWidth = 0.dp,
-            insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
-        ) {
-            Text(
-                text = label,
-                fontSize = 12.sp,
-                fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
-                maxLines = 1,
-            )
-        }
-        return
-    }
-    Box(
-        Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (selected) colors.primary else colors.surfaceVariant)
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+    Button(
+        onClick = onClick,
+        cornerRadius = 12.dp,
+        minHeight = 32.dp,
+        minWidth = 0.dp,
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
     ) {
         Text(
             text = label,
             fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (selected) colors.onPrimary else colors.onBackgroundVariant,
+            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
             maxLines = 1,
         )
     }

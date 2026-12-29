@@ -45,7 +45,6 @@ import com.re.music.data.track.CoverOverrideStore
 import com.re.music.feature.online.QqPlaylistRow
 import com.re.music.ui.design.AdaptiveMultiColumn
 import com.re.music.ui.design.Insets
-import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.design.rememberAdaptiveLayoutInfo
 import com.re.music.ui.shell.rememberAlbumArt
 import com.re.music.ui.shell.rememberRemoteArt
@@ -828,26 +827,13 @@ private fun MyCardSurface(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    if (UiStylePrefs.isMiuix()) {
-        Card(
-            modifier = modifier.fillMaxWidth(),
-            cornerRadius = cornerRadius,
-            insideMargin = PaddingValues(0.dp),
-            onClick = onClick,
-        ) {
-            content()
-        }
-    } else {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(cornerRadius))
-                .background(colors.surface)
-                .clickable(onClick = onClick),
-        ) {
-            content()
-        }
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        cornerRadius = cornerRadius,
+        insideMargin = PaddingValues(0.dp),
+        onClick = onClick,
+    ) {
+        content()
     }
 }
 

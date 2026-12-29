@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -32,7 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.re.music.data.Track
 import com.re.music.data.online.OnlineFavorite
 import com.re.music.data.track.CoverOverrideStore
@@ -41,6 +39,8 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.shell.rememberAlbumArt
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -165,64 +165,37 @@ fun FavoritesPage(
             }
         }
     }
-    if (menuOpen) {
-        Dialog(onDismissRequest = { menuOpen = false }) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(colors.surface)
-                    .padding(16.dp),
-            ) {
-                Text(
-                    text = "收藏操作",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onBackground,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-                if (onExportM3u8 != null) {
-                    Text(
-                        text = "导出收藏 M3U8",
-                        fontSize = 15.sp,
-                        color = colors.onBackground,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                menuOpen = false
-                                onExportM3u8()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 12.dp),
-                    )
-                }
-                if (onImportM3u8 != null) {
-                    Text(
-                        text = "导入 M3U8",
-                        fontSize = 15.sp,
-                        color = colors.onBackground,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable {
-                                menuOpen = false
-                                onImportM3u8()
-                            }
-                            .padding(horizontal = 10.dp, vertical = 12.dp),
-                    )
-                }
-                Text(
-                    text = "取消",
-                    fontSize = 14.sp,
-                    color = colors.onBackgroundVariant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .clickable { menuOpen = false }
-                        .padding(vertical = 11.dp),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+    OverlayDialog(
+        show = menuOpen,
+        title = "收藏操作",
+        onDismissRequest = { menuOpen = false },
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            if (onExportM3u8 != null) {
+                TextButton(
+                    text = "导出收藏 M3U8",
+                    onClick = {
+                        menuOpen = false
+                        onExportM3u8()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
+            if (onImportM3u8 != null) {
+                TextButton(
+                    text = "导入 M3U8",
+                    onClick = {
+                        menuOpen = false
+                        onImportM3u8()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            TextButton(
+                text = "取消",
+                onClick = { menuOpen = false },
+                modifier = Modifier.fillMaxWidth(),
+            )
         }
     }
 }

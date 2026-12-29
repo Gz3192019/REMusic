@@ -575,3 +575,7 @@
 ### 补充记录：官方控件收尾与过期注释审计（v1.0.144 / 294，2026-12-30）
 
 本轮不涉及功能借鉴，只把 miuix 官方控件迁移收尾：个性化页 HEX 输入从 `BasicTextField` 迁官方 `TextField`，扫描规则页勾选从自绘圆+勾迁官方 `Checkbox`；元数据面板转圈本就是官方 `CircularProgressIndicator`。同时清理统一 Miuix 后已过期的注释（Checkbox/Switch「Miuix 没有」、双风格残留、QqZzcSign「未调用」、源排序「后续拖拽 UI」等）。审计仍发现 19 处 `isMiuix()` 恒真死分支与约 8 处原生 `Dialog` 可后续迁 `OverlayDialog/GlassDialog`，本轮未动。对后续路线的影响：标准控件清单里自绘输入框与勾选已清零，后续新增界面直接复用官方 TextField / Checkbox / TextFieldPreference（rc08 后）。
+
+### 补充记录：统一 Miuix 收尾（v1.0.145 / 295，2026-12-30）
+
+本轮不涉及功能借鉴，只收尾 v1.0.144 审计遗留：清掉 19 处 `isMiuix()` 恒真分支与恒真/恒假风格函数，解锁页开关换官方 Switch，11 处原生 Dialog 全部换官方 OverlayDialog，`MeloxDialog` 改官方包装，修掉 `StreamPolicy` 两条编译警告。对后续路线的影响：项目内原生 `Dialog` 与恒真双风格分支清零，后续新增弹窗直接使用 `OverlayDialog`；`TextFieldPreference` 等 rc08 后再评估；Melox 命名/注释是否全面改名待用户拍板。

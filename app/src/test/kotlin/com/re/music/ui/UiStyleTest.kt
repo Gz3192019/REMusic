@@ -11,12 +11,6 @@ import org.junit.Test
 class UiStyleTest {
 
     @Test
-    fun `unified ui is always miuix`() {
-        assertTrue(UiStylePrefs.isMiuix())
-        assertFalse(UiStylePrefs.isMelox())
-    }
-
-    @Test
     fun `card glass follows global switch and card toggle`() {
         val oldEnabled = GlassPrefs.enabledValue
         val oldCards = GlassPrefs.cardGlassValue

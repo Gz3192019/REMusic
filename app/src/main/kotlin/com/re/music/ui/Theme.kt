@@ -21,7 +21,6 @@ import androidx.compose.ui.unit.Density
 import com.re.music.data.SettingsStore
 import com.re.music.ui.design.Accent
 import com.re.music.ui.design.AccentPresets
-import com.re.music.ui.design.UiStylePrefs
 import top.yukonga.miuix.kmp.theme.Colors
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.theme.darkColorScheme

@@ -42,7 +42,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.re.music.data.SettingsStore
 import com.re.music.data.online.AccountStore
 import com.re.music.data.online.MyPlaylistStore
@@ -57,8 +56,11 @@ import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
@@ -314,83 +316,70 @@ fun MyPlaylistsPage(
         }
     }
 
-    if (showSyncDialog) {
-        Dialog(onDismissRequest = { showSyncDialog = false }) {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(colors.surface)
-                    .padding(20.dp),
+    OverlayDialog(
+        show = showSyncDialog,
+        title = "歌单同步",
+        summary = "登录账号后自动同步自建歌单。QQ 音乐收藏歌单默认不读取，只有在这里开启后才会请求并显示。",
+        onDismissRequest = { showSyncDialog = false },
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "歌单同步",
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.onBackground,
-                )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    text = "登录账号后自动同步自建歌单。QQ 音乐收藏歌单默认不读取，只有在这里开启后才会请求并显示。",
-                    fontSize = 12.5.sp,
-                    color = colors.onBackgroundVariant,
-                )
-                Spacer(Modifier.height(16.dp))
-                Row(
-                    Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = "同步 QQ 音乐收藏歌单",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = colors.onBackground,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = if (qqFavSync) {
-                                "已开启：同步时读取并归类到「收藏歌单」"
-                            } else {
-                                "默认关闭；关闭后立即清掉本地收藏歌单缓存"
-                            },
-                            fontSize = 11.5.sp,
-                            color = colors.onBackgroundVariant,
-                        )
-                    }
-                    Spacer(Modifier.width(10.dp))
-                    Switch(
-                        checked = qqFavSync,
-                        onCheckedChange = { on ->
-                            qqFavSync = on
-                            settings.qqFavoritePlaylistSync = on
-                            if (!on) {
-                                MyPlaylistStore.clearFavorites(Source.QQ)
-                                entries = MyPlaylistStore.all()
-                                note = "已关闭 QQ 收藏歌单同步"
-                            } else {
-                                scope.launch { doSync() }
-                            }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "同步 QQ 音乐收藏歌单",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = colors.onBackground,
+                    )
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = if (qqFavSync) {
+                            "已开启：同步时读取并归类到「收藏歌单」"
+                        } else {
+                            "默认关闭；关闭后立即清掉本地收藏歌单缓存"
                         },
+                        fontSize = 11.5.sp,
+                        color = colors.onBackgroundVariant,
                     )
                 }
-                Spacer(Modifier.height(18.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SoftButton(
-                        text = "登录账号",
-                        onClick = {
-                            showSyncDialog = false
-                            onOpenAccounts()
-                        },
-                        modifier = Modifier.weight(1f),
-                    )
-                    SoftButton(
-                        text = "完成",
-                        onClick = { showSyncDialog = false },
-                        modifier = Modifier.weight(1f),
-                        filled = true,
-                    )
-                }
+                Spacer(Modifier.width(10.dp))
+                Switch(
+                    checked = qqFavSync,
+                    onCheckedChange = { on ->
+                        qqFavSync = on
+                        settings.qqFavoritePlaylistSync = on
+                        if (!on) {
+                            MyPlaylistStore.clearFavorites(Source.QQ)
+                            entries = MyPlaylistStore.all()
+                            note = "已关闭 QQ 收藏歌单同步"
+                        } else {
+                            scope.launch { doSync() }
+                        }
+                    },
+                )
+            }
+            Spacer(Modifier.height(16.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TextButton(
+                    text = "登录账号",
+                    onClick = {
+                        showSyncDialog = false
+                        onOpenAccounts()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(
+                    text = "完成",
+                    onClick = { showSyncDialog = false },
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                )
             }
         }
     }
