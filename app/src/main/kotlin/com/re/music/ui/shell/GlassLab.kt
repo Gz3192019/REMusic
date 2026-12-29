@@ -105,47 +105,6 @@ fun GlassLabPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Miuix 原生风格不使用玻璃材质：这一页只保留说明与一键切回 Melox 玻璃的入口。
-    if (com.re.music.ui.design.UiStylePrefs.isMiuix()) {
-        val c = MiuixTheme.colorScheme
-        com.re.music.ui.design.ImmersiveSubPage(
-            title = "玻璃实验室",
-            onBack = onBack,
-            modifier = modifier,
-        ) {
-            Column(
-                Modifier
-                    .fillMaxSize()
-                    .padding(top = com.re.music.ui.design.LocalSubPageTopInset.current)
-                    .padding(horizontal = 16.dp),
-            ) {
-                Spacer(Modifier.height(12.dp))
-                SubPageCard {
-                    Text(
-                        text = "当前是 Miuix 原生风格",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = c.onBackground,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        text = "玻璃材质（全局开关、模糊度、透明度与材质样张）只在 Melox 玻璃风格下生效。" +
-                            "切换到 Melox 后即可继续使用这里的全局参数。",
-                        fontSize = 12.sp,
-                        color = c.onBackgroundVariant,
-                        lineHeight = 18.sp,
-                    )
-                    Spacer(Modifier.height(12.dp))
-                    SoftButton(
-                        text = "切换到 Melox 玻璃",
-                        onClick = { com.re.music.ui.design.UiStylePrefs.setStyle(com.re.music.ui.design.UiStyle.MELOX) },
-                        filled = true,
-                    )
-                }
-            }
-        }
-        return
-    }
     val colors = MiuixTheme.colorScheme
     val dark = isInDarkTheme()
     val glassOk = isGlassSupported()

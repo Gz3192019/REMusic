@@ -57,10 +57,22 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.RoundRect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -223,10 +235,9 @@ private const val META_COMMIT_BATCH = 8
 fun RemusicApp(coldStart: Boolean = true, skipPoster: Boolean = false) {
     // 载入持久化的主题偏好（明暗 + 强调色）；改偏好走 ThemePrefs 的 Compose State，自动重组。
     ThemePrefs.load(LocalContext.current)
-    // 全局玻璃偏好（开关 / 模糊度 / 透明度）与主题偏好同一次启动载入
+    // 全局玻璃偏好（开关 / 模糊度 / 透明度 / 底栏预设）与主题偏好同一次启动载入；
+    // 旧的 Melox 双风格偏好也在这里一起迁移成统一的 Miuix + 可选玻璃参数。
     com.re.music.ui.design.GlassPrefs.load(LocalContext.current)
-    // 界面风格偏好（Miuix 原生 / Melox 玻璃）同样在启动时载入
-    com.re.music.ui.design.UiStylePrefs.load(LocalContext.current)
     // 启动稳定标记：能撑到这一帧之后就算这次起完整了，下次启动不再清壁纸
     val bootContext = LocalContext.current
     LaunchedEffect(Unit) {
@@ -313,6 +324,9 @@ private fun AppShell() {
     // ════════════════════════════════════════════════════════════════
     // ① 导航栈与返回手势（pushStack / openPush / closePush / 预测性返回进度）
     // ════════════════════════════════════════════════════════════════
+    var searchAnchor by remember { mutableStateOf<Rect?>(null) }
+    var searchFocusOnOpen by remember { mutableStateOf(false) }
+    var topSearchRect by remember { mutableStateOf(Rect.Zero) }
     var pushVisible by remember { mutableStateOf(false) }
     // 上一级 push 页，返回时逐层回退（播放页 → 音效 → 返回仍在播放页）
     val pushStack = remember { mutableStateListOf<PushRoute>() }
@@ -397,6 +411,12 @@ private fun AppShell() {
         }
     }
 
+    // 搜索入口：把点击搜索框的锚点矩形交给 Search 路由做「从搜索框长出来 / 收回」的共享容器动画。
+    val openSearch: (Rect?) -> Unit = { anchor ->
+        searchAnchor = anchor
+        searchFocusOnOpen = true
+        openPush(PushRoute.Search)
+    }
     val closePush: () -> Unit = {
         entryAnimJob?.cancel()
         entryAnimJob = null
@@ -488,6 +508,9 @@ private fun AppShell() {
             } else {
                 pushRoute = null
             }
+            // 搜索页彻底退场后再清锚点与聚焦标记，保证收起动画全程拿得到目标矩形
+            searchAnchor = null
+            searchFocusOnOpen = false
         }
     }
 
@@ -1212,7 +1235,8 @@ private fun AppShell() {
                 openPushClearStack(PushRoute.AllSongs)
             }
             ShortcutActionModel.Target.SEARCH -> {
-                // 保留用户当前搜索源，清栈直达搜索页并聚焦弹键盘
+                // 保留用户当前搜索源，清栈直达搜索页并聚焦弹键盘；锚点回退顶部区域
+                searchAnchor = null
                 searchShortcutAutoFocus = true
                 openPushClearStack(PushRoute.Search)
             }
@@ -2168,26 +2192,24 @@ private fun AppShell() {
                 .fillMaxSize()
                 .background(colors.background),
         ) {
-            // 下层内容：**不缩放**。
-            // 以前这里按 pushProgress 把整层缩到 0.94 做「上一层压下去」的层次感，
-            // 但预测性返回时顶层卡片自己就在缩，下层再跟着缩/松手后弹回 1.0，
-            // 屏幕上同时有两套缩放在动，看着很别扭（用户反馈："下面的也会跟着缩放，好不舒服"）。
-            // 现在跟 Miuix 默认导航一致：下层只做 0.25 屏宽的左移视差（旧页左移、新页从右盖上来），
-            // 不参与缩放；预测返回跟手期间下层固定满屏，不再跟着手势挪动（各页面观感统一）。
-            val horizontalPush = pushRoute != null && pushRoute !is PushRoute.TrackPage
+            // 下层内容（v1.0.141 卡片缩放展开过渡）：
+            // 程序化进出二级页时，根内容轻微缩小后退（1 → 0.96），让顶层新页像一张卡片从中心放大盖上来；
+            // 返回时顶层收回，根内容同步放大回 1。播放页 sheet 与预测性返回手势仍保持根内容不动，
+            // 避免和跟手卡片的两套缩放叠加（此前用户反馈「下面也跟着缩放」的根因就是手势期也参与了缩放）。
             Box(
                 Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        val parallax = when {
-                            // 预测返回预览：底下那一页固定满屏，只让顶层圆角卡片跟手缩开
+                        val recede = when {
                             gestureCommitting || gestureProgress >= 0f -> 0f
-                            !horizontalPush -> 0f
-                            // 已经盖满后归零（此时下层不可见），预返回起手才不会突然跳一下
-                            pushVisible && pushProgress.value >= 0.999f -> 0f
-                            else -> pushProgress.value.coerceIn(0f, 1f)
-                        }.coerceIn(0f, 1f)
-                        translationX = -size.width * 0.25f * parallax
+                            pushRoute != null && pushRoute !is PushRoute.TrackPage ->
+                                pushProgress.value.coerceIn(0f, 1f)
+                            else -> 0f
+                        }
+                        val s = 1f - 0.04f * recede
+                        scaleX = s
+                        scaleY = s
+                        translationX = 0f
                     },
             ) {
             Row(Modifier.fillMaxSize()) {
@@ -2305,7 +2327,7 @@ private fun AppShell() {
                             1 -> DiscoverTab(
                                 listState = listStates[1],
                                 contentPadding = pagePadding,
-                                onOpenSearch = { openPush(PushRoute.Search) },
+                                onOpenSearch = { anchor -> openSearch(anchor) },
                                 onOpenCharts = { openPush(PushRoute.Charts) },
                                 onOpenPlaylists = { openPush(PushRoute.Playlists) },
                                 onOpenAccounts = { openPush(PushRoute.Accounts) },
@@ -2387,7 +2409,10 @@ private fun AppShell() {
                         actions = {
                             // 曲库页右上角搜索；「发现」搜索入口在页内；「我的」右上角进设置。
                             when (selected) {
-                                0 -> IconButton(onClick = { openPush(PushRoute.Search) }) {
+                                0 -> IconButton(
+                                    onClick = { openSearch(topSearchRect.takeIf { it.width > 0f && it.height > 0f }) },
+                                    modifier = Modifier.onGloballyPositioned { topSearchRect = it.boundsInRoot() },
+                                ) {
                                     Icon(
                                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Search),
                                         contentDescription = "搜索",
@@ -2650,27 +2675,59 @@ private fun AppShell() {
                                                 )
                                                 clip = true
                                             } else {
-                                                // 照 Miuix 默认导航：新页整屏从右推入，同时从 0.9 淡入到 1；
-                                                // 滑入/滑出全程带圆角，和预测返回的圆角卡片接得上。
-                                                val cover = p.coerceIn(0f, 1f)
-                                                translationX = w * (1f - cover)
-                                                scaleX = 1f
-                                                scaleY = 1f
-                                                translationY = 0f
-                                                alpha = 1f - 0.10f * (1f - cover)
-                                                val corner = backCardCorner(1f - cover)
-                                                if (corner > 0.dp) {
-                                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(corner)
-                                                    clip = true
-                                                } else {
+                                                // 统一「卡片缩放展开」：新页从中心 0.92 放大到 1 并淡入，
+                                                // 四角从 28dp 圆角收平；返回时反向缩回。搜索页不参与整体缩放，
+                                                // 它由下面的共享容器裁剪动画从搜索框长出来。
+                                                if (route is PushRoute.Search) {
+                                                    translationX = 0f
+                                                    translationY = 0f
+                                                    scaleX = 1f
+                                                    scaleY = 1f
+                                                    alpha = 1f
                                                     shape = androidx.compose.ui.graphics.RectangleShape
                                                     clip = false
+                                                } else {
+                                                    val cover = p.coerceIn(0f, 1f)
+                                                    val s = snapScaleToPixel(0.92f + 0.08f * cover, w)
+                                                    scaleX = s
+                                                    scaleY = s
+                                                    translationX = 0f
+                                                    translationY = (1f - cover) * h * 0.02f
+                                                    alpha = (cover / 0.60f).coerceIn(0f, 1f)
+                                                    val corner = (28.dp * (1f - cover)).coerceAtLeast(0.dp)
+                                                    if (corner > 0.dp) {
+                                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(corner)
+                                                        clip = true
+                                                    } else {
+                                                        shape = androidx.compose.ui.graphics.RectangleShape
+                                                        clip = false
+                                                    }
                                                 }
                                             }
                                         }
                                     }
                                 }
-                        } else Modifier
+                        } else {
+                            // 被压在顶层页下面的那一层：程序化展开时同步轻微缩小（1 → 0.96），
+                            // 顶层收回时再放大回 1；预测性返回跟手期不动，避免两套缩放叠加。
+                            Modifier.graphicsLayer {
+                                val active = gestureCommitting || gestureProgress >= 0f
+                                val recede = if (
+                                    !active &&
+                                    route !is PushRoute.TrackPage &&
+                                    route == underRoute &&
+                                    pushRoute != null &&
+                                    pushRoute !is PushRoute.TrackPage
+                                ) {
+                                    minOf(pushProgress.value, entryProgress.value).coerceIn(0f, 1f)
+                                } else {
+                                    0f
+                                }
+                                val s = 1f - 0.04f * recede
+                                scaleX = s
+                                scaleY = s
+                            }
+                        }
                     )
 
                 // 分支顺序与 PushRoute.kt 的 6 域声明顺序一一对应；新增二级页路由请按所属功能域插入对应位置。
@@ -2770,7 +2827,7 @@ private fun AppShell() {
                         folders = folders,
                         onBack = { closePush() },
                         onOpen = { folder -> openPush(PushRoute.FolderPage(folder)) },
-                        onOpenSearch = { openPush(PushRoute.Search) },
+                        onOpenSearch = { anchor -> openSearch(anchor) },
                         modifier = pageModifier,
                     )
 
@@ -3071,12 +3128,93 @@ private fun AppShell() {
                         )
                     }
 
-                    is PushRoute.Search -> SearchScreen(
-                        localTracks = tracks,
-                        session = searchSession,
-                        autoFocus = searchShortcutAutoFocus,
-                        onAutoFocusConsumed = { searchShortcutAutoFocus = false },
-                        onBack = { closePush() },
+                    is PushRoute.Search -> {
+                        // 搜索页「长出来」：外壳先画一个从搜索框/入口锚点矩形展开到全屏的圆角底板，
+                        // 页面内容在展开中段淡入并按同一矩形裁剪；返回时内容先淡出、底板收回搜索框，
+                        // 不做整页从右滑入，也不缩放拉歪内容。搜索路由与会话保持原样，进播放页返回仍在。
+                        // 壁纸模式会把 background 调成透明；搜索底板本身要保持不透明，否则展开过程看不见容器
+                        val searchBg = MiuixTheme.colorScheme.background.let {
+                            if (it.alpha < 0.99f) it.copy(alpha = 1f) else it
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .drawBehind {
+                                    val p = (pushProgress.value * entryProgress.value).coerceIn(0f, 1f)
+                                    val w = size.width
+                                    val h = size.height
+                                    val a = searchAnchor ?: Rect(
+                                        left = w * 0.08f,
+                                        top = h * 0.10f,
+                                        right = w * 0.92f,
+                                        bottom = h * 0.10f + 56.dp.toPx(),
+                                    )
+                                    val left = a.left + (0f - a.left) * p
+                                    val top = a.top + (0f - a.top) * p
+                                    val right = a.right + (w - a.right) * p
+                                    val bottom = a.bottom + (h - a.bottom) * p
+                                    val radius = 16.dp.toPx() * (1f - p)
+                                    drawRoundRect(
+                                        color = searchBg,
+                                        topLeft = Offset(left, top),
+                                        size = Size((right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f)),
+                                        cornerRadius = CornerRadius(radius, radius),
+                                    )
+                                    if (p < 0.999f) {
+                                        drawRoundRect(
+                                            color = Color.Black.copy(alpha = 0.10f * (1f - p)),
+                                            topLeft = Offset(left, top),
+                                            size = Size((right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f)),
+                                            cornerRadius = CornerRadius(radius, radius),
+                                            style = Stroke(0.5.dp.toPx()),
+                                        )
+                                    }
+                                },
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        val p = (pushProgress.value * entryProgress.value).coerceIn(0f, 1f)
+                                        alpha = ((p - 0.35f) / 0.45f).coerceIn(0f, 1f)
+                                    }
+                                    .drawWithContent {
+                                        val p = (pushProgress.value * entryProgress.value).coerceIn(0f, 1f)
+                                        val w = size.width
+                                        val h = size.height
+                                        val a = searchAnchor ?: Rect(
+                                            left = w * 0.08f,
+                                            top = h * 0.10f,
+                                            right = w * 0.92f,
+                                            bottom = h * 0.10f + 56.dp.toPx(),
+                                        )
+                                        val left = a.left + (0f - a.left) * p
+                                        val top = a.top + (0f - a.top) * p
+                                        val right = a.right + (w - a.right) * p
+                                        val bottom = a.bottom + (h - a.bottom) * p
+                                        val radius = 16.dp.toPx() * (1f - p)
+                                        if (right - left > 0f && bottom - top > 0f && p > 0.001f) {
+                                            val path = Path().apply {
+                                                addRoundRect(
+                                                    RoundRect(
+                                                        rect = Rect(left, top, right, bottom),
+                                                        cornerRadius = CornerRadius(radius, radius),
+                                                    ),
+                                                )
+                                            }
+                                            clipPath(path) { this@drawWithContent.drawContent() }
+                                        }
+                                    },
+                            ) {
+                                SearchScreen(
+                                    localTracks = tracks,
+                                    session = searchSession,
+                                    autoFocus = searchShortcutAutoFocus || searchFocusOnOpen,
+                                    onAutoFocusConsumed = {
+                                        searchShortcutAutoFocus = false
+                                        searchFocusOnOpen = false
+                                    },
+                                    onBack = { closePush() },
                         onPlayLocal = { track ->
                             val index = tracks.indexOfFirst { it.id == track.id }
                             player.playAll(tracks, if (index >= 0) index else 0)
@@ -3123,10 +3261,13 @@ private fun AppShell() {
                             }
                         },
                         onRememberOnlineSource = { source ->
-                            settings.lastSearchSource = source.name
-                        },
-                        modifier = pageModifier,
-                    )
+                                        settings.lastSearchSource = source.name
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+                            }
+                        }
+                    }
 
                     is PushRoute.Sources -> SourcesPage(
                         store = lxStore,

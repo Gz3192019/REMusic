@@ -35,7 +35,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -688,7 +691,7 @@ private fun SongRow(
 fun DiscoverTab(
     listState: LazyListState,
     contentPadding: PaddingValues,
-    onOpenSearch: () -> Unit,
+    onOpenSearch: (Rect) -> Unit,
     onOpenCharts: () -> Unit,
     onOpenPlaylists: () -> Unit,
     onOpenAccounts: () -> Unit,
@@ -698,6 +701,7 @@ fun DiscoverTab(
     onPrependQueue: (List<Track>) -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
+    var searchBarRect by remember { mutableStateOf(Rect.Zero) }
     val adaptive = rememberAdaptiveLayoutInfo()
     val sectionMargin = if (adaptive.wideCoverGrid) adaptive.pageMargin else Insets.page
     val scope = rememberCoroutineScope()
@@ -769,9 +773,10 @@ fun DiscoverTab(
                     .fillMaxWidth()
                     .padding(horizontal = Insets.page)
                     .padding(top = 8.dp)
+                    .onGloballyPositioned { searchBarRect = it.boundsInRoot() }
                     .clip(RoundedCornerShape(16.dp))
                     .background(colors.surface)
-                    .clickable(onClick = onOpenSearch)
+                    .clickable { onOpenSearch(searchBarRect) }
                     .padding(horizontal = 14.dp, vertical = 13.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

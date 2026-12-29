@@ -182,15 +182,21 @@ fun ImmersiveSubPage(
     val bandValue = remember { mutableFloatStateOf(0f) }
     val connection = remember(travelPx, rampPx) {
         object : NestedScrollConnection {
-            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
-                val dy = -available.y
+            // 只累计子内容真正消费掉的滚动量：页面内容不足一屏、根本滚不动时
+            // consumed.y 恒为 0，顶栏就保持大标题展开态，不会出现「页面没动、标题却居中折叠」。
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource,
+            ): Offset {
+                val dy = -consumed.y
                 if (dy != 0f) {
                     val next = (scrollPx.value + dy).coerceIn(0f, rampPx)
                     scrollPx.value = next
                     collapseValue.value = (next / travelPx).coerceIn(0f, 1f)
                     bandValue.value = (next / rampPx).coerceIn(0f, 1f)
                 }
-                return Offset.Zero // 不消费，内容照常滚动
+                return Offset.Zero
             }
         }
     }

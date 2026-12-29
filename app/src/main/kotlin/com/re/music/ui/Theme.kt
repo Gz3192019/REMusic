@@ -312,123 +312,94 @@ fun isInDarkTheme(): Boolean = when (ThemePrefs.modeValue) {
 @Composable
 fun RemusicTheme(content: @Composable () -> Unit) {
     val dark = isInDarkTheme()
-    val miuixStyle = UiStylePrefs.isMiuix()
 
-    val colors: Colors
-    val shadowOn: Boolean
-    val shadowStrength: Float
+    // 统一 Miuix 原生语言的基础色板：
+    // 官方 Scaffold 的页面底是 colors.surface（亮 #F7F7F7 / 暗 #000）、卡片是
+    // colors.surfaceContainer（亮白 / 暗 #242424），而本 App 页面代码普遍用
+    // colors.background 当页面底、colors.surface 当卡片底，所以这里把两者对调映射，
+    // 顺便把偏蓝的 onBackgroundVariant 换成官方中性灰 onSurfaceVariantSummary。
+    val baseRaw = if (dark) darkColorScheme() else lightColorScheme()
+    val official = baseRaw.copy(
+        primaryVariant = baseRaw.primary,
+        onPrimaryVariant = baseRaw.onPrimary,
+        background = baseRaw.surface,
+        onBackground = baseRaw.onBackground,
+        onBackgroundVariant = baseRaw.onSurfaceVariantSummary,
+        surface = baseRaw.surfaceContainer,
+        onSurface = baseRaw.onSurfaceContainer,
+        surfaceVariant = baseRaw.surfaceContainerHigh,
+        surfaceContainer = baseRaw.surfaceContainer,
+        onSurfaceContainer = baseRaw.onSurfaceContainer,
+        surfaceContainerHigh = baseRaw.surfaceContainerHigh,
+        surfaceContainerHighest = baseRaw.surfaceContainerHighest,
+        outline = baseRaw.outline,
+        dividerLine = baseRaw.dividerLine,
+    )
 
-    if (miuixStyle) {
-        // ---- Miuix 原生风格（v1.0.51） ----
-        // 直接使用 Miuix 官方亮/暗色板：不做染色、不套壁纸透明底、不挂字体阴影。
-        // 官方 Scaffold 的页面底是 colors.surface（亮 #F7F7F7 / 暗 #000）、卡片是
-        // colors.surfaceContainer（亮白 / 暗 #242424），而本 App 页面代码普遍用
-        // colors.background 当页面底、colors.surface 当卡片底，所以这里把两者对调映射，
-        // 顺便把偏蓝的 onBackgroundVariant 换成官方中性灰 onSurfaceVariantSummary。
-        val base = if (dark) darkColorScheme() else lightColorScheme()
-        colors = base.copy(
-            primaryVariant = base.primary,
-            onPrimaryVariant = base.onPrimary,
-            background = base.surface,
-            onBackground = base.onBackground,
-            onBackgroundVariant = base.onSurfaceVariantSummary,
-            surface = base.surfaceContainer,
-            onSurface = base.onSurfaceContainer,
-            surfaceVariant = base.surfaceContainerHigh,
-            surfaceContainer = base.surfaceContainer,
-            onSurfaceContainer = base.onSurfaceContainer,
-            surfaceContainerHigh = base.surfaceContainerHigh,
-            surfaceContainerHighest = base.surfaceContainerHighest,
-            outline = base.outline,
-            dividerLine = base.dividerLine,
-        )
-        shadowOn = false
-        shadowStrength = 0f
+    // 主题取色 / 染色在统一 UI 里始终可用：默认品牌色 + 染色 0 时与官方 Miuix 色板完全一致。
+    val targetSeed = ThemePrefs.seedColor()
+    val animatedSeed by animateColorAsState(
+        targetValue = targetSeed,
+        animationSpec = tween(durationMillis = 480),
+        label = "accentSeed",
+    )
+    val tint = ThemePrefs.tintValue
+    val isBrand = (animatedSeed.toArgb() and 0xFFFFFF) == (Accent.BRAND_SEED.toArgb() and 0xFFFFFF)
+
+    val styled = if (isBrand && tint <= 0.001f) {
+        official
     } else {
-        val targetSeed = ThemePrefs.seedColor()
-        // tween 插值 ≈ 老版 Accent.lerp + AnimatedTheme 的过渡时长
-        val animatedSeed by animateColorAsState(
-            targetValue = targetSeed,
-            animationSpec = tween(durationMillis = 480),
-            label = "accentSeed",
-        )
-
-        val tint = ThemePrefs.tintValue
-        val isBrand = (animatedSeed.toArgb() and 0xFFFFFF) == (Accent.BRAND_SEED.toArgb() and 0xFFFFFF)
-
-        val baseColors = if (isBrand && tint <= 0.001f) {
-            // 品牌默认色 + 不染色：完全沿用 Miuix 原配色。
-            if (dark) darkColorScheme() else lightColorScheme()
+        val a = Accent.fromSeed(animatedSeed, dark)
+        val amount = tint.coerceIn(0f, 1f)
+        val t = 0.35f * amount + 0.27f * amount * amount
+        val hsl = Accent.colorToHsl(animatedSeed)
+        val stain = if (hsl[1] < 0.08f) {
+            Accent.hslToColor(0f, 0f, if (dark) 0.16f else 0.80f)
         } else {
-            val a = Accent.fromSeed(animatedSeed, dark)
-            val base = if (dark) darkColorScheme() else lightColorScheme()
-            // tint 控制中性底色往色相方向偏多少；0 时 base 原样，只有控件带色。
-            // 混合曲线：低档克制（0.1→约 3.8%）、满档明显（1→62%），比旧的线性 ×0.16 强得多。
-            val amount = tint.coerceIn(0f, 1f)
-            val t = 0.35f * amount + 0.27f * amount * amount
-            // 染色底：不再用近白/近黑的 wash（饱和低、拉满也淡）。这里保留色相、把饱和拉足，
-            // 亮度仍压在浅(0.80)/深(0.16)两端——底色明显带色，但 onBackground 的黑白文字依旧可读。
-            val hsl = Accent.colorToHsl(animatedSeed)
-            // 种子接近无彩色时，色相没有意义（colorToHsl 会返回 0°）。
-            // 这里若照常补到 0.45 饱和，白发/灰发会被染成一整片粉红——就是「调色盘往上拉变红」。
-            // 走中性染色：只压明度，不加色相。
-            val stain = if (hsl[1] < 0.08f) {
-                Accent.hslToColor(0f, 0f, if (dark) 0.16f else 0.80f)
-            } else {
-                Accent.hslToColor(
-                    hsl[0],
-                    hsl[1].coerceIn(if (dark) 0.40f else 0.45f, 0.85f),
-                    if (dark) 0.16f else 0.80f,
-                )
-            }
-            // 卡片（surface 系列）不再从 base 直接混色：Miuix 亮色的 surface 是 #F7F7F7、
-            // surfaceVariant 干脆是纯白，混上一点色相之后在染色底上依旧是一块「白板」。
-            // 改成从染色后的底色派生——浅色往下压一档、深色往上提一档，
-            // 这样卡片永远带底色的色相，不会出现纯白/纯黑的硬块（v0.15.78）。
-            val bgTinted = lerpC(base.background, stain, t)
-            val ink = if (dark) Color.White else Color.Black
-            val card = lerpC(bgTinted, ink, 0.07f)
-            val cardMid = lerpC(bgTinted, ink, 0.11f)
-            val cardHigh = lerpC(bgTinted, ink, 0.15f)
-            base.copy(
-                primary = a.primary,
-                onPrimary = a.onPrimary,
-                primaryVariant = a.deep,
-                primaryContainer = a.soft,
-                onPrimaryContainer = a.primary,
-                // Miuix Switch 的「关」态轨道走 secondary、滑块走 onSecondary；
-                // 这里必须保留官方中性灰/白，不能映射成强调色，否则开关左右都同色看不出状态。
-                secondary = base.secondary,
-                onSecondary = base.onSecondary,
-                secondaryContainer = a.soft,
-                tertiaryContainer = a.soft,
-                // 中性底按 tint 混向染色底；描边混得浅一档，避免满档时边框过艳。
-                background = bgTinted,
-                surface = card,
-                surfaceVariant = cardMid,
-                surfaceContainer = card,
-                surfaceContainerHigh = cardHigh,
-                surfaceContainerHighest = cardHigh,
-                outline = lerpC(base.outline, a.primary, (t * 0.7f).coerceIn(0f, 1f)),
-                // 分隔线（二级页顶栏下 1dp、设置分组间细线）同样跟随染色：
-                // 漏掉它会在已染色的背景上留一道明显的中性灰「分界线」。
-                dividerLine = lerpC(base.dividerLine, a.primary, (t * 0.55f).coerceIn(0f, 1f)),
+            Accent.hslToColor(
+                hsl[0],
+                hsl[1].coerceIn(if (dark) 0.40f else 0.45f, 0.85f),
+                if (dark) 0.16f else 0.80f,
             )
         }
-        // 壁纸当背景时，把页面底色放透明，让壁纸透上来；遮罩交给壁纸层自己画。
-        // 路径做 key：只有换壁纸 / 自愈删文件置空才重查。否则换色动画（480ms tween）每帧重组
-        // 都会在这里做一次主线程 stat —— 与 AppShell、GlassLab 那边保持同一条判据与缓存口径。
-        val wp = ThemePrefs.wallpaperPathValue
-        val wallpaperActive = remember(wp) { wp.isNotBlank() && java.io.File(wp).exists() }
-        colors = if (wallpaperActive) {
-            // 只放透明页面底色；卡片、弹窗仍走各自的 surface，别让列表行也透出壁纸
-            baseColors.copy(background = baseColors.background.copy(alpha = 0f))
-        } else {
-            baseColors
-        }
-        shadowOn = ThemePrefs.fontShadowValue
-        shadowStrength = ThemePrefs.fontShadowStrengthValue
+        val bgTinted = lerpC(official.background, stain, t)
+        val ink = if (dark) Color.White else Color.Black
+        val card = lerpC(bgTinted, ink, 0.07f)
+        val cardMid = lerpC(bgTinted, ink, 0.11f)
+        val cardHigh = lerpC(bgTinted, ink, 0.15f)
+        official.copy(
+            primary = a.primary,
+            onPrimary = a.onPrimary,
+            primaryVariant = a.deep,
+            primaryContainer = a.soft,
+            onPrimaryContainer = a.primary,
+            // Miuix Switch 的「关」态轨道走 secondary、滑块走 onSecondary；
+            // 这里必须保留官方中性灰/白，不能映射成强调色，否则开关左右都同色看不出状态。
+            secondary = official.secondary,
+            onSecondary = official.onSecondary,
+            secondaryContainer = a.soft,
+            tertiaryContainer = a.soft,
+            background = bgTinted,
+            surface = card,
+            surfaceVariant = cardMid,
+            surfaceContainer = card,
+            surfaceContainerHigh = cardHigh,
+            surfaceContainerHighest = cardHigh,
+            outline = lerpC(official.outline, a.primary, (t * 0.7f).coerceIn(0f, 1f)),
+            dividerLine = lerpC(official.dividerLine, a.primary, (t * 0.55f).coerceIn(0f, 1f)),
+        )
     }
+    val colors: Colors
+    // 壁纸当背景时页面底色放透明，让壁纸透上来；遮罩交给壁纸层自己画。
+    val wp = ThemePrefs.wallpaperPathValue
+    val wallpaperActive = remember(wp) { wp.isNotBlank() && java.io.File(wp).exists() }
+    colors = if (wallpaperActive) {
+        styled.copy(background = styled.background.copy(alpha = 0f))
+    } else {
+        styled
+    }
+    val shadowOn = ThemePrefs.fontShadowValue
+    val shadowStrength = ThemePrefs.fontShadowStrengthValue
 
     val density = LocalDensity.current
     val scale = ThemePrefs.fontScaleValue

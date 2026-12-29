@@ -184,7 +184,6 @@ fun SettingsPage(
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
     val settings = remember(context) { SettingsStore(context) }
-    var showUiStyle by remember { mutableStateOf(false) }
     var showDownloadName by remember { mutableStateOf(false) }
     var downloadNameTick by remember { mutableIntStateOf(0) }
     var showSourcePriority by remember { mutableStateOf(false) }
@@ -727,29 +726,17 @@ fun SettingsPage(
         }),
         Section("外观", listOf(
             Entry(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Theme),
-                title = "界面风格",
-                subtitle = "Miuix 原生 / Melox 玻璃 · 切换即时生效",
-                trailingText = com.re.music.ui.design.UiStylePrefs.label(),
-                expandable = true,
-                onClick = { showUiStyle = true },
-            ),
-            Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.SystemPersonalization),
                 title = "个性化",
-                subtitle = "颜色 · 字体 · 壁纸 · 封面形状",
+                subtitle = "主题色 · 玻璃材质 · 底栏 · 字体 · 壁纸",
                 trailingText = personalizeSummary,
                 onClick = actions.onOpenPersonalize,
             ),
             Entry(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Glasses),
                 title = "玻璃实验室",
-                subtitle = "全局玻璃开关 · 模糊度 / 透明度",
-                trailingText = when {
-                    !com.re.music.ui.design.UiStylePrefs.isMelox() -> "仅 Melox"
-                    com.re.music.ui.design.GlassPrefs.enabledValue -> "开"
-                    else -> "关"
-                },
+                subtitle = "全局玻璃开关 · 模糊度 / 透明度 · 材质预览",
+                trailingText = if (com.re.music.ui.design.GlassPrefs.enabledValue) "开" else "关",
                 onClick = actions.onOpenGlassLab,
             ),
         )),
@@ -786,9 +773,6 @@ fun SettingsPage(
         )),
     )
 
-    if (showUiStyle) {
-        UiStyleDialog(onDismiss = { showUiStyle = false })
-    }
     SourcePrioritySheet(show = showSourcePriority, onDismiss = { showSourcePriority = false })
     BackupRestoreSheet(
         show = showBackupRestore,
@@ -1138,100 +1122,6 @@ private fun MiuixSettingRow(entry: Entry) {
             }
         },
     )
-}
-
-/** 界面风格切换弹窗：Miuix 原生（官方色板与组件） / Melox 玻璃（原玻璃风格）。 */
-@Composable
-private fun UiStyleDialog(onDismiss: () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    val current = com.re.music.ui.design.UiStylePrefs.styleValue
-    Dialog(onDismissRequest = onDismiss) {
-        val body: @Composable () -> Unit = {
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    text = "界面风格",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.onBackground,
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "切换后全站立即生效；配色、壁纸与自定义取色只在 Melox 玻璃风格下显示。",
-                    fontSize = 11.sp,
-                    color = tertiary,
-                )
-                Spacer(Modifier.height(12.dp))
-                listOf(
-                    com.re.music.ui.design.UiStyle.MIUIX,
-                    com.re.music.ui.design.UiStyle.MELOX,
-                ).forEach { style ->
-                    val selected = current == style
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) colors.surfaceVariant else Color.Transparent)
-                            .clickable {
-                                com.re.music.ui.design.UiStylePrefs.setStyle(style)
-                                onDismiss()
-                            }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = com.re.music.ui.design.UiStyle.label(style),
-                                fontSize = 15.sp,
-                                color = colors.onBackground,
-                            )
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = com.re.music.ui.design.UiStyle.summary(style),
-                                fontSize = 11.5.sp,
-                                color = tertiary,
-                            )
-                        }
-                        if (selected) {
-                            Text("使用中", fontSize = 11.5.sp, color = colors.primary)
-                        }
-                    }
-                }
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(colors.surfaceVariant)
-                        .clickable { onDismiss() }
-                        .padding(vertical = 12.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("取消", fontSize = 14.sp, color = colors.onBackground)
-                }
-            }
-        }
-        if (com.re.music.ui.design.UiStylePrefs.isMiuix()) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 24.dp,
-                colors = CardDefaults.defaultColors(color = colors.surface),
-                insideMargin = PaddingValues(18.dp),
-            ) {
-                body()
-            }
-        } else {
-            Column(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(colors.surface)
-                    .padding(18.dp),
-            ) {
-                body()
-            }
-        }
-    }
 }
 
 /** 老版 _Row：左 20dp 图标 + 14dp 间距 + 标题/一行副标题 + 右侧文字或箭头。 */

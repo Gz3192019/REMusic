@@ -62,7 +62,6 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
 import com.re.music.ui.design.SoftButton
-import com.re.music.ui.design.UiStyle
 import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.shell.clearHomeWallpaper
 import top.yukonga.miuix.kmp.basic.Button
@@ -132,14 +131,6 @@ fun PersonalizePage(
             // 顶部留白跟着顶栏高度走：内容往上滚时才会进到玻璃带后面
             Spacer(Modifier.fillMaxWidth().height(LocalSubPageTopInset.current))
 
-            // Miuix 原生风格下，配色 / 染色 / 壁纸一律不生效：只显示风格说明与仍生效的字体、封面。
-            if (UiStylePrefs.isMiuix()) {
-                MiuixStyleNoticeCard(onSwitch = { UiStylePrefs.setStyle(UiStyle.MELOX) })
-                GroupLabel("字体")
-                FontCard()
-                GroupLabel("开屏")
-                SplashPosterCard(onPickSplashPoster)
-            } else {
             // 0) 顶部摘要：一行看完当前主题（种子色 + 派生四色）
             ThemeSummaryCard(seed = seedColor, accent = accent)
 
@@ -209,6 +200,11 @@ fun PersonalizePage(
             // 3) 染色强度：连续滑杆，实时看底色变化
             TintCard()
 
+            // 3.5) 材质与底栏：玻璃可选 + 底栏三预设自定义（统一进 Miuix，不再藏在双风格里）
+            GroupLabel("材质与底栏")
+            GlassMaterialCard()
+            NavBarCard()
+
             // 4) 字体：阴影开关 + 字号滑杆
             GroupLabel("字体")
             FontCard()
@@ -217,7 +213,6 @@ fun PersonalizePage(
             GroupLabel("背景")
             WallpaperCard(onPickHomeWallpaper)
             SplashPosterCard(onPickSplashPoster)
-            }
 
             // 6) 播放页大封面形状：从设置页「播放」组并进来，同属外观个性化
             GroupLabel("封面")
@@ -249,20 +244,6 @@ fun PersonalizePage(
                 )
             }
 
-            // 底栏材质独立开关（第 5.4 口）：Miuix 原生与 Melox 玻璃两种全局风格下都显示
-            GroupLabel("底栏")
-            SectionCard(
-                title = "底栏材质切换",
-                subtitle = "液态折射底栏与普通磨砂底栏即时切换，独立生效不受全局界面风格限制",
-            ) {
-                Spacer(Modifier.height(12.dp))
-                PlaybackSwitchRow(
-                    title = "液态折射底栏",
-                    subtitle = "开启：选中水滴折射弯折图标并带色散拉伸；关闭：普通磨砂底栏与纯色指示",
-                    checked = GlassPrefs.liquidLensNavValue,
-                    onCheckedChange = { GlassPrefs.setLiquidLensNav(it) },
-                )
-            }
             // 7) 播放页进度辉光与底部播放栏单行歌词（第 5.1 口，不做歌词翻译）
             GroupLabel("播放栏与进度")
             SectionCard(
@@ -317,28 +298,165 @@ private fun PlaybackSwitchRow(
     }
 }
 
-/** Miuix 原生风格下的个性化提示卡：说明当前不生效的偏好，并给一键切回 Melox 玻璃的入口。 */
+/** 玻璃材质：全局玻璃开关 + 毛玻璃卡片开关，统一进 Miuix 后由用户自己选择。 */
 @Composable
-private fun MiuixStyleNoticeCard(onSwitch: () -> Unit) {
+private fun GlassMaterialCard() {
     val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
     SectionCard(
-        title = "界面风格：Miuix 原生",
-        subtitle = "官方色板与组件 · 实色表面",
+        title = "玻璃材质",
+        subtitle = "顶栏 / 底栏 / 播放条 / 卡片共用；关闭全局玻璃开关则全部退回实色",
     ) {
         Spacer(Modifier.height(12.dp))
-        Text(
-            text = "当前使用 Miuix 官方亮/暗色板、官方卡片 / 选项卡 / 按钮 / 顶栏与底栏，" +
-                "不再叠加染色、壁纸与玻璃材质。这些偏好都会保留，切回 Melox 玻璃风格后继续生效。",
-            fontSize = 12.sp,
-            color = tertiary,
-            lineHeight = 18.sp,
+        PlaybackSwitchRow(
+            title = "全局玻璃效果",
+            subtitle = "关闭后顶栏、底栏、播放条与弹层不再模糊采样，全部退回实色",
+            checked = GlassPrefs.enabledValue,
+            onCheckedChange = { GlassPrefs.setEnabled(it) },
         )
+        Spacer(Modifier.height(10.dp))
+        PlaybackSwitchRow(
+            title = "毛玻璃卡片",
+            subtitle = "卡片与弹层叠加纯绘制玻璃渐变（不使用实时着色器，避免部分机型闪退）",
+            checked = GlassPrefs.cardGlassValue,
+            onCheckedChange = { GlassPrefs.setCardGlass(it) },
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = "全局模糊度、透明度与材质样张可在 设置 → 玻璃实验室 里继续调整；底栏参数在下面单独设置。",
+            fontSize = 11.sp,
+            color = tertiary,
+            lineHeight = 16.sp,
+        )
+    }
+}
+
+/** 底栏三预设 + 各自参数：液态折射 / 磨砂玻璃 / 实色。 */
+@Composable
+private fun NavBarCard() {
+    val colors = MiuixTheme.colorScheme
+    val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val style = GlassPrefs.navBarStyleValue
+    SectionCard(
+        title = "底栏风格",
+        subtitle = "三种预设各自保存参数，切换即时生效",
+    ) {
         Spacer(Modifier.height(12.dp))
-        SoftButton(
-            text = "切换到 Melox 玻璃风格",
-            onClick = onSwitch,
-            filled = true,
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(
+                com.re.music.ui.design.GlassMath.NAV_LIQUID to "液态折射",
+                com.re.music.ui.design.GlassMath.NAV_FROSTED to "磨砂玻璃",
+                com.re.music.ui.design.GlassMath.NAV_SOLID to "实色",
+            ).forEach { (value, label) ->
+                ChoiceChip(label, style == value, { GlassPrefs.setNavBarStyle(value) })
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        when (style) {
+            com.re.music.ui.design.GlassMath.NAV_LIQUID -> {
+                ParamSlider(
+                    label = "折射高度",
+                    value = GlassPrefs.navLensHeightValue,
+                    range = com.re.music.ui.design.GlassMath.MIN_NAV_LENS_HEIGHT..
+                        com.re.music.ui.design.GlassMath.MAX_NAV_LENS_HEIGHT,
+                    valueText = "${GlassPrefs.navLensHeightValue.toInt()}dp",
+                    onValueChange = { GlassPrefs.setLensHeight(it) },
+                )
+                ParamSlider(
+                    label = "折射强度",
+                    value = GlassPrefs.navLensAmountValue,
+                    range = com.re.music.ui.design.GlassMath.MIN_NAV_LENS_AMOUNT..
+                        com.re.music.ui.design.GlassMath.MAX_NAV_LENS_AMOUNT,
+                    valueText = "${GlassPrefs.navLensAmountValue.toInt()}dp",
+                    onValueChange = { GlassPrefs.setLensAmount(it) },
+                )
+                ParamSlider(
+                    label = "色散",
+                    value = GlassPrefs.navLensChromaticValue,
+                    range = 0f..0.6f,
+                    valueText = "%.2f".format(GlassPrefs.navLensChromaticValue),
+                    onValueChange = { GlassPrefs.setLensChromatic(it) },
+                )
+                Text(
+                    text = "液态折射：清透水透镜底板 + 拖动时的水滴折射指示；折射高度与强度越大，边缘弯折越明显。",
+                    fontSize = 11.sp,
+                    color = tertiary,
+                    lineHeight = 16.sp,
+                )
+            }
+            com.re.music.ui.design.GlassMath.NAV_FROSTED -> {
+                ParamSlider(
+                    label = "雾度",
+                    value = GlassPrefs.navFrostBlurValue,
+                    range = 0f..com.re.music.ui.design.GlassMath.MAX_BLUR,
+                    valueText = "${GlassPrefs.navFrostBlurValue.toInt()}dp",
+                    onValueChange = { GlassPrefs.setFrostBlur(it) },
+                )
+                val transparency = 1f - GlassPrefs.navFrostOpacityValue
+                ParamSlider(
+                    label = "透明度",
+                    value = transparency,
+                    range = 0f..1f,
+                    valueText = "${(transparency * 100).toInt()}%",
+                    onValueChange = { GlassPrefs.setFrostOpacity(1f - it) },
+                )
+                Text(
+                    text = "磨砂玻璃：乳白模糊底板 + 纯色指示块；雾度越高背后越糊，透明度越高背后内容透得越清楚。",
+                    fontSize = 11.sp,
+                    color = tertiary,
+                    lineHeight = 16.sp,
+                )
+            }
+            else -> {
+                PlaybackSwitchRow(
+                    title = "跟随主题色",
+                    subtitle = "开启后底栏底色混入一点当前主题色；关闭使用卡片表面色",
+                    checked = GlassPrefs.navSolidTintValue,
+                    onCheckedChange = { GlassPrefs.setNavSolidTint(it) },
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "实色：不挂模糊与采样，最省电也最稳；颜色会跟随当前亮/暗主题与主题色自动变化。",
+                    fontSize = 11.sp,
+                    color = tertiary,
+                    lineHeight = 16.sp,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ParamSlider(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float>,
+    valueText: String,
+    onValueChange: (Float) -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = colors.onBackgroundVariant,
+            modifier = Modifier.width(64.dp),
+        )
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = range,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = valueText,
+            fontSize = 11.5.sp,
+            color = colors.primary,
+            modifier = Modifier.width(48.dp),
         )
     }
 }
@@ -559,13 +677,11 @@ private fun FontCard() {
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
     val shadowOn = ThemePrefs.fontShadowValue
 
-    val miuix = UiStylePrefs.isMiuix()
     SectionCard(
         title = "字体",
-        subtitle = if (miuix) "字号全站按百分比缩放" else "阴影给壁纸底垫一层影子；字号全站按百分比缩放",
+        subtitle = "阴影给壁纸底垫一层影子；字号全站按百分比缩放",
     ) {
         Spacer(Modifier.height(12.dp))
-        if (!miuix) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text("字体阴影", fontSize = 13.sp, color = colors.onBackground)
@@ -608,7 +724,6 @@ private fun FontCard() {
             )
         }
         Spacer(Modifier.height(14.dp))
-        }
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("字号", fontSize = 11.5.sp, color = colors.onBackgroundVariant, modifier = Modifier.width(34.dp))

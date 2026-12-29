@@ -293,10 +293,53 @@ class SettingsStore(context: Context) {
         get() = prefs.getBoolean(KEY_IMMERSIVE_COVER, false)
         set(value) = putBoolPref(KEY_IMMERSIVE_COVER, value)
 
-    /** 液态折射底栏开关（第 5.4 口，默认开启；关闭退回普通磨砂底栏与纯色指示块）。 */
+    /** 液态折射底栏开关（旧字段，仅用于迁移到 glassNavStyle）。 */
     var liquidLensNavEnabled: Boolean
         get() = prefs.getBoolean(KEY_LIQUID_LENS_NAV, true)
         set(value) = putBoolPref(KEY_LIQUID_LENS_NAV, value)
+
+    /** 底栏预设：0 = 液态折射，1 = 磨砂玻璃，2 = 实色。默认液态折射。 */
+    var glassNavStyle: Int
+        get() = prefs.getInt(KEY_GLASS_NAV_STYLE, 0).coerceIn(0, 2)
+        set(value) = putIntPref(KEY_GLASS_NAV_STYLE, value.coerceIn(0, 2))
+
+    /** 液态折射：折射高度 8..44dp，存 0..440（除以 10）。 */
+    var glassNavLensHeight: Float
+        get() = prefs.getInt(KEY_GLASS_NAV_LENS_HEIGHT, 260) / 10f
+        set(value) = putIntPref(KEY_GLASS_NAV_LENS_HEIGHT, (value.coerceIn(8f, 44f) * 10).toInt())
+
+    /** 液态折射：折射强度 10..64dp，存 0..640（除以 10）。 */
+    var glassNavLensAmount: Float
+        get() = prefs.getInt(KEY_GLASS_NAV_LENS_AMOUNT, 320) / 10f
+        set(value) = putIntPref(KEY_GLASS_NAV_LENS_AMOUNT, (value.coerceIn(10f, 64f) * 10).toInt())
+
+    /** 液态折射：色散 0..0.6，存 0..600（除以 1000）。 */
+    var glassNavLensChromatic: Float
+        get() = prefs.getInt(KEY_GLASS_NAV_LENS_CHROMATIC, 260) / 1000f
+        set(value) = putIntPref(KEY_GLASS_NAV_LENS_CHROMATIC, (value.coerceIn(0f, 0.6f) * 1000).toInt())
+
+    /** 磨砂底栏：雾度（模糊半径）0..40dp，存 0..400（除以 10）。 */
+    var glassNavFrostBlur: Float
+        get() = prefs.getInt(KEY_GLASS_NAV_FROST_BLUR, 250) / 10f
+        set(value) = putIntPref(KEY_GLASS_NAV_FROST_BLUR, (value.coerceIn(0f, 40f) * 10).toInt())
+
+    /** 磨砂底栏：底色不透明度 0..1，存 0..100。 */
+    var glassNavFrostOpacity: Float
+        get() = prefs.getInt(KEY_GLASS_NAV_FROST_OPACITY, 44) / 100f
+        set(value) = putIntPref(KEY_GLASS_NAV_FROST_OPACITY, (value.coerceIn(0f, 1f) * 100).toInt())
+
+    /** 实色底栏：是否跟随主题色（默认 false，使用卡片表面色）。 */
+    var glassNavSolidTint: Boolean
+        get() = prefs.getBoolean(KEY_GLASS_NAV_SOLID_TINT, false)
+        set(value) = putBoolPref(KEY_GLASS_NAV_SOLID_TINT, value)
+
+    /** 卡片玻璃材质开关（旧 Melox 风格迁移：ui_style==1 时自动开启）。 */
+    var glassCardsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_GLASS_CARDS, false)
+        set(value) = putBoolPref(KEY_GLASS_CARDS, value)
+
+    /** 旧界面风格偏好是否还停留在 Melox（0 = Miuix，1 = Melox），只用于迁移。 */
+    internal fun legacyMeloxStyle(): Boolean = prefs.getInt(KEY_UI_STYLE, 0) == 1
 
     /** 第 6.3 口：专辑按「专辑名 + 专辑艺术家」合并（默认开启）。 */
     var libraryMergeAlbumArtist: Boolean
@@ -837,6 +880,14 @@ class SettingsStore(context: Context) {
         const val KEY_GLASS_ENABLED = "glass_enabled"
         const val KEY_GLASS_BLUR = "glass_blur"
         const val KEY_GLASS_OPACITY = "glass_opacity"
+        const val KEY_GLASS_NAV_STYLE = "glass_nav_style"
+        const val KEY_GLASS_NAV_LENS_HEIGHT = "glass_nav_lens_height"
+        const val KEY_GLASS_NAV_LENS_AMOUNT = "glass_nav_lens_amount"
+        const val KEY_GLASS_NAV_LENS_CHROMATIC = "glass_nav_lens_chromatic"
+        const val KEY_GLASS_NAV_FROST_BLUR = "glass_nav_frost_blur"
+        const val KEY_GLASS_NAV_FROST_OPACITY = "glass_nav_frost_opacity"
+        const val KEY_GLASS_NAV_SOLID_TINT = "glass_nav_solid_tint"
+        const val KEY_GLASS_CARDS = "glass_cards_enabled"
         const val KEY_UI_STYLE = "ui_style"
         const val KEY_FAVORITES = "favorites"
         const val KEY_RECENTS = "recents"

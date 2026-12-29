@@ -102,8 +102,11 @@ fun GlassNavBar(
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
-    // 底栏材质由独立开关决定，不再跟全局 Miuix/Melox 界面风格绑死：开 = 水透镜底板 + 折射水滴，关 = 乳白磨砂。
-    val miuixStyle = GlassPrefs.liquidLensNavValue
+    // 底栏三预设：0 液态折射 / 1 磨砂玻璃 / 2 实色；各预设参数独立可调。
+    val navStyle = GlassPrefs.navBarStyleValue
+    val isLiquid = navStyle == com.re.music.ui.design.GlassMath.NAV_LIQUID
+    val isFrosted = navStyle == com.re.music.ui.design.GlassMath.NAV_FROSTED
+    val isSolid = navStyle == com.re.music.ui.design.GlassMath.NAV_SOLID
 
     val dark = isInDarkTheme()
     val density = LocalDensity.current
@@ -171,13 +174,14 @@ fun GlassNavBar(
         }
     }
 
-    // 两种风格的指示块区分：Melox 中性玻璃白/黑，Miuix 水透镜用主色淡染（更醒目）
-    val restingColor = if (miuixStyle) {
+    // 指示块配色：液态折射 / 实色用主色淡染，磨砂保持中性半透明（避免磨砂上主色块太抢眼）
+    val useAccentIndicator = isLiquid || isSolid
+    val restingColor = if (useAccentIndicator) {
         colors.primary.copy(alpha = if (dark) 0.32f else 0.18f)
     } else {
         if (dark) Color.White.copy(alpha = 0.12f) else Color.Black.copy(alpha = 0.06f)
     }
-    val pressedColor = if (miuixStyle) {
+    val pressedColor = if (useAccentIndicator) {
         colors.primary.copy(alpha = if (dark) 0.48f else 0.30f)
     } else {
         if (dark) Color.White.copy(alpha = 0.26f) else Color.Black.copy(alpha = 0.16f)
@@ -188,32 +192,19 @@ fun GlassNavBar(
         label = "navIndicatorFill",
     )
 
-    // 全局玻璃开关 + 模糊度/透明度：关闭时直接走实色兜底；开启时半径与染色按全局参数换算。
-    // Miuix 水透镜刻意用更低模糊（清透水感、边缘折射才看得出来），Melox 保持 25dp 乳白磨砂。
-    val glassOn = com.re.music.ui.design.GlassPrefs.enabledValue
-    val navBlurRadius = if (miuixStyle) {
-        com.re.music.ui.design.GlassPrefs.radius(9f).coerceIn(0f, 16f)
-    } else {
-        com.re.music.ui.design.GlassPrefs.radius(25f)
-    }
-    val navBlendAlpha = com.re.music.ui.design.GlassPrefs.alpha(0.44f)
-    // 胶囊本体的实色兜底；blur 可用时染色直接进 BlurColors，不再额外叠 background
+    // 三预设共用全圆角胶囊与手势，只区分材质与各自参数：
+    // - 液态折射：低模糊清透水透镜（边缘折射 + 色散 + 深度感 + 高光边），折射高度/强度/色散可调；
+    // - 磨砂玻璃：textureBlur 乳白磨砂，雾度（模糊半径）与底色不透明度可调；
+    // - 实色：纯表面色（可跟随主题色），不挂模糊。
+    // 全局玻璃开关关闭时，液态/磨砂都退回实色兜底。
+    val glassOn = GlassPrefs.enabledValue
     val fill = if (dark) Color.White.copy(alpha = 0.05f) else Color.White.copy(alpha = 0.5f)
     val stroke = if (dark) Color.White.copy(alpha = 0.10f) else Color.Black.copy(alpha = 0.06f)
-    val blurColors = remember(colors.surface, navBlendAlpha) {
-        // 基准 0.44：再透一点，玻璃感更接近澎湃OS 底栏（原来是 0.55，偏实心）
-        BlurColors(blendColors = listOf(BlendColorEntry(color = colors.surface.copy(alpha = navBlendAlpha))))
-    }
-
-    // 两种风格共用全圆角胶囊（形状完全一致）与悬浮定位 / 手势，只区分材质：
-    // - Melox：25dp 乳白磨砂（textureBlur）；
-    // - Miuix：低模糊清透水透镜（liquidLensGlass 边缘折射 + 色散 + 深度感 + 高光边）。
-    // 水透镜也要圆角形状才能取到 CornerBasedShape 的圆角半径；半径取半高即全圆角胶囊。
-    val lensShape = if (miuixStyle) GlassShape(GlassBarMetrics.height / 2) else null
+    val lensShape = if (isLiquid) GlassShape(GlassBarMetrics.height / 2) else null
     val shape: Shape = lensShape ?: CircleShape
-    val activeBackdrop = if (glassOn) backdrop else null
+    val activeBackdrop = if (glassOn && !isSolid) backdrop else null
     val lensSpec = resolveLiquidNavBarSpec(
-        switchOn = miuixStyle,
+        switchOn = isLiquid,
         glassEnabled = glassOn,
         hasBackdrop = activeBackdrop != null,
         runtimeShaderSupported = isRuntimeShaderSupported(),
@@ -228,26 +219,41 @@ fun GlassNavBar(
         animationSpec = folmeSpring(0.8f, 0.3f),
         label = "navDropletPress",
     )
-    // 折射带更宽、位移更大：边缘能明显看到背后内容被掰弯（之前 18/22dp 太弱，几乎看不出）
-    val lensHeight = com.re.music.ui.design.GlassPrefs.radius(26f).coerceIn(8f, 44f).dp
-    val lensAmount = com.re.music.ui.design.GlassPrefs.radius(32f).coerceIn(10f, 64f).dp
+    val lensHeight = GlassPrefs.navLensHeightValue.dp
+    val lensAmount = GlassPrefs.navLensAmountValue.dp
+    val lensChromatic = GlassPrefs.navLensChromaticValue
+    val liquidBlurRadius = GlassPrefs.radius(9f).coerceIn(0f, 16f)
     // 全局「透明度」仍作用于水透镜表面蒙版：全透明时只剩纯折射，实心档接近厚水层
-    val miuixMaskScale =
-        (com.re.music.ui.design.GlassPrefs.alpha(0.16f) / 0.16f).coerceIn(0f, 1.2f)
+    val miuixMaskScale = (GlassPrefs.alpha(0.16f) / 0.16f).coerceIn(0f, 1.2f)
+    val frostBlur = GlassPrefs.navFrostBlurValue
+    val frostOpacity = GlassPrefs.navFrostOpacityValue
+    val blurColors = remember(colors.surface, frostOpacity) {
+        BlurColors(blendColors = listOf(BlendColorEntry(color = colors.surface.copy(alpha = frostOpacity))))
+    }
+    val solidColor = if (GlassPrefs.navSolidTintValue) {
+        androidx.compose.ui.graphics.lerp(colors.surface, colors.primary, 0.14f)
+    } else {
+        colors.surface
+    }
+    val fallbackFill = when {
+        isSolid -> solidColor
+        isFrosted -> colors.surface.copy(alpha = frostOpacity.coerceIn(0.35f, 1f))
+        else -> fill
+    }
     val surfaceModifier = when {
-        activeBackdrop == null -> Modifier.background(fill, shape)
-        miuixStyle && lensShape != null -> Modifier
+        isSolid -> Modifier.background(solidColor, shape)
+        activeBackdrop == null -> Modifier.background(fallbackFill, shape)
+        isLiquid && lensShape != null -> Modifier
             .liquidLensGlass(
                 backdrop = activeBackdrop,
                 shape = lensShape,
-                blurRadius = navBlurRadius.dp,
+                blurRadius = liquidBlurRadius.dp,
                 refractionHeight = lensHeight,
                 refractionAmount = lensAmount,
-                chromaticAberration = 0.26f,
+                chromaticAberration = lensChromatic,
                 depthEffect = true,
             )
             // 水透镜不掺 surface 白：只叠顶部亮高光、中段一点主色水感、底部一圈反光。
-            // 背后内容透得越清楚，和 Melox「乳白磨砂」的差别越一眼可分。
             .background(
                 Brush.verticalGradient(
                     0f to Color.White.copy(alpha = ((if (dark) 0.20f else 0.34f) * miuixMaskScale).coerceIn(0f, 1f)),
@@ -260,12 +266,12 @@ fun GlassNavBar(
         else -> Modifier.textureBlur(
             backdrop = activeBackdrop,
             shape = shape,
-            blurRadius = navBlurRadius,
+            blurRadius = frostBlur,
             colors = blurColors,
         )
     }
-    // 水透镜用更粗的高光边（上缘强白、下缘反光白），Melox 保持细柔描边
-    val edgeModifier = if (miuixStyle) {
+    val edgeModifier = if (isLiquid) {
+        // 水透镜用更粗的高光边（上缘强白、下缘反光白）
         Modifier.border(
             1.5.dp,
             Brush.verticalGradient(

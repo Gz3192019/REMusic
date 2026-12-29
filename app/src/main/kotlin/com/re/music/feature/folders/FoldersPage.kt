@@ -20,9 +20,16 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -45,7 +52,7 @@ fun FoldersListPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onOpen: (MusicFolder) -> Unit = {},
-    onOpenSearch: () -> Unit = {},
+    onOpenSearch: (Rect) -> Unit = {},
 ) {
     val listState = rememberLazyListState()
     ImmersiveSubPage(
@@ -70,7 +77,7 @@ private fun FoldersContent(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onOpen: (MusicFolder) -> Unit,
-    onOpenSearch: () -> Unit,
+    onOpenSearch: (Rect) -> Unit,
 ) {
     LazyColumn(
         state = listState,
@@ -91,13 +98,15 @@ private fun FoldersContent(
 
 /** 没有本地目录时不留白页：说明情况并给一条去「在线搜索」的路。 */
 @Composable
-private fun FolderEmptyCard(onOpenSearch: () -> Unit) {
+private fun FolderEmptyCard(onOpenSearch: (Rect) -> Unit) {
     val colors = MiuixTheme.colorScheme
+    var cardRect by remember { mutableStateOf(Rect.Zero) }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Insets.page)
             .padding(top = 12.dp)
+            .onGloballyPositioned { cardRect = it.boundsInRoot() }
             .clip(RoundedCornerShape(20.dp))
             .background(colors.surface)
             .padding(horizontal = 16.dp, vertical = 16.dp),
@@ -119,7 +128,7 @@ private fun FolderEmptyCard(onOpenSearch: () -> Unit) {
             modifier = Modifier
                 .clip(RoundedCornerShape(22.dp))
                 .background(colors.primary.copy(alpha = 0.10f))
-                .clickable(onClick = onOpenSearch)
+                .clickable { onOpenSearch(cardRect) }
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

@@ -315,7 +315,15 @@ fun PopupSurface(
             modifier = Modifier.align(Alignment.Center),
         ) {
             MiuixTheme.colorScheme.let { colors ->
-                if (UiStylePrefs.isMiuix()) {
+                if (UiStylePrefs.glassActive()) {
+                    // 用户主动开启「毛玻璃卡片」时，弹窗走纯绘制玻璃渐变（不挂运行时 shader，避免闪退）。
+                    Box(
+                        Modifier
+                            .width(300.dp)
+                            .meloxGlass(backdrop = GlassBackdropHolder.current, cornerRadius = 24.dp)
+                            .padding(18.dp),
+                    ) { content() }
+                } else {
                     // Miuix 原生：官方 Card 材质（surfaceContainer + squircle 24dp），不加描边
                     Card(
                         modifier = Modifier.width(300.dp),
@@ -325,15 +333,6 @@ fun PopupSurface(
                     ) {
                         Box(Modifier.fillMaxWidth()) { content() }
                     }
-                } else {
-                    Box(
-                        Modifier
-                            .width(280.dp)
-                            .clip(RoundedCornerShape(Radii.xl))
-                            .background(colors.surface)
-                            .border(BorderStroke(1.dp, colors.onBackground.copy(alpha = 0.06f)), RoundedCornerShape(Radii.xl))
-                            .padding(18.dp),
-                    ) { content() }
                 }
             }
         }
@@ -348,8 +347,8 @@ fun MeloxCard(
     backdrop: top.yukonga.miuix.kmp.blur.Backdrop? = GlassBackdropHolder.current,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // Miuix 原生风格：直接用官方 Card（squircle 16dp、surfaceContainer 底、按压态走官方反馈）。
-    if (UiStylePrefs.isMiuix()) {
+    // 默认走官方 Miuix Card；只有用户在个性化/玻璃实验室里主动开启「毛玻璃卡片」才换成玻璃渐变。
+    if (!UiStylePrefs.glassActive()) {
         Card(
             modifier = modifier.fillMaxWidth(),
             cornerRadius = CardDefaults.CornerRadius,
