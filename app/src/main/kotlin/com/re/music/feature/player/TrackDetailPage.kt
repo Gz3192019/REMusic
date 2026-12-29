@@ -132,6 +132,10 @@ fun TrackDetailPage(
     immersiveCover: Boolean,
     onMore: () -> Unit = {},
     onBack: () -> Unit,
+    /** 外部壳体（胶囊容器展开）接管下拉收起时，回传 0..1 的收起进度；此时页内不再自行位移。 */
+    onDismissProgress: (Float) -> Unit = {},
+    onDismissEnd: () -> Unit = {},
+    externalDismiss: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -187,25 +191,32 @@ fun TrackDetailPage(
         direction
     }
 
-    // 下拉收起：跟手位移 + 松手回弹，超过 14% 屏高就 pop
+    // 下拉收起：跟手位移 + 松手回弹，超过 14% 屏高就 pop。
+    // 外部壳体接管时（externalDismiss），改由 [onDismissProgress] 驱动外层胶囊容器收缩，
+    // 页面自身不再整体下移，松手超过阈值直接交给外层把面板缩回胶囊。
     val dismissAnim = remember { Animatable(0f) }
     var dismissDrag by remember { mutableFloatStateOf(0f) }
     var dismissing by remember { mutableStateOf(false) }
     var stageHeight by remember { mutableFloatStateOf(1f) }
     val shownDismiss = if (dismissing) dismissAnim.value else dismissDrag
     val dismissT = (shownDismiss / (stageHeight * 0.42f)).coerceIn(0f, 1f)
-    val dismissGesture = Modifier.pointerInput(stageHeight) {
+    val dismissGesture = Modifier.pointerInput(stageHeight, externalDismiss) {
         detectVerticalDragGestures(
             onDragEnd = {
                 dismissing = true
                 if (dismissDrag > stageHeight * 0.14f) {
-                    scope.launch {
-                        dismissAnim.snapTo(dismissDrag)
-                        dismissAnim.animateTo(
-                            targetValue = stageHeight,
-                            animationSpec = tween(220, easing = FastOutSlowInEasing),
-                        )
+                    if (externalDismiss) {
+                        onDismissProgress((dismissDrag / stageHeight).coerceIn(0f, 1f))
                         onBack()
+                    } else {
+                        scope.launch {
+                            dismissAnim.snapTo(dismissDrag)
+                            dismissAnim.animateTo(
+                                targetValue = stageHeight,
+                                animationSpec = tween(220, easing = FastOutSlowInEasing),
+                            )
+                            onBack()
+                        }
                     }
                 } else {
                     scope.launch {
@@ -216,9 +227,14 @@ fun TrackDetailPage(
                                 dampingRatio = 0.85f,
                                 stiffness = Spring.StiffnessMediumLow,
                             ),
-                        )
+                        ) {
+                            if (externalDismiss) {
+                                onDismissProgress((value / stageHeight).coerceIn(0f, 1f))
+                            }
+                        }
                         dismissDrag = 0f
                         dismissing = false
+                        if (externalDismiss) onDismissEnd()
                     }
                 }
             },
@@ -229,15 +245,23 @@ fun TrackDetailPage(
                     dismissAnim.animateTo(
                         targetValue = 0f,
                         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow),
-                    )
+                    ) {
+                        if (externalDismiss) {
+                            onDismissProgress((value / stageHeight).coerceIn(0f, 1f))
+                        }
+                    }
                     dismissDrag = 0f
                     dismissing = false
+                    if (externalDismiss) onDismissEnd()
                 }
             },
         ) { change, dragAmount ->
             if (dismissDrag > 0f || dragAmount > 0f) {
                 change.consume()
                 dismissDrag = (dismissDrag + dragAmount).coerceAtLeast(0f)
+                if (externalDismiss) {
+                    onDismissProgress((dismissDrag / stageHeight).coerceIn(0f, 1f))
+                }
             }
         }
     }
@@ -248,10 +272,16 @@ fun TrackDetailPage(
             .onSizeChanged { stageHeight = it.height.toFloat() }
             .onGloballyPositioned { rootCoordinates = it }
             .graphicsLayer {
-                translationY = shownDismiss
-                val scale = 1f - dismissT * 0.055f
-                scaleX = scale
-                scaleY = scale
+                if (externalDismiss) {
+                    translationY = 0f
+                    scaleX = 1f
+                    scaleY = 1f
+                } else {
+                    translationY = shownDismiss
+                    val scale = 1f - dismissT * 0.055f
+                    scaleX = scale
+                    scaleY = scale
+                }
                 alpha = 1f
             }
             .background(colors.background),

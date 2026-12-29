@@ -57,14 +57,8 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -73,6 +67,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.re.music.PlayerOpenRequest
 import com.re.music.ShortcutActionModel
@@ -165,6 +161,8 @@ import com.re.music.ui.design.LocalPushLayerActive
 import com.re.music.ui.design.TopBarMetrics
 import com.re.music.ui.shell.AlbumArtCache
 import com.re.music.ui.shell.BottomCapsuleBox
+import com.re.music.ui.shell.CapsuleRevealPage
+import com.re.music.ui.shell.CircularRevealPage
 import com.re.music.ui.shell.CrashDialog
 import com.re.music.ui.shell.GlassLabPage
 import com.re.music.ui.shell.GlassNavBar
@@ -298,6 +296,8 @@ private fun AppShell() {
     )
     val pagerState = rememberPagerState(pageCount = { items.size })
     val scope = rememberCoroutineScope()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val pagerNav = remember(pagerState, scope) { RootPagerState(pagerState, scope) }
     val selected = pagerNav.selectedPage
     val goToTab: (Int) -> Unit = { index -> pagerNav.animateToPage(index) }
@@ -324,6 +324,9 @@ private fun AppShell() {
     var searchAnchor by remember { mutableStateOf<Rect?>(null) }
     var searchFocusOnOpen by remember { mutableStateOf(false) }
     var topSearchRect by remember { mutableStateOf(Rect.Zero) }
+    // 设置页也走入口图标圆形铺开/缩回：记录设置图标在 root 中的外框作展开圆心
+    var settingsAnchor by remember { mutableStateOf<Rect?>(null) }
+    var topSettingsRect by remember { mutableStateOf(Rect.Zero) }
     var pushVisible by remember { mutableStateOf(false) }
     // 上一级 push 页，返回时逐层回退（播放页 → 音效 → 返回仍在播放页）
     val pushStack = remember { mutableStateListOf<PushRoute>() }
@@ -392,11 +395,6 @@ private fun AppShell() {
     var sheetFollow by remember { mutableFloatStateOf(0f) }
     // 迷你封面 ↔ 播放页大封面共享 Morph 状态（第 1 口借鉴）：只在 sheet 0<进度<1 中段接管封面绘制
     val coverMorphState = remember { PlayerCoverMorphState() }
-    SideEffect {
-        coverMorphState.progress = {
-            (if (sheetDragging) sheetFollow else sheetProgress.value).coerceIn(0f, 1f)
-        }
-    }
     // v1.0.135：从播放页音效抽屉进入三级详情时仅临时收起抽屉；
     // 详情返回落到播放页时自动重开抽屉（音效菜单不收回），用户主动关抽屉或离开播放页时清标记。
     fun restoreSoundDetailDrawer(target: PushRoute?) {
@@ -418,14 +416,26 @@ private fun AppShell() {
         entryAnimJob?.cancel()
         entryAnimJob = null
         scope.launch { entryProgress.snapTo(1f) }
+        // 搜索页收起时先把键盘和焦点收掉：否则键盘要等路由销毁后才缩回去，
+        // 中间会出现一次窗口重排的闪动。
+        if (pushRoute is PushRoute.Search) {
+            keyboardController?.hide()
+            focusManager.clearFocus(force = true)
+        }
         if (pushStack.isNotEmpty()) {
             underRoute = pushStack.removeAt(pushStack.lastIndex)
         }
-        // 播放页退出时进度也一起往下走，否则几何停在 1、页面会瞬间消失
+        // 播放页退出：壳子缩回胶囊。用单调缓出而不是弹簧，避免收尾回弹闪一下；
+        // 从页内下拉跟手交接时，先把当前跟手进度交给 sheetProgress 再撤掉 dragging，接续处不跳。
         if (pushRoute is PushRoute.TrackPage) {
-            sheetDragging = false
+            val startP = (if (sheetDragging) sheetFollow else sheetProgress.value).coerceIn(0f, 1f)
             sheetCloseJob?.cancel()
-            sheetCloseJob = scope.launch { sheetProgress.animateTo(0f, sheetSpring) }
+            sheetCloseJob = scope.launch {
+                sheetProgress.snapTo(startP)
+                sheetDragging = false
+                sheetFollow = 0f
+                sheetProgress.animateTo(0f, playerSheetCloseTween)
+            }
         }
         pushVisible = false
     }
@@ -455,6 +465,17 @@ private fun AppShell() {
         gestureTouchY = 0f
     }
 
+    // 共享封面 Morph 的进度与播放页壳体展开进度同源：跟手/预测返回时也跟着缩回胶囊
+    SideEffect {
+        coverMorphState.progress = {
+            when {
+                gestureProgress >= 0f -> 1f - gestureProgress.coerceIn(0f, 1f)
+                sheetDragging -> sheetFollow
+                else -> sheetProgress.value
+            }.coerceIn(0f, 1f)
+        }
+    }
+
     // 桌面长按快捷方式清栈直达（v1.0.122）：清空二级页返回栈并取消进行中的进出场协程，
     // 直达目标页落位；按返回时 pushStack 为空、underRoute 为空，直接退回主外壳曲库 tab。
     val openPushClearStack: (PushRoute) -> Unit = { route ->
@@ -477,20 +498,30 @@ private fun AppShell() {
             pagerState.scrollToPage(0)
         }
     }
-    // 正常进出走弹簧动画；返回后目标页提升为顶层时直接归位，不重播滑入
+    // 正常进出走缓动；返回后目标页提升为顶层时直接归位，不重播滑入。
+    // 搜索/设置的圆形铺开用单调缓动：旧的欠阻尼曲线在 1→0 尾段会过冲到负值，
+    // 圆被钳成 0 后又回弹露出一点，看起来就是「关闭时闪一下」。
     LaunchedEffect(pushVisible) {
         if (pushVisible && snapToTop) {
             snapToTop = false
             pushProgress.snapTo(1f)
         } else {
-            pushProgress.animateTo(if (pushVisible) 1f else 0f, pushTween)
+            val circular = pushRoute is PushRoute.Search || pushRoute is PushRoute.Settings
+            pushProgress.animateTo(
+                targetValue = if (pushVisible) 1f else 0f,
+                animationSpec = if (circular) circleRevealTween else pushTween,
+            )
         }
     }
     // 退场动画播完再释放页面内容：底层目标页提升为顶层，位置不变（进度已归位）
     // lab19：播放页还要等 sheetProgress 归零，否则进度停在半空时页面就没了。
+    // 播放页的 pushProgress 只是被借用来管栈动画，实际几何由 sheetProgress 驱动，
+    // 所以播放页只要等 sheet 收完就能释放，不必陪着走完 500ms 的 pushTween。
     LaunchedEffect(pushVisible, pushProgress.value, sheetProgress.value) {
-        val sheetDone = pushRoute !is PushRoute.TrackPage || sheetProgress.value == 0f
-        if (!pushVisible && pushProgress.value == 0f && sheetDone) {
+        val isTrack = pushRoute is PushRoute.TrackPage
+        val sheetDone = !isTrack || sheetProgress.value == 0f
+        val pushDone = isTrack || pushProgress.value == 0f
+        if (!pushVisible && pushDone && sheetDone) {
             sheetProgress.snapTo(1f)
             val restore = underRoute
             underRoute = null
@@ -503,11 +534,13 @@ private fun AppShell() {
                 snapToTop = true
                 pushVisible = true
             } else {
+                pushProgress.snapTo(0f)
                 pushRoute = null
             }
-            // 搜索页彻底退场后再清锚点与聚焦标记，保证收起动画全程拿得到目标矩形
+            // 圆形铺开页彻底退场后再清锚点与聚焦标记，保证收起动画全程拿得到目标矩形
             searchAnchor = null
             searchFocusOnOpen = false
+            settingsAnchor = null
         }
     }
 
@@ -550,14 +583,24 @@ private fun AppShell() {
                 }
                 // collect 正常结束 = 用户松手提交（或拉到头系统直接判定返回）。
                 val restore = underRoute
-                if (pushRoute is PushRoute.Search) {
-                    // 搜索页退出同样走圆形缩回：恢复由 pushProgress 驱动（1 → 0），
+                val circularRoute = pushRoute is PushRoute.Search || pushRoute is PushRoute.Settings
+                if (circularRoute) {
+                    // 搜索/设置退出走圆形缩回：恢复由 pushProgress 驱动（1 → 0），
                     // 不套普通二级页的卡片缩小+滑出，否则会在半空闪没。
+                    // 关键：先把 pushProgress 对齐到松手瞬间的剩余半径，再撤掉手势进度；
+                    // 否则撤手势后首帧会读到 pushProgress=1，圆先弹回全屏再缩——就是「闪一下」。
+                    val startP = (1f - gestureProgress.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                    if (pushRoute is PushRoute.Search) {
+                        keyboardController?.hide()
+                        focusManager.clearFocus(force = true)
+                    }
+                    entryAnimJob?.cancel()
+                    entryAnimJob = null
+                    entryProgress.snapTo(1f)
+                    pushProgress.snapTo(startP)
                     gestureProgress = -1f
                     gestureCommitting = false
                     gestureCommit = 0f
-                    entryAnimJob?.cancel()
-                    entryAnimJob = null
                     pushProgress.animateTo(0f, tween(260))
                     // 先切页并把进度归位再收尾，避免切换帧闪一下。
                     if (restore != null) {
@@ -572,6 +615,35 @@ private fun AppShell() {
                     underRoute = null
                     searchAnchor = null
                     searchFocusOnOpen = false
+                    settingsAnchor = null
+                    resetGesture()
+                } else if (pushRoute is PushRoute.TrackPage) {
+                    // 播放页退出：跟手阶段壳体已经跟着缩，松手后把 sheet 缓动到 0，
+                    // 面板缩回胶囊后切回下层页面 / 关闭路由，避免整页滑出屏幕。
+                    val startP = (1f - gestureProgress.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                    entryAnimJob?.cancel()
+                    entryAnimJob = null
+                    sheetDragging = false
+                    sheetCloseJob?.cancel()
+                    sheetCloseJob = null
+                    sheetProgress.snapTo(startP)
+                    gestureProgress = -1f
+                    gestureCommitting = false
+                    gestureCommit = 0f
+                    sheetProgress.animateTo(0f, playerSheetCloseTween)
+                    if (restore != null) {
+                        pushRoute = restore
+                        restoreSoundDetailDrawer(restore)
+                        pushProgress.snapTo(1f)
+                        sheetProgress.snapTo(1f)
+                        pushVisible = true
+                    } else {
+                        pushProgress.snapTo(0f)
+                        pushRoute = null
+                        sheetProgress.snapTo(1f)
+                        pushVisible = false
+                    }
+                    underRoute = null
                     resetGesture()
                 } else {
                 commitStartRemain = 1f - backSpread(gestureProgress.coerceAtLeast(0f))
@@ -2441,7 +2513,13 @@ private fun AppShell() {
                                         tint = MiuixTheme.colorScheme.onBackground,
                                     )
                                 }
-                                2 -> IconButton(onClick = { openPush(PushRoute.Settings) }) {
+                                2 -> IconButton(
+                                    onClick = {
+                                        settingsAnchor = topSettingsRect.takeIf { it.width > 0f && it.height > 0f }
+                                        openPush(PushRoute.Settings)
+                                    },
+                                    modifier = Modifier.onGloballyPositioned { topSettingsRect = it.boundsInRoot() },
+                                ) {
                                     Icon(
                                         painter = rememberSymbolPainter(MiuixIcons.Symbol.Settings),
                                         contentDescription = "设置",
@@ -2479,7 +2557,7 @@ private fun AppShell() {
                                     scope.launch {
                                         sheetProgress.snapTo(0f)
                                         openPush(PushRoute.TrackPage(playing))
-                                        sheetProgress.animateTo(1f, sheetSpring)
+                                        sheetProgress.animateTo(1f, playerSheetSpring)
                                     }
                                 }
                             },
@@ -2507,9 +2585,9 @@ private fun AppShell() {
                                         sheetProgress.snapTo(target)
                                         sheetDragging = false
                                         if (target >= 0.35f) {
-                                            sheetProgress.animateTo(1f, sheetSpring)
+                                            sheetProgress.animateTo(1f, playerSheetSpring)
                                         } else {
-                                            sheetProgress.animateTo(0f, sheetSpring)
+                                            sheetProgress.animateTo(0f, playerSheetCloseTween)
                                             if (pushRoute is PushRoute.TrackPage) pushVisible = false
                                         }
                                     }
@@ -2544,8 +2622,9 @@ private fun AppShell() {
 
             // push 遮罩：下层压暗，压到 0.28 灰度；跟手/提交时随卡片推开程度一起淡出
             if (pushRoute != null) {
-                val scrimProgress = if (pushRoute is PushRoute.Search) {
-                    // 搜索页的遮罩跟随圆形铺开/收回进度，而不是卡片推开进度
+                val circularReveal = pushRoute is PushRoute.Search || pushRoute is PushRoute.Settings
+                val scrimProgress = if (circularReveal) {
+                    // 搜索/设置页的遮罩跟随圆形铺开/收回进度，而不是卡片推开进度
                     (if (gestureProgress >= 0f) 1f - gestureProgress else pushProgress.value * entryProgress.value)
                         .coerceIn(0f, 1f)
                 } else when {
@@ -2615,8 +2694,8 @@ private fun AppShell() {
                                     val w = size.width
                                     val h = size.height
                                     val sign = if (gestureEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                                    if (route is PushRoute.Search) {
-                                        // 搜索页的几何完全由内部圆形裁剪负责：跟手/提交时外层也不做卡片缩放位移
+                                    if (route is PushRoute.Search || route is PushRoute.Settings || route is PushRoute.TrackPage) {
+                                        // 搜索/设置走内部圆形裁剪，播放页走胶囊容器展开，外层不做卡片缩放位移
                                         translationX = 0f
                                         translationY = 0f
                                         scaleX = 1f
@@ -2755,69 +2834,76 @@ private fun AppShell() {
 
                 // 分支顺序与 PushRoute.kt 的 6 域声明顺序一一对应；新增二级页路由请按所属功能域插入对应位置。
                 when (route) {
-                    is PushRoute.TrackPage -> Box(
-                        // lab24：下拉收起**只保留播放页自己那一套**（TrackDetailPage 的顶栏下拉，
-                        // 它在自己的图层里做 translationY，页面自带的颜色底跟着一起走，不会
-                        // 出现"面板不动把下层盖死"或收尾闪白）。这里原来还有一条"顶部 200dp 带
-                        // 下滑"的重复手势，两套同时抢拖动：页内那套 14% 屏高就 pop，导致拖一下就
-                        // 直接关、跟手感全无。已删除，外层只负责升起/落回的位移。
-                        modifier = pageModifier,
-                    ) {
-                    // lab24：真因——播放页（TrackDetailPage）**自己就带「顶栏下拉收起」**：
-                    // 它在自己的图层里做 translationY + 缩放 + 不透明底（colors.background），
-                    // 所以往下拖时它整块走、底色也跟着走。我们在外面再铺一层实心底板，那层不吃
-                    // 它内部的位移，就留在原地把曲库盖死（"看不到下层"），收尾又闪一下。
-                    // 结论：外面不再铺任何底板，页面自带的底就是那张不透明面；这里只保留
-                    // 「从胶囊升起时内容显影」，下拉期间恒为 1（不能再淡，否则又见半透明）。
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .graphicsLayer {
-                                alpha = if (sheetDragging) {
-                                    1f
-                                } else {
-                                    // entryProgress 只驱动「顶层新页」的滑入（播放页 → 音效广场）。
-                                    // 底层播放页是这次进场的底板，绝不能跟着它一起淡出：
-                                    // 否则进场第一帧顶层还在屏幕外（translationX = width）、
-                                    // 底层 alpha 已是 0，中间露出曲库 —— 就是「闪一下」。
-                                    val p = sheetProgress.value *
-                                        (if (isTop) entryProgress.value.coerceIn(0f, 1f) else 1f)
-                                    ((p - 0.05f) / 0.20f).coerceIn(0f, 1f)
+                    is PushRoute.TrackPage -> {
+                        val pageBg = colors.background.let {
+                            if (it.alpha < 0.99f) it.copy(alpha = 1f) else it
+                        }
+                        val playerRevealProgress: () -> Float = {
+                            val base = when {
+                                gestureProgress >= 0f -> 1f - gestureProgress.coerceIn(0f, 1f)
+                                sheetDragging -> sheetFollow
+                                else -> sheetProgress.value
+                            }
+                            (base.coerceIn(0f, 1f) *
+                                (if (isTop) entryProgress.value.coerceIn(0f, 1f) else 1f))
+                                .coerceIn(0f, 1f)
+                        }
+                        Box(
+                            // 播放页的升起/缩回由 [CapsuleRevealPage] 从底栏胶囊长出来、再缩回胶囊完成；
+                            // 下层页面不再被整页滑出盖住，也不会在关闭尾段整块闪没。
+                            modifier = pageModifier,
+                        ) {
+                            CapsuleRevealPage(
+                                anchor = coverMorphState.miniBarRect,
+                                progress = playerRevealProgress,
+                                background = pageBg,
+                                modifier = Modifier.fillMaxSize(),
+                            ) {
+                                CompositionLocalProvider(LocalPlayerCoverMorph provides coverMorphState) {
+                                    TrackDetailHost(
+                                        route = route,
+                                        player = player,
+                                        tracks = tracks,
+                                        lyrics = lyrics,
+                                        lyricsLoading = lyricsLoading,
+                                        settings = settings,
+                                        favoriteTick = favoriteTick,
+                                        sleepMinutes = sleepRemainingMinutes,
+                                        coverShape = coverShape,
+                                        progressGlow = progressGlow,
+                                        coverFlip = coverFlipOn,
+                                        immersiveCover = immersiveCoverOn,
+                                        onSelectSleep = { minutes -> applySleepTimer(minutes) },
+                                        onFavoriteChanged = { favoriteTick++ },
+                                        onMore = {
+                                            sheetTrack = route.track
+                                            sheetVisible = true
+                                        },
+                                        onOpenEq = {
+                                            // 频段不再在进页面/抽屉时 refreshBands（SoundEffectsPage 注释：session 0 建句柄
+                                            // 会跟正在播放的 ExoPlayer 抢全局混音，HyperOS 上可能弹「音乐无法播放」），
+                                            // 真正点预设或打开开关时再按需 ensureCreated。
+                                            audioSheetOpen = true
+                                        },
+                                        onBack = { closePush() },
+                                        onDismissProgress = { p ->
+                                            if (pushRoute is PushRoute.TrackPage) {
+                                                sheetDragging = true
+                                                sheetFollow = (1f - p.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                                            }
+                                        },
+                                        onDismissEnd = {
+                                            if (pushRoute is PushRoute.TrackPage) {
+                                                sheetDragging = false
+                                                sheetFollow = 0f
+                                            }
+                                        },
+                                        externalDismiss = true,
+                                        modifier = Modifier.fillMaxSize(),
+                                    )
                                 }
-                            },
-                    ) {
-                    CompositionLocalProvider(LocalPlayerCoverMorph provides coverMorphState) {
-                    TrackDetailHost(
-                        route = route,
-                        player = player,
-                        tracks = tracks,
-                        lyrics = lyrics,
-                        lyricsLoading = lyricsLoading,
-                        settings = settings,
-                        favoriteTick = favoriteTick,
-                        sleepMinutes = sleepRemainingMinutes,
-                        coverShape = coverShape,
-                        progressGlow = progressGlow,
-                        coverFlip = coverFlipOn,
-                        immersiveCover = immersiveCoverOn,
-                        onSelectSleep = { minutes -> applySleepTimer(minutes) },
-                        onFavoriteChanged = { favoriteTick++ },
-                        onMore = {
-                            sheetTrack = route.track
-                            sheetVisible = true
-                        },
-                        onOpenEq = {
-                            // 频段不再在进页面/抽屉时 refreshBands（SoundEffectsPage 注释：session 0 建句柄
-                            // 会跟正在播放的 ExoPlayer 抢全局混音，HyperOS 上可能弹「音乐无法播放」），
-                            // 真正点预设或打开开关时再按需 ensureCreated。
-                            audioSheetOpen = true
-                        },
-                        onBack = { closePush() },
-                        // 几何由页面自己的下拉手势 + 外层的升起进度负责，这里只铺满
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                    }
-                    }
+                            }
+                        }
                     }
 
                     is PushRoute.Eq, is PushRoute.SoundEffects -> SoundEffectsHubPage(
@@ -3152,10 +3238,8 @@ private fun AppShell() {
                     }
 
                     is PushRoute.Search -> {
-                        // 搜索页「圆形铺开」：外壳从点击的搜索图标/入口中心画一个不断变大的圆，
-                        // 页面内容在同一圆形裁剪内淡入；返回/系统返回时内容淡出、圆缩回原入口中心，
-                        // 不再做整页缩放滑出，也不会瞬间闪没。搜索路由与会话保持原样，进播放页返回仍在。
-                        // 壁纸模式会把 background 调成透明；搜索底板本身要保持不透明，否则展开过程看不见容器
+                        // 搜索页「圆形铺开」：从右上角搜索图标中心画圆展开，收起时缩回图标；
+                        // 底板与内容封装在 [CircularRevealPage] 里，搜索路由与会话保持原样。
                         val searchBg = MiuixTheme.colorScheme.background.let {
                             if (it.alpha < 0.99f) it.copy(alpha = 1f) else it
                         }
@@ -3163,74 +3247,12 @@ private fun AppShell() {
                             (if (gestureProgress >= 0f) 1f - gestureProgress else pushProgress.value * entryProgress.value)
                                 .coerceIn(0f, 1f)
                         }
-                        Box(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .drawBehind {
-                                    val p = revealProgress()
-                                    val w = size.width
-                                    val h = size.height
-                                    val a = searchAnchor ?: Rect(
-                                        left = w * 0.42f,
-                                        top = h * 0.06f,
-                                        right = w * 0.58f,
-                                        bottom = h * 0.06f + 44.dp.toPx(),
-                                    )
-                                    val cx = (a.left + a.right) * 0.5f
-                                    val cy = (a.top + a.bottom) * 0.5f
-                                    val dx = maxOf(cx, w - cx).toDouble()
-                                    val dy = maxOf(cy, h - cy).toDouble()
-                                    val maxR = kotlin.math.sqrt(dx * dx + dy * dy).toFloat() + 2.dp.toPx()
-                                    if (p >= 0.999f) {
-                                        drawRect(color = searchBg)
-                                    } else {
-                                        val r = maxR * p
-                                        if (r > 0.5f) {
-                                            drawCircle(color = searchBg, radius = r, center = Offset(cx, cy))
-                                            drawCircle(
-                                                color = Color.Black.copy(alpha = 0.10f * (1f - p)),
-                                                radius = r,
-                                                center = Offset(cx, cy),
-                                                style = Stroke(0.5.dp.toPx()),
-                                            )
-                                        }
-                                    }
-                                },
+                        CircularRevealPage(
+                            anchor = searchAnchor,
+                            progress = revealProgress,
+                            background = searchBg,
+                            modifier = pageModifier,
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .graphicsLayer {
-                                        alpha = ((revealProgress() - 0.08f) / 0.42f).coerceIn(0f, 1f)
-                                    }
-                                    .drawWithContent {
-                                        val p = revealProgress()
-                                        if (p >= 0.999f) {
-                                            this@drawWithContent.drawContent()
-                                        } else if (p > 0.001f) {
-                                            val w = size.width
-                                            val h = size.height
-                                            val a = searchAnchor ?: Rect(
-                                                left = w * 0.42f,
-                                                top = h * 0.06f,
-                                                right = w * 0.58f,
-                                                bottom = h * 0.06f + 44.dp.toPx(),
-                                            )
-                                            val cx = (a.left + a.right) * 0.5f
-                                            val cy = (a.top + a.bottom) * 0.5f
-                                            val dx = maxOf(cx, w - cx).toDouble()
-                                            val dy = maxOf(cy, h - cy).toDouble()
-                                            val maxR = kotlin.math.sqrt(dx * dx + dy * dy).toFloat() + 2.dp.toPx()
-                                            val r = maxR * p
-                                            if (r > 0.5f) {
-                                                val path = Path().apply {
-                                                    addOval(Rect(cx - r, cy - r, cx + r, cy + r))
-                                                }
-                                                clipPath(path) { this@drawWithContent.drawContent() }
-                                            }
-                                        }
-                                    },
-                            ) {
                                 SearchScreen(
                                     localTracks = tracks,
                                     session = searchSession,
@@ -3290,7 +3312,6 @@ private fun AppShell() {
                                     },
                                     modifier = Modifier.fillMaxSize(),
                                 )
-                            }
                         }
                     }
 
@@ -3401,8 +3422,23 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.Settings -> SettingsPage(
-                        modifier = pageModifier,
+                    is PushRoute.Settings -> {
+                        // 设置页与搜索页一样，从右上角设置图标圆形铺开，退出时缩回图标
+                        val settingsBg = MiuixTheme.colorScheme.background.let {
+                            if (it.alpha < 0.99f) it.copy(alpha = 1f) else it
+                        }
+                        val settingsReveal: () -> Float = {
+                            (if (gestureProgress >= 0f) 1f - gestureProgress else pushProgress.value * entryProgress.value)
+                                .coerceIn(0f, 1f)
+                        }
+                        CircularRevealPage(
+                            anchor = settingsAnchor,
+                            progress = settingsReveal,
+                            background = settingsBg,
+                            modifier = pageModifier,
+                        ) {
+                        SettingsPage(
+                        modifier = Modifier.fillMaxSize(),
                         backdrop = backdrop,
                         trackCount = tracks.size,
                         albumCount = albumCount,
@@ -3477,6 +3513,8 @@ private fun AppShell() {
                             },
                         ),
                     )
+                        }
+                    }
 
                     is PushRoute.Report -> ReportPage(
                         enabled = reportOn,

@@ -49,6 +49,9 @@ internal class PlayerCoverMorphState {
     /** 窗口 root 坐标系下的迷你封面外框（50dp 圆封面外接正方形）。 */
     var miniRect by mutableStateOf<Rect?>(null)
 
+    /** 窗口 root 坐标系下的整条迷你胶囊外框，播放页收起/展开时容器从它长出来 / 缩回去。 */
+    var miniBarRect by mutableStateOf<Rect?>(null)
+
     /** 相对播放页根节点的封面槽位静止矩形（页面根与覆盖层在展开完成时同原点、同尺寸）。 */
     var targetRestRect by mutableStateOf<Rect?>(null)
 

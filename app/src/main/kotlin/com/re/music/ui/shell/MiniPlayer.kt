@@ -140,6 +140,7 @@ fun MiniPlayer(
     val shape = RoundedCornerShape(percent = 50)
     val capsuleHighlight = rememberMeloxHighlight()
     val dark = isInDarkTheme()
+    val coverMorph = LocalPlayerCoverMorph.current
 
     // 液态玻璃染色：比全站轻一档，且过渡更慢（900ms）——换色/换歌时「稍微晚一点」跟上主色。
     // 关键是 blur 可用时不再叠白底：旧版那层 0.52 白把底下 surface 的主题色全盖住了。
@@ -228,6 +229,10 @@ fun MiniPlayer(
         modifier
             .fillMaxWidth()
             .height(MiniPlayerHeight)
+            .onGloballyPositioned { coords ->
+                val p = coords.positionInRoot()
+                coverMorph?.miniBarRect = Rect(p.x, p.y, p.x + coords.size.width, p.y + coords.size.height)
+            }
             .onSizeChanged { capsuleWidth = it.width.toFloat().coerceAtLeast(1f) }
             // lab19：横向滑切歌 + 竖向上滑展开，同一份手势里先锁方向，再各走各的分支。
             // 方向一旦定了就不再改（否则斜着拖会在两个功能之间来回抖）。

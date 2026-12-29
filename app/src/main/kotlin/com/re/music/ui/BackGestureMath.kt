@@ -74,6 +74,18 @@ internal val sheetEase: Easing = FastOutSlowInEasing
 internal val sheetSpring = spring<Float>(dampingRatio = 1f, stiffness = 700f)
 
 /**
+ * 播放胶囊 → 播放页容器展开：比旧的 700 刚度更松一档，临界阻尼不过冲，
+ * 配合上沿/圆角的容器形变显得从容，而不是「整页咚一下顶上来」。
+ */
+internal val playerSheetSpring = spring<Float>(dampingRatio = 1f, stiffness = 420f)
+
+/** 播放页缩回胶囊：单调缓出，避免欠阻尼尾部回弹造成闪动。 */
+internal val playerSheetCloseTween = tween<Float>(durationMillis = 320, easing = FastOutSlowInEasing)
+
+/** 圆形铺开页（搜索/设置）程序化进出：单调缓动，避免欠阻尼尾部过零把圆缩没又弹出来闪一下。 */
+internal val circleRevealTween = tween<Float>(durationMillis = 360, easing = FastOutSlowInEasing)
+
+/**
  * 官方 FastOutExtraSlowIn：快启动、极慢收尾（分段三次贝塞尔，节点在 (1/6, 0.4)）。
  * 松手后页面是「滑行到站」而不是「嗖」一下到位。
  */

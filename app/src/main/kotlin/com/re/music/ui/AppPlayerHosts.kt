@@ -125,6 +125,9 @@ internal fun TrackDetailHost(
     onOpenEq: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    onDismissProgress: (Float) -> Unit = {},
+    onDismissEnd: () -> Unit = {},
+    externalDismiss: Boolean = false,
 ) {
     val track = route.track
     TrackDetailPage(
@@ -166,6 +169,9 @@ internal fun TrackDetailHost(
         onSeek = { ms -> player.seekTo(ms) },
         onOpenEq = onOpenEq,
         onBack = onBack,
+        onDismissProgress = onDismissProgress,
+        onDismissEnd = onDismissEnd,
+        externalDismiss = externalDismiss,
         progressGlow = progressGlow,
         coverFlip = coverFlip,
         immersiveCover = immersiveCover,
