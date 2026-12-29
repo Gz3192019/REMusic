@@ -162,8 +162,10 @@ android {
         // 6.1–6.4 操作逻辑与软件适配核查修复（API 29 删除、已匹配本地歌去重/删除、批次富化刷新等）。
         // 287 / v-1.0.137.MIUI：关于页分组重排——开发者→开源项目（补项目主页）、开源项目→致谢、
         // 去掉界面参考并合并开发框架为技术线（补 ZXing）。
-        versionCode = 288
-        versionName = "v-1.0.138.MIUI"
+        // 289 / v-1.0.139.MIUI：Miuix 五件套 0.9.5-rc06→0.9.5-rc07（平滑圆角/边缘光统一、模糊接缝修复、
+        // NumberPicker/Slider 细节、GlassActionBar 等新 API 上游合入；breaking change 均不涉及本项目）。
+        versionCode = 289
+        versionName = "v-1.0.139.MIUI"
     }
 
     lint {
@@ -215,23 +217,23 @@ dependencies {
     implementation("androidx.media3:media3-session:1.7.1")
 
     // Compose Multiplatform（Android 目标）
-    // 1.13.0 正式版：Miuix 0.9.5-rc06 的 pom 要求 foundation 1.13.0 + kotlin-stdlib 2.5.0
+    // 1.13.0 正式版：Miuix 0.9.5-rc07 的 pom 要求 foundation 1.13.0 + kotlin-stdlib 2.5.0
     implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
     implementation("org.jetbrains.compose.ui:ui:1.13.0")
     implementation("org.jetbrains.compose.animation:animation:1.13.0")
 
-    // Miuix 0.9.5-rc06（Maven Central 当前最新）：四件套 + 官方 glass，不再需要本地修补 AAR。
+    // Miuix 0.9.5-rc07（Maven Central 当前最新，2026-12-29 发布）：四件套 + 官方 glass，不再需要本地修补 AAR。
     // 上游 ec9c4773（MTK 着色器重建）与 ff58eff4（Vogel 预计算）已进入发布版。
-    // rc06 破坏性变更：rememberLayerBackdrop 移除 onDraw 参数，纯底色改用 backgroundColor = Color，
+    // rc07 破坏性变更：rememberLayerBackdrop 移除 onDraw 参数，纯底色改用 backgroundColor = Color，
     // 因此 Glass.kt / GlassLab.kt 的调用已同步迁移到新签名。
     // 注意 miuix-icons 停在 rc02：从 rc03 起内置图标迁到 miuix-icons-symbol，
     // 由 miuix-ui/glass 传递依赖，代码里 MiuixIcons.X 改 MiuixIcons.Symbol.X。
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc06")
-    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc06")
-    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc06")
-    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc07")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc07")
+    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc07")
+    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc07")
     // icons-symbol：内置图标与 rememberSymbolPainter 的宿主模块，必须显式依赖
-    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc06")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc07")
 
     // 随机 / 循环 / 上下一首：Miuix extended 图标集（0.9.4、0.9.5-beta01 都核过，共 156 枚，
     // 没有 Shuffle/Repeat/Skip 这一类），改用 Google Material Rounded 图标的原始路径数据，

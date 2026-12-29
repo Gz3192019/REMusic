@@ -1105,7 +1105,7 @@ private fun AppShell() {
                     val baseTrack = fav.toTrack()
                     val track = baseTrack.copy(
                         uri = url,
-                        format = outcome?.actualSource?.let { "在线 · ${it.label}" } ?: baseTrack.format,
+                        format = outcome.actualSource?.let { "在线 · ${it.label}" } ?: baseTrack.format,
                     )
                     player.playAll(listOf(track), 0)
                     openPush(PushRoute.TrackPage(track))

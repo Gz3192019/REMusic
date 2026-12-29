@@ -551,3 +551,7 @@
 ### 补充记录：纯工程治理，无交互与 UI 变化（v1.0.138 / 288，2026-12-28）
 
 本轮不涉及 HALCYON / Megurine / Melox 借鉴路线的任何 UI 或音频链路变更：音效三级入口、全栈常驻 push 导航、关于页分组等均保持 v1.0.137 现状。仅做代码审计修复（下载管理器并发与 SAF 删除、挂起链路取消传播 `runCancellableCatching`、内置网易云脚本 404 与 shiliu 洛雪源地址、源健康 `lastReason` 清理、`Resolve.searchCandidates` 阈值）以及 `CONTRIBUTING.md` 目录地图与基线对齐；外部接口全量复核结论见 `docs/优化待办清单.md` 本轮记录。对后续借鉴路线的影响：`data/util/Cancellable.kt` 与 `CONTRIBUTING.md` §3.15 成为新增在线源/插件适配代码的硬约定（挂起调用不得用裸 `runCatching`、外部标识拼路径前必须校验字符集）。
+
+### 补充记录：Miuix 0.9.5-rc07 依赖升级带动的基础观感（v1.0.139 / 289，2026-12-30）
+
+本轮无自研 UI/交互改动，仅把 Miuix 五件套从 0.9.5-rc06 升到 0.9.5-rc07。对借鉴路线的影响在「基础材质与控件手感」：官方在 rc07 统一了平滑圆角与边缘光（所有 Switch/Slider/卡片控件与玻璃面共享 Squircle 轮廓与 `GlassShape.extension` 光边），修复 Android 空间模糊接缝并调优 progressive blur 淡出，弹层退出即放行下层触摸；这些直接改善本项目的顶栏/底栏/音效抽屉/弹层观感。上游新增的 `GlassActionBar`、`GlassTopAppBar` 交替按钮、`GlassSearchOverlay` 查询态外提、`GlassCapsule`、`LocalSquircleEnabled` 与（下个 tag 才发布的）`TextFieldPreference` 可列入后续对标 Melox / Megurine 时的可用积木；rc07 的 3 项破坏性变更（`GlassShape.smoothing`、`ColorPalette.indicatorRadius`、5 个图标名）本项目均未引用。

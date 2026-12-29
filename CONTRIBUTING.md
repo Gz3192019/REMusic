@@ -11,9 +11,9 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 288`，`versionName = "v-1.0.138.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 289`，`versionName = "v-1.0.139.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
-- **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc06、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
+- **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc07、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
 
 ---
@@ -320,10 +320,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.138.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.138.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.138.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.138 发版时把 v1.0.137 三件移到 `archive/apk/v1.0.137/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.139.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.139.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.139.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.139 发版时把 v1.0.138 三件移到 `archive/apk/v1.0.138/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 5 份文档
 
@@ -378,3 +378,9 @@ $git = "D:\Github\worktool\开发环境\PortableGit\cmd\git.exe"
 - **源健康**：`SourceHealth.recordSuccess` 会同时清空 `lastReason = ""`，UI 不残留旧失败原因；`recordFailure` 才写原因并累计熔断。`Resolve.searchCandidates` 第二轮纯歌名搜索阈值是 `out.size >= limit`（不是 `MAX_CANDIDATES`），小 `limit` 跨源调用不再多打一轮。
 - **接口有效性复核工具**：`scripts/` 下临时探测脚本与 `tools/*.py` 可在发版前抽查各平台接口（网易云/QQ/酷狗/酷我/咪咕/GD/ListenMoe/iTunes/DeepSeek 等）；本轮实测结论见 `docs/优化待办清单.md` 的「外部接口实测记录（2026-12-28）」。已知天然不稳（代码已兜底，勿当回归失败）：酷我移动歌词常返回 301、酷我网页歌单未带 `kw_token` 报 illegal、酷狗 play getdata 匿名 20010、网易云日推未登录 301、raw.githubusercontent 直连时好时坏。
 - **扩展中心 5 模块后台归属**：Last.fm（`LastFmModel` 纯 JVM 签名与 `ScrobbleAccumulator` + `LastFmClient` 凭证/暂存队列 200 条 7 天过期）与局域网网页遥控（`play/web/` 纯 JDK `ServerSocket` 从 18880 起尝试 20 端口、token 校验、只路由 `/` `/api/state` `/api/cmd`）统一由 `play/ServiceExtensionHost.kt` 挂在 `PlaybackService` 的 `serviceScope` 生命周期内（每 5 秒在主线程采样 `mediaSession?.player` 跟随 crossfade 切 player，跳过 `format=="RADIO"` 直播流；`onDestroy` 停 ServerSocket）。UI 开关网页遥控后调 `PlaybackService.notifyWebRemoteChanged()` 即时启停，监听 URL 经 `ServiceExtensionHost.activeWebUrl` 状态同步给二维码。LISTEN.moe 用官方 `fallback` 流 + GraphQL `playStatistics` 拉最近曲目（非 WebSocket 实时曲）；AI 解读走 OpenAI 兼容 `/chat/completions`（12s 连接 / 45s 读超时、64 条缓存）。MV / 动态封面路线明文暂不做。
+
+### 3.16 Miuix 依赖升级约定（v1.0.139 起）
+
+- **五件套必须同版本齐改**：`miuix-ui`、`miuix-blur`、`miuix-squircle`、`miuix-glass`、`miuix-icons-symbol` 在 `app/build.gradle.kts` 中锁定同一版本号（当前 `0.9.5-rc07`）；`icons-symbol` 必须显式声明（内置图标与 `rememberSymbolPainter` 宿主）。升级前核对 Maven Central `top.yukonga.miuix.kmp:<artifact>/maven-metadata.xml` 的 `latest/release` 与 pom 要求的 compose/kotlin 版本（rc07 仍为 foundation 1.13.0 + kotlin-stdlib 2.5.0）。
+- **升级前先读上游 Release Notes 的 Breaking Changes 并逐条 grep 本仓**：rc07 移除了 `GlassShape.smoothing`/`GlassDefaults.Smoothing`（改 `extension`/`Extension`）、`ColorPalette.indicatorRadius`，并重命名/删除 5 个 Symbol 图标（`BankCards→BankCardFill`、`BookmarkSelected→BookmarkFill`、`SelfieLine1→Selfie`、`WeatherForecastPlay→StartFill`、删 `FingerprintFacePassword`）。升级后跑 `compileDebugKotlin` 确认 0 告警，再走标准单测/lint/发版流程。
+- **本地参考仓库（`D:\Github\Example\UI组件库\miuix`）更新注意（Windows）**：git pull 若报 `index.lock exists` / `unable to create file ...: File exists`，先确认无 git 进程后删 `.git\*.lock`，用 PowerShell 预删 `git diff --name-only HEAD origin/<branch>` 列出的差异文件，再 `reset --hard origin/<branch>`；残留未跟踪文件用 PowerShell 按 `git ls-files --others --exclude-standard` 删除（`git clean` 在此环境可能删不掉），保留用户自己的 `用途说明.txt`。阅读上游源码时注意：本地 main 可能比 Maven 已发布 tag 多几个提交（例如当前 main `2cbbe810` 比 `v0.9.5-rc07` 多 4 个提交：TextFieldPreference、图标名归一、NumberPicker 松手回调、Font 可变图标），这些 API 下个 tag 才会进依赖。
