@@ -16,10 +16,9 @@ import java.security.MessageDigest
  * `req.code=0`（鉴权层通过）；换不到 EKey 时卡在业务层 `result=101404`，
  * 属于资源归属/权益问题，与签名无关。
  *
- * v1.0.73 去留确认：**保留为 Android 协议签名备用实现**（主流程暂未调用，单测
- * [QqZzcSignTest] 继续守住算法）；以后接 musicu 系接口可直接复用，不再删除。
+ * v1.0.73 曾保留为备用实现；现已用于 [PlaylistHub] 的 QQ `musicu.fcg` 签名请求，
+ * 单测 [QqZzcSignTest] 继续守住算法，不要再加 `@Suppress("unused")`。
  */
-@Suppress("unused")
 object QqZzcSign {
     private val part1Indexes = intArrayOf(23, 14, 6, 36, 16, 7, 19)
     private val part2Indexes = intArrayOf(16, 1, 32, 12, 19, 27, 8, 5)

@@ -107,7 +107,7 @@ internal val SoundCardCorner = 16.dp
 internal val SoundInnerCorner = 12.dp
 internal val SoundChipCorner = 10.dp
 
-/** 卡片外边距：与设置页 miuix Card（12dp）/ Melox 卡片（Insets.page = 20dp）完全对齐。 */
+/** 卡片外边距：v1.0.141 统一 Miuix 后固定 12dp，与设置页官方 Card 对齐。 */
 internal fun soundSidePad(): Dp = if (UiStylePrefs.isMiuix()) 12.dp else Insets.page
 
 /**
@@ -626,7 +626,7 @@ fun SoundEffectsPage(
 }
 
 
-/** 统一卡片容器：miuix 走官方 Card，非 miuix 走圆角 surface，边距/圆角/内边距完全一致。 */
+/** 统一卡片容器：v1.0.141 统一 Miuix 后恒走官方 Card（下方旧非 Miuix 分支已不可达，待后续清理）。 */
 @Composable
 internal fun SoundCardFrame(
     modifier: Modifier = Modifier,

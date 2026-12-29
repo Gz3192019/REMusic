@@ -741,7 +741,7 @@ private fun EkeyDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
-    // v-1.0.56：改用 TextFieldState（TextFieldValue 版 BasicTextField 已弃用）
+    // v-1.0.56 起用 TextFieldState（旧 value/onValueChange 版 Miuix TextField 已弃用）
     val field = rememberTextFieldState(initial)
     val text = field.text.toString()
     val cleaned = text.filterNot { it.isWhitespace() }
@@ -983,7 +983,7 @@ private fun TraceDialog(trace: List<String>, onDismiss: () -> Unit) {
     }
 }
 
-/** 点一下切的开关行：Miuix 0.9.4 没有 Checkbox/Switch，用尾缀 + 整行点击。 */
+/** 点一下切的开关行（尾缀文字版）：Miuix 0.9.5 已有官方 Switch，后续可统一迁过去。 */
 @Composable
 private fun ToggleRow(
     title: String,

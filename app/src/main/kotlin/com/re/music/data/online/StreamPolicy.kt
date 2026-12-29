@@ -8,7 +8,7 @@ import java.util.LinkedHashMap
  * 在线智能换源策略（v1.0.98，借鉴 Megurine StreamResolver 思路独立实现）。
  *
  * 与 v1.0.65「跨源谁先回可播地址就用谁」的纯竞速相比，这里把四件事拆开且全部做成纯 JVM 逻辑：
- * 1. **源优先级 + 单曲偏好**：源顺序可持久化（后续拖拽设置直接改 [StreamSourcePreferences.setOrder] 即可），
+ * 1. **源优先级 + 单曲偏好**：源顺序可持久化（源优先级拖拽页直接改 [StreamSourcePreferences.setOrder]），
  *    单曲手动切源可置顶到该曲偏好源；播放失败 `force` 重解析时把上一来源旋转到队尾（自动下一源）。
  * 2. **候选匹配打分**：严格同名、歌手集合吻合度、时长接近度加权打分；数学上保证任何严格匹配都高于任何宽松匹配，
  *    同一源内也按分数从高到低试候选，不再「搜到第几条就先试哪条」。
@@ -316,7 +316,7 @@ internal object StreamSourcePreferences {
 
     fun currentOrder(): List<Source> = synchronized(lock) { order }
 
-    /** 更新全局源优先级（支持后续拖拽 UI 直接调用），落盘并立即生效。 */
+    /** 更新全局源优先级（供源优先级拖拽页调用），落盘并立即生效。 */
     fun setOrder(next: List<Source>) {
         val normalized = normalizeOrder(next)
         synchronized(lock) {

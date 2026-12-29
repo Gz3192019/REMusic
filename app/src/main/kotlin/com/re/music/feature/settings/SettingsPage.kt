@@ -137,7 +137,7 @@ private data class Entry(
     /** 就地动作正在跑：行尾画转圈图标，代替原本就没有的箭头。 */
     val busy: Boolean = false,
     /**
-     * 非空时行尾画一个真实的 Miuix [Switch] 开关（v1.0.59），取代文字尾缀；
+     * 非空时该行走 miuix-preference 的 [SwitchPreference]（v1.0.140）显示开关，取代文字尾缀；
      * 点开关或整行都会走 [onClick]（状态由调用方翻转）。
      */
     val switchState: Boolean? = null,
@@ -989,8 +989,8 @@ private fun SpeedDialog(current: Float, onPick: (Float) -> Unit, onDismiss: () -
 @Composable
 private fun SectionCard(section: Section, backdrop: Backdrop? = null) {
     val colors = MiuixTheme.colorScheme
-    // Miuix 原生风格：SmallTitle 小标题 + 官方 Card（squircle 16dp）+ BasicComponent 行，
-    // 分隔线用官方 Divider 并在起点留出图标缩进。
+    // v1.0.141 统一 Miuix 后恒走此分支：SmallTitle 小标题 + 官方 Card（squircle 16dp）+ BasicComponent 行，
+    // 分隔线用官方 Divider 并在起点留出图标缩进；下方旧分支已不可达，待后续清理。
     if (com.re.music.ui.design.UiStylePrefs.isMiuix()) {
         Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
             SmallTitle(

@@ -775,8 +775,8 @@ private fun AppShell() {
     // 退回实色兜底不影响可读性，只是少了毛玻璃——稳定性优先。
     // 全局「玻璃模式」关闭时同样整条链路停用：采样层不录、backdrop 为 null，
     // 顶栏 / 底栏 / 胶囊 / 卡片全部自动退回实色兜底。开关状态读 Compose state，切换即重组。
-    // 注意：界面风格只管内容卡片的材质；顶栏 / 底栏 / 迷你播放器在两种风格下都保留液态玻璃，
-    // 所以这里仍按全局玻璃开关与壁纸模式决定采样层，不按界面风格停用。
+    // 注意：v1.0.141 起不再有界面风格开关；顶栏 / 底栏 / 迷你播放器 / 卡片统一按这里的
+    // 全局玻璃开关与壁纸模式决定采样层，不按已废弃的 uiStyle 停用。
     val backdrop: LayerBackdrop? = if (wallpaperOn || !com.re.music.ui.design.GlassPrefs.enabledValue) null else backdropRaw
     // 玻璃材质统一入口（lab12）：算完就写进 holder，全站卡片/工具栏默认从这里取，
     // 不用逐页加参数；壁纸模式下这里就是 null，所有玻璃表面自动退实色。

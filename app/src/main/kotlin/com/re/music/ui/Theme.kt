@@ -404,7 +404,7 @@ fun RemusicTheme(content: @Composable () -> Unit) {
     val density = LocalDensity.current
     val scale = ThemePrefs.fontScaleValue
 
-    // 两种风格共用同一条 MiuixTheme 路径：切换风格只换色板 / 文字样式，
+    // 统一 Miuix 后只保留一条 MiuixTheme 路径：主题/壁纸/字阴影变化只重组主题参数，
     // 不重建下层 AppShell 子树（否则 PlaybackController、push 栈、滚动位置都会被重建）。
     if (scale != 1f) {
         CompositionLocalProvider(
@@ -417,7 +417,7 @@ fun RemusicTheme(content: @Composable () -> Unit) {
     }
 }
 
-/** 把颜色（和可选的字阴影）灌进 MiuixTheme；调用点固定，切换风格不重建内容子树。 */
+/** 把颜色（和可选的字阴影）灌进 MiuixTheme；调用点固定，主题变化不重建内容子树。 */
 @Composable
 private fun MiuixSurface(
     colors: Colors,

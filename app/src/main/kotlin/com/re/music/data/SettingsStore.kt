@@ -433,9 +433,9 @@ class SettingsStore(context: Context) {
         get() = prefs.getInt(KEY_GLASS_OPACITY, 44) / 100f
         set(value) = prefs.edit().putInt(KEY_GLASS_OPACITY, (value.coerceIn(0f, 1f) * 100).toInt()).apply()
 
-    // ---------- 界面风格（全局） ----------
+    // ---------- 旧界面风格（仅旧版迁移） ----------
 
-    /** 界面风格：0 = Miuix 原生（默认），1 = Melox 玻璃。 */
+    /** 已废弃的旧界面风格字段：0 = Miuix，1 = Melox；v1.0.141 后只用于迁移旧偏好，不再暴露设置入口。 */
     var uiStyle: Int
         get() = prefs.getInt(KEY_UI_STYLE, 0).coerceIn(0, 1)
         set(value) = prefs.edit().putInt(KEY_UI_STYLE, value.coerceIn(0, 1)).apply()

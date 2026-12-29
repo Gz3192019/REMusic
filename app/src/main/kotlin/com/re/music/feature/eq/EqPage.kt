@@ -122,7 +122,7 @@ internal fun statusText(eq: PresetEq): String {
 @Composable
 internal fun MiniSwitch(checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     if (UiStylePrefs.isMiuix()) {
-        // miuix 风格统一走官方原生开关（与设置主页一致，带原生滑动动画），非 miuix 保留兼容实现
+        // v1.0.141 统一 Miuix 后恒走此分支（下方旧兼容实现已不可达，待后续清理）
         Switch(checked = checked, onCheckedChange = onCheckedChange)
         return
     }

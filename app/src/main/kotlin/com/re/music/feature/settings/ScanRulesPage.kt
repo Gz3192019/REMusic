@@ -3,7 +3,6 @@ package com.re.music.feature.settings
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -45,6 +44,7 @@ import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.flow.drop
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.Checkbox
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
@@ -609,24 +609,8 @@ private fun FolderRow(folder: MusicFolder, checked: Boolean, onClick: () -> Unit
             color = colors.onBackgroundVariant,
         )
         Spacer(Modifier.width(10.dp))
-        // 自绘勾选框：Miuix 这里没有 Checkbox，用一个圆 + 勾图标，尺寸固定不抖
-        Box(
-            Modifier
-                .size(22.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(
-                    if (checked) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.12f),
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (checked) {
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Ok),
-                    contentDescription = null,
-                    modifier = Modifier.size(14.dp),
-                    tint = colors.onPrimary,
-                )
-            }
-        }
+        // 官方 Checkbox；整行 clickable 已负责切换，这里不再挂第二个点击源，避免嵌套抢手势
+        Checkbox(checked = checked, onCheckedChange = null)
     }
 }
 

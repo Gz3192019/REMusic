@@ -571,3 +571,7 @@
 ### 补充记录：设置页圆形铺开、搜索闪动修复与播放胶囊容器动画（v1.0.143 / 293，2026-12-30）
 
 本轮仍是 REmusic 自有导航转场收口，无新增外部功能借鉴：搜索/设置共享 `CircularRevealPage` 圆形铺开与缩回，并修正系统返回手势提交时圆先回弹全屏的闪动；播放页由整页从底部滑入改为从底栏迷你胶囊容器展开/缩回的 `CapsuleRevealPage`，下拉收起手势也改由胶囊面板实时收缩。对后续路线的影响：搜索/设置等入口页统一复用入口锚点圆形转场；涉及底部迷你胶囊的页面切换优先走 `miniBarRect` 容器形变而不是整页位移。
+
+### 补充记录：官方控件收尾与过期注释审计（v1.0.144 / 294，2026-12-30）
+
+本轮不涉及功能借鉴，只把 miuix 官方控件迁移收尾：个性化页 HEX 输入从 `BasicTextField` 迁官方 `TextField`，扫描规则页勾选从自绘圆+勾迁官方 `Checkbox`；元数据面板转圈本就是官方 `CircularProgressIndicator`。同时清理统一 Miuix 后已过期的注释（Checkbox/Switch「Miuix 没有」、双风格残留、QqZzcSign「未调用」、源排序「后续拖拽 UI」等）。审计仍发现 19 处 `isMiuix()` 恒真死分支与约 8 处原生 `Dialog` 可后续迁 `OverlayDialog/GlassDialog`，本轮未动。对后续路线的影响：标准控件清单里自绘输入框与勾选已清零，后续新增界面直接复用官方 TextField / Checkbox / TextFieldPreference（rc08 后）。

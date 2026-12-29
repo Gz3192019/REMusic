@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
@@ -51,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.ThemePrefs
@@ -69,6 +69,8 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.basic.TextFieldDefaults
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -81,7 +83,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 3) 明暗模式 / 取色来源 —— 分段按钮直接选，不再循环点；
  * 4) 实时预览 —— 用同一套 [Accent.fromSeed] 派生出 primary/soft/deep/wash，所见即所得。
  *
- * 选色只用标准 Compose Canvas + Slider + BasicTextField，不引第三方取色库。
+ * 选色只用标准 Compose Canvas + 官方 Slider / TextField，不引第三方取色库。
  */
 @Composable
 fun PersonalizePage(
@@ -512,7 +514,7 @@ private fun ColorPickerCard(
     var hue by remember { mutableStateOf(initialHue) }
     var sat by remember { mutableStateOf(initial[1]) }
     var light by remember { mutableStateOf(initial[2]) }
-    // v-1.0.56：HEX 输入改用 TextFieldState（TextFieldValue 版 BasicTextField 已弃用）
+    // v-1.0.144：HEX 输入也改走 miuix 官方 TextField（TextFieldState + 输入过滤），全项目不再有自绘 BasicTextField
     val hexField = rememberTextFieldState(hexOf(seed))
 
     fun commit(h: Float, s: Float, l: Float) {
@@ -568,22 +570,17 @@ private fun ColorPickerCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("HEX", fontSize = 12.sp, color = tertiary)
             Spacer(Modifier.width(10.dp))
-            Box(
-                Modifier
-                    .weight(1f)
-                    .clip(RoundedCornerShape(Radii.sm))
-                    .background(colors.surfaceVariant)
-                    .padding(horizontal = 12.dp, vertical = 8.dp),
-            ) {
-                BasicTextField(
-                    state = hexField,
-                    inputTransformation = HexColorInputTransformation,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
-                    cursorBrush = SolidColor(colors.primary),
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
+            TextField(
+                state = hexField,
+                modifier = Modifier.weight(1f),
+                insideMargin = DpSize(12.dp, 8.dp),
+                colors = TextFieldDefaults.textFieldColors(backgroundColor = colors.surfaceVariant),
+                cornerRadius = Radii.sm,
+                inputTransformation = HexColorInputTransformation,
+                textStyle = TextStyle(color = colors.onBackground, fontSize = 14.sp),
+                lineLimits = TextFieldLineLimits.SingleLine,
+                cursorBrush = SolidColor(colors.primary),
+            )
             Spacer(Modifier.width(8.dp))
             Box(
                 Modifier

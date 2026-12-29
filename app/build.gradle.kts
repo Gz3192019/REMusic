@@ -166,8 +166,10 @@ android {
         // NumberPicker/Slider 细节、GlassActionBar 等新 API 上游合入；breaking change 均不涉及本项目）。
         // 290 / v-1.0.140.MIUI：均衡器 dB 输入、音调精确输入、EKey 输入三个弹窗换成 miuix 官方
         // OverlayDialog + TextField + TextButton；设置页开关行接入 miuix-preference 的 SwitchPreference。
-        versionCode = 293
-        versionName = "v-1.0.143.MIUI"
+        // 294 / v-1.0.144.MIUI：个性化页 HEX 输入迁官方 TextField、扫描规则页勾选迁官方 Checkbox，
+        // 顺手清理统一 Miuix 后已过期的注释。
+        versionCode = 294
+        versionName = "v-1.0.144.MIUI"
     }
 
     lint {
