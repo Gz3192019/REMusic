@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 289`，`versionName = "v-1.0.139.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 290`，`versionName = "v-1.0.140.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc07、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -320,10 +320,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.139.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.139.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.139.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.139 发版时把 v1.0.138 三件移到 `archive/apk/v1.0.138/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.140.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.140.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.140.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.140 发版时把 v1.0.139 三件移到 `archive/apk/v1.0.139/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 5 份文档
 
@@ -381,6 +381,6 @@ $git = "D:\Github\worktool\开发环境\PortableGit\cmd\git.exe"
 
 ### 3.16 Miuix 依赖升级约定（v1.0.139 起）
 
-- **五件套必须同版本齐改**：`miuix-ui`、`miuix-blur`、`miuix-squircle`、`miuix-glass`、`miuix-icons-symbol` 在 `app/build.gradle.kts` 中锁定同一版本号（当前 `0.9.5-rc07`）；`icons-symbol` 必须显式声明（内置图标与 `rememberSymbolPainter` 宿主）。升级前核对 Maven Central `top.yukonga.miuix.kmp:<artifact>/maven-metadata.xml` 的 `latest/release` 与 pom 要求的 compose/kotlin 版本（rc07 仍为 foundation 1.13.0 + kotlin-stdlib 2.5.0）。
+- **六件套必须同版本齐改**：`miuix-ui`、`miuix-blur`、`miuix-squircle`、`miuix-glass`、`miuix-icons-symbol`、`miuix-preference` 在 `app/build.gradle.kts` 中锁定同一版本号（当前 `0.9.5-rc07`；`miuix-preference` 自 v1.0.140 起接入，提供 `SwitchPreference` 等官方设置组件）；`icons-symbol` 必须显式声明（内置图标与 `rememberSymbolPainter` 宿主）。升级前核对 Maven Central `top.yukonga.miuix.kmp:<artifact>/maven-metadata.xml` 的 `latest/release` 与 pom 要求的 compose/kotlin 版本（rc07 仍为 foundation 1.13.0 + kotlin-stdlib 2.5.0）。
 - **升级前先读上游 Release Notes 的 Breaking Changes 并逐条 grep 本仓**：rc07 移除了 `GlassShape.smoothing`/`GlassDefaults.Smoothing`（改 `extension`/`Extension`）、`ColorPalette.indicatorRadius`，并重命名/删除 5 个 Symbol 图标（`BankCards→BankCardFill`、`BookmarkSelected→BookmarkFill`、`SelfieLine1→Selfie`、`WeatherForecastPlay→StartFill`、删 `FingerprintFacePassword`）。升级后跑 `compileDebugKotlin` 确认 0 告警，再走标准单测/lint/发版流程。
 - **本地参考仓库（`D:\Github\Example\UI组件库\miuix`）更新注意（Windows）**：git pull 若报 `index.lock exists` / `unable to create file ...: File exists`，先确认无 git 进程后删 `.git\*.lock`，用 PowerShell 预删 `git diff --name-only HEAD origin/<branch>` 列出的差异文件，再 `reset --hard origin/<branch>`；残留未跟踪文件用 PowerShell 按 `git ls-files --others --exclude-standard` 删除（`git clean` 在此环境可能删不掉），保留用户自己的 `用途说明.txt`。阅读上游源码时注意：本地 main 可能比 Maven 已发布 tag 多几个提交（例如当前 main `2cbbe810` 比 `v0.9.5-rc07` 多 4 个提交：TextFieldPreference、图标名归一、NumberPicker 松手回调、Font 可变图标），这些 API 下个 tag 才会进依赖。

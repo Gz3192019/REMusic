@@ -20,7 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -37,9 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,11 +58,15 @@ import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Info
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -739,58 +741,56 @@ private fun EkeyDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     // v-1.0.56：改用 TextFieldState（TextFieldValue 版 BasicTextField 已弃用）
     val field = rememberTextFieldState(initial)
     val text = field.text.toString()
     val cleaned = text.filterNot { it.isWhitespace() }
+    // v-1.0.140：换成 miuix 官方 OverlayDialog + TextField + TextButton，
+    // 等退场动画结束（onDismissFinished）再通知调用方；保存前仍按旧规则去掉空白。
+    var visible by remember { mutableStateOf(true) }
+    var pending by remember { mutableStateOf<String?>(null) }
+    val colors = MiuixTheme.colorScheme
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(20.dp),
-        ) {
-            Text("填写 EKey", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "QQ 音乐加密文件的 base64 密钥串；粘进来会自动去掉空白与换行。",
-                fontSize = 11.sp,
-                color = colors.onBackgroundVariant,
+    OverlayDialog(
+        show = visible,
+        title = "填写 EKey",
+        summary = "QQ 音乐加密文件的 base64 密钥串；粘进来会自动去掉空白与换行。",
+        onDismissRequest = { visible = false },
+        onDismissFinished = {
+            val v = pending
+            if (v != null) onSave(v) else onDismiss()
+        },
+    ) {
+        TextField(
+            state = field,
+            modifier = Modifier.fillMaxWidth(),
+            lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = if (cleaned.length < 16) "长度偏短，正常 ekey 至少 16 个字符" else "当前 ${cleaned.length} 个字符",
+            fontSize = 11.sp,
+            color = colors.onBackgroundVariant,
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(
+                text = "取消",
+                onClick = { visible = false },
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.background)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                BasicTextField(
-                    state = field,
-                    textStyle = TextStyle(fontSize = 13.sp, color = colors.onBackground),
-                    cursorBrush = SolidColor(colors.primary),
-                )
-            }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = if (cleaned.length < 16) "长度偏短，正常 ekey 至少 16 个字符" else "当前 ${cleaned.length} 个字符",
-                fontSize = 10.5.sp,
-                color = colors.onBackgroundVariant,
+            TextButton(
+                text = "保存",
+                onClick = {
+                    if (cleaned.length >= 16) {
+                        pending = cleaned
+                        visible = false
+                    }
+                },
+                enabled = cleaned.length >= 16,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KeyButton(label = "取消", filled = false, onClick = onDismiss, modifier = Modifier.weight(1f))
-                KeyButton(
-                    label = "保存",
-                    filled = true,
-                    enabled = cleaned.length >= 16,
-                    onClick = { onSave(cleaned) },
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
     }
 }

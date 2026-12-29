@@ -79,6 +79,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -1066,11 +1067,35 @@ private fun SectionCard(section: Section, backdrop: Backdrop? = null) {
     }
 }
 
-/** Miuix 原生风格的设置行：官方 BasicComponent + 18dp 图标 + 尾缀文字 / 箭头。 */
+/** Miuix 原生风格的设置行：官方 BasicComponent / SwitchPreference + 18dp 图标 + 尾缀文字 / 箭头。 */
 @Composable
 private fun MiuixSettingRow(entry: Entry) {
     val colors = MiuixTheme.colorScheme
     val iconTint = colors.onBackgroundVariant
+    val checked = entry.switchState
+    if (checked != null) {
+        // v1.0.140：开关行接入 miuix-preference 官方 SwitchPreference，
+        // 自带 Role.Switch 语义与整行/开关两种点按路径，外观仍是同一套 BasicComponent 行。
+        SwitchPreference(
+            checked = checked,
+            onCheckedChange = { want -> if (want != checked) entry.onClick?.invoke() },
+            title = entry.title,
+            titleColor = top.yukonga.miuix.kmp.basic.BasicComponentDefaults.titleColor(
+                color = if (entry.onClick != null) colors.onBackground else colors.onBackgroundVariant,
+            ),
+            summary = entry.subtitle,
+            startAction = {
+                Icon(
+                    painter = entry.icon,
+                    contentDescription = null,
+                    modifier = Modifier.size(22.dp),
+                    tint = iconTint,
+                )
+            },
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+        )
+        return
+    }
     BasicComponent(
         modifier = Modifier.fillMaxWidth(),
         title = entry.title,
@@ -1089,13 +1114,7 @@ private fun MiuixSettingRow(entry: Entry) {
             )
         },
         endActions = {
-            if (entry.switchState != null) {
-                // 行尾真实开关；点开关本身时由 Switch 消费事件，不会连带触发整行 clickable
-                Switch(
-                    checked = entry.switchState,
-                    onCheckedChange = { entry.onClick?.invoke() },
-                )
-            } else if (entry.trailingText != null) {
+            if (entry.trailingText != null) {
                 Text(
                     text = entry.trailingText,
                     fontSize = 12.sp,

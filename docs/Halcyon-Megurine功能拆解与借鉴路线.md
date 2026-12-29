@@ -555,3 +555,7 @@
 ### 补充记录：Miuix 0.9.5-rc07 依赖升级带动的基础观感（v1.0.139 / 289，2026-12-30）
 
 本轮无自研 UI/交互改动，仅把 Miuix 五件套从 0.9.5-rc06 升到 0.9.5-rc07。对借鉴路线的影响在「基础材质与控件手感」：官方在 rc07 统一了平滑圆角与边缘光（所有 Switch/Slider/卡片控件与玻璃面共享 Squircle 轮廓与 `GlassShape.extension` 光边），修复 Android 空间模糊接缝并调优 progressive blur 淡出，弹层退出即放行下层触摸；这些直接改善本项目的顶栏/底栏/音效抽屉/弹层观感。上游新增的 `GlassActionBar`、`GlassTopAppBar` 交替按钮、`GlassSearchOverlay` 查询态外提、`GlassCapsule`、`LocalSquircleEnabled` 与（下个 tag 才发布的）`TextFieldPreference` 可列入后续对标 Melox / Megurine 时的可用积木；rc07 的 3 项破坏性变更（`GlassShape.smoothing`、`ColorPalette.indicatorRadius`、5 个图标名）本项目均未引用。
+
+### 补充记录：接入 miuix 官方 Preference 与弹窗控件（v1.0.140 / 290，2026-12-30）
+
+本轮不涉及 Melox 借鉴路线的新功能，方向相反：把之前为对标 Melox/老版 Flutter 手写的控件迁回 miuix 官方 API。A/B：均衡器频段 dB 输入、音调精确输入、解锁页 EKey 输入三个弹窗从自研 `Dialog + BasicTextField + 手绘按钮` 改为官方 `OverlayDialog + TextField + TextButton`，获得与系统一致的底部半屏弹出/收起动画、预测性返回与键盘避让，并删掉一套自绘按钮；D：新增 `miuix-preference` 依赖并把设置页 Miuix 风格的开关行换成官方 `SwitchPreference`（`Role.Switch` 语义），Melox 玻璃风格设置页保持原样。对后续路线的影响：官方 `OverlayDialog`/`TextField`/`TextFieldPreference`/`SwitchPreference` 已验证可接入，后续若 miuix 官方主题色自定义与底栏效果/自定义能力成熟，可把目前仅缺的 Melox 独有能力列为替换前提再评估是否抛弃 Melox 双风格；均衡器 10 段推子继续保持 Melox 同款结构与 0.5dB 步进，不因本轮改动。

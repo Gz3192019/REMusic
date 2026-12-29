@@ -41,7 +41,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
@@ -60,21 +59,18 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.re.music.data.SettingsStore
 import com.re.music.feature.eq.BandRow
 import com.re.music.feature.eq.BandValueDialog
@@ -98,9 +94,13 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 internal val SoundCardCorner = 16.dp
@@ -1183,57 +1183,47 @@ private fun PitchInputDialog(
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     val field = remember { TextFieldState(String.format(Locale.US, "%.2f", initialPitch)) }
     val parsed = field.text.toString().trim().toFloatOrNull()?.takeIf { it in 0.5f..2f }
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(20.dp),
-        ) {
-            Text("精确设置音调", fontSize = 16.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
-            Spacer(Modifier.height(4.dp))
-            Text("范围 0.50x ~ 2.00x，1.00x 为原调", fontSize = 11.5.sp, color = colors.onBackgroundVariant)
-            Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.background)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                BasicTextField(
-                    state = field,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = TextStyle(fontSize = 16.sp, color = colors.onBackground),
-                    cursorBrush = SolidColor(colors.primary),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                )
-            }
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.surfaceVariant)
-                        .clickable(onClick = onDismiss)
-                        .padding(vertical = 11.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text("取消", fontSize = 14.sp, color = colors.onBackground) }
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (parsed != null) colors.primary else colors.surfaceVariant)
-                        .clickable(enabled = parsed != null) { parsed?.let(onConfirm) }
-                        .padding(vertical = 11.dp),
-                    contentAlignment = Alignment.Center,
-                ) { Text("确定", fontSize = 14.sp, color = if (parsed != null) colors.onPrimary else colors.onBackgroundVariant) }
-            }
+    // v-1.0.140：换成 miuix 官方 OverlayDialog + TextField + TextButton，
+    // 等退场动画结束（onDismissFinished）再通知调用方，避免弹窗直接消失没有收起动画。
+    var visible by remember { mutableStateOf(true) }
+    var pending by remember { mutableStateOf<Float?>(null) }
+    OverlayDialog(
+        show = visible,
+        title = "精确设置音调",
+        summary = "范围 0.50x ~ 2.00x，1.00x 为原调",
+        onDismissRequest = { visible = false },
+        onDismissFinished = {
+            val v = pending
+            if (v != null) onConfirm(v) else onDismiss()
+        },
+    ) {
+        TextField(
+            state = field,
+            modifier = Modifier.fillMaxWidth(),
+            lineLimits = TextFieldLineLimits.SingleLine,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(
+                text = "取消",
+                onClick = { visible = false },
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                text = "确定",
+                onClick = {
+                    parsed?.let {
+                        pending = it
+                        visible = false
+                    }
+                },
+                enabled = parsed != null,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.weight(1f),
+            )
         }
     }
 }

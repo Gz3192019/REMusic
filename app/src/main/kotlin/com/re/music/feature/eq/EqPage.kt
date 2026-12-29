@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
@@ -28,14 +27,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import com.re.music.play.CUSTOM_SOUND_PRESET
 import com.re.music.play.EqBand
 import com.re.music.play.PresetEq
@@ -48,6 +44,9 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /*
@@ -268,64 +267,51 @@ internal fun BandValueDialog(
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
     // v-1.0.56：改用 TextFieldState（value/onValueChange 重载已弃用）
     val field = remember(band.index) { TextFieldState(formatDbForInput(band.db)) }
     val text = field.text.toString()
     val parsed = text.toFloatOrNull()
+    // v-1.0.140：弹窗换成 miuix 官方 OverlayDialog + TextField + TextButton，
+    // show 用本地状态驱动，关闭时等退场动画结束（onDismissFinished）再通知调用方移除本节点。
+    var visible by remember { mutableStateOf(true) }
+    var pending by remember { mutableStateOf<Float?>(null) }
 
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(24.dp))
-                .background(colors.surface)
-                .padding(20.dp),
-        ) {
-            Text(
-                text = "调整 ${band.freqHz}Hz",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Medium,
-                color = colors.onBackground,
+    OverlayDialog(
+        show = visible,
+        title = "调整 ${band.freqHz}Hz",
+        summary = "范围 ${formatDb(band.minDb)} ~ ${formatDb(band.maxDb)} dB",
+        onDismissRequest = { visible = false },
+        onDismissFinished = {
+            val v = pending
+            if (v != null) onConfirm(v) else onDismiss()
+        },
+    ) {
+        TextField(
+            state = field,
+            modifier = Modifier.fillMaxWidth(),
+            // 只收数字、负号、小数点，最多 6 个字符；不符合就整次撤掉，和旧 onValueChange 的「忽略本次输入」一致
+            inputTransformation = DbValueInputTransformation,
+            lineLimits = TextFieldLineLimits.SingleLine,
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        )
+        Spacer(Modifier.height(14.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            TextButton(
+                text = "取消",
+                onClick = { visible = false },
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "范围 ${formatDb(band.minDb)} ~ ${formatDb(band.maxDb)} dB",
-                fontSize = 11.sp,
-                color = colors.onBackgroundVariant,
+            TextButton(
+                text = "确定",
+                onClick = {
+                    val v = parsed ?: band.db
+                    pending = v.coerceIn(band.minDb, band.maxDb)
+                    visible = false
+                },
+                enabled = parsed != null,
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                modifier = Modifier.weight(1f),
             )
-            Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.background)
-                    .padding(horizontal = 14.dp, vertical = 12.dp),
-            ) {
-                BasicTextField(
-                    state = field,
-                    // 只收数字、负号、小数点，最多 6 个字符；不符合就整次撤掉，和旧 onValueChange 的「忽略本次输入」一致
-                    inputTransformation = DbValueInputTransformation,
-                    lineLimits = TextFieldLineLimits.SingleLine,
-                    textStyle = TextStyle(fontSize = 16.sp, color = colors.onBackground),
-                    cursorBrush = SolidColor(colors.primary),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                )
-            }
-            Spacer(Modifier.height(18.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                DialogButton(label = "取消", filled = false, onClick = onDismiss, modifier = Modifier.weight(1f))
-                DialogButton(
-                    label = "确定",
-                    filled = true,
-                    onClick = {
-                        val v = parsed ?: band.db
-                        onConfirm(v.coerceIn(band.minDb, band.maxDb))
-                    },
-                    enabled = parsed != null,
-                    modifier = Modifier.weight(1f),
-                )
-            }
         }
     }
 }
@@ -340,30 +326,4 @@ private val DbValueInputTransformation = InputTransformation {
 private fun formatDbForInput(db: Float): String {
     val rounded = Math.round(db * 10f) / 10f
     return if (rounded == 0f) "0" else rounded.toString()
-}
-
-@Composable
-private fun DialogButton(
-    label: String,
-    filled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-) {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(if (filled) colors.primary.copy(alpha = if (enabled) 1f else 0.4f) else colors.background)
-            .clickable(enabled = enabled) { onClick() }
-            .padding(vertical = 11.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = label,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.Medium,
-            color = if (filled) colors.onPrimary else colors.onBackground,
-        )
-    }
 }

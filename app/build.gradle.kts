@@ -164,8 +164,10 @@ android {
         // 去掉界面参考并合并开发框架为技术线（补 ZXing）。
         // 289 / v-1.0.139.MIUI：Miuix 五件套 0.9.5-rc06→0.9.5-rc07（平滑圆角/边缘光统一、模糊接缝修复、
         // NumberPicker/Slider 细节、GlassActionBar 等新 API 上游合入；breaking change 均不涉及本项目）。
-        versionCode = 289
-        versionName = "v-1.0.139.MIUI"
+        // 290 / v-1.0.140.MIUI：均衡器 dB 输入、音调精确输入、EKey 输入三个弹窗换成 miuix 官方
+        // OverlayDialog + TextField + TextButton；设置页开关行接入 miuix-preference 的 SwitchPreference。
+        versionCode = 290
+        versionName = "v-1.0.140.MIUI"
     }
 
     lint {
@@ -234,6 +236,8 @@ dependencies {
     implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc07")
     // icons-symbol：内置图标与 rememberSymbolPainter 的宿主模块，必须显式依赖
     implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc07")
+    // v1.0.140：设置页接入官方 Preference 组件（SwitchPreference 等），与 ui 同版本
+    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc07")
 
     // 随机 / 循环 / 上下一首：Miuix extended 图标集（0.9.4、0.9.5-beta01 都核过，共 156 枚，
     // 没有 Shuffle/Repeat/Skip 这一类），改用 Google Material Rounded 图标的原始路径数据，
