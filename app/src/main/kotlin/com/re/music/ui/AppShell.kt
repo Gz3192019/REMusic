@@ -3244,8 +3244,14 @@ private fun AppShell() {
                             if (it.alpha < 0.99f) it.copy(alpha = 1f) else it
                         }
                         val revealProgress: () -> Float = {
-                            (if (gestureProgress >= 0f) 1f - gestureProgress else pushProgress.value * entryProgress.value)
-                                .coerceIn(0f, 1f)
+                            if (!isTop) {
+                                // 作为下层页面被恢复时（例如从搜索里进播放页再返回），
+                                // 圆形铺开已经完成，不能再跟着顶层页的 pushProgress / 手势进度缩圆。
+                                1f
+                            } else {
+                                (if (gestureProgress >= 0f) 1f - gestureProgress else pushProgress.value * entryProgress.value)
+                                    .coerceIn(0f, 1f)
+                            }
                         }
                         CircularRevealPage(
                             anchor = searchAnchor,
@@ -3428,8 +3434,14 @@ private fun AppShell() {
                             if (it.alpha < 0.99f) it.copy(alpha = 1f) else it
                         }
                         val settingsReveal: () -> Float = {
-                            (if (gestureProgress >= 0f) 1f - gestureProgress else pushProgress.value * entryProgress.value)
-                                .coerceIn(0f, 1f)
+                            if (!isTop) {
+                                // 从设置里的二级页返回时，设置页是被恢复的下层页面，
+                                // 必须整页露出；只有设置页自己作为顶层退出时才走圆形缩回。
+                                1f
+                            } else {
+                                (if (gestureProgress >= 0f) 1f - gestureProgress else pushProgress.value * entryProgress.value)
+                                    .coerceIn(0f, 1f)
+                            }
                         }
                         CircularRevealPage(
                             anchor = settingsAnchor,
