@@ -59,11 +59,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -551,7 +548,32 @@ private fun AppShell() {
                     gestureProgress = ev.progress.coerceIn(0f, 1f)
                     gestureTouchY = ev.touchY
                 }
-                // collect 正常结束 = 用户松手提交（或拉到头系统直接判定返回）：接着滑出去
+                // collect 正常结束 = 用户松手提交（或拉到头系统直接判定返回）。
+                val restore = underRoute
+                if (pushRoute is PushRoute.Search) {
+                    // 搜索页退出同样走圆形缩回：恢复由 pushProgress 驱动（1 → 0），
+                    // 不套普通二级页的卡片缩小+滑出，否则会在半空闪没。
+                    gestureProgress = -1f
+                    gestureCommitting = false
+                    gestureCommit = 0f
+                    entryAnimJob?.cancel()
+                    entryAnimJob = null
+                    pushProgress.animateTo(0f, tween(260))
+                    // 先切页并把进度归位再收尾，避免切换帧闪一下。
+                    if (restore != null) {
+                        pushRoute = restore
+                        restoreSoundDetailDrawer(restore)
+                        pushProgress.snapTo(1f)
+                    } else {
+                        pushRoute = null
+                        pushProgress.snapTo(0f)
+                        pushVisible = false
+                    }
+                    underRoute = null
+                    searchAnchor = null
+                    searchFocusOnOpen = false
+                    resetGesture()
+                } else {
                 commitStartRemain = 1f - backSpread(gestureProgress.coerceAtLeast(0f))
                 gestureCommitting = true
                 gestureCommit = 0f
@@ -563,7 +585,6 @@ private fun AppShell() {
                 Animatable(0f).animateTo(1f, tween(commitMs, easing = LinearEasing)) {
                     gestureCommit = value
                 }
-                val restore = underRoute
                 // 顺序很重要：先切页再清手势状态。反过来会先渲染一帧「全屏 + 全不透明」的旧页。
                 if (restore != null) {
                     // 目标页提升为顶层，位置归位（不走 pushVisible 动画，避免闪回）
@@ -578,6 +599,7 @@ private fun AppShell() {
                 }
                 underRoute = null
                 resetGesture()
+                }
             } catch (e: CancellationException) {
                 // 用户中途取消：进度与垂直偏移一起弹性回弹到原位，目标页压回栈
                 gestureCommitting = false
@@ -2327,7 +2349,6 @@ private fun AppShell() {
                             1 -> DiscoverTab(
                                 listState = listStates[1],
                                 contentPadding = pagePadding,
-                                onOpenSearch = { anchor -> openSearch(anchor) },
                                 onOpenCharts = { openPush(PushRoute.Charts) },
                                 onOpenPlaylists = { openPush(PushRoute.Playlists) },
                                 onOpenAccounts = { openPush(PushRoute.Accounts) },
@@ -2407,9 +2428,9 @@ private fun AppShell() {
                         contentStartInset = contentSideOffset,
                         contentEndInset = contentSideOffset,
                         actions = {
-                            // 曲库页右上角搜索；「发现」搜索入口在页内；「我的」右上角进设置。
+                            // 曲库页与发现页右上角统一放搜索；「我的」右上角进设置。
                             when (selected) {
-                                0 -> IconButton(
+                                0, 1 -> IconButton(
                                     onClick = { openSearch(topSearchRect.takeIf { it.width > 0f && it.height > 0f }) },
                                     modifier = Modifier.onGloballyPositioned { topSearchRect = it.boundsInRoot() },
                                 ) {
@@ -2523,7 +2544,11 @@ private fun AppShell() {
 
             // push 遮罩：下层压暗，压到 0.28 灰度；跟手/提交时随卡片推开程度一起淡出
             if (pushRoute != null) {
-                val scrimProgress = when {
+                val scrimProgress = if (pushRoute is PushRoute.Search) {
+                    // 搜索页的遮罩跟随圆形铺开/收回进度，而不是卡片推开进度
+                    (if (gestureProgress >= 0f) 1f - gestureProgress else pushProgress.value * entryProgress.value)
+                        .coerceIn(0f, 1f)
+                } else when {
                     gestureCommitting -> (1f - gestureCommit).coerceIn(0f, 1f)
                     gestureProgress >= 0f -> 1f - backSpread(gestureProgress)
                     pushRoute is PushRoute.TrackPage -> if (sheetDragging) sheetFollow else sheetProgress.value
@@ -2590,7 +2615,16 @@ private fun AppShell() {
                                     val w = size.width
                                     val h = size.height
                                     val sign = if (gestureEdge == BackEventCompat.EDGE_RIGHT) -1f else 1f
-                                    when {
+                                    if (route is PushRoute.Search) {
+                                        // 搜索页的几何完全由内部圆形裁剪负责：跟手/提交时外层也不做卡片缩放位移
+                                        translationX = 0f
+                                        translationY = 0f
+                                        scaleX = 1f
+                                        scaleY = 1f
+                                        alpha = 1f
+                                        shape = androidx.compose.ui.graphics.RectangleShape
+                                        clip = false
+                                    } else when {
                                         // ---- 松手提交：滑行到站 ----
                                         // scale 随进度继续缩，位移先接续松手位置、再 t² 加速滑出，
                                         // 淡出只占最后 35%，所以“缩小 + 滑出”全程可见。
@@ -2676,32 +2710,21 @@ private fun AppShell() {
                                                 clip = true
                                             } else {
                                                 // 统一「卡片缩放展开」：新页从中心 0.92 放大到 1 并淡入，
-                                                // 四角从 28dp 圆角收平；返回时反向缩回。搜索页不参与整体缩放，
-                                                // 它由下面的共享容器裁剪动画从搜索框长出来。
-                                                if (route is PushRoute.Search) {
-                                                    translationX = 0f
-                                                    translationY = 0f
-                                                    scaleX = 1f
-                                                    scaleY = 1f
-                                                    alpha = 1f
+                                                // 四角从 28dp 圆角收平；返回时反向缩回。搜索页走内部圆形裁剪动画。
+                                                val cover = p.coerceIn(0f, 1f)
+                                                val s = snapScaleToPixel(0.92f + 0.08f * cover, w)
+                                                scaleX = s
+                                                scaleY = s
+                                                translationX = 0f
+                                                translationY = (1f - cover) * h * 0.02f
+                                                alpha = (cover / 0.60f).coerceIn(0f, 1f)
+                                                val corner = (28.dp * (1f - cover)).coerceAtLeast(0.dp)
+                                                if (corner > 0.dp) {
+                                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(corner)
+                                                    clip = true
+                                                } else {
                                                     shape = androidx.compose.ui.graphics.RectangleShape
                                                     clip = false
-                                                } else {
-                                                    val cover = p.coerceIn(0f, 1f)
-                                                    val s = snapScaleToPixel(0.92f + 0.08f * cover, w)
-                                                    scaleX = s
-                                                    scaleY = s
-                                                    translationX = 0f
-                                                    translationY = (1f - cover) * h * 0.02f
-                                                    alpha = (cover / 0.60f).coerceIn(0f, 1f)
-                                                    val corner = (28.dp * (1f - cover)).coerceAtLeast(0.dp)
-                                                    if (corner > 0.dp) {
-                                                        shape = androidx.compose.foundation.shape.RoundedCornerShape(corner)
-                                                        clip = true
-                                                    } else {
-                                                        shape = androidx.compose.ui.graphics.RectangleShape
-                                                        clip = false
-                                                    }
                                                 }
                                             }
                                         }
@@ -3129,45 +3152,48 @@ private fun AppShell() {
                     }
 
                     is PushRoute.Search -> {
-                        // 搜索页「长出来」：外壳先画一个从搜索框/入口锚点矩形展开到全屏的圆角底板，
-                        // 页面内容在展开中段淡入并按同一矩形裁剪；返回时内容先淡出、底板收回搜索框，
-                        // 不做整页从右滑入，也不缩放拉歪内容。搜索路由与会话保持原样，进播放页返回仍在。
+                        // 搜索页「圆形铺开」：外壳从点击的搜索图标/入口中心画一个不断变大的圆，
+                        // 页面内容在同一圆形裁剪内淡入；返回/系统返回时内容淡出、圆缩回原入口中心，
+                        // 不再做整页缩放滑出，也不会瞬间闪没。搜索路由与会话保持原样，进播放页返回仍在。
                         // 壁纸模式会把 background 调成透明；搜索底板本身要保持不透明，否则展开过程看不见容器
                         val searchBg = MiuixTheme.colorScheme.background.let {
                             if (it.alpha < 0.99f) it.copy(alpha = 1f) else it
+                        }
+                        val revealProgress: () -> Float = {
+                            (if (gestureProgress >= 0f) 1f - gestureProgress else pushProgress.value * entryProgress.value)
+                                .coerceIn(0f, 1f)
                         }
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .drawBehind {
-                                    val p = (pushProgress.value * entryProgress.value).coerceIn(0f, 1f)
+                                    val p = revealProgress()
                                     val w = size.width
                                     val h = size.height
                                     val a = searchAnchor ?: Rect(
-                                        left = w * 0.08f,
-                                        top = h * 0.10f,
-                                        right = w * 0.92f,
-                                        bottom = h * 0.10f + 56.dp.toPx(),
+                                        left = w * 0.42f,
+                                        top = h * 0.06f,
+                                        right = w * 0.58f,
+                                        bottom = h * 0.06f + 44.dp.toPx(),
                                     )
-                                    val left = a.left + (0f - a.left) * p
-                                    val top = a.top + (0f - a.top) * p
-                                    val right = a.right + (w - a.right) * p
-                                    val bottom = a.bottom + (h - a.bottom) * p
-                                    val radius = 16.dp.toPx() * (1f - p)
-                                    drawRoundRect(
-                                        color = searchBg,
-                                        topLeft = Offset(left, top),
-                                        size = Size((right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f)),
-                                        cornerRadius = CornerRadius(radius, radius),
-                                    )
-                                    if (p < 0.999f) {
-                                        drawRoundRect(
-                                            color = Color.Black.copy(alpha = 0.10f * (1f - p)),
-                                            topLeft = Offset(left, top),
-                                            size = Size((right - left).coerceAtLeast(0f), (bottom - top).coerceAtLeast(0f)),
-                                            cornerRadius = CornerRadius(radius, radius),
-                                            style = Stroke(0.5.dp.toPx()),
-                                        )
+                                    val cx = (a.left + a.right) * 0.5f
+                                    val cy = (a.top + a.bottom) * 0.5f
+                                    val dx = maxOf(cx, w - cx).toDouble()
+                                    val dy = maxOf(cy, h - cy).toDouble()
+                                    val maxR = kotlin.math.sqrt(dx * dx + dy * dy).toFloat() + 2.dp.toPx()
+                                    if (p >= 0.999f) {
+                                        drawRect(color = searchBg)
+                                    } else {
+                                        val r = maxR * p
+                                        if (r > 0.5f) {
+                                            drawCircle(color = searchBg, radius = r, center = Offset(cx, cy))
+                                            drawCircle(
+                                                color = Color.Black.copy(alpha = 0.10f * (1f - p)),
+                                                radius = r,
+                                                center = Offset(cx, cy),
+                                                style = Stroke(0.5.dp.toPx()),
+                                            )
+                                        }
                                     }
                                 },
                         ) {
@@ -3175,34 +3201,33 @@ private fun AppShell() {
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        val p = (pushProgress.value * entryProgress.value).coerceIn(0f, 1f)
-                                        alpha = ((p - 0.35f) / 0.45f).coerceIn(0f, 1f)
+                                        alpha = ((revealProgress() - 0.08f) / 0.42f).coerceIn(0f, 1f)
                                     }
                                     .drawWithContent {
-                                        val p = (pushProgress.value * entryProgress.value).coerceIn(0f, 1f)
-                                        val w = size.width
-                                        val h = size.height
-                                        val a = searchAnchor ?: Rect(
-                                            left = w * 0.08f,
-                                            top = h * 0.10f,
-                                            right = w * 0.92f,
-                                            bottom = h * 0.10f + 56.dp.toPx(),
-                                        )
-                                        val left = a.left + (0f - a.left) * p
-                                        val top = a.top + (0f - a.top) * p
-                                        val right = a.right + (w - a.right) * p
-                                        val bottom = a.bottom + (h - a.bottom) * p
-                                        val radius = 16.dp.toPx() * (1f - p)
-                                        if (right - left > 0f && bottom - top > 0f && p > 0.001f) {
-                                            val path = Path().apply {
-                                                addRoundRect(
-                                                    RoundRect(
-                                                        rect = Rect(left, top, right, bottom),
-                                                        cornerRadius = CornerRadius(radius, radius),
-                                                    ),
-                                                )
+                                        val p = revealProgress()
+                                        if (p >= 0.999f) {
+                                            this@drawWithContent.drawContent()
+                                        } else if (p > 0.001f) {
+                                            val w = size.width
+                                            val h = size.height
+                                            val a = searchAnchor ?: Rect(
+                                                left = w * 0.42f,
+                                                top = h * 0.06f,
+                                                right = w * 0.58f,
+                                                bottom = h * 0.06f + 44.dp.toPx(),
+                                            )
+                                            val cx = (a.left + a.right) * 0.5f
+                                            val cy = (a.top + a.bottom) * 0.5f
+                                            val dx = maxOf(cx, w - cx).toDouble()
+                                            val dy = maxOf(cy, h - cy).toDouble()
+                                            val maxR = kotlin.math.sqrt(dx * dx + dy * dy).toFloat() + 2.dp.toPx()
+                                            val r = maxR * p
+                                            if (r > 0.5f) {
+                                                val path = Path().apply {
+                                                    addOval(Rect(cx - r, cy - r, cx + r, cy + r))
+                                                }
+                                                clipPath(path) { this@drawWithContent.drawContent() }
                                             }
-                                            clipPath(path) { this@drawWithContent.drawContent() }
                                         }
                                     },
                             ) {

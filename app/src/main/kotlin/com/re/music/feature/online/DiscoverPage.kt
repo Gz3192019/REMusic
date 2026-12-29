@@ -35,10 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -684,14 +681,14 @@ private fun SongRow(
 // ---------------------------------------------------------------------------
 
 /**
- * 发现 tab：顶部在线搜索入口 + 快捷入口 + 每日推荐 + 三平台推荐歌单 + 歌单导入。
+ * 发现 tab：快捷入口 + 每日推荐 + 三平台推荐歌单 + 歌单导入。
+ * 在线搜索入口已收进顶栏右上角搜索按钮（v1.0.142），不再在页内占一行。
  * 对应原 push 版 DiscoverPage 的首页部分（在线播放能力保持不变）。
  */
 @Composable
 fun DiscoverTab(
     listState: LazyListState,
     contentPadding: PaddingValues,
-    onOpenSearch: (Rect) -> Unit,
     onOpenCharts: () -> Unit,
     onOpenPlaylists: () -> Unit,
     onOpenAccounts: () -> Unit,
@@ -701,7 +698,6 @@ fun DiscoverTab(
     onPrependQueue: (List<Track>) -> Unit = {},
 ) {
     val colors = MiuixTheme.colorScheme
-    var searchBarRect by remember { mutableStateOf(Rect.Zero) }
     val adaptive = rememberAdaptiveLayoutInfo()
     val sectionMargin = if (adaptive.wideCoverGrid) adaptive.pageMargin else Insets.page
     val scope = rememberCoroutineScope()
@@ -766,32 +762,6 @@ fun DiscoverTab(
         contentPadding = contentPadding,
         modifier = Modifier.fillMaxSize(),
     ) {
-        // ---------- 在线搜索入口 ----------
-        item(key = "discover-search") {
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Insets.page)
-                    .padding(top = 8.dp)
-                    .onGloballyPositioned { searchBarRect = it.boundsInRoot() }
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.surface)
-                    .clickable { onOpenSearch(searchBarRect) }
-                    .padding(horizontal = 14.dp, vertical = 13.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text("🔍", fontSize = 15.sp)
-                Spacer(Modifier.width(10.dp))
-                Text(
-                    text = "搜索歌曲、歌手、专辑",
-                    fontSize = 14.sp,
-                    color = colors.onBackgroundVariant,
-                    modifier = Modifier.weight(1f),
-                )
-                Text("搜索 ›", fontSize = 12.5.sp, color = colors.primary)
-            }
-        }
-
         // ---------- 快捷入口 ----------
         item(key = "discover-quick") {
             Row(
