@@ -220,7 +220,7 @@ fun MeloxCard(
     backdrop: top.yukonga.miuix.kmp.blur.Backdrop? = GlassBackdropHolder.current,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    // 默认走官方 Miuix Card；只有用户在个性化/玻璃实验室里主动开启「毛玻璃卡片」才换成玻璃渐变。
+    // 默认走官方 Miuix Card；只有用户在个性化页里主动开启「毛玻璃卡片」才换成玻璃渐变。
     if (!UiStylePrefs.glassActive()) {
         Card(
             modifier = modifier.fillMaxWidth(),

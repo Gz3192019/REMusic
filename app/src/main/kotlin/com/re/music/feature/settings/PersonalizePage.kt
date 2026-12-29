@@ -298,11 +298,13 @@ private fun PlaybackSwitchRow(
     }
 }
 
-/** 玻璃材质：全局玻璃开关 + 毛玻璃卡片开关，统一进 Miuix 后由用户自己选择。 */
+/** 玻璃材质：全局玻璃开关、模糊度、透明度与毛玻璃卡片（v1.0.147 吸收原玻璃实验室）。 */
 @Composable
 private fun GlassMaterialCard() {
     val colors = MiuixTheme.colorScheme
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
+    val blurDp = GlassPrefs.blurValue
+    val transparency = com.re.music.ui.design.GlassMath.transparencyOf(GlassPrefs.opacityValue)
     SectionCard(
         title = "玻璃材质",
         subtitle = "顶栏 / 底栏 / 播放条 / 卡片共用；关闭全局玻璃开关则全部退回实色",
@@ -321,13 +323,37 @@ private fun GlassMaterialCard() {
             checked = GlassPrefs.cardGlassValue,
             onCheckedChange = { GlassPrefs.setCardGlass(it) },
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(12.dp))
+        ParamSlider(
+            label = "模糊度",
+            value = blurDp,
+            range = 0f..com.re.music.ui.design.GlassMath.MAX_BLUR,
+            valueText = "${blurDp.toInt()}dp",
+            onValueChange = { GlassPrefs.setBlur(it) },
+        )
+        ParamSlider(
+            label = "透明度",
+            value = transparency,
+            range = 0f..1f,
+            valueText = "${(transparency * 100).toInt()}%",
+            onValueChange = { GlassPrefs.setTransparency(it) },
+        )
+        Spacer(Modifier.height(6.dp))
         Text(
-            text = "全局模糊度、透明度与材质样张可在 设置 → 玻璃实验室 里继续调整；底栏参数在下面单独设置。",
+            text = "模糊度以 25dp 为基准等比作用到全站玻璃表面；透明度 0% 为实色、100% 为完全通透。",
             fontSize = 11.sp,
             color = tertiary,
             lineHeight = 16.sp,
         )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            top.yukonga.miuix.kmp.basic.TextButton(
+                text = "恢复默认参数",
+                onClick = { GlassPrefs.reset() },
+                minWidth = 0.dp,
+                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+            )
+        }
     }
 }
 

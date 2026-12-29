@@ -5,7 +5,7 @@ import com.re.music.data.Track
 import com.re.music.data.online.Source
 
 /**
- * push 页路由：播放页、文件夹、歌单、在线发现、设置等二级页，共 32 个（按下方 6 个功能域分组排序）。
+ * push 页路由：播放页、文件夹、歌单、在线发现、设置等二级页，共 33 个（按下方 6 个功能域分组排序）。
  *
  * 抽出来只是为了给 AppShell 减负：路由表本身不含任何状态，
  * 而 AppShell 里对它的引用有 100 多处，分出去以后读路由定义不必再翻两千行。
@@ -73,10 +73,12 @@ internal sealed interface PushRoute {
     data object Extensions : PushRoute
 
     // ── 6. 个性化、统计与系统设置（7 个） ──
-    /** 个性化调色台（自选颜色 / 染色强度 / 明暗 / 取色来源，v0.15.29）。 */
+    /** 个性化调色台（自选颜色 / 染色强度 / 明暗 / 取色来源 / 玻璃材质，v0.15.29）。 */
     data object Personalize : PushRoute
-    /** 玻璃实验室：玻璃材质开关与液态玻璃效果对照（正式功能）。 */
-    data object GlassLab : PushRoute
+    /** 歌词与悬浮显示：逐字歌词 / 超级岛歌词 / 状态栏歌词 / 桌面歌词（v1.0.147）。 */
+    data object LyricsSettings : PushRoute
+    /** 下载与备份：下载目录 / 命名模板 / 备份与恢复（v1.0.147）。 */
+    data object DownloadBackup : PushRoute
     /** 听歌统计（曲库首页入口，v1.0.67）。 */
     data object ListeningStats : PushRoute
     /** 扫描规则：忽略短音频 + 排除目录（v0.15.50）。 */

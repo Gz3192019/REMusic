@@ -138,6 +138,8 @@ import com.re.music.feature.plugin.SourcesPage
 import com.re.music.feature.search.SearchPage as SearchScreen
 import com.re.music.feature.search.SearchSession
 import com.re.music.feature.settings.AboutPage
+import com.re.music.feature.settings.DownloadBackupPage
+import com.re.music.feature.settings.LyricsSettingsPage
 import com.re.music.feature.settings.PersonalizePage
 import com.re.music.feature.settings.ReportPage
 import com.re.music.feature.settings.ScanRulesPage
@@ -164,7 +166,6 @@ import com.re.music.ui.shell.BottomCapsuleBox
 import com.re.music.ui.shell.CapsuleRevealPage
 import com.re.music.ui.shell.CircularRevealPage
 import com.re.music.ui.shell.CrashDialog
-import com.re.music.ui.shell.GlassLabPage
 import com.re.music.ui.shell.GlassNavBar
 import com.re.music.ui.shell.GlassTopBar
 import com.re.music.ui.shell.HomeWallpaper
@@ -3367,8 +3368,20 @@ private fun AppShell() {
                         modifier = pageModifier,
                     )
 
-                    is PushRoute.GlassLab -> GlassLabPage(
+                    is PushRoute.LyricsSettings -> LyricsSettingsPage(
                         onBack = { closePush() },
+                        modifier = pageModifier,
+                    )
+
+                    is PushRoute.DownloadBackup -> DownloadBackupPage(
+                        onBack = { closePush() },
+                        onAfterDataRestored = {
+                            skipSilenceOn = settings.skipSilence
+                            replayGainOn = settings.replayGain
+                            favoriteTick++
+                            rescanRequested = true
+                            scanTick++
+                        },
                         modifier = pageModifier,
                     )
 
@@ -3451,7 +3464,6 @@ private fun AppShell() {
                         ) {
                         SettingsPage(
                         modifier = Modifier.fillMaxSize(),
-                        backdrop = backdrop,
                         trackCount = tracks.size,
                         albumCount = albumCount,
                         folderCount = folders.size,
@@ -3494,6 +3506,8 @@ private fun AppShell() {
                             },
                             onRescan = { rescanRequested = true; scanTick++ },
                             onOpenSoundEffects = { openPush(PushRoute.SoundEffects) },
+                            onOpenLyrics = { openPush(PushRoute.LyricsSettings) },
+                            onOpenDownloadBackup = { openPush(PushRoute.DownloadBackup) },
                             onOpenExtensions = { openPush(PushRoute.Extensions) },
                             onOpenReport = { openPush(PushRoute.Report) },
                             onToggleSkipSilence = {
@@ -3513,16 +3527,7 @@ private fun AppShell() {
                             onOpenSources = { openPush(PushRoute.Sources) },
                             onOpenAbout = { openPush(PushRoute.About) },
                             onOpenPersonalize = { openPush(PushRoute.Personalize) },
-                            onOpenGlassLab = { openPush(PushRoute.GlassLab) },
                             onOpenScanRules = { openPush(PushRoute.ScanRules) },
-                            onOpenAllFiles = {
-                                quietly {
-                                    context.startActivity(
-                                        AllFilesAccess.intent(context)
-                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
-                                    )
-                                }
-                            },
                         ),
                     )
                         }

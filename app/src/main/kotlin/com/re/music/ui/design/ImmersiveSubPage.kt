@@ -46,7 +46,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  * 弹簧小标题 + 渐进模糊玻璃带）带到所有二级页，左上角补一颗返回键。
  *
  * 这一层只负责「画顶栏」，不含壳、不铺底、不管滚动。需要整页壳时用 [ImmersiveSubPage]；
- * 页面背景结构特殊（如玻璃实验室要整页采样层）时，自己驱动 collapse / bandAlpha 后直接调它。
+ * 页面背景结构特殊、需要自己控制采样层时，自己驱动 collapse / bandAlpha 后直接调它。
  *
  * @param collapse 0=展开（大标题），1=折叠（居中标题）
  * @param bandAlpha 玻璃带强度，0=全透明，1=满强度
@@ -175,8 +175,9 @@ fun ImmersiveSubPage(
     // 全局玻璃模式关闭：本页不挂采样层（backdrop 为 null），顶栏退回实色羽化带、底栏退回实色
     val backdrop: LayerBackdrop? = if (com.re.music.ui.design.GlassPrefs.enabledValue) rawBackdrop else null
 
-    // 折叠进度用累加的滚动位移派生，跟主页「firstVisibleItemScrollOffset / travel」等价；
-    // 都 clamp 到 rampPx，保证 bandAlpha 能走到满强度。
+    // 折叠进度用累加的真实滚动位移派生，跟主页「firstVisibleItemScrollOffset / travel」等价。
+    // 这里必须保留未截断的累计偏移，只做下限 clamp：如果把上限也 clamp 到 rampPx，
+    // 页面滚深之后超出 32dp 的距离会被丢掉，回滚时刚往下拉一点标题就误判回到顶部并展开。
     val scrollPx = remember { mutableFloatStateOf(0f) }
     val collapseValue = remember { mutableFloatStateOf(0f) }
     val bandValue = remember { mutableFloatStateOf(0f) }
@@ -189,9 +190,8 @@ fun ImmersiveSubPage(
                 available: Offset,
                 source: NestedScrollSource,
             ): Offset {
-                val dy = -consumed.y
-                if (dy != 0f) {
-                    val next = (scrollPx.value + dy).coerceIn(0f, rampPx)
+                if (consumed.y != 0f) {
+                    val next = accumulateTopBarScroll(scrollPx.value, consumed.y)
                     scrollPx.value = next
                     collapseValue.value = (next / travelPx).coerceIn(0f, 1f)
                     bandValue.value = (next / rampPx).coerceIn(0f, 1f)
@@ -264,3 +264,10 @@ fun ImmersiveSubPage(
         }
     }
 }
+
+/**
+ * 二级页顶栏折叠用的累计滚动偏移：保留真实滚动深度，仅限制不能小于顶部（0）。
+ * 不能在上限截断到 rampPx，否则从页面深处回滚时刚下拉一点就会提前展开标题。
+ */
+internal fun accumulateTopBarScroll(current: Float, consumedY: Float): Float =
+    (current - consumedY).coerceAtLeast(0f)
