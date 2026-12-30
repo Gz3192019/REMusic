@@ -2502,8 +2502,9 @@ private fun AppShell() {
                                     onOpenFolders = { openPush(PushRoute.Folders) },
                                     onOpenFavoritesTab = { openPush(PushRoute.Favorites(it)) },
                                     onOpenMyPlaylistsTab = { openPush(PushRoute.MyPlaylists(it)) },
-                                     onOpenLocalPlaylists = { openPush(PushRoute.LocalPlaylists) },
-                                    onOpenImportPlaylist = { goToTab(1) },
+                                    onOpenLocalPlaylists = { openPush(PushRoute.LocalPlaylists) },
+                                    // v1.0.151：直达「发现」push 页首屏的「导入歌单」卡，返回直接回「我的」，且 pushVisible 变化自动刷新歌单快照
+                                    onOpenImportPlaylist = { openPush(PushRoute.Discover) },
                                     onOpenFavoriteTrack = { track ->
                                         val index = tracks.indexOfFirst { it.id == track.id }
                                         player.playAll(tracks, if (index >= 0) index else 0)

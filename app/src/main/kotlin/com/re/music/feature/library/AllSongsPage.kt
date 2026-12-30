@@ -275,11 +275,13 @@ fun AllSongsPage(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = colors.onBackgroundVariant.copy(alpha = 0.7f),
-                            modifier = Modifier.padding(
-                                start = Insets.page,
-                                top = 10.dp,
-                                bottom = 2.dp,
-                            ),
+                            modifier = Modifier
+                                .animateItem()
+                                .padding(
+                                    start = Insets.page,
+                                    top = 10.dp,
+                                    bottom = 2.dp,
+                                ),
                         )
                     }
                 }
@@ -302,6 +304,7 @@ fun AllSongsPage(
                                 onPlay(ordered, if (index >= 0) index else 0)
                             }
                         },
+                        modifier = Modifier.animateItem(),
                     )
                 }
             }

@@ -735,6 +735,7 @@ internal fun TrackRow(
     track: Track,
     onLongPress: () -> Unit,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
     playing: Boolean = false,
     selectable: Boolean = false,
     selected: Boolean = false,
@@ -743,7 +744,7 @@ internal fun TrackRow(
     val haptic = LocalHapticFeedback.current
     val interaction = remember { MutableInteractionSource() }
     Row(
-        modifier = Modifier
+        modifier = modifier
             .combinedClickable(
                 interactionSource = interaction,
                 onClick = onClick,

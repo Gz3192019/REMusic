@@ -134,7 +134,9 @@ fun FavoritesPage(
                     }
                 } else {
                     items(tracks, key = { "fav-${it.id}" }) { track ->
-                        FavoriteRow(track = track, onClick = { onOpen(track) })
+                        Box(modifier = Modifier.fillMaxWidth().animateItem()) {
+                            FavoriteRow(track = track, onClick = { onOpen(track) })
+                        }
                     }
                 }
             } else {
@@ -155,11 +157,13 @@ fun FavoritesPage(
                     }
                 } else {
                     items(online, key = { "fav-online-${it.key}" }) { fav ->
-                        OnlineFavoriteRow(
-                            fav = fav,
-                            onClick = { onOpenOnline(fav) },
-                            onRemove = { onRemoveOnline(fav) },
-                        )
+                        Box(modifier = Modifier.fillMaxWidth().animateItem()) {
+                            OnlineFavoriteRow(
+                                fav = fav,
+                                onClick = { onOpenOnline(fav) },
+                                onRemove = { onRemoveOnline(fav) },
+                            )
+                        }
                     }
                 }
             }

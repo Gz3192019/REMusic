@@ -75,6 +75,7 @@ fun FolderTracksPage(
                         if (onTrackOpenInList != null) onTrackOpenInList(track, ordered)
                         else onTrackOpen(track)
                     },
+                    modifier = Modifier.animateItem(),
                 )
             }
         }

@@ -176,8 +176,11 @@ android {
         // 300 / v-1.0.150.MIUI：关于页恢复 v1.0.147 原版鎏光与滚动交互（撤回 v1.0.148 改版）；开关子项改为
         // 开启后才平滑展开、关闭连同分割线收回（开屏海报、壁纸、阴影、底栏参数、歌词页各开关组等）；
         // 修复播放页→音效抽屉→均衡器详情返回乱序（抽屉原位常驻、底层播放页不缩回胶囊、详情页单段推走直达）。
-        versionCode = 300
-        versionName = "v-1.0.150.MIUI"
+        // 301 / v-1.0.151.MIUI：按 MIUI X 原生风格重设计「我的」主页（官方 Card/TabRowWithContour/Button/BasicComponent
+        // 统一 20dp 卡面与对齐体系，本地离线歌单独立为卡底 ArrowPreference，导入歌单直达输入卡）；
+        // 全部音乐/文件夹曲目排序切换与收藏增删接入官方 animateItem 平滑换位与收拢动画。
+        versionCode = 301
+        versionName = "v-1.0.151.MIUI"
     }
 
     lint {
