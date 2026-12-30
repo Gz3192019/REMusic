@@ -36,6 +36,7 @@ import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.SettingsBadge
 import com.re.music.ui.design.SettingsCardSection
 import com.re.music.ui.design.SettingsDivider
+import com.re.music.ui.design.SettingsExpand
 import com.re.music.ui.design.SettingsRowPadding
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Button
@@ -211,18 +212,19 @@ fun LyricsSettingsPage(
                         startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Audio), BadgeColors.Blue) },
                         insideMargin = SettingsRowPadding,
                     )
-                    SettingsDivider()
-                    SwitchPreference(
-                        title = "长按拖拽分享",
-                        checked = islandShareOn,
-                        onCheckedChange = { next ->
-                            islandShareOn = next
-                            store.islandShareEnabled = next
-                        },
-                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Link), BadgeColors.Green) },
-                        insideMargin = SettingsRowPadding,
-                    )
-                    if (superIslandOn) {
+                    // 未开启超级岛时不展示子设置；开启后才从下展开（含长按拖拽分享等全部子项）
+                    SettingsExpand(visible = superIslandOn) {
+                        SettingsDivider()
+                        SwitchPreference(
+                            title = "长按拖拽分享",
+                            checked = islandShareOn,
+                            onCheckedChange = { next ->
+                                islandShareOn = next
+                                store.islandShareEnabled = next
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Link), BadgeColors.Green) },
+                            insideMargin = SettingsRowPadding,
+                        )
                         SettingsDivider()
                         SwitchPreference(
                             title = "左侧封面",
@@ -293,7 +295,7 @@ fun LyricsSettingsPage(
                         startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Playlist), BadgeColors.Blue) },
                         insideMargin = SettingsRowPadding,
                     )
-                    if (statusBarOn) {
+                    SettingsExpand(visible = statusBarOn) {
                         SettingsDivider()
                         ArrowPreference(
                             title = "对齐位置",
@@ -413,7 +415,7 @@ fun LyricsSettingsPage(
                         startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music1), BadgeColors.Blue) },
                         insideMargin = SettingsRowPadding,
                     )
-                    if (desktopOn) {
+                    SettingsExpand(visible = desktopOn) {
                         SettingsDivider()
                         SwitchPreference(
                             title = "锁定位置",

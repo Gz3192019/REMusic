@@ -69,6 +69,7 @@ import com.re.music.ui.design.Radii
 import com.re.music.ui.design.SettingsBadge
 import com.re.music.ui.design.SettingsCardSection
 import com.re.music.ui.design.SettingsDivider
+import com.re.music.ui.design.SettingsExpand
 import com.re.music.ui.design.SettingsRowPadding
 import com.re.music.ui.shell.clearHomeWallpaper
 import java.util.Locale
@@ -251,12 +252,6 @@ fun PersonalizePage(
                     }
                 }
                 // 3) 自定义颜色：在气泡内就地展开 HSV / HEX 调色板，拖动即时换肤
-                Spacer(Modifier.height(4.dp))
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    thickness = 0.5.dp,
-                    color = colors.dividerLine,
-                )
                 GlassPopupItem(
                     item = DropdownItem(
                         text = if (customExpanded) "收起调色板" else "自定义颜色",
@@ -280,7 +275,13 @@ fun PersonalizePage(
                         }
                     },
                 )
-                if (customExpanded) {
+                SettingsExpand(visible = customExpanded) {
+                    Spacer(Modifier.height(4.dp))
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        thickness = 0.5.dp,
+                        color = colors.dividerLine,
+                    )
                     Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp)) {
                         HsvPickerPanel(
                             seed = seedColor,
@@ -378,7 +379,7 @@ fun PersonalizePage(
                         }
                     },
                 )
-                if (sourceValue == 2) {
+                SettingsExpand(visible = sourceValue == 2) {
                     SettingsDivider()
                     ArrowPreference(
                         title = "更换取色图片",
@@ -424,42 +425,44 @@ fun PersonalizePage(
                     },
                     insideMargin = SettingsRowPadding,
                 )
-                SettingsDivider()
-                SwitchPreference(
-                    title = "毛玻璃卡片",
-                    checked = GlassPrefs.cardGlassValue,
-                    onCheckedChange = { GlassPrefs.setCardGlass(it) },
-                    startAction = {
-                        SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Widget), BadgeColors.Purple)
-                    },
-                    insideMargin = SettingsRowPadding,
-                )
-                SettingsDivider()
-                val blur = GlassPrefs.blurValue
-                SliderPreference(
-                    title = "玻璃模糊度",
-                    value = blur,
-                    onValueChange = { GlassPrefs.setBlur(it) },
-                    valueRange = 0f..GlassMath.MAX_BLUR,
-                    valueText = "${blur.toInt()}dp",
-                    startAction = {
-                        SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Tune), BadgeColors.Cyan)
-                    },
-                    insideMargin = SettingsRowPadding,
-                )
-                SettingsDivider()
-                val transparency = GlassMath.transparencyOf(GlassPrefs.opacityValue)
-                SliderPreference(
-                    title = "玻璃透明度",
-                    value = transparency,
-                    onValueChange = { GlassPrefs.setTransparency(it) },
-                    valueRange = 0f..1f,
-                    valueText = "${(transparency * 100).toInt()}%",
-                    startAction = {
-                        SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.ColorPicker), BadgeColors.Pink)
-                    },
-                    insideMargin = SettingsRowPadding,
-                )
+                SettingsExpand(visible = GlassPrefs.enabledValue) {
+                    SettingsDivider()
+                    SwitchPreference(
+                        title = "毛玻璃卡片",
+                        checked = GlassPrefs.cardGlassValue,
+                        onCheckedChange = { GlassPrefs.setCardGlass(it) },
+                        startAction = {
+                            SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Widget), BadgeColors.Purple)
+                        },
+                        insideMargin = SettingsRowPadding,
+                    )
+                    SettingsDivider()
+                    val blur = GlassPrefs.blurValue
+                    SliderPreference(
+                        title = "玻璃模糊度",
+                        value = blur,
+                        onValueChange = { GlassPrefs.setBlur(it) },
+                        valueRange = 0f..GlassMath.MAX_BLUR,
+                        valueText = "${blur.toInt()}dp",
+                        startAction = {
+                            SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Tune), BadgeColors.Cyan)
+                        },
+                        insideMargin = SettingsRowPadding,
+                    )
+                    SettingsDivider()
+                    val transparency = GlassMath.transparencyOf(GlassPrefs.opacityValue)
+                    SliderPreference(
+                        title = "玻璃透明度",
+                        value = transparency,
+                        onValueChange = { GlassPrefs.setTransparency(it) },
+                        valueRange = 0f..1f,
+                        valueText = "${(transparency * 100).toInt()}%",
+                        startAction = {
+                            SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.ColorPicker), BadgeColors.Pink)
+                        },
+                        insideMargin = SettingsRowPadding,
+                    )
+                }
                 SettingsDivider()
                 val style = GlassPrefs.navBarStyleValue
                 WindowDropdownPreference(
@@ -472,8 +475,7 @@ fun PersonalizePage(
                     insideMargin = SettingsRowPadding,
                     onSelectedIndexChange = { GlassPrefs.setNavBarStyle(it) },
                 )
-                when (style) {
-                    GlassMath.NAV_LIQUID -> {
+                SettingsExpand(visible = style == GlassMath.NAV_LIQUID) {
                         SettingsDivider()
                         val lensHeight = GlassPrefs.navLensHeightValue
                         SliderPreference(
@@ -507,8 +509,8 @@ fun PersonalizePage(
                             startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.ColorPicker), BadgeColors.Pink) },
                             insideMargin = SettingsRowPadding,
                         )
-                    }
-                    GlassMath.NAV_FROSTED -> {
+                }
+                SettingsExpand(visible = style == GlassMath.NAV_FROSTED) {
                         SettingsDivider()
                         val frostBlur = GlassPrefs.navFrostBlurValue
                         SliderPreference(
@@ -531,17 +533,16 @@ fun PersonalizePage(
                             startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Tune), BadgeColors.Blue) },
                             insideMargin = SettingsRowPadding,
                         )
-                    }
-                    else -> {
-                        SettingsDivider()
-                        SwitchPreference(
-                            title = "底栏混色",
-                            checked = GlassPrefs.navSolidTintValue,
-                            onCheckedChange = { GlassPrefs.setNavSolidTint(it) },
-                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.ColorPicker), BadgeColors.Pink) },
-                            insideMargin = SettingsRowPadding,
-                        )
-                    }
+                }
+                SettingsExpand(visible = style == GlassMath.NAV_SOLID) {
+                    SettingsDivider()
+                    SwitchPreference(
+                        title = "底栏混色",
+                        checked = GlassPrefs.navSolidTintValue,
+                        onCheckedChange = { GlassPrefs.setNavSolidTint(it) },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.ColorPicker), BadgeColors.Pink) },
+                        insideMargin = SettingsRowPadding,
+                    )
                 }
                 SettingsDivider()
                 ArrowPreference(
@@ -567,7 +568,7 @@ fun PersonalizePage(
                     endActions = { ValueHint(if (hasWallpaper) "已设置" else "未设置") },
                     insideMargin = SettingsRowPadding,
                 )
-                if (hasWallpaper) {
+                SettingsExpand(visible = hasWallpaper) {
                     SettingsDivider()
                     val wBlur = ThemePrefs.wallpaperBlurValue
                     SliderPreference(
@@ -607,25 +608,26 @@ fun PersonalizePage(
                     startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Image), BadgeColors.Pink) },
                     insideMargin = SettingsRowPadding,
                 )
-                SettingsDivider()
-                val hasPoster = ThemePrefs.splashPosterPathValue.isNotBlank()
-                ArrowPreference(
-                    title = "开屏图片",
-                    onClick = onPickSplashPoster,
-                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Image), BadgeColors.Purple) },
-                    endActions = { ValueHint(if (hasPoster) "自定义" else "默认") },
-                    insideMargin = SettingsRowPadding,
-                )
-                if (hasPoster) {
+                // 总开关未开时不长出来；开启后从下展开开屏图片与时长等子项（v1.0.150 用户点名）
+                SettingsExpand(visible = splashOn) {
                     SettingsDivider()
+                    val hasPoster = ThemePrefs.splashPosterPathValue.isNotBlank()
                     ArrowPreference(
-                        title = "清除开屏图片",
-                        onClick = { ThemePrefs.clearSplashPoster() },
-                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Refresh), BadgeColors.Gray) },
+                        title = "开屏图片",
+                        onClick = onPickSplashPoster,
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Image), BadgeColors.Purple) },
+                        endActions = { ValueHint(if (hasPoster) "自定义" else "默认") },
                         insideMargin = SettingsRowPadding,
                     )
-                }
-                if (splashOn) {
+                    SettingsExpand(visible = hasPoster) {
+                        SettingsDivider()
+                        ArrowPreference(
+                            title = "清除开屏图片",
+                            onClick = { ThemePrefs.clearSplashPoster() },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Refresh), BadgeColors.Gray) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                    }
                     SettingsDivider()
                     val duration = ThemePrefs.splashDurationMsValue
                     SliderPreference(
@@ -652,7 +654,7 @@ fun PersonalizePage(
                     startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.FontSizeWeight), BadgeColors.Purple) },
                     insideMargin = SettingsRowPadding,
                 )
-                if (shadowOn) {
+                SettingsExpand(visible = shadowOn) {
                     SettingsDivider()
                     val shadowStrength = ThemePrefs.fontShadowStrengthValue
                     SliderPreference(

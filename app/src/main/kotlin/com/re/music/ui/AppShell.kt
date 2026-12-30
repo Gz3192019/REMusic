@@ -353,6 +353,10 @@ private fun AppShell() {
     //    用 entryProgress 单独驱动一次 0→1 的滑入。
     val openPush: (PushRoute) -> Unit = { route ->
         val prev = pushRoute
+        soundDetailFromDrawer = false
+        if (prev is PushRoute.TrackPage && route !is PushRoute.SoundDetail) {
+            audioSheetOpen = false
+        }
         if (!pushVisible && prev != null) {
             // 退场动画进行中重开：取消下滑/进场协程，按 PushStackMath 恢复正确返回栈，不重复压旧页
             sheetCloseJob?.cancel()
@@ -396,16 +400,8 @@ private fun AppShell() {
     var sheetFollow by remember { mutableFloatStateOf(0f) }
     // 迷你封面 ↔ 播放页大封面共享 Morph 状态（第 1 口借鉴）：只在 sheet 0<进度<1 中段接管封面绘制
     val coverMorphState = remember { PlayerCoverMorphState() }
-    // v1.0.135：从播放页音效抽屉进入三级详情时仅临时收起抽屉；
-    // 详情返回落到播放页时自动重开抽屉（音效菜单不收回），用户主动关抽屉或离开播放页时清标记。
-    fun restoreSoundDetailDrawer(target: PushRoute?) {
-        if (soundDetailFromDrawer && target is PushRoute.TrackPage) {
-            soundDetailFromDrawer = false
-            audioSheetOpen = true
-        } else if (target !is PushRoute.TrackPage) {
-            soundDetailFromDrawer = false
-        }
-    }
+    // v1.0.150：从播放页音效抽屉进入三级详情时抽屉不再收起，而是在底层播放页原位保持开启；
+    // 返回时直接把详情页推走露出抽屉，不再重开抽屉（旧的 restoreSoundDetailDrawer 延迟重开已移除）。
 
     // 搜索入口：把点击搜索框的锚点矩形交给 Search 路由做「从搜索框长出来 / 收回」的共享容器动画。
     val openSearch: (Rect?) -> Unit = { anchor ->
@@ -414,6 +410,10 @@ private fun AppShell() {
         openPush(PushRoute.Search)
     }
     val closePush: () -> Unit = {
+        soundDetailFromDrawer = false
+        if (pushRoute is PushRoute.TrackPage) {
+            audioSheetOpen = false
+        }
         entryAnimJob?.cancel()
         entryAnimJob = null
         scope.launch { entryProgress.snapTo(1f) }
@@ -466,14 +466,55 @@ private fun AppShell() {
         gestureTouchY = 0f
     }
 
+    // 从播放页音效抽屉打开三级详情（如均衡器）时：抽屉在底层 TrackPage 原位开着，soundDetailFromDrawer 全程保持 true 直到落位，
+    // 避免退场途中本分支条件翻转导致 PredictiveBackHandler 被销毁。audioSheetOpen 同样全程保持 true，不触发展开/收起动画。
+    val drawerDetailActive = PushStackMath.isDrawerDetailActive(soundDetailFromDrawer, pushRoute, audioSheetOpen)
+    val closeDrawerDetail: () -> Unit = {
+        val plan = PushStackMath.resolveDrawerDetailReturn(pushRoute, pushStack.toList())
+        if (plan == null) {
+            closePush()
+        } else {
+            entryAnimJob?.cancel()
+            entryAnimJob = null
+            sheetCloseJob?.cancel()
+            sheetCloseJob = null
+            entryAnimJob = scope.launch {
+                // 1) 让来源播放页（连同原位开着的音效抽屉）立刻铺在详情页下方
+                pushStack.clear()
+                pushStack.addAll(plan.remainingBackStack)
+                underRoute = plan.under
+                sheetProgress.snapTo(1f)
+                pushProgress.snapTo(1f)
+                entryProgress.snapTo(1f)
+                // 2) 详情页按普通二级页语言缩小 + 右滑 + 尾段淡出；播放页与抽屉始终不动
+                gestureTouchY = gestureStartY
+                commitStartRemain = 1f
+                gestureCommit = 0f
+                gestureCommitting = true
+                Animatable(0f).animateTo(1f, tween(300, easing = LinearEasing)) { gestureCommit = value }
+                // 3) 详情页此时 alpha 已为 0：原子切回播放页（key 不变、常驻组合不重建），抽屉保持开启
+                pushRoute = plan.target
+                soundDetailFromDrawer = false
+                underRoute = null
+                pushProgress.snapTo(1f)
+                entryProgress.snapTo(1f)
+                sheetProgress.snapTo(1f)
+                resetGesture()
+                snapToTop = false
+            }
+        }
+    }
+
     // 共享封面 Morph 的进度与播放页壳体展开进度同源：跟手/预测返回时也跟着缩回胶囊
     SideEffect {
         coverMorphState.progress = {
-            when {
-                gestureProgress >= 0f -> 1f - gestureProgress.coerceIn(0f, 1f)
-                sheetDragging -> sheetFollow
-                else -> sheetProgress.value
-            }.coerceIn(0f, 1f)
+            PushStackMath.playerRevealBase(
+                isTop = pushRoute is PushRoute.TrackPage,
+                gestureProgress = gestureProgress,
+                sheetDragging = sheetDragging,
+                sheetFollow = sheetFollow,
+                sheetProgress = sheetProgress.value,
+            )
         }
     }
 
@@ -486,6 +527,7 @@ private fun AppShell() {
         entryAnimJob = null
         pushStack.clear()
         soundDetailFromDrawer = false
+        audioSheetOpen = false
         underRoute = null
         snapToTop = false
         sheetDragging = false
@@ -531,7 +573,6 @@ private fun AppShell() {
                 // 顶层 translationX=width 会把播放页整个推到屏幕外，下一帧才 snap 回来——表现为「闪一下」。
                 pushProgress.snapTo(1f)
                 pushRoute = restore
-                restoreSoundDetailDrawer(restore)
                 snapToTop = true
                 pushVisible = true
             } else {
@@ -565,7 +606,7 @@ private fun AppShell() {
     // 松手后 FastOutExtraSlowIn 滑行到站、尾部才淡出；中途取消弹性回弹。
     // 低版本没有手势进度，退回普通 BackHandler 一次性返回。
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-        PredictiveBackHandler(enabled = pushVisible && !queueOpen) { backEvents ->
+        PredictiveBackHandler(enabled = pushVisible && !queueOpen && !drawerDetailActive) { backEvents ->
             var primed = false
             try {
                 backEvents.collect { ev ->
@@ -606,7 +647,6 @@ private fun AppShell() {
                     // 先切页并把进度归位再收尾，避免切换帧闪一下。
                     if (restore != null) {
                         pushRoute = restore
-                        restoreSoundDetailDrawer(restore)
                         pushProgress.snapTo(1f)
                     } else {
                         pushRoute = null
@@ -634,7 +674,6 @@ private fun AppShell() {
                     sheetProgress.animateTo(0f, playerSheetCloseTween)
                     if (restore != null) {
                         pushRoute = restore
-                        restoreSoundDetailDrawer(restore)
                         pushProgress.snapTo(1f)
                         sheetProgress.snapTo(1f)
                         pushVisible = true
@@ -662,7 +701,6 @@ private fun AppShell() {
                 if (restore != null) {
                     // 目标页提升为顶层，位置归位（不走 pushVisible 动画，避免闪回）
                     pushRoute = restore
-                    restoreSoundDetailDrawer(restore)
                     pushProgress.snapTo(1f)
                 } else {
                     // 栈空（从主界面直接进的二级页）：顶层消失回主界面
@@ -725,7 +763,7 @@ private fun AppShell() {
             }
         }
     } else {
-        BackHandler(enabled = pushVisible && !queueOpen) {
+        BackHandler(enabled = pushVisible && !queueOpen && !drawerDetailActive) {
             closePush()
         }
         BackHandler(enabled = !pushVisible && selected != 0 && !queueOpen) {
@@ -1195,7 +1233,13 @@ private fun AppShell() {
             },
             // 兜底：出问题时一键把所有处理（含系统句柄）真关掉
             onBypassAll = resetAllAudioToNeutral,
-            onBack = { closePush() },
+            onBack = {
+                if (PushStackMath.isDrawerDetailActive(soundDetailFromDrawer, pushRoute, audioSheetOpen)) {
+                    closeDrawerDetail()
+                } else {
+                    closePush()
+                }
+            },
             modifier = mod,
         )
     }
@@ -2840,69 +2884,112 @@ private fun AppShell() {
                             if (it.alpha < 0.99f) it.copy(alpha = 1f) else it
                         }
                         val playerRevealProgress: () -> Float = {
-                            val base = when {
-                                gestureProgress >= 0f -> 1f - gestureProgress.coerceIn(0f, 1f)
-                                sheetDragging -> sheetFollow
-                                else -> sheetProgress.value
-                            }
-                            (base.coerceIn(0f, 1f) *
-                                (if (isTop) entryProgress.value.coerceIn(0f, 1f) else 1f))
+                            val base = PushStackMath.playerRevealBase(
+                                isTop = isTop,
+                                gestureProgress = gestureProgress,
+                                sheetDragging = sheetDragging,
+                                sheetFollow = sheetFollow,
+                                sheetProgress = sheetProgress.value,
+                            )
+                            (base * (if (isTop) entryProgress.value.coerceIn(0f, 1f) else 1f))
                                 .coerceIn(0f, 1f)
                         }
-                        Box(
-                            // 播放页的升起/缩回由 [CapsuleRevealPage] 从底栏胶囊长出来、再缩回胶囊完成；
-                            // 下层页面不再被整页滑出盖住，也不会在关闭尾段整块闪没。
+                        // 内嵌官方 miuix Scaffold 专门承载音效抽屉的弹层（renderInRootScaffold = false）：
+                        // 抽屉画在播放页这一层内部，因此在详情页（上层 push 层）下面；
+                        // 平时在播放页里仍是官方 OverlayBottomSheet 原样升起/下滑关闭。
+                        Scaffold(
                             modifier = pageModifier,
-                        ) {
-                            CapsuleRevealPage(
-                                anchor = coverMorphState.miniBarRect,
-                                progress = playerRevealProgress,
-                                background = pageBg,
+                            containerColor = Color.Transparent,
+                            contentWindowInsets = WindowInsets(
+                                left = 0.dp,
+                                top = 0.dp,
+                                right = 0.dp,
+                                bottom = 0.dp,
+                            ),
+                        ) { _ ->
+                            Box(
+                                // 播放页的升起/缩回由 [CapsuleRevealPage] 从底栏胶囊长出来、再缩回胶囊完成
                                 modifier = Modifier.fillMaxSize(),
                             ) {
-                                CompositionLocalProvider(LocalPlayerCoverMorph provides coverMorphState) {
-                                    TrackDetailHost(
-                                        route = route,
-                                        player = player,
-                                        tracks = tracks,
-                                        lyrics = lyrics,
-                                        lyricsLoading = lyricsLoading,
-                                        settings = settings,
-                                        favoriteTick = favoriteTick,
-                                        sleepMinutes = sleepRemainingMinutes,
-                                        coverShape = coverShape,
-                                        progressGlow = progressGlow,
-                                        coverFlip = coverFlipOn,
-                                        immersiveCover = immersiveCoverOn,
-                                        onSelectSleep = { minutes -> applySleepTimer(minutes) },
-                                        onFavoriteChanged = { favoriteTick++ },
-                                        onMore = {
-                                            sheetTrack = route.track
-                                            sheetVisible = true
-                                        },
-                                        onOpenEq = {
-                                            // 频段不再在进页面/抽屉时 refreshBands（SoundEffectsPage 注释：session 0 建句柄
-                                            // 会跟正在播放的 ExoPlayer 抢全局混音，HyperOS 上可能弹「音乐无法播放」），
-                                            // 真正点预设或打开开关时再按需 ensureCreated。
-                                            audioSheetOpen = true
-                                        },
-                                        onBack = { closePush() },
-                                        onDismissProgress = { p ->
-                                            if (pushRoute is PushRoute.TrackPage) {
-                                                sheetDragging = true
-                                                sheetFollow = (1f - p.coerceIn(0f, 1f)).coerceIn(0f, 1f)
-                                            }
-                                        },
-                                        onDismissEnd = {
-                                            if (pushRoute is PushRoute.TrackPage) {
-                                                sheetDragging = false
-                                                sheetFollow = 0f
-                                            }
-                                        },
-                                        externalDismiss = true,
-                                        modifier = Modifier.fillMaxSize(),
-                                    )
+                                CapsuleRevealPage(
+                                    anchor = coverMorphState.miniBarRect,
+                                    progress = playerRevealProgress,
+                                    background = pageBg,
+                                    modifier = Modifier.fillMaxSize(),
+                                ) {
+                                    CompositionLocalProvider(LocalPlayerCoverMorph provides coverMorphState) {
+                                        TrackDetailHost(
+                                            route = route,
+                                            player = player,
+                                            tracks = tracks,
+                                            lyrics = lyrics,
+                                            lyricsLoading = lyricsLoading,
+                                            settings = settings,
+                                            favoriteTick = favoriteTick,
+                                            sleepMinutes = sleepRemainingMinutes,
+                                            coverShape = coverShape,
+                                            progressGlow = progressGlow,
+                                            coverFlip = coverFlipOn,
+                                            immersiveCover = immersiveCoverOn,
+                                            onSelectSleep = { minutes -> applySleepTimer(minutes) },
+                                            onFavoriteChanged = { favoriteTick++ },
+                                            onMore = {
+                                                sheetTrack = route.track
+                                                sheetVisible = true
+                                            },
+                                            onOpenEq = {
+                                                // 频段不再在进页面/抽屉时 refreshBands（SoundEffectsPage 注释：session 0 建句柄
+                                                // 会跟正在播放的 ExoPlayer 抢全局混音，HyperOS 上可能弹「音乐无法播放」），
+                                                // 真正点预设或打开开关时再按需 ensureCreated。
+                                                audioSheetOpen = true
+                                            },
+                                            onBack = {
+                                                if (audioSheetOpen) {
+                                                    audioSheetOpen = false
+                                                    soundDetailFromDrawer = false
+                                                } else {
+                                                    closePush()
+                                                }
+                                            },
+                                            onDismissProgress = { p ->
+                                                if (pushRoute is PushRoute.TrackPage) {
+                                                    sheetDragging = true
+                                                    sheetFollow = (1f - p.coerceIn(0f, 1f)).coerceIn(0f, 1f)
+                                                }
+                                            },
+                                            onDismissEnd = {
+                                                if (pushRoute is PushRoute.TrackPage) {
+                                                    sheetDragging = false
+                                                    sheetFollow = 0f
+                                                }
+                                            },
+                                            externalDismiss = true,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
                                 }
+
+                                TrackAudioSheet(
+                                    show = audioSheetOpen,
+                                    speedLevels = speedLevels,
+                                    speedValue = speedLevels[speedIndex],
+                                    onSelectSpeed = setPlaybackSpeed,
+                                    eq = eq,
+                                    player = player,
+                                    currentStyleId = soundStyleId,
+                                    onOpenModule = { section ->
+                                        // 抽屉保持开启留在播放页原位，只把详情页推到上层；返回时详情页直接推走即见抽屉。
+                                        openPush(PushRoute.SoundDetail(section))
+                                        soundDetailFromDrawer = true
+                                        audioSheetOpen = true
+                                    },
+                                    onBypassAll = resetAllAudioToNeutral,
+                                    onDismiss = {
+                                        soundDetailFromDrawer = false
+                                        audioSheetOpen = false
+                                    },
+                                    renderInRootScaffold = false,
+                                )
                             }
                         }
                     }
@@ -2918,6 +3005,85 @@ private fun AppShell() {
                     )
 
                     is PushRoute.SoundDetail -> {
+                        if (drawerDetailActive) {
+                            // 播放页音效抽屉 → 详情页的专属返回：在本分支内注册（晚于底层抽屉 handler 与全局 handler），
+                            // NavigationEventProcessor 会优先锁定本 handler，抽屉全程收不到手势事件、原位不动。
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                                PredictiveBackHandler(enabled = true) { backEvents ->
+                                    var primed = false
+                                    try {
+                                        backEvents.collect { ev ->
+                                            val p = ev.progress.coerceIn(0f, 1f)
+                                            if (!primed) {
+                                                primed = true
+                                                entryAnimJob?.cancel()
+                                                entryAnimJob = null
+                                                entryProgress.snapTo(1f)
+                                                pushProgress.snapTo(1f)
+                                                gestureStartY = ev.touchY
+                                                gestureTouchY = ev.touchY
+                                                gestureEdge = ev.swipeEdge
+                                                val plan = PushStackMath.resolveDrawerDetailReturn(
+                                                    current = pushRoute,
+                                                    backStack = pushStack.toList(),
+                                                )
+                                                if (plan != null) {
+                                                    pushStack.clear()
+                                                    pushStack.addAll(plan.remainingBackStack)
+                                                    underRoute = plan.under
+                                                }
+                                            }
+                                            gestureProgress = p
+                                            gestureTouchY = ev.touchY
+                                        }
+                                        // 松手提交：详情页继续滑出淡出，落位后直接把原播放页设为顶层（它本来就铺在下面）
+                                        val restore = underRoute as? PushRoute.TrackPage
+                                        if (restore != null && pushRoute is PushRoute.SoundDetail) {
+                                            commitStartRemain = 1f - backSpread(gestureProgress.coerceAtLeast(0f))
+                                            gestureCommitting = true
+                                            gestureCommit = 0f
+                                            val commitMs = (BACK_COMMIT_MS * (0.5f + 0.5f * commitStartRemain)).toInt()
+                                                .coerceIn(190, BACK_COMMIT_MS)
+                                            Animatable(0f).animateTo(1f, tween(commitMs, easing = LinearEasing)) {
+                                                gestureCommit = value
+                                            }
+                                            pushRoute = restore
+                                            soundDetailFromDrawer = false
+                                            underRoute = null
+                                            pushProgress.snapTo(1f)
+                                            entryProgress.snapTo(1f)
+                                            sheetProgress.snapTo(1f)
+                                            resetGesture()
+                                            snapToTop = false
+                                        } else {
+                                            val u = underRoute
+                                            if (u != null && pushStack.lastOrNull() != u) pushStack.add(u)
+                                            underRoute = null
+                                            resetGesture()
+                                            closePush()
+                                        }
+                                    } catch (e: CancellationException) {
+                                        // 中途取消：详情页弹性复原，TrackPage 收回栈中（抽屉一直开着）；清态期间保持标记 true
+                                        gestureCommitting = false
+                                        gestureCommit = 0f
+                                        val startP = gestureProgress.coerceAtLeast(0f)
+                                        val startY = gestureStartY
+                                        val endY = gestureTouchY
+                                        Animatable(0f).animateTo(1f, spring(stiffness = 1500f, dampingRatio = 1f)) {
+                                            val k = 1f - value
+                                            gestureProgress = startP * k
+                                            gestureTouchY = startY + (endY - startY) * k
+                                        }
+                                        val u = underRoute
+                                        if (u != null && pushStack.lastOrNull() != u) pushStack.add(u)
+                                        underRoute = null
+                                        resetGesture()
+                                    }
+                                }
+                            } else {
+                                BackHandler(enabled = true) { closeDrawerDetail() }
+                            }
+                        }
                         if (SoundSections.isValid(route.section)) {
                             soundDetailContent(route.section, pageModifier)
                         } else {
@@ -3626,26 +3792,8 @@ private fun AppShell() {
             },
         )
 
-        // 播放与音效抽屉（Melox AudioSettingsSheet）：倍速 + 紧凑模块入口层；点模块临时让位打开详情页，详情返回自动重开抽屉
-        TrackAudioSheet(
-            show = audioSheetOpen,
-            speedLevels = speedLevels,
-            speedValue = speedLevels[speedIndex],
-            onSelectSpeed = setPlaybackSpeed,
-            eq = eq,
-            player = player,
-            currentStyleId = soundStyleId,
-            onOpenModule = { section ->
-                soundDetailFromDrawer = true
-                audioSheetOpen = false
-                openPush(PushRoute.SoundDetail(section))
-            },
-            onBypassAll = resetAllAudioToNeutral,
-            onDismiss = {
-                soundDetailFromDrawer = false
-                audioSheetOpen = false
-            },
-        )
+        // 播放与音效抽屉（TrackAudioSheet）已移入上方 TrackPage 分支的内嵌 Scaffold 弹层：
+        // 平时在播放页原位弹起，点模块进均衡器等详情时留在底层保持开启，返回时单段直达、不重开。
 
         // 曲目操作表：Miuix 的 Overlay 组件，挂在 Scaffold 的弹层容器里。
         // 内容常驻、只切 show —— 收起时组合不被销毁，退场动画才能播完。

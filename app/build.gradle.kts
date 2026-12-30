@@ -173,8 +173,11 @@ android {
         // 299 / v-1.0.149.MIUI：对标 Megurine/Melox 重做个性化页（明暗双预览卡、主题色 GlassTransformPopup
         // 气泡色板与 HSV 调色、28dp 彩色徽标、官方 SliderPreference、去解释小字），主卡片统一 20dp 大圆角
         // 与 12dp 间距，曲库与文件夹曲目页新增右上角 GlassIconDropdownMenu 排序气泡（字段 + 倒序）。
-        versionCode = 299
-        versionName = "v-1.0.149.MIUI"
+        // 300 / v-1.0.150.MIUI：关于页恢复 v1.0.147 原版鎏光与滚动交互（撤回 v1.0.148 改版）；开关子项改为
+        // 开启后才平滑展开、关闭连同分割线收回（开屏海报、壁纸、阴影、底栏参数、歌词页各开关组等）；
+        // 修复播放页→音效抽屉→均衡器详情返回乱序（抽屉原位常驻、底层播放页不缩回胶囊、详情页单段推走直达）。
+        versionCode = 300
+        versionName = "v-1.0.150.MIUI"
     }
 
     lint {

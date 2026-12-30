@@ -187,6 +187,7 @@ internal fun TrackAudioSheet(
     onOpenModule: (String) -> Unit,
     onBypassAll: () -> Unit,
     onDismiss: () -> Unit,
+    renderInRootScaffold: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
@@ -195,6 +196,7 @@ internal fun TrackAudioSheet(
         title = "播放与音效",
         insideMargin = DpSize(0.dp, 0.dp),
         enableWindowDim = true,
+        renderInRootScaffold = renderInRootScaffold,
         onDismissRequest = onDismiss,
     ) {
         Column(

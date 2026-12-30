@@ -102,4 +102,87 @@ class PushStackMathTest {
         assertEquals(restore, out.current)
         assertNull(out.under)
     }
+
+    @Test
+    fun nonTopTrackPage_ignoresChildBackGestureProgress() {
+        // 音效详情页侧滑返回时，底层播放页（isTop = false）不能跟着缩回胶囊，否则露出主页
+        val underBase = PushStackMath.playerRevealBase(
+            isTop = false,
+            gestureProgress = 0.7f,
+            sheetDragging = true,
+            sheetFollow = 0.3f,
+            sheetProgress = 1f,
+        )
+        assertEquals(1f, underBase, 0.0001f)
+        // 顶层播放页自身侧滑返回时仍正常跟手缩回胶囊
+        val topBase = PushStackMath.playerRevealBase(
+            isTop = true,
+            gestureProgress = 0.25f,
+            sheetDragging = false,
+            sheetFollow = 0f,
+            sheetProgress = 1f,
+        )
+        assertEquals(0.75f, topBase, 0.0001f)
+        // 无手势时统一取 sheetProgress
+        assertEquals(
+            0.4f,
+            PushStackMath.playerRevealBase(
+                isTop = true,
+                gestureProgress = -1f,
+                sheetDragging = false,
+                sheetFollow = 0f,
+                sheetProgress = 0.4f,
+            ),
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun drawerDetailReturn_goesStraightToSourceTrackPageWithoutDuplicatingStack() {
+        val player = trackPage(42L)
+        val beforeStack = listOf(PushRoute.Settings, player)
+        val detail = PushRoute.SoundDetail("eq")
+        val plan = PushStackMath.resolveDrawerDetailReturn(current = detail, backStack = beforeStack)
+        requireNotNull(plan)
+        assertEquals(player, plan.target)
+        assertEquals(player, plan.under)
+        assertEquals(listOf(PushRoute.Settings), plan.remainingBackStack)
+        // 落位：under 提升为 pushRoute、pushStack 用 remainingBackStack —— 栈里不再残留同一 TrackPage
+        val landedStack = (plan.remainingBackStack + plan.under).distinct()
+        assertEquals(1, landedStack.count { it is PushRoute.TrackPage })
+        org.junit.Assert.assertFalse(plan.remainingBackStack.contains(player))
+    }
+
+    @Test
+    fun drawerDetailReturn_rejectsNonDrawerStackOrNonDetailTop() {
+        // 从设置→音效中心进入的详情页：栈顶是 SoundEffects，不是 TrackPage，不适用抽屉直达
+        assertNull(
+            PushStackMath.resolveDrawerDetailReturn(
+                current = PushRoute.SoundDetail("eq"),
+                backStack = listOf(PushRoute.SoundEffects),
+            ),
+        )
+        // 当前顶层已经不是详情页时返回 null
+        assertNull(
+            PushStackMath.resolveDrawerDetailReturn(
+                current = trackPage(1L),
+                backStack = listOf(trackPage(1L)),
+            ),
+        )
+    }
+
+    @Test
+    fun isDrawerDetailActive_requiresAllThreeFlags() {
+        val detail = PushRoute.SoundDetail("eq")
+        assertTrue(PushStackMath.isDrawerDetailActive(fromDrawer = true, current = detail, sheetOpen = true))
+        org.junit.Assert.assertFalse(
+            PushStackMath.isDrawerDetailActive(fromDrawer = false, current = detail, sheetOpen = true),
+        )
+        org.junit.Assert.assertFalse(
+            PushStackMath.isDrawerDetailActive(fromDrawer = true, current = detail, sheetOpen = false),
+        )
+        org.junit.Assert.assertFalse(
+            PushStackMath.isDrawerDetailActive(fromDrawer = true, current = PushRoute.SoundEffects, sheetOpen = true),
+        )
+    }
 }

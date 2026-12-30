@@ -1,5 +1,12 @@
 package com.re.music.ui.design
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -107,6 +114,32 @@ fun SettingsCardSection(
         ) {
             content()
         }
+    }
+}
+
+/**
+ * v1.0.150：受总开关/模式控制的子设置展开容器 —— 开关打开时才从上往下平滑展开，关闭时连同分隔线一起收回。
+ * 首次进入页面时若 `visible = false` 不播放动画、直接不占位；分隔线放在块内首行，收起到 0 高后与下一条常驻分割线汇合，不留孤立线。
+ */
+@Composable
+fun SettingsExpand(
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    AnimatedVisibility(
+        visible = visible,
+        modifier = modifier,
+        enter = expandVertically(
+            animationSpec = tween(320, easing = FastOutSlowInEasing),
+            expandFrom = Alignment.Top,
+        ) + fadeIn(animationSpec = tween(220)),
+        exit = shrinkVertically(
+            animationSpec = tween(280, easing = FastOutSlowInEasing),
+            shrinkTowards = Alignment.Top,
+        ) + fadeOut(animationSpec = tween(160)),
+    ) {
+        Column(modifier = Modifier.fillMaxWidth(), content = content)
     }
 }
 

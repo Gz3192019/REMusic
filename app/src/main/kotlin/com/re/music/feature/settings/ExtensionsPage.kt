@@ -63,6 +63,7 @@ import com.re.music.play.ServiceExtensionHost
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
+import com.re.music.ui.design.SettingsExpand
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Card
@@ -439,9 +440,9 @@ fun ExtensionsPage(
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
                 val url = liveUrl
-                if (enabled) {
+                SettingsExpand(visible = enabled) {
+                    Spacer(Modifier.height(10.dp))
                     if (url == null) {
                         Text(
                             text = "监听未启动或端口暂不可用。请确认后台正在播放（或先播放一首歌拉起播放服务），并连接 Wi-Fi。",
