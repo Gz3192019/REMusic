@@ -44,14 +44,14 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Audio
 import top.yukonga.miuix.kmp.icon.symbol.Filter
+import top.yukonga.miuix.kmp.icon.symbol.FontSizeWeight
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Link
 import top.yukonga.miuix.kmp.icon.symbol.Lock
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.icon.symbol.FontSizeWeight
 import top.yukonga.miuix.kmp.icon.symbol.Theme
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -168,7 +168,7 @@ fun LyricsSettingsPage(
                         title = "逐字歌词变色",
                         checked = wordColoringOn,
                         onCheckedChange = { LyricWordColoringPrefs.set(context, it) },
-                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music1), BadgeColors.Blue) },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music), BadgeColors.Blue) },
                         insideMargin = SettingsRowPadding,
                     )
                     SettingsDivider()
@@ -234,7 +234,7 @@ fun LyricsSettingsPage(
                                 store.superIslandShowCover = next
                                 syncSystemLyricService(context)
                             },
-                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music1), BadgeColors.Orange) },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music), BadgeColors.Orange) },
                             insideMargin = SettingsRowPadding,
                         )
                         SettingsDivider()
@@ -412,7 +412,7 @@ fun LyricsSettingsPage(
                                 syncSystemLyricService(context)
                             }
                         },
-                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music1), BadgeColors.Blue) },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music), BadgeColors.Blue) },
                         insideMargin = SettingsRowPadding,
                     )
                     SettingsExpand(visible = desktopOn) {

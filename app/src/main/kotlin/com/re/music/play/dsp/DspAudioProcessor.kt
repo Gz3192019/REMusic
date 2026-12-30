@@ -224,7 +224,12 @@ class DspAudioProcessor : AudioProcessor {
 
     override fun isEnded(): Boolean = inputEnded && pending.none { it.hasRemaining() }
 
-    override fun flush() {
+    // Media3 1.11 把无参 flush() 标为弃用并改为向 flush(StreamMetadata) 分发；
+    // 无参 override 保留委托是为了直接调用 dsp.flush() 的旧调用点/单测不走到接口默认抛 IllegalStateException 的分支。
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun flush() = flush(AudioProcessor.StreamMetadata.DEFAULT)
+
+    override fun flush(streamMetadata: AudioProcessor.StreamMetadata) {
         while (pending.isNotEmpty()) recycle(pending.removeFirst())
         inputEnded = false
         z1.fill(0.0)
@@ -240,7 +245,7 @@ class DspAudioProcessor : AudioProcessor {
     }
 
     override fun reset() {
-        flush()
+        flush(AudioProcessor.StreamMetadata.DEFAULT)
         supported = false
         sampleRate = 0
         channelCount = 0

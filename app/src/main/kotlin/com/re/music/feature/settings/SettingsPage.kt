@@ -40,15 +40,15 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Audio
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.Folder
+import top.yukonga.miuix.kmp.icon.symbol.InfoFill
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.Link
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Widget
-import top.yukonga.miuix.kmp.icon.symbol.InfoFill
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -147,7 +147,7 @@ fun SettingsPage(
                 onClick = actions.onToggleReplayGain,
             ),
             SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music),
                 title = "歌词与悬浮",
                 badgeColor = BadgeColors.Cyan,
                 onClick = actions.onOpenLyrics,

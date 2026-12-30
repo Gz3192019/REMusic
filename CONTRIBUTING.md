@@ -11,9 +11,9 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 304`，`versionName = "v-1.0.154.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 307`，`versionName = "v-1.0.157.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
-- **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc07、Media3 1.7.1、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
+- **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc08、Media3 1.11.2（AGP 9.5.3 / Gradle 9.6.0）、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
 
 ---
@@ -154,7 +154,8 @@
   - **两个 ExoPlayer 绝不共享 `DspAudioProcessor` 实例**：DSP 内部滤波状态与延迟线是实例级的，共享会互相串流爆音。`PlaybackService.buildExoPlayer()` 每次各建独立 `DspAudioProcessor` 和独立 `CrossfadeGain`（全局音效参数仍统一从单例 `SoundProfile` 读取）。
   - **Crossfade 增益不走 `AudioProcessor` 链、不动 `Player.volume`**：高解析直通开启时 `DefaultAudioSink` 浮点路径跳过自定义 `AudioProcessor`（漏声坑）；`Player.volume` 被设置页「起播/暂停淡入淡出」占用。统一由 `RemusicAudioSink.handleBuffer` 在 `super.handleBuffer` 前调 `CrossfadeGain.applyInPlace` 原地缩放一次（16/24/32bit/float 全覆盖，使用 `ByteBuffer` 绝对索引且不改变原 `position/limit`）。gain=1 零开销直通，gain=0 直接写零防预播底噪漏出。
   - **备播放器 `handleAudioFocus=false`、`becomingNoisy=false`**：防止备播放器起唱抢系统焦点把主播放器挤暂停。promote 时由 `PlaybackService.promoteSessionPlayer` 把旧 active 改 `false`、新 active 改 `true` 并 `MediaSession.setPlayer(newPlayer)`。
-  - **MediaSession 1.7.1 切换播放器后的 UI 同步**：`MediaSession.setPlayer` 内部换 wrapper 与 listener 但不保证给已连接 `MediaController` 补发 `onMediaItemTransition`。所以 `promoteSessionPlayer` 在切完后对 `newPlayer` 做一次**同位置原地 `seekTo`** 触发 `onPositionDiscontinuity` 推送 PlayerInfo，UI 侧 `PlaybackController.onPositionDiscontinuity` 做幂等对账刷新 `current/currentIndex/positionMs`（`finishStat` 因 `statPlayedMs=0` 幂等）。
+  - **Media3 1.11.2 线程与卡死检测约束（v1.0.157 起）**：`MediaSession` 的 getter（含 `getPlayer()`）在非 application looper 线程调用会抛 `IllegalStateException`，故 `PlaybackService` 用 `@Volatile currentActivePlayer` 在主线程同步维护当前绑定到 Session 的播放器，`extensionHost` / `IslandShareNotificationProvider` / `SystemLyricSyncEngine` 的 `playerProvider` 一律读该引用，新增 `playerProvider` 也不要直接写 `mediaSession?.player`。另外 Media3 1.9+ 默认开启 10s 播放卡死检测（`StuckPlayerException` → `onPlayerError` 自动重解析/跳歌），弱网 seek/拉流易误伤，`buildExoPlayer` 已用 `.setStuckPlayingDetectionTimeoutMs(Int.MAX_VALUE).setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)` 关闭（参数必须 > 0，不能传 0）。自定义 `MediaNotification.Provider` 须委托 `getNotificationChannelInfo()`；自定义 `ForwardingAudioSink` 子类 override `configure(config: AudioSink.AudioSinkConfig)`（旧三参已 final）；`AudioProcessor` 实现新 `flush(StreamMetadata)` 主逻辑，`DspAudioProcessor` 另以 `@Suppress("OVERRIDE_DEPRECATION")` 保留无参 `flush()` 委托兼容旧调用。
+  - **MediaSession（1.7.1 起沿用至当前 1.11.2）切换播放器后的 UI 同步**：`MediaSession.setPlayer` 内部换 wrapper 与 listener 但不保证给已连接 `MediaController` 补发 `onMediaItemTransition`。所以 `promoteSessionPlayer` 在切完后对 `newPlayer` 做一次**同位置原地 `seekTo`** 触发 `onPositionDiscontinuity` 推送 PlayerInfo，UI 侧 `PlaybackController.onPositionDiscontinuity` 做幂等对账刷新 `current/currentIndex/positionMs`（`finishStat` 因 `statPlayedMs=0` 幂等）。
   - **统计与 ReplayGain 交接**：Service 的 `activePlayerListener` 只挂在当前 active 上（promote 时先结算旧统计、从旧移除、切 Session、挂新、同步 `trackGainDb` 与 `beginListenSession`）；`skipSilence` 对所有 `allPlayers` 生效；`onDestroy` 释放 `allPlayers` 全部实例并停 `crossfadeCoordinator`。
   - **备播放器报错静默回滚**：standby 不在 MediaSession 上，`CrossfadeCoordinator` 自带 `standbyListener` 捕获报错只取消本次重叠、恢复主曲增益，**绝不冒泡给 UI `PlaybackController` 触发在线曲自动重解析/跳歌**。
   - **触发边界**：只在自然播放接近结尾时交叉淡化（等功率 sin/cos 曲线）；**单曲循环（REPEAT_MODE_ONE）、单曲队列回绕自身、歌曲时长过短、手动切歌/手动 seek（`onPositionDiscontinuity` 打断）均不做或立即取消**。用户暂停时冻结淡化进度并同步暂停备播放器。开关与时长（1/2/3/5/8 秒，默认关、3 秒）存 `SettingsStore`，`SettingsStore` 整 prefs 备份自动包含。
@@ -288,9 +289,9 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 | 项目 | 达标标准 | 怎么核对 |
 |---|---|---|
-| 单元测试 | **487 条全绿**（90 套件，0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
-| `lintDebug` 非基线 | **15 warnings、2 hints，0 errors**（14 个存量 `UseKtx` + 1 个在线 `NewerVersionAvailable` 警告，以及 `AutoboxingStateCreation` / `LintBaseline` 各 1 条 hint；离线不查 Maven 新版本时警告可能少 1 个。非基线 txt 报告在 `app/build/intermediates/lint_intermediate_text_report/debug/lintReportDebug/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
-| `lint-baseline.xml` | **198 个 `<issue>` 条目**，无大面积 stale 失效 | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
+| 单元测试 | **518 条全绿**（96 套件，0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
+| `lintDebug` 非基线 | **15 warnings、1 hint，0 errors**（txt 口径：14 个存量 `UseKtx` + 1 个 `MonochromeLauncherIcon`（自适应图标未加 monochrome 标签，v1.0.156 起存量保留）警告，以及 `AutoboxingStateCreation` 1 条 hint；SARIF 非 suppress 共 18 条，另含 `LintBaseline` / `LintBaselineFixed` 元信息各 1 条。zxing 升 3.6.0 后 `NewerVersionAvailable` 已消除。txt 报告在 `app/build/reports/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
+| `lint-baseline.xml` | **198 个 `<issue>` 条目**，无大面积 stale 失效（v1.0.157 依赖升级后仅 4 条存量条目不再命中：`AutoboxingStateCreation`、`NewerVersionAvailable`、`UnsafeOptInUsageError`×2，只产生 `LintBaselineFixed` 提示；按下方约定不删条目，保持 198 条） | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
 | `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 287 v-1.0.137.MIUI`（两个数字/串改成当次版本） |
 
@@ -320,17 +321,18 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.154.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.154.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.154.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.154 发版时把 v1.0.153 三件移到 `archive/apk/v1.0.153/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.157.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.157.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.157.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.157 发版时把 v1.0.156 三件移到 `archive/apk/v1.0.156/`），**不要删除历史正式版 APK**。
 
-### 8.2 需要同步更新的 5 份文档
+### 8.2 需要同步更新的 7 份文档
 
-以下文档每次发版都更新，日期用当天日期（注意其中 3 份被 gitignore 仅本地保留，2 份入 git 仓库）：
+以下文档每次发版都更新，日期用当天日期（其中 3 份被 gitignore 仅本地保留，4 份入 git 仓库）：
 
 | 文件 | 是否入 git | 追加内容与格式 |
 |---|---|---|
+| `README.md` | 是 | 顶部 `version` 徽章（涉及 Miuix/Media3 升级时同步对应徽章）、「关键配置」表的 Miuix/Media3 版本与 `versionCode / versionName` |
 | `docs/策划案.md` | 否（gitignore） | 在末尾追加一行 **3 列**表格：`| <versionCode> | <versionName> | 本次改动摘要 |`（注意真实文件只有 3 列；原文件末尾换行先 `.rstrip("\r\n")` 再补 `\n\n`，且保留原文件 CRLF/LF 风格） |
 | `docs/回归清单.md` | 否（gitignore） | 末尾追加 `## vX.Y.Z.MIUI 回归清单` 小节：按本次改动点列「重点回归路径」（哪些页面要点、预期表现是什么），方便用户拿真机逐项核对 |
 | `docs/优化待办清单.md` | 是 | 末尾追加 `### vX.Y.Z（<versionCode>）标题完成记录（YYYY-MM-DD）`：记录用户拍板了什么、做了什么、明确没做/放弃什么及原因、验收数据与 sha256 |
@@ -381,6 +383,6 @@ $git = "D:\Github\worktool\开发环境\PortableGit\cmd\git.exe"
 
 ### 3.16 Miuix 依赖升级约定（v1.0.139 起）
 
-- **六件套必须同版本齐改**：`miuix-ui`、`miuix-blur`、`miuix-squircle`、`miuix-glass`、`miuix-icons-symbol`、`miuix-preference` 在 `app/build.gradle.kts` 中锁定同一版本号（当前 `0.9.5-rc07`；`miuix-preference` 自 v1.0.140 起接入，提供 `SwitchPreference` 等官方设置组件）；`icons-symbol` 必须显式声明（内置图标与 `rememberSymbolPainter` 宿主）。升级前核对 Maven Central `top.yukonga.miuix.kmp:<artifact>/maven-metadata.xml` 的 `latest/release` 与 pom 要求的 compose/kotlin 版本（rc07 仍为 foundation 1.13.0 + kotlin-stdlib 2.5.0）。
-- **升级前先读上游 Release Notes 的 Breaking Changes 并逐条 grep 本仓**：rc07 移除了 `GlassShape.smoothing`/`GlassDefaults.Smoothing`（改 `extension`/`Extension`）、`ColorPalette.indicatorRadius`，并重命名/删除 5 个 Symbol 图标（`BankCards→BankCardFill`、`BookmarkSelected→BookmarkFill`、`SelfieLine1→Selfie`、`WeatherForecastPlay→StartFill`、删 `FingerprintFacePassword`）。升级后跑 `compileDebugKotlin` 确认 0 告警，再走标准单测/lint/发版流程。
-- **本地参考仓库（`D:\Github\Example\UI组件库\miuix`）更新注意（Windows）**：git pull 若报 `index.lock exists` / `unable to create file ...: File exists`，先确认无 git 进程后删 `.git\*.lock`，用 PowerShell 预删 `git diff --name-only HEAD origin/<branch>` 列出的差异文件，再 `reset --hard origin/<branch>`；残留未跟踪文件用 PowerShell 按 `git ls-files --others --exclude-standard` 删除（`git clean` 在此环境可能删不掉），保留用户自己的 `用途说明.txt`。阅读上游源码时注意：本地 main 可能比 Maven 已发布 tag 多几个提交（例如当前 main `2cbbe810` 比 `v0.9.5-rc07` 多 4 个提交：TextFieldPreference、图标名归一、NumberPicker 松手回调、Font 可变图标），这些 API 下个 tag 才会进依赖。
+- **六件套必须同版本齐改**：`miuix-ui`、`miuix-blur`、`miuix-squircle`、`miuix-glass`、`miuix-icons-symbol`、`miuix-preference` 在 `app/build.gradle.kts` 中锁定同一版本号（当前 `0.9.5-rc08`；`miuix-preference` 自 v1.0.140 起接入，提供 `SwitchPreference` 等官方设置组件）；`icons-symbol` 必须显式声明（内置图标与 `rememberSymbolPainter` 宿主）。升级前核对 Maven Central `top.yukonga.miuix.kmp:<artifact>/maven-metadata.xml` 的 `latest/release` 与 pom 要求的 compose/kotlin 版本（rc08 仍为 foundation 1.13.0 + kotlin-stdlib 2.5.0）。
+- **升级前先读上游 Release Notes 的 Breaking Changes 并逐条 grep 本仓**：rc07 移除了 `GlassShape.smoothing`/`GlassDefaults.Smoothing`（改 `extension`/`Extension`）、`ColorPalette.indicatorRadius`，并重命名/删除 5 个 Symbol 图标（`BankCards→BankCardFill`、`BookmarkSelected→BookmarkFill`、`SelfieLine1→Selfie`、`WeatherForecastPlay→StartFill`、删 `FingerprintFacePassword`）。rc08 对 199 个 Symbol 做名归一/去重（本工程涉及 `Music1→Music`、`Album1→SmartAlbum`、`ExpandMore1→ExpandMore`、`Sort1→Sort` 为纯改名（encodedData 像素一致），另 `Remove1` 上游实为导出图、rc08 正名 `Export`，队列移除真正要的减号圆圈是 `RemoveCircle`；另删重复 `Recent`、增 `Font`）。注意工程图标为逐个 `import top.yukonga.miuix.kmp.icon.symbol.X` 配 `MiuixIcons.Symbol.X` 使用，改 Symbol 名必须同步改显式 import 并对连续 import 块排序去重。升级后跑 `compileDebugKotlin --rerun-tasks` 确认 `Unused import = 0` 且不新增弃用告警，再走标准单测/lint/发版流程。
+- **本地参考仓库（`D:\Github\Example\UI组件库\miuix`）更新注意（Windows）**：git pull 若报 `index.lock exists` / `unable to create file ...: File exists`，先确认无 git 进程后删 `.git\*.lock`，用 PowerShell 预删 `git diff --name-only HEAD origin/<branch>` 列出的差异文件，再 `reset --hard origin/<branch>`；残留未跟踪文件用 PowerShell 按 `git ls-files --others --exclude-standard` 删除（`git clean` 在此环境可能删不掉），保留用户自己的 `用途说明.txt`。阅读上游源码时注意：本地 main 可能比 Maven 已发布 tag 多几个提交（例如当年 main `2cbbe810` 比 `v0.9.5-rc07` 多的 TextFieldPreference、图标名归一、NumberPicker 松手回调、Font 可变图标 4 个提交，到 `v0.9.5-rc08` 才正式发布进依赖），未进当前依赖 tag 的 API 不能直接用。

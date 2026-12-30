@@ -61,7 +61,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Audio
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Layers
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
@@ -70,7 +70,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 5 个音效模块各自的 Symbol 图标（抽屉紧凑列表与设置整页大气宫格共用同一语义映射）。 */
 private fun soundModuleIcon(section: String): VariableSymbol = when (section) {
-    SoundSections.STYLE -> MiuixIcons.Symbol.Music1
+    SoundSections.STYLE -> MiuixIcons.Symbol.Music
     SoundSections.EQ -> MiuixIcons.Symbol.Tune
     SoundSections.SYSTEM_EQ -> MiuixIcons.Symbol.Audio
     SoundSections.SPACE -> MiuixIcons.Symbol.Layers

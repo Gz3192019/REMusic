@@ -57,6 +57,8 @@ import java.util.IdentityHashMap
 class PlaybackService : MediaSessionService() {
 
     private var mediaSession: MediaSession? = null
+    /** 当前绑定到 MediaSession 的活动播放器引用：Media3 1.11 起 MediaSession.getPlayer() 非主线程调用会抛异常，外部直读该引用。 */
+    @Volatile private var currentActivePlayer: ExoPlayer? = null
 
     /** Service 主协程：供 CrossfadeCoordinator 跑轮询与延迟清场。 */
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -64,7 +66,7 @@ class PlaybackService : MediaSessionService() {
     private val allPlayers = LinkedHashSet<ExoPlayer>()
     private lateinit var crossfadeCoordinator: CrossfadeCoordinator
     private var systemLyricEngine: SystemLyricSyncEngine? = null
-    private val extensionHost: ServiceExtensionHost by lazy { ServiceExtensionHost(this, serviceScope) { mediaSession?.player } }
+    private val extensionHost: ServiceExtensionHost by lazy { ServiceExtensionHost(this, serviceScope) { currentActivePlayer } }
 
     private val mediaAudioAttributes: AudioAttributes by lazy {
         AudioAttributes.Builder()
@@ -180,7 +182,7 @@ class PlaybackService : MediaSessionService() {
                 DefaultAudioSink.Builder(context)
                     .setAudioProcessors(arrayOf(dsp))
                     .setEnableFloatOutput(enableFloatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioTrackPlaybackParams)
                     .build(),
                 dsp,
                 floatOutputEnabled = enableFloatOutput,
@@ -190,6 +192,11 @@ class PlaybackService : MediaSessionService() {
         val player = ExoPlayer.Builder(this, renderers)
             .setAudioAttributes(mediaAudioAttributes, handleAudioFocus)
             .setHandleAudioBecomingNoisy(becomingNoisy)
+            // Media3 1.9+ 默认开启「10s 无进度播放卡死检测」（超时抛 StuckPlayerException 并触发 onPlayerError 自动重解析/跳歌）。
+            // 弱网下在线流 seek 重连、本地代理拉流或交叉淡化预缓冲很容易短暂超 10s，此处调到 Int.MAX_VALUE 等效关闭，保持 1.7.1 行为；
+            // 缓冲阶段卡死（默认 10 分钟）检测保留不变。注意 Builder 的 setStuck* 参数要求 > 0，不能传 0。
+            .setStuckPlayingDetectionTimeoutMs(Int.MAX_VALUE)
+            .setStuckPlayingNotEndingTimeoutMs(Int.MAX_VALUE)
             .build()
         player.skipSilenceEnabled = currentSkipSilence
         crossfadeGains[player] = gain
@@ -226,6 +233,7 @@ class PlaybackService : MediaSessionService() {
 
         ListeningStatsStore.init(this)
         val initialPlayer = buildExoPlayer(handleAudioFocus = true, becomingNoisy = true)
+        currentActivePlayer = initialPlayer
         trackGainDb = initialPlayer.currentMediaItem?.mediaMetadata?.extras
             ?.getFloat(KEY_REPLAY_GAIN_DB, 0f) ?: 0f
         initialPlayer.addListener(activePlayerListener)
@@ -290,9 +298,9 @@ class PlaybackService : MediaSessionService() {
             .setChannelName(R.string.notification_channel_playback)
             .build()
         provider.setSmallIcon(R.drawable.ic_stat_music)
-        setMediaNotificationProvider(IslandShareNotificationProvider(this, provider, serviceScope) { mediaSession?.player })
+        setMediaNotificationProvider(IslandShareNotificationProvider(this, provider, serviceScope) { currentActivePlayer })
         scheduleSleep(SettingsStore(this).sleepDeadlineMs)
-        systemLyricEngine = SystemLyricSyncEngine(this, serviceScope) { mediaSession?.player }.also { it.start() }
+        systemLyricEngine = SystemLyricSyncEngine(this, serviceScope) { currentActivePlayer }.also { it.start() }
         activeInstance = this
         runCatching { extensionHost.start() }
         runCatching {
@@ -322,6 +330,7 @@ class PlaybackService : MediaSessionService() {
         oldPlayer.setHandleAudioBecomingNoisy(false)
 
         mediaSession?.setPlayer(newPlayer)
+        currentActivePlayer = newPlayer
         newPlayer.setAudioAttributes(mediaAudioAttributes, true)
         newPlayer.setHandleAudioBecomingNoisy(true)
         newPlayer.skipSilenceEnabled = currentSkipSilence
@@ -400,6 +409,7 @@ class PlaybackService : MediaSessionService() {
         serviceScope.cancel()
         mediaSession?.release()
         mediaSession = null
+        currentActivePlayer = null
         allPlayers.forEach { runCatching { it.release() } }
         allPlayers.clear()
         crossfadeGains.clear()

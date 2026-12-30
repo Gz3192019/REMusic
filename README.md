@@ -8,10 +8,10 @@
 <p align="center">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-2.5.0-7F52FF?style=flat-square">
   <img alt="Compose" src="https://img.shields.io/badge/Compose%20Multiplatform-1.13.0-4285F4?style=flat-square">
-  <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc07-FF6900?style=flat-square">
-  <img alt="Media3" src="https://img.shields.io/badge/Media3-1.7.1-34A853?style=flat-square">
+  <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc08-FF6900?style=flat-square">
+  <img alt="Media3" src="https://img.shields.io/badge/Media3-1.11.2-34A853?style=flat-square">
   <img alt="minSdk" src="https://img.shields.io/badge/minSdk-24-brightgreen?style=flat-square">
-  <img alt="version" src="https://img.shields.io/badge/version-v1.0.156.MIUI-blue?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v1.0.157.MIUI-blue?style=flat-square">
 </p>
 
 ## 预览
@@ -81,10 +81,10 @@ gradlew.bat assembleDebug      # Windows
 | `applicationId` / `namespace` | `com.re.music` |
 | minSdk / targetSdk / compileSdk | 24 / 37 / 37.2 |
 | Kotlin / Compose Multiplatform | 2.5.0 / 1.13.0 |
-| Miuix | 0.9.5-rc07（含官方 miuix-glass、miuix-icons-symbol 与 miuix-preference，无本地修补 AAR） |
-| 播放内核 | media3 1.7.1（ExoPlayer + MediaSession） |
+| Miuix | 0.9.5-rc08（含官方 miuix-glass、miuix-icons-symbol 与 miuix-preference，无本地修补 AAR） |
+| 播放内核 | media3 1.11.2（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
-| versionCode / versionName | 306 / `v-1.0.156.MIUI` |
+| versionCode / versionName | 307 / `v-1.0.157.MIUI` |
 
 ## 目录
 

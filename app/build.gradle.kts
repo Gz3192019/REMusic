@@ -188,8 +188,12 @@ android {
         // 两个根子项被按 Box 叠放在同一位置（按钮压在第 1 首上且不占高度），包进唯一外层 Column 纵向排列彻底修复。
         // 305 / v-1.0.155.MIUI：应用图标改为银白金属圆环 + 松石青音符，补上冰雾蓝底 Android 自适应图标与 5 档旧版兼容图标。
         // 306 / v-1.0.156.MIUI：按桌面观感收紧应用图标主体占比（前景高度 64dp → 58dp），并同步缩小 5 档旧版兼容图标主体，四周留白更均衡。
-        versionCode = 306
-        versionName = "v-1.0.156.MIUI"
+        // 307 / v-1.0.157.MIUI：依赖升级——Miuix 六件套 0.9.5-rc07→0.9.5-rc08（Adreno 8 系玻璃着色器 VK_ERROR_DEVICE_LOST 修复、玻璃下拉防连点卡死
+        // 与浮层首帧刷新修复、Squircle 轮廓缓存、Symbol 名归一同步迁移，顺手修正队列移除误用的导出图标为 RemoveCircle）；
+        // Media3 1.7.1→1.11.2（迁移 AudioSinkConfig.configure、补 getNotificationChannelInfo 委托、active player 引用绕开 Session 跨线程限制、
+        // 关闭 1.9+ 默认 10s 播放卡死误跳歌检测）；AGP 9.4.1→9.5.3、activity-compose 1.13.1、documentfile 1.1.0、zxing 3.6.0、测试 org.json 20261213。
+        versionCode = 307
+        versionName = "v-1.0.157.MIUI"
     }
 
     lint {
@@ -231,35 +235,36 @@ android {
 }
 
 dependencies {
-    implementation("androidx.activity:activity-compose:1.13.0")
+    implementation("androidx.activity:activity-compose:1.13.1")
 
     // SAF 目录遍历（解锁页选文件夹后要递归列出里面的加密文件）
-    implementation("androidx.documentfile:documentfile:1.0.1")
+    implementation("androidx.documentfile:documentfile:1.1.0")
 
     // 播放内核：media3 ExoPlayer + MediaSession（后台播放 / 通知栏 / 锁屏 / 耳机键）
-    implementation("androidx.media3:media3-exoplayer:1.7.1")
-    implementation("androidx.media3:media3-session:1.7.1")
+    implementation("androidx.media3:media3-exoplayer:1.11.2")
+    implementation("androidx.media3:media3-session:1.11.2")
 
     // Compose Multiplatform（Android 目标）
-    // 1.13.0 正式版：Miuix 0.9.5-rc07 的 pom 要求 foundation 1.13.0 + kotlin-stdlib 2.5.0
+    // 1.13.0 正式版：Miuix 0.9.5-rc08 的 pom 仍要求 foundation 1.13.0 + kotlin-stdlib 2.5.0（1.14 仍为 alpha，不升）
     implementation("org.jetbrains.compose.foundation:foundation:1.13.0")
     implementation("org.jetbrains.compose.ui:ui:1.13.0")
     implementation("org.jetbrains.compose.animation:animation:1.13.0")
 
-    // Miuix 0.9.5-rc07（Maven Central 当前最新，2026-12-29 发布）：四件套 + 官方 glass，不再需要本地修补 AAR。
-    // 上游 ec9c4773（MTK 着色器重建）与 ff58eff4（Vogel 预计算）已进入发布版。
-    // rc07 破坏性变更：rememberLayerBackdrop 移除 onDraw 参数，纯底色改用 backgroundColor = Color，
-    // 因此 Glass.kt / GlassLab.kt 的调用已同步迁移到新签名。
-    // 注意 miuix-icons 停在 rc02：从 rc03 起内置图标迁到 miuix-icons-symbol，
-    // 由 miuix-ui/glass 传递依赖，代码里 MiuixIcons.X 改 MiuixIcons.Symbol.X。
-    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc07")
-    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc07")
-    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc07")
-    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc07")
+    // Miuix 0.9.5-rc08（Maven Central 最新，2026-12-30 发布）：六件套统一版本，不再需要本地修补 AAR。
+    // rc08 要点：Adreno 8 系（骁龙 8E 系）玻璃着色器 VK_ERROR_DEVICE_LOST 修复；GlassDropdown/GlassIconDropdownMenu
+    // 连点卡打开态修复；浮层打开首帧内容刷新修复；Squircle 轮廓预计算缓存；miuix-preference 新增 TextFieldPreference。
+    // rc08 破坏性变更：199 个 Symbol 名归一与去重——本工程已核对 encodedData 完成纯改名迁移，并把误用 Remove1（实为导出图）
+    // 的队列移除按钮改为 RemoveCircle 减号圆圈。
+    // 注意 miuix-icons（非 symbol 版）上游停在 0.9.5-rc02：内置图标已由 miuix-icons-symbol 承担，
+    // 代码统一走 MiuixIcons.Symbol.X + rememberSymbolPainter。
+    implementation("top.yukonga.miuix.kmp:miuix-ui:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-blur:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-squircle:0.9.5-rc08")
+    implementation("top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc08")
     // icons-symbol：内置图标与 rememberSymbolPainter 的宿主模块，必须显式依赖
-    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc07")
+    implementation("top.yukonga.miuix.kmp:miuix-icons-symbol:0.9.5-rc08")
     // v1.0.140：设置页接入官方 Preference 组件（SwitchPreference 等），与 ui 同版本
-    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc07")
+    implementation("top.yukonga.miuix.kmp:miuix-preference:0.9.5-rc08")
 
     // 随机 / 循环 / 上下一首：Miuix extended 图标集（0.9.4、0.9.5-beta01 都核过，共 156 枚，
     // 没有 Shuffle/Repeat/Skip 这一类），改用 Google Material Rounded 图标的原始路径数据，
@@ -270,14 +275,14 @@ dependencies {
 
     // 扫码登录：网易云只给 unikey、不给二维码图，需要本地把登录 URL 编成二维码
     // （ZXing core 只有 Java 部分，R8 之后约 300KB，不引 Android 端）
-    implementation("com.google.zxing:core:3.5.3")
+    implementation("com.google.zxing:core:3.6.0")
 
     // 解密核心的单元测试（纯 JVM，不需要真机/模拟器）
     testImplementation("junit:junit:4.13.2")
 
     // 真实 org.json：android.jar 里的那套是 stub，单元测试里一调用就抛 "not mocked"，
     // 缓存映射这类要构造 JSONObject 的测试全跑不起来。
-    testImplementation("org.json:json:20231013")
+    testImplementation("org.json:json:20261213")
 }
 
 

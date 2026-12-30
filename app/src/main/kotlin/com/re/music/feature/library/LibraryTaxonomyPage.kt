@@ -72,7 +72,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -392,7 +392,7 @@ private fun AlbumTile(
                 if (art != null) {
                     Image(bitmap = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else {
-                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1), contentDescription = null, tint = colors.primary, modifier = Modifier.size(32.dp))
+                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Music), contentDescription = null, tint = colors.primary, modifier = Modifier.size(32.dp))
                 }
             }
             Spacer(Modifier.height(8.dp))
@@ -416,7 +416,7 @@ private fun AlbumTile(
                 if (art != null) {
                     Image(bitmap = art, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else {
-                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1), contentDescription = null, tint = colors.primary, modifier = Modifier.size(24.dp))
+                    Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.Music), contentDescription = null, tint = colors.primary, modifier = Modifier.size(24.dp))
                 }
             }
             Spacer(Modifier.width(12.dp))

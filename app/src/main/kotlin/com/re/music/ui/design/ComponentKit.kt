@@ -40,7 +40,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -118,7 +118,7 @@ fun ExpandableSection(
                 }
             }
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore),
                 contentDescription = if (expanded) "收起" else "展开",
                 modifier = Modifier
                     .size(20.dp)

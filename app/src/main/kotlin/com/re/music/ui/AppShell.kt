@@ -44,12 +44,12 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -88,9 +88,9 @@ import com.re.music.data.library.mergeTrackBatch
 import com.re.music.data.library.parseProtectedArtistNames
 import com.re.music.data.library.shouldRunMetaMatchAfterScan
 import com.re.music.data.lyrics.LyricLine
-import com.re.music.data.lyrics.WordLyricMatchModel
 import com.re.music.data.lyrics.LyricsLoader
 import com.re.music.data.lyrics.LyricsPreloadManager
+import com.re.music.data.lyrics.WordLyricMatchModel
 import com.re.music.data.online.AccountStore
 import com.re.music.data.online.LocalMatcher
 import com.re.music.data.online.MyPlaylistStore
@@ -209,7 +209,7 @@ import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Info
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Profile
 import top.yukonga.miuix.kmp.icon.symbol.Search
 import top.yukonga.miuix.kmp.icon.symbol.Settings
@@ -291,7 +291,7 @@ private fun AppShell() {
 
     // NavItem 存 symbol（非 composable），Painter / ImageVector 在渲染处按需转换。
     val items = listOf(
-        NavItem("曲库", MiuixIcons.Symbol.Music1),
+        NavItem("曲库", MiuixIcons.Symbol.Music),
         NavItem("发现", MiuixIcons.Symbol.Search),
         NavItem("我的", MiuixIcons.Symbol.Profile),
     )

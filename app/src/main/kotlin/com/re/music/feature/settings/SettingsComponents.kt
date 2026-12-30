@@ -34,7 +34,7 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -130,7 +130,7 @@ internal fun SettingsGroupRow(entry: SettingsRowData) {
                 Spacer(Modifier.width(4.dp))
                 Icon(
                     painter = rememberSymbolPainter(
-                        if (entry.expandable) MiuixIcons.Symbol.ExpandMore1 else MiuixIcons.Symbol.ChevronForward,
+                        if (entry.expandable) MiuixIcons.Symbol.ExpandMore else MiuixIcons.Symbol.ChevronForward,
                     ),
                     contentDescription = if (entry.expandable) "展开" else "进入",
                     modifier = Modifier.size(18.dp),

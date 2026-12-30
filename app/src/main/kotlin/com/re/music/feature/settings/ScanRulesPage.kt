@@ -51,7 +51,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.icon.symbol.Ok
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
@@ -166,7 +166,7 @@ fun ScanRulesPage(
                                 color = if (minDurationSec == 0) tertiary else colors.primary,
                             )
                             Spacer(Modifier.width(4.dp))
-                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
+                            Icon(rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore),
                                 contentDescription = null,
                                 modifier = Modifier.size(18.dp),
                                 tint = tertiary,

@@ -135,4 +135,8 @@ class IslandShareNotificationProvider(
         extras: Bundle,
     ): Boolean = delegate.handleCustomCommand(mediaSession, action, extras)
 
+    /** Media3 1.10+ 在 MediaNotification.Provider 上新增的通知渠道信息查询，直接委托给默认 Provider。 */
+    override fun getNotificationChannelInfo(): MediaNotification.Provider.NotificationChannelInfo =
+        delegate.getNotificationChannelInfo()
+
 }

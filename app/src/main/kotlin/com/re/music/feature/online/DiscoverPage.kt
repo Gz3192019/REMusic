@@ -102,7 +102,7 @@ import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.ListView
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
@@ -1454,7 +1454,7 @@ private fun DiscoverTrackRow(
             ) {
                 DiscoverCoverImage(
                     url = song.coverUrl,
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Music),
                     iconSize = 20.dp,
                     modifier = Modifier.fillMaxSize(),
                 )

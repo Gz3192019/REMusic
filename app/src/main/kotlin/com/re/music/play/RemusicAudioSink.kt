@@ -2,7 +2,6 @@ package com.re.music.play
 
 import androidx.annotation.OptIn
 import androidx.media3.common.C
-import androidx.media3.common.Format
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.audio.AudioSink
@@ -58,11 +57,9 @@ class RemusicAudioSink(
     private fun handledHere(): Boolean =
         floatOutputEnabled && Util.isEncodingHighResolutionPcm(encoding)
 
-    override fun configure(
-        inputFormat: Format,
-        specifiedBufferSize: Int,
-        outputChannels: IntArray?,
-    ) {
+    override fun configure(config: AudioSink.AudioSinkConfig) {
+        // Media3 1.10+ 把 Format/bufferSize/channels 收进 AudioSinkConfig，ForwardingAudioSink 的旧三参 configure 已 final。
+        val inputFormat = config.format
         encoding = inputFormat.pcmEncoding
         channels = inputFormat.channelCount
         sampleRate = inputFormat.sampleRate
@@ -83,7 +80,7 @@ class RemusicAudioSink(
                     }}",
             )
         }
-        super.configure(inputFormat, specifiedBufferSize, outputChannels)
+        super.configure(config)
     }
 
     override fun handleBuffer(

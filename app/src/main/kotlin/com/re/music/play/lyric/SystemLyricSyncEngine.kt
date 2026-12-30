@@ -22,7 +22,7 @@ import kotlinx.coroutines.withContext
  * 挂在 [com.re.music.play.PlaybackService] 上的系统歌词同步引擎，统一驱动「超级岛歌词」与「状态栏歌词」。
  *
  * 设计要点：
- * - **播放状态直读 active player**：每次 tick 通过 [playerProvider] 取 `mediaSession.player`，
+ * - **播放状态直读 active player**：每次 tick 在主线程通过 [playerProvider] 取当前活动播放器引用，
  *   切歌、seek、暂停实时生效；Crossfade 交叉淡化 promote 切换播放器后无需重新绑定，天然兼容。
  * - **配置直读 SettingsStore**：设置页写入后发送 `ACTION_SYNC_SYSTEM_LYRIC` 立即触发一次 [refreshNow]，
  *   正常 250ms 轮询也会兜底对齐，UI 与 Service 永不失步。

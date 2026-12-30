@@ -69,16 +69,16 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Add
-import top.yukonga.miuix.kmp.icon.symbol.Album1
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.icon.symbol.Delete
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Favorites
 import top.yukonga.miuix.kmp.icon.symbol.Folder
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Profile
+import top.yukonga.miuix.kmp.icon.symbol.SmartAlbum
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -176,7 +176,7 @@ fun MyPage(
                         modifier = Modifier.weight(1f),
                     )
                     MyQuickAction(
-                        icon = rememberSymbolPainter(MiuixIcons.Symbol.Album1),
+                        icon = rememberSymbolPainter(MiuixIcons.Symbol.SmartAlbum),
                         label = "专辑歌手",
                         onClick = actions.onOpenTaxonomy,
                         modifier = Modifier.weight(1f),
@@ -717,7 +717,7 @@ private fun MyTrackPreviewRow(
                     )
                 } else {
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Music),
                         contentDescription = null,
                         tint = colors.primary,
                         modifier = Modifier.size(22.dp),

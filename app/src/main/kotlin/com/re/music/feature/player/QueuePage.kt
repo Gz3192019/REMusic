@@ -59,7 +59,7 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Clear
 import top.yukonga.miuix.kmp.icon.symbol.Delete
-import top.yukonga.miuix.kmp.icon.symbol.Remove1
+import top.yukonga.miuix.kmp.icon.symbol.RemoveCircle
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -462,8 +462,8 @@ private fun QueueRow(
 
         if (onRemove != null) {
             IconButton(onClick = onRemove) {
-                // 截图里是「减号圆圈」（Melox 用 GlassIcons.Remove），不是垃圾桶
-                Icon(rememberSymbolPainter(MiuixIcons.Symbol.Remove1),
+                // 减号圆圈（Melox GlassIcons.Remove，对应 Miuix RemoveCircle）：上游原 Remove1 实为导出图，rc08 已正名 Export，此处用真正的减号圆圈
+                Icon(rememberSymbolPainter(MiuixIcons.Symbol.RemoveCircle),
                     contentDescription = "从队列移除",
                     tint = colors.onBackground,
                     modifier = Modifier.size(24.dp),

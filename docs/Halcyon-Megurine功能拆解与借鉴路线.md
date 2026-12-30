@@ -599,3 +599,7 @@
 2. 主题浅色/深色双预览卡 + 跟随系统（Megurine `PlayerSettingsScreen` 与 Melox `ThemeCard` 双参考）；
 3. 气泡式展开菜单交互：主题颜色改用 miuix-glass `GlassTransformPopup`（色卡圆点膨胀/缩回，承载色板与 HSV 面板），曲库右上角排序复刻 Megurine `MegurineApp.kt` 的字段 + 倒序两段气泡（用官方 `GlassIconButton` + `GlassIconDropdownMenu` 实现，字段选中态与倒序勾选态高亮）；
 4. 全站主卡片圆角统一 20dp、设置卡片外边距 12dp 与分组间距 12dp，并精简设置项解释小字。
+
+### 补充记录：底层依赖升级与玻璃/气泡稳定性收益（v1.0.157 / 307，2026-12-31）
+
+本轮为纯依赖升级与兼容性适配，自有页面结构、主题色 `GlassTransformPopup` 气泡排版、Megurine 风格徽标/20dp 圆角卡片等借鉴布局均无改动。对既有借鉴交互的直接收益：1）曲库右上角排序气泡（对标 Megurine 的 `GlassIconDropdownMenu`）随 Miuix `0.9.5-rc08` 获得上游「连续快速点击卡在打开态」修复与浮层首帧内容刷新修复，交互手感与 Megurine 对齐更稳；2）全站玻璃顶栏/底栏获得 Adreno 8 系着色器崩溃修复与 Squircle 轮廓预计算缓存；3）Symbol 归一迁移顺带把播放队列行尾「移除」按钮从误用的导出箭头（旧 `Remove1` 实为 `Export`）改回设计原意的减号圆圈 `RemoveCircle`（与 Melox `GlassIcons.Remove` 语义一致）。

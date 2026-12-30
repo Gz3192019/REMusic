@@ -24,7 +24,7 @@ import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.glassPopupAnchorContent
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Sort1
+import top.yukonga.miuix.kmp.icon.symbol.Sort
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -66,7 +66,7 @@ fun RowScope.TrackSortBubbleButton(state: TrackSortBubbleState) {
             size = 36.dp,
         ) {
             Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.Sort1),
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.Sort),
                 contentDescription = "排序方式",
                 modifier = Modifier
                     .size(20.dp)
@@ -121,7 +121,7 @@ fun TrackSortBubbleMenu(
             anchorContent = {
                 Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                     Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Sort1),
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Sort),
                         contentDescription = null,
                         modifier = Modifier.size(20.dp),
                         tint = MiuixTheme.colorScheme.onBackground,

@@ -69,13 +69,13 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.delay
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -533,7 +533,7 @@ private fun StatTrackRow(
                 )
             } else {
                 Icon(
-                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Music),
                     contentDescription = null,
                     modifier = Modifier.size(20.dp),
                     tint = colors.onBackgroundVariant.copy(alpha = 0.4f),

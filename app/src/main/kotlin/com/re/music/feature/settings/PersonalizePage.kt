@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,13 +25,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import kotlin.math.roundToInt
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +52,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,7 +73,7 @@ import com.re.music.ui.design.SettingsExpand
 import com.re.music.ui.design.SettingsRowPadding
 import com.re.music.ui.shell.clearHomeWallpaper
 import java.util.Locale
-import androidx.compose.foundation.isSystemInDarkTheme
+import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
@@ -88,15 +88,15 @@ import top.yukonga.miuix.kmp.glass.GlassTransformPopup
 import top.yukonga.miuix.kmp.glass.glassPopupAnchor
 import top.yukonga.miuix.kmp.glass.rememberGlassPopupAnchor
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Album1
 import top.yukonga.miuix.kmp.icon.symbol.ColorPicker
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore1
+import top.yukonga.miuix.kmp.icon.symbol.ExpandMore
+import top.yukonga.miuix.kmp.icon.symbol.FontSizeWeight
 import top.yukonga.miuix.kmp.icon.symbol.Image
 import top.yukonga.miuix.kmp.icon.symbol.Layers
 import top.yukonga.miuix.kmp.icon.symbol.LightDarkMode
-import top.yukonga.miuix.kmp.icon.symbol.Music1
+import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.icon.symbol.FontSizeWeight
+import top.yukonga.miuix.kmp.icon.symbol.SmartAlbum
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Widget
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -350,7 +350,7 @@ fun PersonalizePage(
                         )
                         Spacer(Modifier.width(8.dp))
                         Icon(
-                            painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore1),
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore),
                             contentDescription = "选择主题色",
                             modifier = Modifier.size(16.dp),
                             tint = colors.onBackgroundVariant.copy(alpha = 0.7f),
@@ -688,7 +688,7 @@ fun PersonalizePage(
                     items = listOf("默认比例", "圆角方形", "圆形"),
                     selectedIndex = coverShape.coerceIn(0, 2),
                     title = "封面形状",
-                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Album1), BadgeColors.Orange) },
+                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.SmartAlbum), BadgeColors.Orange) },
                     insideMargin = SettingsRowPadding,
                     onSelectedIndexChange = { onSelectCoverShape(it) },
                 )
@@ -721,7 +721,7 @@ fun PersonalizePage(
                     title = "播放栏歌词",
                     checked = miniLyric,
                     onCheckedChange = onToggleMiniLyric,
-                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music1), BadgeColors.Blue) },
+                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music), BadgeColors.Blue) },
                     insideMargin = SettingsRowPadding,
                 )
             }
