@@ -179,8 +179,11 @@ android {
         // 301 / v-1.0.151.MIUI：按 MIUI X 原生风格重设计「我的」主页（官方 Card/TabRowWithContour/Button/BasicComponent
         // 统一 20dp 卡面与对齐体系，本地离线歌单独立为卡底 ArrowPreference，导入歌单直达输入卡）；
         // 全部音乐/文件夹曲目排序切换与收藏增删接入官方 animateItem 平滑换位与收拢动画。
-        versionCode = 301
-        versionName = "v-1.0.151.MIUI"
+        // 302 / v-1.0.152.MIUI：重设计「发现」主页为 MIUI X 原生大卡与沉浸封面语言（官方 PullToRefresh 下拉刷新、
+        // TabRowWithContour 平台分段、正方形沉浸歌单网格、排行榜大卡速览、日推纵向曲目预览与原位展开）；
+        // 快捷入口修正「网络歌单」误导命名为「云端歌单」，推荐歌单三平台并发按源即时上屏并支持「换一批」分页。
+        versionCode = 302
+        versionName = "v-1.0.152.MIUI"
     }
 
     lint {

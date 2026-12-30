@@ -2475,6 +2475,7 @@ private fun AppShell() {
                                 onPlayTracks = { list, index -> player.playAll(list, index) },
                                 onAppendQueue = { player.appendToQueue(it) },
                                 onPrependQueue = player::prependAll,
+                                nowPlaying = player.current,
                             )
                             else -> MyPage(
                                 listState = listStates[2],

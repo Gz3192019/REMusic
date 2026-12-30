@@ -54,15 +54,29 @@ object PlaylistHub {
 
     // ---------------- 推荐 ----------------
 
-    suspend fun recommend(source: Source, limit: Int = 12): List<ListRef> = withContext(Dispatchers.IO) {
-        val cacheKey = "${source.name}:$limit"
+    /**
+     * 推荐歌单。
+     * [page] 为「换一批」分页窗口（在 [DiscoverLogic.RECOMMEND_PAGE_CYCLE] 个窗口内循环），
+     * 默认 `page = 0, forceRefresh = false` 时与原行为完全一致。
+     */
+    suspend fun recommend(
+        source: Source,
+        limit: Int = 12,
+        page: Int = 0,
+        forceRefresh: Boolean = false,
+    ): List<ListRef> = withContext(Dispatchers.IO) {
+        val effectivePage = DiscoverLogic.normalizeRecommendPage(page)
+        val offset = DiscoverLogic.recommendPageOffset(effectivePage, limit)
+        val cacheKey = if (effectivePage == 0) "${source.name}:$limit" else "${source.name}:$limit:p$effectivePage"
         val now = System.currentTimeMillis()
-        recommendCache[cacheKey]?.takeIf { now - it.first < RECOMMEND_TTL_MS }?.let { return@withContext it.second }
+        if (!forceRefresh) {
+            recommendCache[cacheKey]?.takeIf { now - it.first < RECOMMEND_TTL_MS }?.let { return@withContext it.second }
+        }
         val result = runCatching {
             when (source) {
-                Source.NETEASE -> recommendNetease(limit)
-                Source.QQ -> recommendQq(limit)
-                Source.KUGOU -> recommendKugou(limit)
+                Source.NETEASE -> DiscoverLogic.rotateWindow(recommendNetease(limit + offset), offset, limit)
+                Source.QQ -> recommendQq(limit, offset)
+                Source.KUGOU -> DiscoverLogic.rotateWindow(recommendKugou(limit + offset), offset, limit)
                 else -> emptyList()
             }
         }.getOrDefault(emptyList())
@@ -101,15 +115,18 @@ object PlaylistHub {
         }
     }
 
-    private fun recommendQq(limit: Int): List<ListRef> {
+    private fun recommendQq(limit: Int, offset: Int = 0): List<ListRef> {
         // 少了 utf8=1 / outCharset=utf-8，歌单名会变成 GBK 乱码
+        val sin = if (offset > 0) offset else 0
+        val ein = sin + limit
         val url = "https://c.y.qq.com/splcloud/fcgi-bin/fcg_get_diss_by_tag.fcg" +
-            "?categoryId=10000000&sortId=5&sin=0&ein=$limit&format=json" +
+            "?categoryId=10000000&sortId=5&sin=$sin&ein=$ein&format=json" +
             "&utf8=1&outCharset=utf-8&inCharset=utf8&notice=0&platform=yqq.json&needNewCode=0"
         val raw = get(url, Source.QQ, mapOf("Referer" to "https://y.qq.com/"))
         val arr = JSONObject(raw).optJSONObject("data")?.optJSONArray("list") ?: return emptyList()
         return buildList {
             for (i in 0 until arr.length()) {
+                if (size >= limit) break
                 val item = arr.optJSONObject(i) ?: continue
                 val id = item.optString("dissid")
                 if (id.isBlank()) continue
