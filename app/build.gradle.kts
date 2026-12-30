@@ -186,8 +186,9 @@ android {
         // 读取 Lookahead 旧高度导致底部「播放全部/全部 N 首」按钮压盖曲目行的问题（改 AnimatedVisibility 展开裁剪动画）。
         // 304 / v-1.0.154.MIUI：根治日推底部按钮压盖曲目行——真根因是 Crossfade 内容块内并列放了「曲目 Column」与「按钮 Row」
         // 两个根子项被按 Box 叠放在同一位置（按钮压在第 1 首上且不占高度），包进唯一外层 Column 纵向排列彻底修复。
-        versionCode = 304
-        versionName = "v-1.0.154.MIUI"
+        // 305 / v-1.0.155.MIUI：应用图标改为银白金属圆环 + 松石青音符，补上冰雾蓝底 Android 自适应图标与 5 档旧版兼容图标。
+        versionCode = 305
+        versionName = "v-1.0.155.MIUI"
     }
 
     lint {
