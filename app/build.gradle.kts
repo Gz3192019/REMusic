@@ -182,8 +182,10 @@ android {
         // 302 / v-1.0.152.MIUI：重设计「发现」主页为 MIUI X 原生大卡与沉浸封面语言（官方 PullToRefresh 下拉刷新、
         // TabRowWithContour 平台分段、正方形沉浸歌单网格、排行榜大卡速览、日推纵向曲目预览与原位展开）；
         // 快捷入口修正「网络歌单」误导命名为「云端歌单」，推荐歌单三平台并发按源即时上屏并支持「换一批」分页。
-        versionCode = 302
-        versionName = "v-1.0.152.MIUI"
+        // 303 / v-1.0.153.MIUI：发现页按反馈整体移除快捷入口四宫格单卡，并修复日推酷狗/QQ 曲目列表因 animateContentSize
+        // 读取 Lookahead 旧高度导致底部「播放全部/全部 N 首」按钮压盖曲目行的问题（改 AnimatedVisibility 展开裁剪动画）。
+        versionCode = 303
+        versionName = "v-1.0.153.MIUI"
     }
 
     lint {

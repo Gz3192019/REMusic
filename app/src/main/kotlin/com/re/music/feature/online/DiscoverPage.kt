@@ -1,8 +1,12 @@
 package com.re.music.feature.online
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -97,14 +101,11 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
-import top.yukonga.miuix.kmp.icon.symbol.Import
 import top.yukonga.miuix.kmp.icon.symbol.ListView
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
-import top.yukonga.miuix.kmp.icon.symbol.Profile
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
-import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -737,16 +738,19 @@ private class DailyCardState(
 )
 
 /**
- * 发现主页（v1.0.152 MIUI X 重设计）。
+ * 发现主页（v1.0.152 MIUI X 重设计，v1.0.153 精简入口卡并修复日推展开重叠）。
  *
  * 信息层级自上而下（顶栏右上角搜索按钮与圆形铺开动画保持不动，不在页内重复放搜索框）：
- * 1. 快捷入口单卡：排行榜 / 歌单导入 / 云端歌单（原误导性的「网络歌单」改名，它是网易云账号云端列表）/ 账号登录，
- *    全部官方 Symbol 图标 + 主题色柔和砖底；
- * 2. 每日推荐大卡：官方 TabRowWithContour 三平台分段 + Crossfade 过渡，纵向曲目预览（48dp 圆角封面、正在播放主色高亮、
- *    时长/解析中/失败状态），底部官方「播放全部」+「全部 N 首 / 收起」按钮，原位平滑展开整份日推；
- * 3. 排行榜速览：网易云公开榜单沉浸方形大卡横滑，点卡片直达可播放的榜单曲目详情，右侧箭头进完整排行榜；
- * 4. 推荐歌单：三平台并发请求、按源独立完成即时上屏；官方分段切换 + 自适应列数正方形沉浸大卡网格（封面铺底、
+ * 1. 每日推荐大卡（首项）：官方 TabRowWithContour 三平台分段 + Crossfade 过渡，纵向曲目预览（48dp 圆角封面、正在播放
+ *    主色高亮、时长/解析中/失败状态），超出预览的曲目由官方 AnimatedVisibility（expandVertically/shrinkVertically，自带裁剪）
+ *    展开/收起，底部官方「播放全部」+「全部 N 首 / 收起」独立排版互不遮挡；
+ * 2. 排行榜速览：网易云公开榜单沉浸方形大卡横滑，点卡片直达可播放的榜单曲目详情，右侧箭头进完整排行榜；
+ * 3. 推荐歌单：三平台并发请求、按源独立完成即时上屏；官方分段切换 + 自适应列数正方形沉浸大卡网格（封面铺底、
  *    底部渐变白字标题、左上角播放量胶囊），右上角官方「换一批」走真实分页窗口；整页支持官方 PullToRefresh 下拉刷新。
+ *
+ * v1.0.153 按用户拍板整体移除顶部四宫格快捷入口卡（排行榜仍可从下方「排行榜」分区进入，歌单导入仍在「我的」歌单 `+`，
+ * 账号登录与云端歌单仍在「我的」页）。注意：曲目列表不使用 Modifier.animateContentSize——Compose 1.13 下它走 Lookahead
+ * 高度（lookaheadSize），在 LazyColumn + 异步 Crossfade 中会拿到过期高度导致后续按钮行压盖曲目行。
  *
  * 所有标准控件统一走 miuix 官方组件；卡面在开启「毛玻璃卡片」时切换 meloxGlass 材质，其余为 20dp Card。
  * 保留 [listState] 与 [contentPadding] 契约，顶栏折叠与底部播放胶囊避让仍由 AppShell 驱动。
@@ -756,7 +760,6 @@ fun DiscoverTab(
     listState: LazyListState,
     contentPadding: PaddingValues,
     onOpenCharts: () -> Unit,
-    onOpenPlaylists: () -> Unit,
     onOpenAccounts: () -> Unit,
     onOpenOnlinePlaylist: (Source, String) -> Unit,
     onPlayTracks: (List<Track>, Int) -> Unit,
@@ -772,13 +775,9 @@ fun DiscoverTab(
     val sectionMargin = if (adaptive.wideCoverGrid) adaptive.pageMargin else Insets.page
     val scope = rememberCoroutineScope()
 
-    var showImport by remember { mutableStateOf(false) }
-    var importing by remember { mutableStateOf(false) }
-    var importError by remember { mutableStateOf("") }
     var playMessage by remember { mutableStateOf("") }
     var busyId by remember { mutableStateOf<String?>(null) }
     var failed by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
-    val inputField = rememberTextFieldState()
 
     val play = rememberOnlinePlayback(
         onPlayTracks = onPlayTracks,
@@ -937,35 +936,6 @@ fun DiscoverTab(
         }
     }
 
-    fun submitImport() {
-        val target = PlaylistHub.parse(inputField.text.toString())
-        if (target == null) {
-            importError = "没认出歌单，请粘完整链接或直接输数字 ID"
-            return
-        }
-        importError = ""
-        importing = true
-        scope.launch {
-            runCatching { PlaylistHub.open(target) }
-                .onSuccess { page ->
-                    MyPlaylistStore.addImported(
-                        MyPlaylistStore.Entry(
-                            source = page.source,
-                            id = page.id,
-                            name = page.name,
-                            cover = page.cover,
-                            count = if (page.total > 0) page.total else page.tracks.size,
-                            origin = MyPlaylistStore.Origin.IMPORTED,
-                        ),
-                    )
-                    showImport = false
-                    onOpenOnlinePlaylist(page.source, page.id)
-                }
-                .onFailure { importError = it.message ?: "打开失败，请稍后重试" }
-            importing = false
-        }
-    }
-
     val refreshTexts = remember { listOf("下拉刷新", "松开刷新", "正在刷新", "已更新") }
 
     PullToRefresh(
@@ -982,49 +952,9 @@ fun DiscoverTab(
             contentPadding = contentPadding,
             modifier = Modifier.fillMaxSize(),
         ) {
-            // 1. 快捷入口单卡
-            item(key = "discover-quick", contentType = "discover_card") {
-                DiscoverCard(modifier = Modifier.padding(horizontal = sectionMargin).padding(top = 2.dp)) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.Top,
-                    ) {
-                        DiscoverQuickAction(
-                            icon = rememberSymbolPainter(MiuixIcons.Symbol.ListView),
-                            label = "排行榜",
-                            onClick = onOpenCharts,
-                            modifier = Modifier.weight(1f),
-                        )
-                        DiscoverQuickAction(
-                            icon = rememberSymbolPainter(MiuixIcons.Symbol.Import),
-                            label = "歌单导入",
-                            onClick = {
-                                importError = ""
-                                showImport = true
-                            },
-                            modifier = Modifier.weight(1f),
-                        )
-                        DiscoverQuickAction(
-                            icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
-                            label = "云端歌单",
-                            onClick = onOpenPlaylists,
-                            modifier = Modifier.weight(1f),
-                        )
-                        DiscoverQuickAction(
-                            icon = rememberSymbolPainter(MiuixIcons.Symbol.Profile),
-                            label = "账号登录",
-                            onClick = onOpenAccounts,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
-            }
-
-            // 2. 每日推荐大卡
+            // 1. 每日推荐大卡（首项）
             item(key = "discover-daily", contentType = "discover_section") {
-                Column(modifier = Modifier.fillMaxWidth().padding(top = 18.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().padding(top = 2.dp)) {
                     DiscoverSectionHeader(
                         title = "每日推荐",
                         horizontalPadding = sectionMargin,
@@ -1071,15 +1001,11 @@ fun DiscoverTab(
                             val previewLimit = if (adaptive.listColumns > 1) 6 else 5
                             if (state.tracks.isNotEmpty()) {
                                 val tracks = state.tracks
-                                val shown = if (dailyExpanded) tracks else tracks.take(previewLimit)
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 4.dp)
-                                        .animateContentSize(animationSpec = tween(durationMillis = 280)),
-                                ) {
-                                    shown.forEachIndexed { index, song ->
-                                        key(song.source.name + ":" + song.id) {
+                                val headTracks = tracks.take(previewLimit)
+                                val extraTracks = if (tracks.size > previewLimit) tracks.drop(previewLimit) else emptyList()
+                                Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                                    headTracks.forEachIndexed { index, song ->
+                                        key("daily-head-" + song.source.name + ":" + song.id) {
                                             val realIndex = tracks.indexOfFirst { it.id == song.id && it.source == song.source }
                                                 .coerceAtLeast(0)
                                             DiscoverTrackRow(
@@ -1093,12 +1019,54 @@ fun DiscoverTab(
                                                 ),
                                                 onClick = { play(tracks, realIndex) },
                                             )
-                                            if (index < shown.lastIndex) {
+                                            if (index < headTracks.lastIndex || (dailyExpanded && extraTracks.isNotEmpty())) {
                                                 HorizontalDivider(
                                                     modifier = Modifier.padding(start = 72.dp, end = 16.dp),
                                                     thickness = 0.5.dp,
                                                     color = colors.dividerLine,
                                                 )
+                                            }
+                                        }
+                                    }
+                                    AnimatedVisibility(
+                                        visible = dailyExpanded && extraTracks.isNotEmpty(),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        enter = expandVertically(
+                                            animationSpec = tween(durationMillis = 260),
+                                            expandFrom = Alignment.Top,
+                                            clip = true,
+                                        ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                                        exit = shrinkVertically(
+                                            animationSpec = tween(durationMillis = 220),
+                                            shrinkTowards = Alignment.Top,
+                                            clip = true,
+                                        ) + fadeOut(animationSpec = tween(durationMillis = 160)),
+                                        label = "discoverDailyExtraTracks",
+                                    ) {
+                                        Column(modifier = Modifier.fillMaxWidth()) {
+                                            extraTracks.forEachIndexed { index, song ->
+                                                key("daily-extra-" + song.source.name + ":" + song.id) {
+                                                    val realIndex = tracks.indexOfFirst { it.id == song.id && it.source == song.source }
+                                                        .coerceAtLeast(0)
+                                                    DiscoverTrackRow(
+                                                        song = song,
+                                                        busy = busyId == song.id,
+                                                        failed = failed.containsKey(song.id),
+                                                        playing = DiscoverLogic.isSongPlaying(
+                                                            nowPlaying?.onlineId,
+                                                            nowPlaying?.onlineSource,
+                                                            song,
+                                                        ),
+                                                        onClick = { play(tracks, realIndex) },
+                                                    )
+                                                    if (index < extraTracks.lastIndex) {
+                                                        HorizontalDivider(
+                                                            modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                                                            thickness = 0.5.dp,
+                                                            color = colors.dividerLine,
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -1184,7 +1152,7 @@ fun DiscoverTab(
                 }
             }
 
-            // 3. 排行榜速览（拉不到榜单时整块隐藏，不塞空卡）
+            // 2. 排行榜速览（拉不到榜单时整块隐藏，不塞空卡）
             if (charts.isNotEmpty()) {
                 item(key = "discover-charts", contentType = "discover_section") {
                     Column(modifier = Modifier.fillMaxWidth().padding(top = 18.dp)) {
@@ -1228,7 +1196,7 @@ fun DiscoverTab(
                 }
             }
 
-            // 4. 推荐歌单（平台分段 + 大卡网格）
+            // 3. 推荐歌单（平台分段 + 大卡网格）
             item(key = "discover-recommend", contentType = "discover_section") {
                 val recSources = DiscoverLogic.recommendSources
                 val recSelected = recTab.coerceIn(0, recSources.lastIndex)
@@ -1337,44 +1305,6 @@ fun DiscoverTab(
         }
     }
 
-    OverlayDialog(
-        show = showImport,
-        title = "导入歌单",
-        summary = "网易云 / QQ / 酷狗（前 10 首）/ 酷我（需登录）链接或 ID",
-        onDismissRequest = { if (!importing) showImport = false },
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            TextField(
-                state = inputField,
-                label = "https://music.163.com/playlist?id=…",
-                useLabelAsPlaceholder = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            if (importError.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
-                Text(text = importError, fontSize = 12.sp, color = DiscoverErrorRed)
-            }
-            Spacer(Modifier.height(14.dp))
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                TextButton(
-                    text = "取消",
-                    onClick = { showImport = false },
-                    enabled = !importing,
-                    modifier = Modifier.weight(1f),
-                )
-                TextButton(
-                    text = if (importing) "打开中…" else "导入",
-                    onClick = { submitImport() },
-                    enabled = !importing,
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
 }
 
 // ---------------- 发现主页专用私有组件（与 v1.0.151「我的」页同一套 20dp 卡面与间距语言） ----------------
@@ -1425,46 +1355,6 @@ private fun DiscoverSectionHeader(
             modifier = Modifier.weight(1f),
         )
         actions()
-    }
-}
-
-@Composable
-private fun DiscoverQuickAction(
-    icon: Painter,
-    label: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    Column(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .clickable(onClick = onClick)
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(46.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(colors.primary.copy(alpha = 0.12f)),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                painter = icon,
-                contentDescription = null,
-                tint = colors.primary,
-                modifier = Modifier.size(24.dp),
-            )
-        }
-        Spacer(Modifier.height(8.dp))
-        Text(
-            text = label,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = colors.onBackground,
-            maxLines = 1,
-        )
     }
 }
 

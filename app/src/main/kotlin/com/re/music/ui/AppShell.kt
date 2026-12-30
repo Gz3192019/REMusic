@@ -2467,7 +2467,6 @@ private fun AppShell() {
                                 listState = listStates[1],
                                 contentPadding = pagePadding,
                                 onOpenCharts = { openPush(PushRoute.Charts) },
-                                onOpenPlaylists = { openPush(PushRoute.Playlists) },
                                 onOpenAccounts = { openPush(PushRoute.Accounts) },
                                 onOpenOnlinePlaylist = { source, id ->
                                     openPush(PushRoute.OnlinePlaylist(source, id))
