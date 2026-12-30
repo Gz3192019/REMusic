@@ -184,8 +184,10 @@ android {
         // 快捷入口修正「网络歌单」误导命名为「云端歌单」，推荐歌单三平台并发按源即时上屏并支持「换一批」分页。
         // 303 / v-1.0.153.MIUI：发现页按反馈整体移除快捷入口四宫格单卡，并修复日推酷狗/QQ 曲目列表因 animateContentSize
         // 读取 Lookahead 旧高度导致底部「播放全部/全部 N 首」按钮压盖曲目行的问题（改 AnimatedVisibility 展开裁剪动画）。
-        versionCode = 303
-        versionName = "v-1.0.153.MIUI"
+        // 304 / v-1.0.154.MIUI：根治日推底部按钮压盖曲目行——真根因是 Crossfade 内容块内并列放了「曲目 Column」与「按钮 Row」
+        // 两个根子项被按 Box 叠放在同一位置（按钮压在第 1 首上且不占高度），包进唯一外层 Column 纵向排列彻底修复。
+        versionCode = 304
+        versionName = "v-1.0.154.MIUI"
     }
 
     lint {

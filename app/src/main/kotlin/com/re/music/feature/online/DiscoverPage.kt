@@ -738,19 +738,21 @@ private class DailyCardState(
 )
 
 /**
- * 发现主页（v1.0.152 MIUI X 重设计，v1.0.153 精简入口卡并修复日推展开重叠）。
+ * 发现主页（v1.0.152 MIUI X 重设计，v1.0.153 精简入口卡，v1.0.154 修复日推按钮叠放）。
  *
  * 信息层级自上而下（顶栏右上角搜索按钮与圆形铺开动画保持不动，不在页内重复放搜索框）：
  * 1. 每日推荐大卡（首项）：官方 TabRowWithContour 三平台分段 + Crossfade 过渡，纵向曲目预览（48dp 圆角封面、正在播放
  *    主色高亮、时长/解析中/失败状态），超出预览的曲目由官方 AnimatedVisibility（expandVertically/shrinkVertically，自带裁剪）
- *    展开/收起，底部官方「播放全部」+「全部 N 首 / 收起」独立排版互不遮挡；
+ *    展开/收起，底部官方「播放全部」+「全部 N 首 / 收起」由 Crossfade 内唯一外层 Column 纵向串排、绝不叠放；
  * 2. 排行榜速览：网易云公开榜单沉浸方形大卡横滑，点卡片直达可播放的榜单曲目详情，右侧箭头进完整排行榜；
  * 3. 推荐歌单：三平台并发请求、按源独立完成即时上屏；官方分段切换 + 自适应列数正方形沉浸大卡网格（封面铺底、
  *    底部渐变白字标题、左上角播放量胶囊），右上角官方「换一批」走真实分页窗口；整页支持官方 PullToRefresh 下拉刷新。
  *
  * v1.0.153 按用户拍板整体移除顶部四宫格快捷入口卡（排行榜仍可从下方「排行榜」分区进入，歌单导入仍在「我的」歌单 `+`，
- * 账号登录与云端歌单仍在「我的」页）。注意：曲目列表不使用 Modifier.animateContentSize——Compose 1.13 下它走 Lookahead
- * 高度（lookaheadSize），在 LazyColumn + 异步 Crossfade 中会拿到过期高度导致后续按钮行压盖曲目行。
+ * 账号登录与云端歌单仍在「我的」页）。
+ * v1.0.154 修正按钮压盖曲目根因：Crossfade 对 content lambda 发出的多个根子项按 Box 叠放在同一位置（不做纵向排列），
+ * 此前 if 分支里并列写的「曲目 Column」与「底部按钮 Row」因此叠在一起（按钮压在第 1 行曲目上且不占高度）。现用唯一外层 Column 包裹二者；
+ * 展开/收起仍用 AnimatedVisibility（expandVertically/shrinkVertically 自带 clip）承载超出预览的行，避免 animateContentSize 的 Lookahead 高度波动。
  *
  * 所有标准控件统一走 miuix 官方组件；卡面在开启「毛玻璃卡片」时切换 meloxGlass 材质，其余为 20dp Card。
  * 保留 [listState] 与 [contentPadding] 契约，顶栏折叠与底部播放胶囊避让仍由 AppShell 驱动。
@@ -1003,112 +1005,114 @@ fun DiscoverTab(
                                 val tracks = state.tracks
                                 val headTracks = tracks.take(previewLimit)
                                 val extraTracks = if (tracks.size > previewLimit) tracks.drop(previewLimit) else emptyList()
-                                Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
-                                    headTracks.forEachIndexed { index, song ->
-                                        key("daily-head-" + song.source.name + ":" + song.id) {
-                                            val realIndex = tracks.indexOfFirst { it.id == song.id && it.source == song.source }
-                                                .coerceAtLeast(0)
-                                            DiscoverTrackRow(
-                                                song = song,
-                                                busy = busyId == song.id,
-                                                failed = failed.containsKey(song.id),
-                                                playing = DiscoverLogic.isSongPlaying(
-                                                    nowPlaying?.onlineId,
-                                                    nowPlaying?.onlineSource,
-                                                    song,
-                                                ),
-                                                onClick = { play(tracks, realIndex) },
-                                            )
-                                            if (index < headTracks.lastIndex || (dailyExpanded && extraTracks.isNotEmpty())) {
-                                                HorizontalDivider(
-                                                    modifier = Modifier.padding(start = 72.dp, end = 16.dp),
-                                                    thickness = 0.5.dp,
-                                                    color = colors.dividerLine,
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
+                                        headTracks.forEachIndexed { index, song ->
+                                            key("daily-head-" + song.source.name + ":" + song.id) {
+                                                val realIndex = tracks.indexOfFirst { it.id == song.id && it.source == song.source }
+                                                    .coerceAtLeast(0)
+                                                DiscoverTrackRow(
+                                                    song = song,
+                                                    busy = busyId == song.id,
+                                                    failed = failed.containsKey(song.id),
+                                                    playing = DiscoverLogic.isSongPlaying(
+                                                        nowPlaying?.onlineId,
+                                                        nowPlaying?.onlineSource,
+                                                        song,
+                                                    ),
+                                                    onClick = { play(tracks, realIndex) },
                                                 )
+                                                if (index < headTracks.lastIndex || (dailyExpanded && extraTracks.isNotEmpty())) {
+                                                    HorizontalDivider(
+                                                        modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                                                        thickness = 0.5.dp,
+                                                        color = colors.dividerLine,
+                                                    )
+                                                }
                                             }
                                         }
-                                    }
-                                    AnimatedVisibility(
-                                        visible = dailyExpanded && extraTracks.isNotEmpty(),
-                                        modifier = Modifier.fillMaxWidth(),
-                                        enter = expandVertically(
-                                            animationSpec = tween(durationMillis = 260),
-                                            expandFrom = Alignment.Top,
-                                            clip = true,
-                                        ) + fadeIn(animationSpec = tween(durationMillis = 200)),
-                                        exit = shrinkVertically(
-                                            animationSpec = tween(durationMillis = 220),
-                                            shrinkTowards = Alignment.Top,
-                                            clip = true,
-                                        ) + fadeOut(animationSpec = tween(durationMillis = 160)),
-                                        label = "discoverDailyExtraTracks",
-                                    ) {
-                                        Column(modifier = Modifier.fillMaxWidth()) {
-                                            extraTracks.forEachIndexed { index, song ->
-                                                key("daily-extra-" + song.source.name + ":" + song.id) {
-                                                    val realIndex = tracks.indexOfFirst { it.id == song.id && it.source == song.source }
-                                                        .coerceAtLeast(0)
-                                                    DiscoverTrackRow(
-                                                        song = song,
-                                                        busy = busyId == song.id,
-                                                        failed = failed.containsKey(song.id),
-                                                        playing = DiscoverLogic.isSongPlaying(
-                                                            nowPlaying?.onlineId,
-                                                            nowPlaying?.onlineSource,
-                                                            song,
-                                                        ),
-                                                        onClick = { play(tracks, realIndex) },
-                                                    )
-                                                    if (index < extraTracks.lastIndex) {
-                                                        HorizontalDivider(
-                                                            modifier = Modifier.padding(start = 72.dp, end = 16.dp),
-                                                            thickness = 0.5.dp,
-                                                            color = colors.dividerLine,
+                                        AnimatedVisibility(
+                                            visible = dailyExpanded && extraTracks.isNotEmpty(),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            enter = expandVertically(
+                                                animationSpec = tween(durationMillis = 260),
+                                                expandFrom = Alignment.Top,
+                                                clip = true,
+                                            ) + fadeIn(animationSpec = tween(durationMillis = 200)),
+                                            exit = shrinkVertically(
+                                                animationSpec = tween(durationMillis = 220),
+                                                shrinkTowards = Alignment.Top,
+                                                clip = true,
+                                            ) + fadeOut(animationSpec = tween(durationMillis = 160)),
+                                            label = "discoverDailyExtraTracks",
+                                        ) {
+                                            Column(modifier = Modifier.fillMaxWidth()) {
+                                                extraTracks.forEachIndexed { index, song ->
+                                                    key("daily-extra-" + song.source.name + ":" + song.id) {
+                                                        val realIndex = tracks.indexOfFirst { it.id == song.id && it.source == song.source }
+                                                            .coerceAtLeast(0)
+                                                        DiscoverTrackRow(
+                                                            song = song,
+                                                            busy = busyId == song.id,
+                                                            failed = failed.containsKey(song.id),
+                                                            playing = DiscoverLogic.isSongPlaying(
+                                                                nowPlaying?.onlineId,
+                                                                nowPlaying?.onlineSource,
+                                                                song,
+                                                            ),
+                                                            onClick = { play(tracks, realIndex) },
                                                         )
+                                                        if (index < extraTracks.lastIndex) {
+                                                            HorizontalDivider(
+                                                                modifier = Modifier.padding(start = 72.dp, end = 16.dp),
+                                                                thickness = 0.5.dp,
+                                                                color = colors.dividerLine,
+                                                            )
+                                                        }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp)
-                                        .padding(top = 8.dp, bottom = 14.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Button(
-                                        onClick = { play(tracks, 0) },
-                                        enabled = tracks.isNotEmpty(),
-                                        modifier = Modifier.weight(1f),
-                                        cornerRadius = 14.dp,
-                                        minHeight = 44.dp,
-                                        colors = ButtonDefaults.buttonColorsPrimary(),
-                                        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .padding(top = 8.dp, bottom = 14.dp),
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     ) {
-                                        Icon(
-                                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Play),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(Modifier.width(6.dp))
-                                        Text(text = "播放全部", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                                    }
-                                    if (tracks.size > previewLimit) {
                                         Button(
-                                            onClick = { dailyExpanded = !dailyExpanded },
+                                            onClick = { play(tracks, 0) },
+                                            enabled = tracks.isNotEmpty(),
                                             modifier = Modifier.weight(1f),
                                             cornerRadius = 14.dp,
                                             minHeight = 44.dp,
-                                            colors = ButtonDefaults.buttonColors(),
+                                            colors = ButtonDefaults.buttonColorsPrimary(),
                                             insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                                         ) {
-                                            Text(
-                                                text = if (dailyExpanded) "收起" else "全部 ${tracks.size} 首",
-                                                fontSize = 14.5.sp,
-                                                fontWeight = FontWeight.Medium,
+                                            Icon(
+                                                painter = rememberSymbolPainter(MiuixIcons.Symbol.Play),
+                                                contentDescription = null,
+                                                modifier = Modifier.size(16.dp),
                                             )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(text = "播放全部", fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                                        }
+                                        if (tracks.size > previewLimit) {
+                                            Button(
+                                                onClick = { dailyExpanded = !dailyExpanded },
+                                                modifier = Modifier.weight(1f),
+                                                cornerRadius = 14.dp,
+                                                minHeight = 44.dp,
+                                                colors = ButtonDefaults.buttonColors(),
+                                                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                            ) {
+                                                Text(
+                                                    text = if (dailyExpanded) "收起" else "全部 ${tracks.size} 首",
+                                                    fontSize = 14.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                )
+                                            }
                                         }
                                     }
                                 }
