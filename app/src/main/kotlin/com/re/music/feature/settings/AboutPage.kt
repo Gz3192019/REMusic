@@ -492,8 +492,9 @@ private fun AboutHeader(
                 },
             contentAlignment = Alignment.Center,
         ) {
+            // 桌面图标在 API 26+ 解析为 AdaptiveIconDrawable，painterResource 不支持，关于页改用独立位图。
             Image(
-                painter = painterResource(R.mipmap.ic_launcher),
+                painter = painterResource(R.drawable.ic_about_logo),
                 contentDescription = "Remusic",
                 modifier = Modifier
                     .fillMaxSize()

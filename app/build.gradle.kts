@@ -192,8 +192,10 @@ android {
         // 与浮层首帧刷新修复、Squircle 轮廓缓存、Symbol 名归一同步迁移，顺手修正队列移除误用的导出图标为 RemoveCircle）；
         // Media3 1.7.1→1.11.2（迁移 AudioSinkConfig.configure、补 getNotificationChannelInfo 委托、active player 引用绕开 Session 跨线程限制、
         // 关闭 1.9+ 默认 10s 播放卡死误跳歌检测）；AGP 9.4.1→9.5.3、activity-compose 1.13.1、documentfile 1.1.0、zxing 3.6.0、测试 org.json 20261213。
-        versionCode = 307
-        versionName = "v-1.0.157.MIUI"
+        // 308 / v-1.0.158.MIUI：修复关于页 painterResource 加载自适应图标（AdaptiveIconDrawable）崩溃
+        // （Only VectorDrawables and rasterized asset types are supported），关于页改用独立位图 R.drawable.ic_about_logo。
+        versionCode = 308
+        versionName = "v-1.0.158.MIUI"
     }
 
     lint {
