@@ -505,7 +505,7 @@ private fun ExtGroup(title: String, subtitle: String, content: @androidx.compose
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp),
-            cornerRadius = 16.dp,
+            cornerRadius = 20.dp,
             insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         ) {
             Text(

@@ -562,7 +562,7 @@ private fun Card(content: @Composable androidx.compose.foundation.layout.ColumnS
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = Insets.page),
-        cornerRadius = Radii.md,
+        cornerRadius = Radii.card,
         insideMargin = PaddingValues(0.dp),
         content = content,
     )

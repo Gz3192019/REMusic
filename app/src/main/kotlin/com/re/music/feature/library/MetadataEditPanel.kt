@@ -459,7 +459,7 @@ private fun EditGroupCard(content: @Composable () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(20.dp))
             .background(colors.surfaceVariant),
     ) {
         content()
@@ -595,7 +595,7 @@ private fun CoverPickerInlineContent(
         Row(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .background(colors.surfaceVariant)
                 .clickable { pickImage.launch(arrayOf("image/*")) }
                 .padding(horizontal = 16.dp, vertical = 14.dp),

@@ -591,3 +591,11 @@
 ### 补充记录：默认主题与设置二级页修整（v1.0.148 / 298，2026-12-30）
 
 补齐个性化缺失的默认色板来源与固定色板选择网格，提供一键恢复默认主题；扩展能力、脚本插件、关于等二级页统一到沉浸顶栏与官方组件，修正主线程网络校验。属于设置自有细节收敛，不涉及外部功能借鉴。
+
+### 补充记录：Megurine 设置视觉与交互源码级对标（v1.0.149 / 299，2026-12-30）
+
+本轮以 Megurine 最新源码（`762e048c`，miuix 0.9.5-rc07）直接对照落地 UI 材质与交互，而非凭截图猜测：
+1. 设置分组骨架 `SettingsSection`（12dp 边距 + SmallTitle + 20dp `Card` + 行间 Divider）、`SettingsBadge`（28dp/7.5dp 彩色徽标）、滑块统一官方 `SliderPreference`（标题 + 读数 + 滑轨，不写 summary）；
+2. 主题浅色/深色双预览卡 + 跟随系统（Megurine `PlayerSettingsScreen` 与 Melox `ThemeCard` 双参考）；
+3. 气泡式展开菜单交互：主题颜色改用 miuix-glass `GlassTransformPopup`（色卡圆点膨胀/缩回，承载色板与 HSV 面板），曲库右上角排序复刻 Megurine `MegurineApp.kt` 的字段 + 倒序两段气泡（用官方 `GlassIconButton` + `GlassIconDropdownMenu` 实现，字段选中态与倒序勾选态高亮）；
+4. 全站主卡片圆角统一 20dp、设置卡片外边距 12dp 与分组间距 12dp，并精简设置项解释小字。

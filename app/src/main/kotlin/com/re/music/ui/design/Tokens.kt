@@ -14,6 +14,12 @@ object Insets {
 
     /** 页面左右边距。 */
     val page: Dp = 20.dp
+
+    /** 设置/曲库卡片距屏幕左右边距（照 Megurine SettingsPage：12dp）。 */
+    val cardH: Dp = 12.dp
+
+    /** 分组卡片之间的间距（照 Megurine SettingsSection：12dp）。 */
+    val cardGap: Dp = 12.dp
 }
 
 /** 圆角。 */
@@ -21,7 +27,10 @@ object Radii {
     val xs: Dp = 8.dp
     val sm: Dp = 12.dp
     val md: Dp = 16.dp
-    val lg: Dp = 22.dp
+
+    /** 卡面统一大圆角（照 Megurine 设置卡与曲库卡：20dp）。 */
+    val card: Dp = 20.dp
+    val lg: Dp = 20.dp
     val xl: Dp = 28.dp
 }
 

@@ -128,7 +128,7 @@ fun SubPageCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    MeloxCard(modifier = modifier.padding(horizontal = Insets.page), content = content)
+    MeloxCard(modifier = modifier.padding(horizontal = Insets.cardH), content = content)
 }
 
 /** 空状态：一句话 + 可选引导按钮，统一居中留白，不写死任何颜色。 */

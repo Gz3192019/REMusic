@@ -71,7 +71,9 @@ fun AllSongsPage(
     var albumKey by remember { mutableStateOf<String?>(null) }
     val searchField = rememberTextFieldState()
     val query = searchField.text.toString().trim()
-    var sortMode by remember { mutableIntStateOf(0) }
+    var sortMode by remember { mutableIntStateOf(TrackSortModel.MODE_TITLE) }
+    var sortDescending by remember { mutableStateOf(false) }
+    val sortBubbleState = rememberTrackSortBubbleState()
 
     // 第 6.3 口：专辑筛选胶囊改用「专辑名 + 专辑艺术家」合并后的专辑分组（可关合并退回 albumId）
     val albums = remember(tracks, mergeByAlbumArtist) {
@@ -97,8 +99,8 @@ fun AllSongsPage(
         ListeningStatsStore.allTimeTopTracks(5000).associateBy { it.key }
     }
 
-    // lab27：按首字母分组；排序非「标题」时退化为平铺列表，不显示分组标题与字母索引。
-    val grouped: Pair<List<Track>, List<Pair<String, List<Track>>>> = remember(filtered, sortMode, playCounts) {
+    // 排序走顶栏右上角玻璃气泡：标题模式保留 A-Z 分组与字母索引，其余维度平铺并支持倒序。
+    val grouped: Pair<List<Track>, List<Pair<String, List<Track>>>> = remember(filtered, sortMode, sortDescending, playCounts) {
         fun playsOf(t: Track): Int {
             val direct = playCounts["local:${t.id}"]
             if (direct != null) return direct.plays
@@ -106,29 +108,11 @@ fun AllSongsPage(
                 it.localTrackId == t.id || (it.title == t.title && it.artist == t.artist)
             }?.plays ?: 0
         }
-        val sorted = when (sortMode) {
-            1 -> filtered.sortedBy { it.artist.lowercase() }
-            2 -> filtered.sortedBy { it.album.lowercase() }
-            3 -> filtered.sortedByDescending { it.durationMs }
-            4 -> filtered.sortedByDescending { it.addedAt }
-            5 -> filtered.sortedByDescending { playsOf(it) }
-            else -> filtered
-        }
-        if (sortMode == 0) {
-            val keyed = sorted.map { it to SectionKeys.of(it.title) }
-            val alphaSorted = keyed.sortedWith(
-                compareBy({ SectionKeys.rank(it.second) }, { it.first.title }),
-            )
-            val map = LinkedHashMap<String, MutableList<Track>>()
-            alphaSorted.forEach { (track, key) -> map.getOrPut(key) { mutableListOf() }.add(track) }
-            alphaSorted.map { it.first } to map.entries.map { it.key to it.value }
-        } else {
-            sorted to listOf("" to sorted)
-        }
+        TrackSortModel.sortTracks(filtered, sortMode, sortDescending, ::playsOf)
     }
     val ordered = grouped.first
     val sections = grouped.second
-    val isAlpha = sortMode == 0
+    val isAlpha = sortMode == TrackSortModel.MODE_TITLE
     // 每个分组在 LazyColumn 里的起始下标；非字母分组不渲染标题，不占 item
     val sectionStarts = remember(sections, isAlpha) {
         var running = 0
@@ -161,6 +145,18 @@ fun AllSongsPage(
         title = if (selectionMode) "已选 ${selectedIds.size} 项" else "全部音乐",
         onBack = { if (selectionMode) { selectionMode = false; selectedIds = emptySet() } else onBack() },
         modifier = modifier,
+        overlay = {
+            TrackSortBubbleMenu(
+                state = sortBubbleState,
+                sortMode = sortMode,
+                sortDescending = sortDescending,
+                onSelectMode = { mode ->
+                    sortMode = mode
+                    sortDescending = TrackSortModel.defaultDescending(mode)
+                },
+                onToggleDescending = { sortDescending = !sortDescending },
+            )
+        },
         actions = {
             if (selectionMode) {
                 Text(
@@ -186,6 +182,7 @@ fun AllSongsPage(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 )
             } else {
+                TrackSortBubbleButton(sortBubbleState)
                 if (ordered.isNotEmpty()) {
                     Text(
                         text = "播放",
@@ -195,7 +192,7 @@ fun AllSongsPage(
                         modifier = Modifier
                             .clip(RoundedCornerShape(9.dp))
                             .clickable { onPlay(ordered, 0) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                            .padding(horizontal = 6.dp, vertical = 6.dp),
                     )
                 }
                 Text(
@@ -206,7 +203,7 @@ fun AllSongsPage(
                     modifier = Modifier
                         .clip(RoundedCornerShape(9.dp))
                         .clickable { selectionMode = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
                 )
             }
         },
@@ -233,21 +230,7 @@ fun AllSongsPage(
                         .padding(top = 2.dp, bottom = 4.dp),
                 )
             }
-            item(key = "sort-chips") {
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = Insets.page, vertical = 2.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    val sorts = listOf("标题 A-Z", "歌手", "专辑", "时长", "最近添加", "播放次数")
-                    items(sorts.size, key = { "sort-$it" }) { index ->
-                        FilterChip(
-                            label = sorts[index],
-                            selected = sortMode == index,
-                            onClick = { sortMode = index },
-                        )
-                    }
-                }
-            }
+            // 排序已收进顶栏右上角气泡，列表只保留专辑筛选条
             // 筛选条也放进列表：跟着一起滚走，顶栏后面才有内容可模糊
             item(key = "filter-chips") {
                 LazyRow(
@@ -273,7 +256,11 @@ fun AllSongsPage(
             if (selectedAlbum != null) {
                 item(key = "album-hint") {
                     Text(
-                        text = "已筛选「${selectedAlbum.title}」，点击曲目按这张专辑的顺序播放",
+                        text = if (sortMode == TrackSortModel.MODE_TITLE && !sortDescending) {
+                            "已筛选「${selectedAlbum.title}」，点击曲目按这张专辑的顺序播放"
+                        } else {
+                            "已筛选「${selectedAlbum.title}」"
+                        },
                         fontSize = 11.5.sp,
                         color = colors.onBackgroundVariant,
                         modifier = Modifier.padding(horizontal = Insets.page, vertical = 8.dp),

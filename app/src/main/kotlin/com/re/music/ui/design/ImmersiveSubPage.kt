@@ -149,6 +149,13 @@ fun ImmersiveSubPage(
      * 这里把 [bottomBar] 画在内容之后、顶栏之前，页面用 `Modifier.align(BottomCenter)` 定位即可。
      */
     bottomBar: @Composable BoxScope.() -> Unit = {},
+    /**
+     * 页面级全屏浮层（画在内容、顶栏和 bottomBar 之上，且在采样层外面）。
+     *
+     * 给需要从锚点膨胀出来的气泡弹窗用（如 miuix-glass `GlassTransformPopup` / `GlassIconDropdownMenu`），
+     * 避免放进 `content` 被列表/窄 Box 裁剪或被采样层录进去自采样。锚点与弹层都以窗口坐标换算位置。
+     */
+    overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -261,6 +268,9 @@ fun ImmersiveSubPage(
 
             // 悬浮底栏最后画：盖在内容之上，但不参与 Column 布局，内容仍能滚到屏幕最底
             bottomBar()
+
+            // 全屏气泡弹窗层：覆盖整页（含顶栏/底栏），在采样层之外不会自采样
+            overlay()
         }
     }
 }

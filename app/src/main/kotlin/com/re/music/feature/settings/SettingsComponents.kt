@@ -7,15 +7,12 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
@@ -27,11 +24,13 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.re.music.ui.design.BadgeColors
+import com.re.music.ui.design.SettingsBadge
+import com.re.music.ui.design.SettingsCardSection
+import com.re.music.ui.design.SettingsDivider
+import com.re.music.ui.design.SettingsRowPadding
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.Card
-import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -43,11 +42,13 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /** 一组设置：标题 + 若干行。设置主页面与拆分后的二级页共用。 */
 internal data class SettingsSectionData(val title: String, val rows: List<SettingsRowData>)
 
-/** 一行设置：左侧图标、标题、副标题（一行短文案）、右侧尾缀、点击动作。 */
+/** 一行设置：彩色徽标、标题、可选当前值（右侧尾缀或短副标题）、点击动作。 */
 internal data class SettingsRowData(
     val icon: Painter,
     val title: String,
     val subtitle: String? = null,
+    /** 徽标底色（Megurine BadgeColors），默认澎湃蓝。 */
+    val badgeColor: Color = BadgeColors.Blue,
     /** 右侧纯文字尾缀（如当前倍速、版本号）。 */
     val trailingText: String? = null,
     /** 点击后是「就地弹出面板」而不是「进二级页」：只有这种行用朝下箭头。 */
@@ -66,48 +67,24 @@ internal data class SettingsRowData(
 )
 
 /**
- * 小标题 + 官方 Miuix Card 设置分组（v1.0.141 起统一为原生语言）。
- *
- * 圆角 16dp，行间分隔线用官方 `dividerLine`；不再保留旧 Melox 玻璃卡分支。
+ * Megurine 风格设置分组：SmallTitle + 20dp 大圆角 Card + 彩色徽标行。
  */
 @Composable
 internal fun SettingsGroupCard(section: SettingsSectionData) {
-    val colors = MiuixTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-        SmallTitle(
-            text = section.title,
-            modifier = Modifier.padding(start = 12.dp),
-            textColor = colors.onBackgroundVariant,
-        )
-        Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp),
-            cornerRadius = 16.dp,
-        ) {
-            section.rows.forEachIndexed { index, entry ->
-                if (index > 0) {
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 46.dp),
-                        thickness = 0.5.dp,
-                        color = colors.dividerLine,
-                    )
-                }
-                SettingsGroupRow(entry)
-            }
+    SettingsCardSection(title = section.title) {
+        section.rows.forEachIndexed { index, entry ->
+            if (index > 0) SettingsDivider(hasBadge = true)
+            SettingsGroupRow(entry)
         }
     }
 }
 
-/** Miuix 原生风格的设置行：官方 BasicComponent / SwitchPreference + 18dp 图标 + 尾缀文字 / 箭头。 */
+/** 设置行：官方 BasicComponent / SwitchPreference + 彩色徽标 + 尾缀文字 / 箭头。 */
 @Composable
 internal fun SettingsGroupRow(entry: SettingsRowData) {
     val colors = MiuixTheme.colorScheme
-    val iconTint = colors.onBackgroundVariant
     val checked = entry.switchState
     if (checked != null) {
-        // v1.0.140：开关行接入 miuix-preference 官方 SwitchPreference，
-        // 自带 Role.Switch 语义与整行/开关两种点按路径，外观仍是同一套 BasicComponent 行。
         SwitchPreference(
             checked = checked,
             onCheckedChange = { want -> if (want != checked) entry.onClick?.invoke() },
@@ -115,16 +92,11 @@ internal fun SettingsGroupRow(entry: SettingsRowData) {
             titleColor = top.yukonga.miuix.kmp.basic.BasicComponentDefaults.titleColor(
                 color = if (entry.onClick != null) colors.onBackground else colors.onBackgroundVariant,
             ),
-            summary = entry.subtitle,
+            summary = entry.subtitle?.takeIf { it.isNotBlank() },
             startAction = {
-                Icon(
-                    painter = entry.icon,
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    tint = iconTint,
-                )
+                SettingsBadge(painter = entry.icon, tint = entry.badgeColor)
             },
-            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+            insideMargin = SettingsRowPadding,
         )
         return
     }
@@ -134,24 +106,21 @@ internal fun SettingsGroupRow(entry: SettingsRowData) {
         titleColor = top.yukonga.miuix.kmp.basic.BasicComponentDefaults.titleColor(
             color = if (entry.onClick != null) colors.onBackground else colors.onBackgroundVariant,
         ),
-        summary = entry.subtitle,
-        insideMargin = PaddingValues(horizontal = 16.dp, vertical = 9.dp),
+        summary = entry.subtitle?.takeIf { it.isNotBlank() },
+        insideMargin = SettingsRowPadding,
         onClick = entry.onClick,
         startAction = {
-            Icon(
-                painter = entry.icon,
-                contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = iconTint,
-            )
+            SettingsBadge(painter = entry.icon, tint = entry.badgeColor)
         },
         endActions = {
             if (entry.trailingText != null) {
                 Text(
                     text = entry.trailingText,
-                    fontSize = 12.sp,
+                    fontSize = 13.sp,
                     color = if (entry.trailingText == "使用中") colors.primary else colors.onBackgroundVariant,
                     maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 150.dp),
                 )
             }
             if (entry.busy) {

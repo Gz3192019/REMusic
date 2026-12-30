@@ -30,7 +30,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.AdaptiveLayout
+import com.re.music.ui.design.BadgeColors
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.rememberAdaptiveWindowSize
 import top.yukonga.miuix.kmp.basic.Text
@@ -46,6 +48,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.icon.symbol.SystemPersonalization
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Widget
+import top.yukonga.miuix.kmp.icon.symbol.InfoFill
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -74,7 +77,6 @@ fun SettingsPage(
     rescanning: Boolean = false,
     personalizeSummary: String = "跟随系统 · 默认",
     scanRuleSummary: String = "不忽略短音频 · 未排除目录",
-    unlockSummary: String = "NCM / KGM / XM / MFLAC 等，本地解密进私有目录后并入曲库",
     allFilesLabel: String = "未授予",
     soundStyleName: String = "原声",
     reportSummary: String = "默认关闭 · 只上报在线曲目",
@@ -91,9 +93,10 @@ fun SettingsPage(
     val sections = listOf(
         SettingsSectionData("音乐库与下载", listOf(
             SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                 title = "重新扫描曲库",
-                subtitle = "$trackCount 首 · $albumCount 张专辑 · $folderCount 个目录",
+                trailingText = "$trackCount 首 · $albumCount 专辑",
+                badgeColor = BadgeColors.Blue,
                 onClick = actions.onRescan,
                 showChevron = false,
                 busy = rescanning,
@@ -101,20 +104,21 @@ fun SettingsPage(
             SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Filter),
                 title = "扫描规则",
-                subtitle = scanRuleSummary,
+                badgeColor = BadgeColors.Green,
+                trailingText = scanRuleSummary.substringBefore(" · "),
                 onClick = actions.onOpenScanRules,
             ),
             SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
                 title = "解锁加密音乐",
-                subtitle = unlockSummary,
+                badgeColor = BadgeColors.Yellow,
                 trailingText = allFilesLabel,
                 onClick = actions.onOpenUnlock,
             ),
             SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
                 title = "下载与备份",
-                subtitle = "下载目录 · 命名模板 · 备份与恢复",
+                badgeColor = BadgeColors.Orange,
                 onClick = actions.onOpenDownloadBackup,
             ),
         )),
@@ -122,30 +126,30 @@ fun SettingsPage(
             SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
                 title = "音效广场",
-                subtitle = "预设 · 均衡器 · 空间低音",
+                badgeColor = BadgeColors.Red,
                 trailingText = soundStyleName,
                 onClick = actions.onOpenSoundEffects,
             ),
             SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
                 title = "跳过静音",
-                subtitle = "自动跳过歌曲头尾与间奏的静音段",
+                badgeColor = BadgeColors.Green,
                 switchState = skipSilence,
                 showChevron = false,
                 onClick = actions.onToggleSkipSilence,
             ),
             SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Tune),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Audio),
                 title = "ReplayGain 响度均衡",
-                subtitle = "按曲目 / 专辑响度标签自动拉平音量",
+                badgeColor = BadgeColors.Purple,
                 switchState = replayGain,
                 showChevron = false,
                 onClick = actions.onToggleReplayGain,
             ),
             SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Audio),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
                 title = "歌词与悬浮",
-                subtitle = "逐字歌词 · 超级岛歌词 · 状态栏歌词 · 桌面歌词",
+                badgeColor = BadgeColors.Cyan,
                 onClick = actions.onOpenLyrics,
             ),
         )),
@@ -153,7 +157,7 @@ fun SettingsPage(
             SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.SystemPersonalization),
                 title = "个性化",
-                subtitle = "主题色 · 玻璃材质 · 底栏 · 字体 · 壁纸 · 封面",
+                badgeColor = BadgeColors.Pink,
                 trailingText = personalizeSummary,
                 onClick = actions.onOpenPersonalize,
             ),
@@ -162,34 +166,34 @@ fun SettingsPage(
             SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Link),
                 title = "音源中心",
-                subtitle = "洛雪源 · 检测与一键安装",
+                badgeColor = BadgeColors.Blue,
                 onClick = actions.onOpenSources,
             ),
             SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Widget),
                 title = "脚本插件",
-                subtitle = "LX 式 JS · QuickJS 沙箱",
+                badgeColor = BadgeColors.Orange,
                 onClick = actions.onOpenPlugins,
             ),
             SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Widget),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.SystemPersonalization),
                 title = "扩展能力",
-                subtitle = "Last.fm · MusicFree 插件 · LISTEN.moe · AI 解读 · 网页遥控",
+                badgeColor = BadgeColors.Purple,
                 onClick = actions.onOpenExtensions,
             ),
             SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
                 title = "播放记录回传",
-                subtitle = reportSummary,
+                badgeColor = BadgeColors.Green,
                 trailingText = if (reportSummary.startsWith("默认关闭")) "关" else "开",
                 onClick = actions.onOpenReport,
             ),
         )),
         SettingsSectionData("关于", listOf(
             SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.InfoFill),
                 title = "关于 REmusic",
-                subtitle = "版本信息 · 开源许可",
+                badgeColor = BadgeColors.Gray,
                 trailingText = versionName,
                 onClick = actions.onOpenAbout,
             ),
@@ -246,7 +250,7 @@ fun SettingsPage(
                 ) {
                     item(key = sections[safeSelected].title) {
                         SettingsGroupCard(sections[safeSelected])
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(Insets.cardGap))
                     }
                     item { Spacer(Modifier.height(24.dp)) }
                 }
@@ -264,7 +268,7 @@ fun SettingsPage(
             ) {
                 items(sections, key = { it.title }) { section ->
                     SettingsGroupCard(section)
-                    Spacer(Modifier.height(14.dp))
+                    Spacer(Modifier.height(Insets.cardGap))
                 }
                 item { Spacer(Modifier.height(24.dp)) }
             }

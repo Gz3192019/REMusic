@@ -212,7 +212,7 @@ fun PopupSurface(
     }
 }
 
-/** 卡片：圆角 22 + 极淡描边，取代「纯色块 + 阴影」的老写法。 */
+/** 卡片：20dp 大圆角（Megurine SettingsSection / 曲库卡数值）+ 极淡描边，取代「纯色块 + 阴影」的老写法。 */
 @Composable
 fun MeloxCard(
     modifier: Modifier = Modifier,
@@ -224,7 +224,7 @@ fun MeloxCard(
     if (!UiStylePrefs.glassActive()) {
         Card(
             modifier = modifier.fillMaxWidth(),
-            cornerRadius = CardDefaults.CornerRadius,
+            cornerRadius = Radii.card,
             insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
             colors = CardDefaults.defaultColors(),
             content = content,

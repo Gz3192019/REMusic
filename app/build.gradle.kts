@@ -170,8 +170,11 @@ android {
         // 顺手清理统一 Miuix 后已过期的注释。
         // 298 / v-1.0.148.MIUI：新增一键恢复默认主题（亮色白底+澎湃蓝+0% 染色）、补上缺失的固定色板
         // 入口与色板选择网格；修整扩展能力/脚本插件/关于等二级页顶栏、单列表滚动与主线程网络问题。
-        versionCode = 298
-        versionName = "v-1.0.148.MIUI"
+        // 299 / v-1.0.149.MIUI：对标 Megurine/Melox 重做个性化页（明暗双预览卡、主题色 GlassTransformPopup
+        // 气泡色板与 HSV 调色、28dp 彩色徽标、官方 SliderPreference、去解释小字），主卡片统一 20dp 大圆角
+        // 与 12dp 间距，曲库与文件夹曲目页新增右上角 GlassIconDropdownMenu 排序气泡（字段 + 倒序）。
+        versionCode = 299
+        versionName = "v-1.0.149.MIUI"
     }
 
     lint {

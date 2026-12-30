@@ -101,7 +101,7 @@ import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
-internal val SoundCardCorner = 16.dp
+internal val SoundCardCorner = 20.dp
 internal val SoundInnerCorner = 12.dp
 internal val SoundChipCorner = 10.dp
 

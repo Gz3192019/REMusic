@@ -67,7 +67,7 @@ internal fun SectionCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 6.dp),
-        cornerRadius = 16.dp,
+        cornerRadius = 20.dp,
         insideMargin = PaddingValues(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

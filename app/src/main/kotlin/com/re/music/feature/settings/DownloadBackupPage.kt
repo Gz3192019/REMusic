@@ -40,7 +40,9 @@ import com.re.music.data.SettingsStore
 import com.re.music.data.download.DownloadManager
 import com.re.music.data.download.DownloadNameModel
 import com.re.music.quietly
+import com.re.music.ui.design.BadgeColors
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
@@ -50,7 +52,8 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Download
 import top.yukonga.miuix.kmp.icon.symbol.Edit
 import top.yukonga.miuix.kmp.icon.symbol.Folder
-import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.BackupData
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -127,31 +130,21 @@ fun DownloadBackupPage(
             add(SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Edit),
                 title = "下载命名模板",
-                subtitle = run {
-                    downloadNameTick // 订阅保存后的刷新计数
-                    val tpl = settings.downloadNameTemplate.trim()
-                    if (tpl.isEmpty()) "默认：${DownloadNameModel.DEFAULT_TEMPLATE} · 点击自定义"
-                    else "当前：$tpl · 点击修改"
-                },
-                expandable = true,
+                badgeColor = BadgeColors.Orange,
                 onClick = { showDownloadName = true },
             ))
             add(SettingsRowData(
                 icon = rememberSymbolPainter(MiuixIcons.Symbol.Download),
                 title = "下载目录",
-                subtitle = if (dirUri.isNotBlank()) {
-                    "当前：$dirLabel · 点击更改"
-                } else {
-                    "当前：默认 ${DownloadManager.DEFAULT_DIR_LABEL} · 点击更改"
-                },
-                trailingText = "更改",
+                badgeColor = BadgeColors.Blue,
+                trailingText = dirLabel.take(12),
                 onClick = { folderPicker.launch(null) },
             ))
             if (dirUri.isNotBlank()) {
                 add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Folder),
-                    title = "恢复默认下载目录",
-                    subtitle = "改回 ${DownloadManager.DEFAULT_DIR_LABEL}",
+                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
+                    title = "恢复默认目录",
+                    badgeColor = BadgeColors.Gray,
                     showChevron = false,
                     onClick = {
                         settings.downloadDirUri = ""
@@ -163,10 +156,9 @@ fun DownloadBackupPage(
         }),
         SettingsSectionData("数据", listOf(
             SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
+                icon = rememberSymbolPainter(MiuixIcons.Symbol.BackupData),
                 title = "备份与恢复",
-                subtitle = "导出/导入设置、收藏、封面与元信息修改（不含账号）",
-                expandable = true,
+                badgeColor = BadgeColors.Green,
                 onClick = { showBackupRestore = true },
             ),
         )),
@@ -186,7 +178,7 @@ fun DownloadBackupPage(
         ) {
             items(sections, key = { it.title }) { section ->
                 SettingsGroupCard(section)
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(Insets.cardGap))
             }
             item { Spacer(Modifier.height(20.dp)) }
         }
@@ -245,7 +237,7 @@ private fun DownloadNameDialog(
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(Insets.cardGap))
             Text("点一下把占位符加到末尾：", fontSize = 11.sp, color = tertiary)
             Spacer(Modifier.height(6.dp))
             DownloadNameModel.PLACEHOLDERS.chunked(3).forEach { rowItems ->

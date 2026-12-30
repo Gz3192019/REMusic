@@ -12,8 +12,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -22,37 +22,48 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.re.music.data.SettingsStore
 import com.re.music.data.lyrics.LyricWordColoringPrefs
 import com.re.music.quietly
+import com.re.music.ui.design.BadgeColors
 import com.re.music.ui.design.ImmersiveSubPage
+import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
+import com.re.music.ui.design.SettingsBadge
+import com.re.music.ui.design.SettingsCardSection
+import com.re.music.ui.design.SettingsDivider
+import com.re.music.ui.design.SettingsRowPadding
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.Button
-import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Audio
 import top.yukonga.miuix.kmp.icon.symbol.Filter
 import top.yukonga.miuix.kmp.icon.symbol.Layers
+import top.yukonga.miuix.kmp.icon.symbol.Link
+import top.yukonga.miuix.kmp.icon.symbol.Lock
 import top.yukonga.miuix.kmp.icon.symbol.Music1
 import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
+import top.yukonga.miuix.kmp.icon.symbol.FontSizeWeight
 import top.yukonga.miuix.kmp.icon.symbol.Theme
+import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.SliderPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 歌词与悬浮显示（v1.0.147 从设置主页面拆出）。
- *
- * 原先超级岛歌词 / 状态栏歌词 / 桌面歌词 / 逐字歌词全部内联在「播放」分组里，
- * 开关一多就会膨胀成二十多行。现在独立成一页，按四张卡分区：
- * 逐字歌词、超级岛歌词、状态栏歌词、桌面歌词；每个总开关关闭时依赖项继续隐藏。
+ * 歌词与悬浮设置（对标 Megurine 设置页排版）：
+ * 四张 20dp 大圆角卡（逐字 / 超级岛 / 状态栏 / 桌面），每行带彩色徽标与官方 SwitchPreference / ArrowPreference / SliderPreference，
+ * 不再在选项下方写解释性小字，当前值直接放在行尾或滑块读数上。
  */
 @Composable
 fun LyricsSettingsPage(
@@ -78,6 +89,7 @@ fun LyricsSettingsPage(
     var statusBarColor by remember { mutableIntStateOf(store.statusBarLyricColorMode) }
     var statusBarNextOn by remember { mutableStateOf(store.statusBarLyricShowNext) }
     var statusBarHidePausedOn by remember { mutableStateOf(store.statusBarLyricHidePaused) }
+    var statusBarFontSp by remember { mutableIntStateOf(store.statusBarLyricFontSp) }
     var showStatusBarTune by remember { mutableStateOf(false) }
     var pendingStatusBarEnable by remember { mutableStateOf(false) }
 
@@ -131,339 +143,6 @@ fun LyricsSettingsPage(
         }
     }
 
-    val sections = listOf(
-        SettingsSectionData("逐字歌词", listOf(
-            SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
-                title = "逐字歌词变色",
-                subtitle = "仅对带逐字时间戳的歌词逐字跟唱点亮，普通歌词整行高亮",
-                switchState = wordColoringOn,
-                showChevron = false,
-                onClick = { LyricWordColoringPrefs.set(context, !wordColoringOn) },
-            ),
-            SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
-                title = "跨源补齐逐字歌词",
-                subtitle = "本源或本地仅有普通歌词时，严匹配酷狗/网易云逐字词补齐",
-                switchState = crossWordOn,
-                showChevron = false,
-                onClick = { LyricWordColoringPrefs.setCrossSource(context, !crossWordOn) },
-            ),
-            SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
-                title = "逐字词源优先",
-                subtitle = "跨源补逐字时先查的平台，点一下切换",
-                trailingText = if (preferKugouOn) "酷狗优先" else "网易云优先",
-                showChevron = false,
-                onClick = { LyricWordColoringPrefs.setPreferKugou(context, !preferKugouOn) },
-            ),
-            SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
-                title = "跨源优先级",
-                subtitle = "换源优先尝试的平台顺序 · 长按拖动调整",
-                expandable = true,
-                onClick = { showSourcePriority = true },
-            ),
-        )),
-        SettingsSectionData("超级岛歌词", buildList {
-            add(SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Audio),
-                title = "超级岛歌词",
-                subtitle = if (superIslandOn) "播放时同步到灵动岛 / 超级岛，暂停自动收起" else "小米 HyperOS 超级岛显示歌词与进度",
-                switchState = superIslandOn,
-                showChevron = false,
-                onClick = {
-                    val next = !superIslandOn
-                    superIslandOn = next
-                    store.superIslandLyricEnabled = next
-                    syncSystemLyricService(context)
-                },
-            ))
-            add(SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
-                title = "超级岛长按拖拽分享",
-                subtitle = if (islandShareOn) "在超级岛媒体卡片上长按拖拽即可分享歌曲链接" else "开启后超级岛媒体卡片可长按拖拽分享",
-                switchState = islandShareOn,
-                showChevron = false,
-                onClick = {
-                    val next = !islandShareOn
-                    islandShareOn = next
-                    store.islandShareEnabled = next
-                },
-            ))
-            if (superIslandOn) {
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
-                    title = "超级岛左侧封面",
-                    subtitle = "在大岛左栏显示专辑封面小图",
-                    switchState = islandCoverOn,
-                    showChevron = false,
-                    onClick = {
-                        val next = !islandCoverOn
-                        islandCoverOn = next
-                        store.superIslandShowCover = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Theme),
-                    title = "超级岛主题色高亮",
-                    subtitle = "歌词与进度使用封面主色",
-                    switchState = islandThemeOn,
-                    showChevron = false,
-                    onClick = {
-                        val next = !islandThemeOn
-                        islandThemeOn = next
-                        store.superIslandThemeColor = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Filter),
-                    title = "超级岛未显示？检查系统权限",
-                    subtitle = "部分系统版本需在系统设置中允许焦点通知；也可开启下方状态栏歌词兜底",
-                    showChevron = false,
-                    onClick = {
-                        quietly {
-                            context.startActivity(
-                                Intent(
-                                    Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                    "package:${context.packageName}".toUri(),
-                                ),
-                            )
-                        }
-                    },
-                ))
-            }
-        }),
-        SettingsSectionData("状态栏歌词", buildList {
-            add(SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
-                title = "状态栏歌词",
-                subtitle = if (statusBarOn) "歌词悬浮在屏幕顶部状态栏，触摸全穿透" else "在状态栏显示歌词（需悬浮窗权限）",
-                switchState = statusBarOn,
-                showChevron = false,
-                onClick = {
-                    if (statusBarOn) {
-                        statusBarOn = false
-                        store.statusBarLyricEnabled = false
-                        syncSystemLyricService(context)
-                    } else if (Settings.canDrawOverlays(context)) {
-                        statusBarOn = true
-                        store.statusBarLyricEnabled = true
-                        syncSystemLyricService(context)
-                    } else {
-                        pendingStatusBarEnable = true
-                        requestOverlayPermission()
-                    }
-                },
-            ))
-            if (statusBarOn) {
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
-                    title = "状态栏位置",
-                    subtitle = "歌词水平对齐位置，可用下方微调避开时间与挖孔",
-                    trailingText = when (statusBarAlign) {
-                        0 -> "靠左"
-                        2 -> "靠右"
-                        else -> "居中"
-                    },
-                    showChevron = false,
-                    onClick = {
-                        val next = (statusBarAlign + 1) % 3
-                        statusBarAlign = next
-                        store.statusBarLyricAlign = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Theme),
-                    title = "状态栏文字颜色",
-                    subtitle = "按状态栏底色选择最易读的颜色",
-                    trailingText = when (statusBarColor) {
-                        1 -> "黑字"
-                        2 -> "主题色"
-                        else -> "白字"
-                    },
-                    showChevron = false,
-                    onClick = {
-                        val next = (statusBarColor + 1) % 3
-                        statusBarColor = next
-                        store.statusBarLyricColorMode = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
-                    title = "状态栏副行",
-                    subtitle = "在主行下方小字显示当前行翻译或下一句预览",
-                    switchState = statusBarNextOn,
-                    showChevron = false,
-                    onClick = {
-                        val next = !statusBarNextOn
-                        statusBarNextOn = next
-                        store.statusBarLyricShowNext = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
-                    title = "暂停时隐藏",
-                    subtitle = "暂停播放时收起状态栏歌词，恢复播放自动显示",
-                    switchState = statusBarHidePausedOn,
-                    showChevron = false,
-                    onClick = {
-                        val next = !statusBarHidePausedOn
-                        statusBarHidePausedOn = next
-                        store.statusBarLyricHidePaused = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Filter),
-                    title = "微调位置与字号",
-                    subtitle = "拖动滑杆时状态栏歌词实时移动，避开挖孔和时间图标",
-                    trailingText = "${store.statusBarLyricFontSp}sp",
-                    expandable = true,
-                    onClick = { showStatusBarTune = true },
-                ))
-            }
-        }),
-        SettingsSectionData("桌面歌词", buildList {
-            add(SettingsRowData(
-                icon = rememberSymbolPainter(MiuixIcons.Symbol.Music1),
-                title = "桌面歌词",
-                subtitle = if (desktopOn) {
-                    if (desktopLockedOn) "已锁定穿透：去此处关闭锁定即可拖动" else "未锁定：拖动歌词移动位置，单击唤出播放控制条"
-                } else {
-                    "跨应用悬浮大字歌词，支持拖动与跟唱高亮"
-                },
-                switchState = desktopOn,
-                showChevron = false,
-                onClick = {
-                    if (desktopOn) {
-                        desktopOn = false
-                        store.desktopLyricEnabled = false
-                        syncSystemLyricService(context)
-                    } else if (Settings.canDrawOverlays(context)) {
-                        desktopOn = true
-                        store.desktopLyricEnabled = true
-                        syncSystemLyricService(context)
-                    } else {
-                        pendingDesktopEnable = true
-                        requestOverlayPermission()
-                    }
-                },
-            ))
-            if (desktopOn) {
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Filter),
-                    title = "锁定位置（触摸穿透）",
-                    subtitle = "锁定后歌词不挡桌面点击；关闭此开关即可恢复拖动",
-                    switchState = desktopLockedOn,
-                    showChevron = false,
-                    onClick = {
-                        val next = !desktopLockedOn
-                        desktopLockedOn = next
-                        store.desktopLyricLocked = next
-                        syncSystemLyricService(context)
-                        if (next) {
-                            Toast.makeText(context, "已锁定穿透，在「锁定位置」开关关闭即可解锁", Toast.LENGTH_LONG).show()
-                        }
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Theme),
-                    title = "主行字号",
-                    subtitle = "点击循环切换桌面歌词字号",
-                    trailingText = "${desktopFontSp}sp",
-                    showChevron = false,
-                    onClick = {
-                        val next = when {
-                            desktopFontSp < 22 -> 24
-                            desktopFontSp < 26 -> 28
-                            desktopFontSp < 30 -> 32
-                            else -> 20
-                        }
-                        desktopFontSp = next
-                        store.desktopLyricFontSp = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Theme),
-                    title = "桌面歌词配色",
-                    subtitle = "按壁纸深浅选择最易读的配色",
-                    trailingText = when (desktopColorMode) {
-                        1 -> "主题色"
-                        2 -> "黑字"
-                        else -> "经典白"
-                    },
-                    showChevron = false,
-                    onClick = {
-                        val next = (desktopColorMode + 1) % 3
-                        desktopColorMode = next
-                        store.desktopLyricColorMode = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
-                    title = "显示副行",
-                    subtitle = "显示当前行翻译或下一句歌词",
-                    switchState = desktopNextOn,
-                    showChevron = false,
-                    onClick = {
-                        val next = !desktopNextOn
-                        desktopNextOn = next
-                        store.desktopLyricShowNext = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Layers),
-                    title = "半透明底板",
-                    subtitle = "歌词背后加一层圆角暗色/浅色底衬，复杂壁纸上更醒目",
-                    switchState = desktopBackdropOn,
-                    showChevron = false,
-                    onClick = {
-                        val next = !desktopBackdropOn
-                        desktopBackdropOn = next
-                        store.desktopLyricBackdrop = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Play),
-                    title = "暂停时隐藏",
-                    subtitle = "暂停播放时暂时收起桌面歌词",
-                    switchState = desktopHidePausedOn,
-                    showChevron = false,
-                    onClick = {
-                        val next = !desktopHidePausedOn
-                        desktopHidePausedOn = next
-                        store.desktopLyricHidePaused = next
-                        syncSystemLyricService(context)
-                    },
-                ))
-                add(SettingsRowData(
-                    icon = rememberSymbolPainter(MiuixIcons.Symbol.Refresh),
-                    title = "重置桌面歌词位置",
-                    subtitle = "恢复到屏幕下方默认居中位置（未锁定状态下拖动会自动记忆）",
-                    showChevron = false,
-                    onClick = {
-                        store.apply {
-                            desktopLyricX = -1
-                            desktopLyricY = -1
-                        }
-                        syncSystemLyricService(context)
-                        Toast.makeText(context, "已重置桌面歌词位置", Toast.LENGTH_SHORT).show()
-                    },
-                ))
-            }
-        }),
-    )
-
     SourcePrioritySheet(show = showSourcePriority, onDismiss = { showSourcePriority = false })
     if (showStatusBarTune) {
         StatusBarTuneDialog(onDismiss = { showStatusBarTune = false })
@@ -481,88 +160,440 @@ fun LyricsSettingsPage(
                 bottom = 32.dp,
             ),
         ) {
-            items(sections, key = { it.title }) { section ->
-                SettingsGroupCard(section)
-                Spacer(Modifier.height(10.dp))
+            // 1) 逐字歌词
+            item(key = "lyric-word") {
+                SettingsCardSection(title = "逐字歌词") {
+                    SwitchPreference(
+                        title = "逐字歌词变色",
+                        checked = wordColoringOn,
+                        onCheckedChange = { LyricWordColoringPrefs.set(context, it) },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music1), BadgeColors.Blue) },
+                        insideMargin = SettingsRowPadding,
+                    )
+                    SettingsDivider()
+                    SwitchPreference(
+                        title = "跨源补齐逐字歌词",
+                        checked = crossWordOn,
+                        onCheckedChange = { LyricWordColoringPrefs.setCrossSource(context, it) },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Layers), BadgeColors.Green) },
+                        insideMargin = SettingsRowPadding,
+                    )
+                    SettingsDivider()
+                    ArrowPreference(
+                        title = "逐字词源优先",
+                        onClick = { LyricWordColoringPrefs.setPreferKugou(context, !preferKugouOn) },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Playlist), BadgeColors.Orange) },
+                        endActions = { ValueText(if (preferKugouOn) "酷狗" else "网易云") },
+                        insideMargin = SettingsRowPadding,
+                    )
+                    SettingsDivider()
+                    ArrowPreference(
+                        title = "跨源优先级",
+                        onClick = { showSourcePriority = true },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Filter), BadgeColors.Purple) },
+                        insideMargin = SettingsRowPadding,
+                    )
+                }
+                Spacer(Modifier.height(Insets.cardGap))
             }
-            item { Spacer(Modifier.height(20.dp)) }
+
+            // 2) 超级岛歌词
+            item(key = "lyric-island") {
+                SettingsCardSection(title = "超级岛歌词") {
+                    SwitchPreference(
+                        title = "超级岛歌词",
+                        checked = superIslandOn,
+                        onCheckedChange = { next ->
+                            superIslandOn = next
+                            store.superIslandLyricEnabled = next
+                            syncSystemLyricService(context)
+                        },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Audio), BadgeColors.Blue) },
+                        insideMargin = SettingsRowPadding,
+                    )
+                    SettingsDivider()
+                    SwitchPreference(
+                        title = "长按拖拽分享",
+                        checked = islandShareOn,
+                        onCheckedChange = { next ->
+                            islandShareOn = next
+                            store.islandShareEnabled = next
+                        },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Link), BadgeColors.Green) },
+                        insideMargin = SettingsRowPadding,
+                    )
+                    if (superIslandOn) {
+                        SettingsDivider()
+                        SwitchPreference(
+                            title = "左侧封面",
+                            checked = islandCoverOn,
+                            onCheckedChange = { next ->
+                                islandCoverOn = next
+                                store.superIslandShowCover = next
+                                syncSystemLyricService(context)
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music1), BadgeColors.Orange) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        SwitchPreference(
+                            title = "主题色高亮",
+                            checked = islandThemeOn,
+                            onCheckedChange = { next ->
+                                islandThemeOn = next
+                                store.superIslandThemeColor = next
+                                syncSystemLyricService(context)
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Theme), BadgeColors.Pink) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        ArrowPreference(
+                            title = "焦点通知权限",
+                            onClick = {
+                                quietly {
+                                    context.startActivity(
+                                        Intent(
+                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                            "package:${context.packageName}".toUri(),
+                                        ),
+                                    )
+                                }
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Filter), BadgeColors.Gray) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Insets.cardGap))
+            }
+
+            // 3) 状态栏歌词
+            item(key = "lyric-statusbar") {
+                SettingsCardSection(title = "状态栏歌词") {
+                    SwitchPreference(
+                        title = "状态栏歌词",
+                        checked = statusBarOn,
+                        onCheckedChange = { next ->
+                            if (next) {
+                                if (Settings.canDrawOverlays(context)) {
+                                    statusBarOn = true
+                                    store.statusBarLyricEnabled = true
+                                    syncSystemLyricService(context)
+                                } else {
+                                    pendingStatusBarEnable = true
+                                    requestOverlayPermission()
+                                }
+                            } else {
+                                statusBarOn = false
+                                store.statusBarLyricEnabled = false
+                                syncSystemLyricService(context)
+                            }
+                        },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Playlist), BadgeColors.Blue) },
+                        insideMargin = SettingsRowPadding,
+                    )
+                    if (statusBarOn) {
+                        SettingsDivider()
+                        ArrowPreference(
+                            title = "对齐位置",
+                            onClick = {
+                                val next = (statusBarAlign + 1) % 3
+                                statusBarAlign = next
+                                store.statusBarLyricAlign = next
+                                syncSystemLyricService(context)
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Filter), BadgeColors.Purple) },
+                            endActions = {
+                                ValueText(
+                                    when (statusBarAlign) {
+                                        0 -> "靠左"
+                                        2 -> "靠右"
+                                        else -> "居中"
+                                    },
+                                )
+                            },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        ArrowPreference(
+                            title = "文字颜色",
+                            onClick = {
+                                val next = (statusBarColor + 1) % 3
+                                statusBarColor = next
+                                store.statusBarLyricColorMode = next
+                                syncSystemLyricService(context)
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Theme), BadgeColors.Pink) },
+                            endActions = {
+                                ValueText(
+                                    when (statusBarColor) {
+                                        1 -> "黑字"
+                                        2 -> "主题色"
+                                        else -> "白字"
+                                    },
+                                )
+                            },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        SwitchPreference(
+                            title = "副行歌词",
+                            checked = statusBarNextOn,
+                            onCheckedChange = { next ->
+                                statusBarNextOn = next
+                                store.statusBarLyricShowNext = next
+                                syncSystemLyricService(context)
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Layers), BadgeColors.Cyan) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        SwitchPreference(
+                            title = "暂停时隐藏",
+                            checked = statusBarHidePausedOn,
+                            onCheckedChange = { next ->
+                                statusBarHidePausedOn = next
+                                store.statusBarLyricHidePaused = next
+                                syncSystemLyricService(context)
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Play), BadgeColors.Green) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        SliderPreference(
+                            title = "主行字号",
+                            value = statusBarFontSp.toFloat(),
+                            onValueChange = { value ->
+                                val next = value.roundToInt()
+                                statusBarFontSp = next
+                                store.statusBarLyricFontSp = next
+                                syncSystemLyricService(context)
+                            },
+                            valueRange = 10f..20f,
+                            steps = 9,
+                            valueText = "${statusBarFontSp}sp",
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.FontSizeWeight), BadgeColors.Yellow) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        ArrowPreference(
+                            title = "位置微调",
+                            onClick = { showStatusBarTune = true },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Tune), BadgeColors.Blue) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Insets.cardGap))
+            }
+
+            // 4) 桌面歌词
+            item(key = "lyric-desktop") {
+                SettingsCardSection(title = "桌面歌词") {
+                    SwitchPreference(
+                        title = "桌面歌词",
+                        checked = desktopOn,
+                        onCheckedChange = { next ->
+                            if (next) {
+                                if (Settings.canDrawOverlays(context)) {
+                                    desktopOn = true
+                                    store.desktopLyricEnabled = true
+                                    syncSystemLyricService(context)
+                                } else {
+                                    pendingDesktopEnable = true
+                                    requestOverlayPermission()
+                                }
+                            } else {
+                                desktopOn = false
+                                store.desktopLyricEnabled = false
+                                syncSystemLyricService(context)
+                            }
+                        },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music1), BadgeColors.Blue) },
+                        insideMargin = SettingsRowPadding,
+                    )
+                    if (desktopOn) {
+                        SettingsDivider()
+                        SwitchPreference(
+                            title = "锁定位置",
+                            checked = desktopLockedOn,
+                            onCheckedChange = { next ->
+                                desktopLockedOn = next
+                                store.desktopLyricLocked = next
+                                syncSystemLyricService(context)
+                                if (next) {
+                                    Toast.makeText(context, "已锁定触摸穿透，关闭开关恢复拖动", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Lock), BadgeColors.Orange) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        SliderPreference(
+                            title = "主行字号",
+                            value = desktopFontSp.toFloat(),
+                            onValueChange = { value ->
+                                val next = value.roundToInt()
+                                desktopFontSp = next
+                                store.desktopLyricFontSp = next
+                                syncSystemLyricService(context)
+                            },
+                            valueRange = 16f..40f,
+                            steps = 23,
+                            valueText = "${desktopFontSp}sp",
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.FontSizeWeight), BadgeColors.Purple) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        ArrowPreference(
+                            title = "文字配色",
+                            onClick = {
+                                val next = (desktopColorMode + 1) % 3
+                                desktopColorMode = next
+                                store.desktopLyricColorMode = next
+                                syncSystemLyricService(context)
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Theme), BadgeColors.Pink) },
+                            endActions = {
+                                ValueText(
+                                    when (desktopColorMode) {
+                                        1 -> "主题色"
+                                        2 -> "黑字"
+                                        else -> "经典白"
+                                    },
+                                )
+                            },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        SwitchPreference(
+                            title = "显示副行",
+                            checked = desktopNextOn,
+                            onCheckedChange = { next ->
+                                desktopNextOn = next
+                                store.desktopLyricShowNext = next
+                                syncSystemLyricService(context)
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Playlist), BadgeColors.Cyan) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        SwitchPreference(
+                            title = "半透明底板",
+                            checked = desktopBackdropOn,
+                            onCheckedChange = { next ->
+                                desktopBackdropOn = next
+                                store.desktopLyricBackdrop = next
+                                syncSystemLyricService(context)
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Layers), BadgeColors.Yellow) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        SwitchPreference(
+                            title = "暂停时隐藏",
+                            checked = desktopHidePausedOn,
+                            onCheckedChange = { next ->
+                                desktopHidePausedOn = next
+                                store.desktopLyricHidePaused = next
+                                syncSystemLyricService(context)
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Play), BadgeColors.Green) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                        SettingsDivider()
+                        ArrowPreference(
+                            title = "重置位置",
+                            onClick = {
+                                store.apply {
+                                    desktopLyricX = -1
+                                    desktopLyricY = -1
+                                }
+                                syncSystemLyricService(context)
+                                Toast.makeText(context, "已重置桌面歌词位置", Toast.LENGTH_SHORT).show()
+                            },
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Refresh), BadgeColors.Gray) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(32.dp))
+            }
         }
     }
 }
 
-/** 状态栏歌词位置/字号实时微调弹窗：拖动即写入 SettingsStore 并下发同步给 PlaybackService。 */
+@Composable
+private fun ValueText(text: String) {
+    Text(
+        text = text,
+        fontSize = 13.sp,
+        color = MiuixTheme.colorScheme.onBackgroundVariant,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier.padding(end = 8.dp),
+    )
+}
+
+/** 状态栏歌词水平/顶部偏移实时微调弹窗：拖动滑块直接写入并下发给 PlaybackService。 */
 @Composable
 private fun StatusBarTuneDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
-    val colors = MiuixTheme.colorScheme
     val store = remember { SettingsStore(context) }
     var xOffset by remember { mutableIntStateOf(store.statusBarLyricXOffsetDp) }
     var topOffset by remember { mutableIntStateOf(store.statusBarLyricTopOffsetDp) }
-    var fontSp by remember { mutableIntStateOf(store.statusBarLyricFontSp) }
     var visible by remember { mutableStateOf(true) }
-    var confirmed by remember { mutableStateOf(false) }
 
     fun applyTune() {
         store.statusBarLyricXOffsetDp = xOffset
         store.statusBarLyricTopOffsetDp = topOffset
-        store.statusBarLyricFontSp = fontSp
         syncSystemLyricService(context)
     }
 
     OverlayDialog(
         show = visible,
-        title = "微调状态栏歌词",
-        summary = "拖动时可直接观察状态栏歌词位置变化；歌词已设为触摸穿透，不会挡住下拉状态栏。",
+        title = "位置微调",
         onDismissRequest = { visible = false },
-        onDismissFinished = {
-            if (confirmed) applyTune()
-            onDismiss()
-        },
+        onDismissFinished = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth()) {
-            Text("水平偏移：${xOffset} dp（正数向右移）", fontSize = 13.sp, color = colors.onBackground)
-            Slider(
+            SliderPreference(
+                title = "水平偏移",
                 value = xOffset.toFloat(),
-                onValueChange = { xOffset = it.roundToInt() },
+                onValueChange = { value ->
+                    xOffset = value.roundToInt()
+                    applyTune()
+                },
                 valueRange = -180f..180f,
-                modifier = Modifier.fillMaxWidth(),
+                valueText = "${xOffset}dp",
+                insideMargin = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
             )
-            Spacer(Modifier.height(10.dp))
-
-            Text("顶部偏移：${topOffset} dp（微调上下对齐系统时间）", fontSize = 13.sp, color = colors.onBackground)
-            Slider(
+            SliderPreference(
+                title = "顶部偏移",
                 value = topOffset.toFloat(),
-                onValueChange = { topOffset = it.roundToInt() },
+                onValueChange = { value ->
+                    topOffset = value.roundToInt()
+                    applyTune()
+                },
                 valueRange = -4f..36f,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(10.dp))
-
-            Text("主行字号：${fontSp} sp", fontSize = 13.sp, color = colors.onBackground)
-            Slider(
-                value = fontSp.toFloat(),
-                onValueChange = { fontSp = it.roundToInt() },
-                valueRange = 10f..20f,
-                modifier = Modifier.fillMaxWidth(),
+                valueText = "${topOffset}dp",
+                insideMargin = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
             )
             Spacer(Modifier.height(14.dp))
-
             Button(
                 onClick = {
                     xOffset = 0
                     topOffset = 14
-                    fontSp = 13
                     applyTune()
                 },
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("恢复默认位置", fontSize = 13.sp)
             }
             Spacer(Modifier.height(8.dp))
             Button(
-                onClick = {
-                    confirmed = true
-                    visible = false
-                },
+                onClick = { visible = false },
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text("完成", fontSize = 14.sp)
@@ -573,7 +604,6 @@ private fun StatusBarTuneDialog(onDismiss: () -> Unit) {
 
 private fun syncSystemLyricService(context: Context) {
     // 用本地显式广播通知已在运行的 PlaybackService；绝不 startService 拉起未运行的后台服务
-    // （避免服务未进前台导致 ForegroundServiceDidNotStartInTimeException）。未运行时 250ms 轮询自会生效。
     quietly {
         context.sendBroadcast(
             Intent(com.re.music.play.PlaybackService.ACTION_SYNC_SYSTEM_LYRIC_LOCAL)

@@ -2958,6 +2958,11 @@ private fun AppShell() {
                                 player.playAll(folderTracks, if (index >= 0) index else 0)
                                 openPush(PushRoute.TrackPage(track))
                             },
+                            onTrackOpenInList = { track, ordered ->
+                                val index = ordered.indexOf(track)
+                                player.playAll(ordered, if (index >= 0) index else 0)
+                                openPush(PushRoute.TrackPage(track))
+                            },
                             onTrackLongPress = {
                                 sheetTrack = it
                                 sheetVisible = true
@@ -3491,14 +3496,13 @@ private fun AppShell() {
                         scanRuleSummary = remember(scanRuleTick, tracks.size) {
                             settings.scanRuleSummary()
                         },
-                        unlockSummary = remember(unlockTick, allFilesGranted, skippedEncrypted) {
-                            if (skippedEncrypted > 0) {
-                                "曲库外有 $skippedEncrypted 个加密文件待解锁 · 点此处理"
-                            } else {
-                                settings.unlockSummary(allFilesGranted)
-                            }
+                        allFilesLabel = if (skippedEncrypted > 0) {
+                            "$skippedEncrypted 个待解锁"
+                        } else if (allFilesGranted) {
+                            "已授予"
+                        } else {
+                            "未授予"
                         },
-                        allFilesLabel = if (allFilesGranted) "已授予" else "未授予",
                         actions = SettingsCallbacks(
                             onBack = { closePush() },
                             onAfterDataRestored = {
