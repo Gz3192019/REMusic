@@ -180,6 +180,24 @@ object ThemePrefs {
         store?.accentTint = v
     }
 
+    /**
+     * 一键恢复出厂默认主题配色：亮色 + 固定色板澎湃蓝 + 0% 染色。
+     * 只重置配色与明暗，不动字体、底栏、玻璃等其它外观项；主页壁纸由调用方决定是否收起。
+     */
+    fun resetToDefaultTheme() {
+        setMode(1)
+        setSource(0)
+        setPreset(AccentPresets.DEFAULT_ID)
+        setTint(0f)
+    }
+
+    /** 当前配色是否已是默认主题（亮色/固定色板澎湃蓝/0% 染色），不含主页壁纸判断。 */
+    fun isDefaultThemeColor(): Boolean =
+        modeValue == 1 &&
+            sourceValue == 0 &&
+            presetIdValue == AccentPresets.DEFAULT_ID &&
+            tintValue <= 0.001f
+
     fun setFontShadow(enabled: Boolean) {
         fontShadowValue = enabled
         store?.fontShadow = enabled

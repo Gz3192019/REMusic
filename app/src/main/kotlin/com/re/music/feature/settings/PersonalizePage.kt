@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.ThemePrefs
 import com.re.music.ui.design.Accent
+import com.re.music.ui.design.AccentPreset
 import com.re.music.ui.design.AccentPresets
 import com.re.music.ui.design.GlassPrefs
 import com.re.music.ui.design.ImmersiveSubPage
@@ -65,10 +66,13 @@ import com.re.music.ui.shell.clearHomeWallpaper
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.basic.TextFieldDefaults
+import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -136,34 +140,92 @@ fun PersonalizePage(
 
             GroupLabel("配色")
 
-            // 1) 明暗与取色合并成一张卡：两段式，少一张卡就少一分杂乱
-            SectionCard(title = "明暗与取色", subtitle = "明暗只决定深浅，取色只决定色相，互不重置") {
-                Spacer(Modifier.height(12.dp))
-                Text("明暗", fontSize = 11.5.sp, color = tertiary)
-                Spacer(Modifier.height(8.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    listOf("跟随系统", "亮色", "暗色").forEachIndexed { index, label ->
-                        ChoiceChip(label, ThemePrefs.modeValue == index, { ThemePrefs.setMode(index) })
-                    }
+            // 1) 明暗与取色：下拉走 miuix-preference 官方组件，补上缺失的「默认色板」入口
+            SectionCard(
+                title = "明暗与取色",
+                subtitle = "明暗决定深浅，取色决定色相；想回到干净白底点底部「恢复默认主题」",
+            ) {
+                val prefMargin = PaddingValues(horizontal = 0.dp, vertical = 6.dp)
+                WindowDropdownPreference(
+                    items = listOf("跟随系统", "亮色", "暗色"),
+                    selectedIndex = ThemePrefs.modeValue,
+                    title = "明暗模式",
+                    insideMargin = prefMargin,
+                    onSelectedIndexChange = { ThemePrefs.setMode(it) },
+                )
+                val sourceItems = remember {
+                    listOf("默认色板", "自选颜色", "图片取色", "系统壁纸取色", "跟随封面")
                 }
-                Spacer(Modifier.height(14.dp))
-                Text("取色", fontSize = 11.5.sp, color = tertiary)
-                Spacer(Modifier.height(8.dp))
-                val sources = listOf("自选颜色", "图片", "系统壁纸", "跟随封面")
-                val codes = listOf(4, 2, 3, 1)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    sources.forEachIndexed { index, label ->
-                        ChoiceChip(label, ThemePrefs.sourceValue == codes[index], {
-                            when (codes[index]) {
-                                2 -> onPickImage()
-                                3 -> onPickWallpaper()
-                                else -> ThemePrefs.setSource(codes[index])
+                val sourceIndex = when (ThemePrefs.sourceValue) {
+                    4 -> 1
+                    2 -> 2
+                    3 -> 3
+                    1 -> 4
+                    else -> 0
+                }
+                WindowDropdownPreference(
+                    items = sourceItems,
+                    selectedIndex = sourceIndex,
+                    title = "取色来源",
+                    summary = "当前：${ThemePrefs.sourceLabel()}" +
+                        if (ThemePrefs.sourceValue == 0) " · ${ThemePrefs.presetLabel()}" else "",
+                    insideMargin = prefMargin,
+                    onSelectedIndexChange = { index ->
+                        when (index) {
+                            0 -> ThemePrefs.setSource(0)
+                            1 -> {
+                                ThemePrefs.setSource(4)
+                                colorOpen = true
                             }
-                        })
-                    }
+                            2 -> onPickImage()
+                            3 -> onPickWallpaper()
+                            else -> ThemePrefs.setSource(1)
+                        }
+                    },
+                )
+                Text(
+                    text = "图片 / 系统壁纸取色会打开选图；跟随封面随当前播放曲目自动变化。",
+                    fontSize = 11.sp,
+                    color = tertiary,
+                    lineHeight = 16.sp,
+                )
+
+                // 固定色板：全项目此前没有任何 UI 调 setPreset，选了来源也换不了色板
+                if (ThemePrefs.sourceValue == 0) {
+                    Spacer(Modifier.height(12.dp))
+                    HorizontalDivider(color = colors.dividerLine)
+                    Spacer(Modifier.height(10.dp))
+                    Text("固定色板", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = colors.onBackground)
+                    Spacer(Modifier.height(8.dp))
+                    PresetSwatchGrid(
+                        isSelected = { it.id == ThemePrefs.presetIdValue },
+                        onPick = { ThemePrefs.setPreset(it.id) },
+                    )
                 }
-                Spacer(Modifier.height(8.dp))
-                Text("点「图片 / 系统壁纸」会打开取色；封面色随当前播放曲目自动变。", fontSize = 11.sp, color = tertiary)
+
+                Spacer(Modifier.height(14.dp))
+                Button(
+                    onClick = {
+                        val hadWallpaper = ThemePrefs.wallpaperPathValue.isNotBlank()
+                        val already = ThemePrefs.isDefaultThemeColor() && !hadWallpaper
+                        ThemePrefs.resetToDefaultTheme()
+                        // 只停用壁纸路径、不删文件；壁纸开着时背景透明，不收起就看不到白底
+                        if (hadWallpaper) ThemePrefs.setWallpaper("")
+                        Toast.makeText(
+                            context,
+                            when {
+                                already -> "当前已经是默认主题"
+                                hadWallpaper -> "已恢复默认主题：亮色白底 · 澎湃蓝（已停用主页壁纸，未删图片）"
+                                else -> "已恢复默认主题：亮色白底 · 澎湃蓝"
+                            },
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    minHeight = 38.dp,
+                ) {
+                    Text("恢复默认主题（亮色白底）", fontSize = 13.sp)
+                }
             }
 
             // 2) 自定义颜色：默认收起，点开才铺整块 HSV 面板（它是最占地方的一坨）
@@ -186,7 +248,7 @@ fun PersonalizePage(
                         color = colors.primary,
                         modifier = Modifier.weight(1f),
                     )
-                    Text(text = if (colorOpen) "︿" else "﹀", fontSize = 14.sp, color = colors.primary)
+                    Text(text = if (colorOpen) "收起" else "展开", fontSize = 12.sp, color = tertiary)
                 }
             }
             if (colorOpen) {
@@ -200,7 +262,7 @@ fun PersonalizePage(
             // 3) 染色强度：连续滑杆，实时看底色变化
             TintCard()
 
-            // 3.5) 材质与底栏：玻璃可选 + 底栏三预设自定义（统一进 Miuix，不再藏在双风格里）
+            // 材质与底栏：玻璃可选 + 底栏三预设自定义
             GroupLabel("材质与底栏")
             GlassMaterialCard()
             NavBarCard()
@@ -209,58 +271,67 @@ fun PersonalizePage(
             GroupLabel("字体")
             FontCard()
 
-            // 5) 主页壁纸：曲库 / 文件夹 / 设置三页共用
+            // 5) 主页壁纸与开屏海报
             GroupLabel("背景")
             WallpaperCard(onPickHomeWallpaper)
             SplashPosterCard(onPickSplashPoster)
 
-            // 6) 播放页大封面形状：从设置页「播放」组并进来，同属外观个性化
-            GroupLabel("封面")
-            CoverShapeCard(current = coverShape, onPick = onSelectCoverShape)
-            Spacer(Modifier.height(8.dp))
+            // 6) 播放页外观：封面形状 + 翻转 + 沉浸封面合并成一张卡，减少碎卡
+            GroupLabel("播放页外观")
             SectionCard(
-                title = "封面翻转",
-                subtitle = "切歌和长按更换封面时的封面过渡方式",
+                title = "封面与翻转",
+                subtitle = "封面形状只影响播放页大封面；切换立即生效",
             ) {
+                Spacer(Modifier.height(12.dp))
+                Text("封面形状", fontSize = 11.5.sp, color = tertiary)
+                Spacer(Modifier.height(8.dp))
+                val shapeOptions = listOf(0 to "默认比例", 1 to "圆角方形", 2 to "圆形")
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    shapeOptions.forEach { (value, label) ->
+                        ChoiceChip(
+                            label = label,
+                            selected = coverShape == value,
+                            onClick = { onSelectCoverShape(value) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
                 Spacer(Modifier.height(8.dp))
                 PlaybackSwitchRow(
-                    title = "3D 翻转动画",
-                    subtitle = "开启后支持快速切歌折返；关闭后改为淡入淡出",
+                    title = "3D 封面翻转",
+                    subtitle = "开启支持快速切歌折返；关闭改为淡入淡出",
                     checked = coverFlip,
                     onCheckedChange = onToggleCoverFlip,
                 )
-            }
-            Spacer(Modifier.height(8.dp))
-            SectionCard(
-                title = "沉浸封面",
-                subtitle = "封面满屏出血铺底并向边缘羽化，开启时切歌自动用淡入淡出",
-            ) {
-                Spacer(Modifier.height(8.dp))
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = colors.dividerLine,
+                )
                 PlaybackSwitchRow(
-                    title = "沉浸封面形态",
-                    subtitle = "竖屏上下羽化、手机横屏左出血右羽化；小窗与平板分栏自动不叠加",
+                    title = "沉浸封面",
+                    subtitle = "封面满屏出血铺底并羽化；开启时切歌自动用淡入淡出",
                     checked = immersiveCover,
                     onCheckedChange = onToggleImmersiveCover,
                 )
             }
 
-            // 7) 播放页进度辉光与底部播放栏单行歌词（第 5.1 口，不做歌词翻译）
-            GroupLabel("播放栏与进度")
             SectionCard(
                 title = "进度辉光与播放栏歌词",
-                subtitle = "播放页进度条光晕与胶囊副标题歌词，仅显示原文单行",
+                subtitle = "播放页进度条光晕与底部播放条第二行歌词",
             ) {
-                Spacer(Modifier.height(12.dp))
                 PlaybackSwitchRow(
                     title = "进度条辉光",
                     subtitle = "播放头柔光与已播段外发光，拖动时增强",
                     checked = progressGlow,
                     onCheckedChange = onToggleProgressGlow,
                 )
-                Spacer(Modifier.height(10.dp))
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 4.dp),
+                    color = colors.dividerLine,
+                )
                 PlaybackSwitchRow(
                     title = "播放栏歌词",
-                    subtitle = "底部播放条第二行显示正在唱的歌词，无词时显示歌手",
+                    subtitle = "底部播放条显示正在唱的歌词，无词时显示歌手",
                     checked = miniLyric,
                     onCheckedChange = onToggleMiniLyric,
                 )
@@ -276,25 +347,62 @@ private fun PlaybackSwitchRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    SwitchPreference(
+        title = title,
+        summary = subtitle,
+        checked = checked,
+        onCheckedChange = onCheckedChange,
+        insideMargin = PaddingValues(horizontal = 0.dp, vertical = 8.dp),
+    )
+}
+
+/** 三列等宽色板网格：色点 + 名称，不会再像单行 9 圆点那样在窄屏被裁掉后几个。 */
+@Composable
+private fun PresetSwatchGrid(
+    isSelected: (AccentPreset) -> Boolean,
+    onPick: (AccentPreset) -> Unit,
+) {
     val colors = MiuixTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(10.dp))
-            .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MiuixTheme.textStyles.body1, color = colors.onBackground)
-            Spacer(Modifier.height(2.dp))
-            Text(text = subtitle, style = MiuixTheme.textStyles.body2, color = colors.onBackgroundVariant)
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        AccentPresets.all.chunked(3).forEach { rowItems ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                rowItems.forEach { preset ->
+                    val selected = isSelected(preset)
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(
+                                if (selected) colors.primary.copy(alpha = 0.12f)
+                                else colors.surfaceVariant.copy(alpha = 0.65f),
+                            )
+                            .then(
+                                if (selected) Modifier.border(1.dp, colors.primary, RoundedCornerShape(10.dp))
+                                else Modifier,
+                            )
+                            .clickable { onPick(preset) }
+                            .padding(horizontal = 8.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(preset.seed)
+                                .border(0.5.dp, colors.outline, CircleShape),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = preset.label,
+                            fontSize = 12.sp,
+                            fontWeight = if (selected) FontWeight.Medium else FontWeight.Normal,
+                            color = if (selected) colors.primary else colors.onBackground,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
         }
-        Spacer(Modifier.width(12.dp))
-        top.yukonga.miuix.kmp.basic.Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-        )
     }
 }
 
@@ -374,7 +482,7 @@ private fun NavBarCard() {
                 com.re.music.ui.design.GlassMath.NAV_FROSTED to "磨砂玻璃",
                 com.re.music.ui.design.GlassMath.NAV_SOLID to "实色",
             ).forEach { (value, label) ->
-                ChoiceChip(label, style == value, { GlassPrefs.setNavBarStyle(value) })
+                ChoiceChip(label, style == value, { GlassPrefs.setNavBarStyle(value) }, Modifier.weight(1f))
             }
         }
         Spacer(Modifier.height(12.dp))
@@ -483,30 +591,6 @@ private fun ParamSlider(
             fontSize = 11.5.sp,
             color = colors.primary,
             modifier = Modifier.width(48.dp),
-        )
-    }
-}
-
-/** 封面形状三选一（默认 / 圆角矩形 / 圆形），只影响播放页大封面。 */
-@Composable
-private fun CoverShapeCard(current: Int, onPick: (Int) -> Unit) {
-    SectionCard(title = "播放页封面形状", subtitle = "只影响播放页大封面，切歌立即生效") {
-        Spacer(Modifier.height(12.dp))
-        val options = listOf(
-            0 to ("默认" to "保留专辑图原比例"),
-            1 to ("圆角矩形" to "方形裁切，小圆角"),
-            2 to ("圆形" to "圆形裁切，唱片样"),
-        )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { (value, pair) ->
-                ChoiceChip(pair.first, current == value, { onPick(value) })
-            }
-        }
-        Spacer(Modifier.height(6.dp))
-        Text(
-            text = options.firstOrNull { it.first == current }?.second?.second ?: "",
-            fontSize = 11.sp,
-            color = MiuixTheme.colorScheme.onBackgroundVariant.copy(alpha = 0.68f),
         )
     }
 }
@@ -623,28 +707,21 @@ private fun ColorPickerCard(
         }
         Spacer(Modifier.height(12.dp))
 
-        // 预设色板：点一下即套用
+        // 预设色板：三列带名称网格，窄屏也不会把后面几个色裁掉
         Text("快捷色板", fontSize = 11.5.sp, color = tertiary)
         Spacer(Modifier.height(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            AccentPresets.all.forEach { preset ->
-                val selected = colorDistance(preset.seed, Accent.hslToColor(hue, sat, light)) < 0.02f
-                Box(
-                    Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(preset.seed)
-                        .then(if (selected) Modifier.border(2.dp, colors.onBackground, CircleShape) else Modifier)
-                        .clickable {
-                            val hsl = Accent.colorToHsl(preset.seed)
-                            commit(hsl[0], hsl[1], hsl[2])
-                        },
-                )
-            }
-        }
+        PresetSwatchGrid(
+            isSelected = { preset ->
+                colorDistance(preset.seed, Accent.hslToColor(hue, sat, light)) < 0.02f
+            },
+            onPick = { preset ->
+                val hsl = Accent.colorToHsl(preset.seed)
+                commit(hsl[0], hsl[1], hsl[2])
+            },
+        )
         Spacer(Modifier.height(10.dp))
         Text(
-            text = "提示：品牌蓝是默认色，配合染色强度 0% 会保持澎湃OS 原配色；想整屏带色就把染色强度拉高。",
+            text = "提示：澎湃蓝配合染色强度 0% 并保持亮色模式，就是原生白底默认配色；也可直接点上方「恢复默认主题」。",
             fontSize = 11.sp,
             color = tertiary,
             lineHeight = 16.sp,
@@ -855,8 +932,8 @@ private fun SplashPosterCard(onPick: () -> Unit) {
     SectionCard(title = "开屏海报", subtitle = "冷启动全屏展示；首次免责声明会直接浮在海报上") {
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ChoiceChip("开启", enabled, { ThemePrefs.setSplashPosterEnabled(true) })
-            ChoiceChip("关闭", !enabled, { ThemePrefs.setSplashPosterEnabled(false) })
+            ChoiceChip("开启", enabled, { ThemePrefs.setSplashPosterEnabled(true) }, Modifier.weight(1f))
+            ChoiceChip("关闭", !enabled, { ThemePrefs.setSplashPosterEnabled(false) }, Modifier.weight(1f))
         }
         Spacer(Modifier.height(10.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1065,7 +1142,11 @@ private fun ThemeSummaryCard(seed: Color, accent: Accent) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = ThemePrefs.sourceLabel() + " · #" + hexOf(seed),
+                text = (if (ThemePrefs.sourceValue == 0) {
+                    "固定色板 · ${ThemePrefs.presetLabel()}"
+                } else {
+                    ThemePrefs.sourceLabel()
+                }) + " · #" + hexOf(seed),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Medium,
                 color = colors.onBackground,
@@ -1107,13 +1188,19 @@ private fun SectionCard(
 }
 
 @Composable
-private fun ChoiceChip(label: String, selected: Boolean, onClick: () -> Unit) {
+private fun ChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     Button(
         onClick = onClick,
+        modifier = modifier,
         cornerRadius = 12.dp,
         minHeight = 32.dp,
         minWidth = 0.dp,
-        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
         colors = if (selected) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
     ) {
         Text(

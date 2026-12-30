@@ -168,8 +168,10 @@ android {
         // OverlayDialog + TextField + TextButton；设置页开关行接入 miuix-preference 的 SwitchPreference。
         // 294 / v-1.0.144.MIUI：个性化页 HEX 输入迁官方 TextField、扫描规则页勾选迁官方 Checkbox，
         // 顺手清理统一 Miuix 后已过期的注释。
-        versionCode = 297
-        versionName = "v-1.0.147.MIUI"
+        // 298 / v-1.0.148.MIUI：新增一键恢复默认主题（亮色白底+澎湃蓝+0% 染色）、补上缺失的固定色板
+        // 入口与色板选择网格；修整扩展能力/脚本插件/关于等二级页顶栏、单列表滚动与主线程网络问题。
+        versionCode = 298
+        versionName = "v-1.0.148.MIUI"
     }
 
     lint {

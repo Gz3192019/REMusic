@@ -64,6 +64,7 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
@@ -823,14 +824,12 @@ private fun KeyButton(
 
 @Composable
 private fun Card(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    Column(
-        Modifier
+    top.yukonga.miuix.kmp.basic.Card(
+        modifier = Modifier
             .padding(horizontal = Insets.page)
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(Radii.md))
-            .background(colors.surface)
-            .padding(14.dp),
+            .fillMaxWidth(),
+        cornerRadius = Radii.md,
+        insideMargin = PaddingValues(14.dp),
         content = content,
     )
 }
@@ -982,7 +981,7 @@ private fun TraceDialog(trace: List<String>, onDismiss: () -> Unit) {
     }
 }
 
-/** 点一下切的开关行：官方 Switch，整行 clickable 统一切换（Switch 不挂第二个点击源）。 */
+/** 开关行：统一走 miuix-preference 官方 SwitchPreference。 */
 @Composable
 private fun ToggleRow(
     title: String,
@@ -991,25 +990,14 @@ private fun ToggleRow(
     enabled: Boolean,
     onClick: () -> Unit,
 ) {
-    val colors = MiuixTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(if (enabled) Modifier.clickable { onClick() } else Modifier),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                fontSize = 14.sp,
-                color = if (enabled) colors.onBackground else colors.onBackgroundVariant,
-            )
-            Spacer(Modifier.height(2.dp))
-            Text(text = subtitle, fontSize = 11.5.sp, color = colors.onBackgroundVariant, maxLines = 2)
-        }
-        Spacer(Modifier.width(8.dp))
-        Switch(checked = on, onCheckedChange = null, enabled = enabled)
-    }
+    SwitchPreference(
+        title = title,
+        summary = subtitle,
+        checked = on,
+        onCheckedChange = { want -> if (want != on) onClick() },
+        enabled = enabled,
+        insideMargin = PaddingValues(vertical = 8.dp),
+    )
 }
 
 

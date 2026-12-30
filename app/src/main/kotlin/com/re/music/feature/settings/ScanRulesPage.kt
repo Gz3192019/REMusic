@@ -557,15 +557,15 @@ private fun GroupTitle(title: String, trailing: String? = null) {
 }
 
 @Composable
-private fun Card(content: @Composable () -> Unit) {
-    val colors = MiuixTheme.colorScheme
-    Column(
-        Modifier
+private fun Card(content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    top.yukonga.miuix.kmp.basic.Card(
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = Insets.page)
-            .clip(RoundedCornerShape(Radii.md))
-            .background(colors.surface),
-    ) { content() }
+            .padding(horizontal = Insets.page),
+        cornerRadius = Radii.md,
+        insideMargin = PaddingValues(0.dp),
+        content = content,
+    )
 }
 
 @Composable

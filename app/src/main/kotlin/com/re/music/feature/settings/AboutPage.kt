@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,42 +44,49 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.R
 import com.re.music.data.util.DiagLog
 import com.re.music.exportTextFile
 import com.re.music.ui.design.AboutEffectBackground
+import com.re.music.ui.design.GlassPrefs
+import com.re.music.ui.design.ImmersiveTopBar
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
+import com.re.music.ui.design.TopBarMetrics
 import com.re.music.ui.design.meloxEdgeStroke
+import com.re.music.ui.shell.rememberGlassBackdrop
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
-import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.Back
+import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -95,18 +103,8 @@ private const val ZXING_URL = "https://github.com/zxing/zxing"
 /**
  * 关于页（二级页，从设置进入）。
  *
- * v1.0.70 参考 Melox 的关于页重做：
- *  - 整页鎏光动态背景（[AboutEffectBackground]），随滚动进度整体淡出；
- *  - 顶部居中大头图 + 大号「Remusic」+ 版本号，滚动时按 版本 → 名字 → 图标 的顺序
- *    依次缩小淡出；
- *  - 顶栏初始只有返回键，滚动后渐显玻璃带与居中「关于」小标题；
- *  - 下方功能/开源项目/致谢/技术线卡片改为半透明磨砂材质，能透出背后的鎏光。
- *
- * v1.0.137 参考 Megurine 关于页收敛分组为：开源项目 / 致谢 / 技术线 / 功能，
- * 去掉「界面参考」（不再单列 Melox），「开发框架」并入「技术线」（补 ZXing 扫码）。
- *
- * 原有内容全部保留：关于本软件、作者 GitHub、Miuix 致谢、复制版本信息、页脚版权说明，
- * 以及连点版本号 7 次抓取诊断日志的隐藏入口。
+ * 保留鎏光动态背景（[AboutEffectBackground]，随滚动淡出）与居中头图、连点版本号 7 次抓诊断日志彩蛋；
+ * 顶栏统一走 [ImmersiveTopBar] 玻璃顶栏，卡片用半透明磨砂材质透出背后鎏光。
  */
 @Composable
 fun AboutPage(
@@ -115,7 +113,6 @@ fun AboutPage(
 ) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
-    val density = LocalDensity.current
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
 
     val versionName = remember {
@@ -133,28 +130,31 @@ fun AboutPage(
 
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    val topInset = statusTop + TopBarMetrics.collapsedHeight + TopBarMetrics.largeTitleArea + 8.dp
+    val travelPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        TopBarMetrics.titleTravel.toPx()
+    }
 
     val listState = rememberLazyListState()
-    val scrollProgress by remember {
-        derivedStateOf {
-            when {
-                listState.firstVisibleItemIndex > 0 -> 1f
-                else -> {
-                    val spacer = listState.layoutInfo.visibleItemsInfo
-                        .firstOrNull { it.key == "aboutHeaderSpacer" }
-                    if (spacer != null && spacer.size > 0) {
-                        (listState.firstVisibleItemScrollOffset.toFloat() / spacer.size)
-                            .coerceIn(0f, 1f)
-                    } else {
-                        0f
-                    }
+    // 与 ImmersiveSubPage 同一口径：累计真实消费位移，页面滚不动时顶栏保持展开不居中
+    val scrollPx = remember { mutableFloatStateOf(0f) }
+    val collapseState = remember { mutableFloatStateOf(0f) }
+    val bandState = remember { mutableFloatStateOf(0f) }
+    val rampPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+        TopBarMetrics.rampDistance.toPx()
+    }
+    val connection = remember(travelPx, rampPx) {
+        object : NestedScrollConnection {
+            override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                if (consumed.y != 0f) {
+                    val next = (scrollPx.floatValue - consumed.y).coerceAtLeast(0f)
+                    scrollPx.floatValue = next
+                    collapseState.floatValue = (next / travelPx).coerceIn(0f, 1f)
+                    bandState.floatValue = (next / rampPx).coerceIn(0f, 1f)
                 }
+                return Offset.Zero
             }
         }
-    }
-    // 版本文字淡出后不再可点，避免透明区域抢下层卡片的点击
-    val versionClickable by remember {
-        derivedStateOf { scrollProgress < 0.42f }
     }
 
     // ---- 隐藏入口：连点版本号 7 次抓诊断日志 ----
@@ -199,183 +199,171 @@ fun AboutPage(
         }
     }
 
-    // 头图区实际高度（含状态栏顶部留白），用来给下方列表留出首屏空白
-    var heroHeightDp by remember(statusTop) { mutableStateOf(statusTop + 284.dp) }
+    val backdrop = rememberGlassBackdrop(colors.background)
+        ?.takeIf { GlassPrefs.enabledValue }
 
-    Box(modifier.fillMaxSize()) {
-        AboutEffectBackground(
-            modifier = Modifier.fillMaxSize(),
-            alpha = { 1f - scrollProgress },
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(colors.background),
+    ) {
+        // 采样层把鎏光背景与列表一起录进去，顶栏玻璃带模糊到的是真实页面内容而不是实色带
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(backdrop?.let { Modifier.layerBackdrop(it) } ?: Modifier)
+                .nestedScroll(connection),
         ) {
-            LazyColumn(
-                state = listState,
-                contentPadding = PaddingValues(
-                    top = 0.dp,
-                    bottom = navBottom + 32.dp,
-                ),
+            AboutEffectBackground(
                 modifier = Modifier.fillMaxSize(),
+                alpha = { 1f - bandState.floatValue },
             ) {
-                // 首屏空白：让卡片从头图下方开始，滚上去后头图淡出、卡片接管
-                item(key = "aboutHeaderSpacer") {
-                    Spacer(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(heroHeightDp + 188.dp),
-                    )
-                }
-
-                item(key = "oss-title") { GroupTitle("开源项目") }
-                item(key = "oss") {
-                    GroupCard {
-                        AboutRow(
-                            title = "REmusic",
-                            subtitle = "Gz3192019/REMusic · 开源项目主页",
-                            badge = "R",
-                            onClick = { openUrl(context, REPO_URL) },
-                        )
-                        AboutDivider()
-                        AboutRow(
-                            title = "Gz3192019",
-                            subtitle = "Remusic 作者 · GitHub",
-                            avatarRes = R.drawable.avatar_dev,
-                            onClick = { openUrl(context, GITHUB_URL) },
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(
+                        top = topInset,
+                        bottom = navBottom + 32.dp,
+                    ),
+                    modifier = Modifier.fillMaxSize(),
+                ) {
+                    item(key = "hero") {
+                        AboutHeader(
+                            versionLabel = if (capturing) "正在抓取诊断日志…" else "版本 " + versionName.ifBlank { versionCode },
+                            onVersionTap = { onVersionTap() },
                         )
                     }
-                }
 
-                item(key = "thanks-title") { GroupTitle("致谢") }
-                item(key = "thanks") {
-                    GroupCard {
-                        AboutRow(
-                            title = "MIUI X",
-                            subtitle = "compose-miuix-ui/miuix · 澎湃OS 风格 Compose 组件库",
-                            avatarRes = R.drawable.avatar_miuix,
-                            onClick = { openUrl(context, MIUIX_URL) },
-                        )
-                        AboutDivider()
-                        AboutRow(
-                            title = "Media3",
-                            subtitle = "androidx/media · ExoPlayer 播放与媒体会话",
-                            badge = "M",
-                            onClick = { openUrl(context, MEDIA3_URL) },
-                        )
-                        AboutDivider()
-                        AboutRow(
-                            title = "QuickJS",
-                            subtitle = "quickjs-java · 音源脚本运行时",
-                            badge = "Q",
-                            onClick = { openUrl(context, QUICKJS_URL) },
-                        )
-                        AboutDivider()
-                        AboutRow(
-                            title = "洛雪音乐",
-                            subtitle = "lyswhut/lx-music-desktop · 自定义音源协议",
-                            badge = "洛",
-                            onClick = { openUrl(context, LX_MUSIC_URL) },
-                        )
+                    item(key = "oss-title") { GroupTitle("开源项目") }
+                    item(key = "oss") {
+                        GroupCard {
+                            AboutRow(
+                                title = "REmusic",
+                                subtitle = "Gz3192019/REMusic · 开源项目主页",
+                                badge = "R",
+                                onClick = { openUrl(context, REPO_URL) },
+                            )
+                            AboutDivider()
+                            AboutRow(
+                                title = "Gz3192019",
+                                subtitle = "REmusic 作者 · GitHub",
+                                avatarRes = R.drawable.avatar_dev,
+                                onClick = { openUrl(context, GITHUB_URL) },
+                            )
+                        }
                     }
-                }
 
-                item(key = "tech-title") { GroupTitle("技术线") }
-                item(key = "tech") {
-                    GroupCard {
-                        AboutRow(
-                            title = "Kotlin",
-                            subtitle = "JetBrains/kotlin · 开发语言",
-                            badge = "K",
-                            onClick = { openUrl(context, KOTLIN_URL) },
-                        )
-                        AboutDivider()
-                        AboutRow(
-                            title = "Compose Multiplatform",
-                            subtitle = "JetBrains/compose-multiplatform · 跨平台声明式 UI",
-                            badge = "C",
-                            onClick = { openUrl(context, COMPOSE_MULTIPLATFORM_URL) },
-                        )
-                        AboutDivider()
-                        AboutRow(
-                            title = "ZXing",
-                            subtitle = "zxing/zxing · 扫码登录二维码生成",
-                            badge = "Z",
-                            onClick = { openUrl(context, ZXING_URL) },
-                        )
+                    // 原「致谢」与「技术线」两个碎组（都是开源依赖/技术栈链接）合并成一组
+                    item(key = "thanks-title") { GroupTitle("开源与致谢") }
+                    item(key = "thanks") {
+                        GroupCard {
+                            AboutRow(
+                                title = "MIUI X",
+                                subtitle = "compose-miuix-ui/miuix · 澎湃OS 风格 Compose 组件库",
+                                avatarRes = R.drawable.avatar_miuix,
+                                onClick = { openUrl(context, MIUIX_URL) },
+                            )
+                            AboutDivider()
+                            AboutRow(
+                                title = "Media3",
+                                subtitle = "androidx/media · ExoPlayer 播放与媒体会话",
+                                badge = "M",
+                                onClick = { openUrl(context, MEDIA3_URL) },
+                            )
+                            AboutDivider()
+                            AboutRow(
+                                title = "QuickJS",
+                                subtitle = "quickjs-java · 音源脚本运行时",
+                                badge = "Q",
+                                onClick = { openUrl(context, QUICKJS_URL) },
+                            )
+                            AboutDivider()
+                            AboutRow(
+                                title = "洛雪音乐",
+                                subtitle = "lyswhut/lx-music-desktop · 自定义音源协议",
+                                badge = "洛",
+                                onClick = { openUrl(context, LX_MUSIC_URL) },
+                            )
+                            AboutDivider()
+                            AboutRow(
+                                title = "Kotlin",
+                                subtitle = "JetBrains/kotlin · 开发语言",
+                                badge = "K",
+                                onClick = { openUrl(context, KOTLIN_URL) },
+                            )
+                            AboutDivider()
+                            AboutRow(
+                                title = "Compose Multiplatform",
+                                subtitle = "JetBrains/compose-multiplatform · 跨平台声明式 UI",
+                                badge = "C",
+                                onClick = { openUrl(context, COMPOSE_MULTIPLATFORM_URL) },
+                            )
+                            AboutDivider()
+                            AboutRow(
+                                title = "ZXing",
+                                subtitle = "zxing/zxing · 扫码登录二维码生成",
+                                badge = "Z",
+                                onClick = { openUrl(context, ZXING_URL) },
+                            )
+                        }
                     }
-                }
 
-                item(key = "about-title") { GroupTitle("功能") }
-                item(key = "about") {
-                    GroupCard {
-                        Text(
-                            text = "扫本机音频，按文件夹和歌单整理，读内嵌封面与歌词；" +
-                                "搜多平台在线曲目，按可用源依次尝试播放；登录后能读自己的歌单、回传播放记录；" +
-                                "加密音频解锁只作用于你自己已经获得的本地文件；" +
-                                "主页壁纸、主题色、字投影都能自己调。",
-                            fontSize = 13.sp,
-                            lineHeight = 20.sp,
-                            color = colors.onBackgroundVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                        )
-                    }
-                }
-
-                item(key = "copy") {
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = Insets.page)
-                            .padding(top = 14.dp, bottom = 2.dp),
-                        horizontalArrangement = Arrangement.Center,
-                    ) {
-                        Text(
-                            text = "复制版本信息",
-                            fontSize = 12.sp,
-                            color = colors.primary,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(Radii.sm))
-                                .clickable {
+                    item(key = "about-title") { GroupTitle("简介与版本") }
+                    item(key = "about") {
+                        GroupCard {
+                            Text(
+                                text = "扫本机音频，按文件夹和歌单整理，读内嵌封面与歌词；" +
+                                    "搜多平台在线曲目，按可用源依次尝试播放；登录后能读自己的歌单、回传播放记录；" +
+                                    "加密音频解锁只作用于你自己已经获得的本地文件；" +
+                                    "主页壁纸、主题色、字投影都能自己调。",
+                                fontSize = 13.sp,
+                                lineHeight = 20.sp,
+                                color = colors.onBackgroundVariant,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                thickness = 0.5.dp,
+                                color = colors.dividerLine,
+                            )
+                            BasicComponent(
+                                title = "复制版本信息",
+                                summary = "Remusic $versionName ($versionCode) · com.re.music",
+                                onClick = {
                                     val text = "Remusic $versionName ($versionCode) · com.re.music"
                                     val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     cb.setPrimaryClip(ClipData.newPlainText("version", text))
                                     Toast.makeText(context, "已复制版本信息", Toast.LENGTH_SHORT).show()
-                                }
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
+                                },
+                            )
+                        }
+                    }
+
+                    item(key = "footer") {
+                        Text(
+                            text = "在线内容来自各平台公开接口，版权归平台与版权方。\n" +
+                                "本地功能不联网也能用；联网部分只用你登录过的账号 cookie。",
+                            fontSize = 11.sp,
+                            color = tertiary,
+                            lineHeight = 17.sp,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 24.dp, vertical = 18.dp),
                         )
                     }
                 }
-
-                item(key = "footer") {
-                    Text(
-                        text = "在线内容来自各平台公开接口，版权归平台与版权方。\n" +
-                            "本地功能不联网也能用；联网部分只用你登录过的账号 cookie。",
-                        fontSize = 11.sp,
-                        color = tertiary,
-                        lineHeight = 17.sp,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 10.dp),
-                    )
-                }
             }
-
-            // 固定头图：滚动时按 版本 → 名字 → 图标 的顺序淡出缩小
-            AboutHeader(
-                statusTop = statusTop,
-                versionLabel = if (capturing) "正在抓取诊断日志…" else "版本 " + versionName.ifBlank { versionCode },
-                scrollProgress = { scrollProgress },
-                versionClickable = versionClickable,
-                onVersionTap = { onVersionTap() },
-                onHeightChanged = { px -> heroHeightDp = with(density) { px.toDp() } },
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
-
-            // 顶栏：初始只有返回键，滚动后渐显玻璃带与居中标题
-            AboutTopBar(
-                statusTop = statusTop,
-                scrollProgress = { scrollProgress },
-                onBack = onBack,
-                modifier = Modifier.align(Alignment.TopCenter),
-            )
         }
+
+        // 与其他二级页同一套玻璃顶栏：返回键常驻，滚动后折叠出居中标题
+        ImmersiveTopBar(
+            title = "关于",
+            onBack = onBack,
+            collapse = { collapseState.floatValue },
+            bandAlpha = { bandState.floatValue },
+            backdrop = backdrop,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
     }
 
     diag?.let { result ->
@@ -384,133 +372,35 @@ fun AboutPage(
 }
 
 /**
- * 无大标题的沉浸顶栏：返回键常驻；滚动进度过 35% 后居中「关于」小标题渐显，
- * 同时从顶部压下一层半透明主题色羽化带（纯绘制，不建离屏层）。
- */
-@Composable
-private fun AboutTopBar(
-    statusTop: Dp,
-    scrollProgress: () -> Float,
-    onBack: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = MiuixTheme.colorScheme
-    val barHeight = statusTop + 52.dp
-    val bandHeight = barHeight + 30.dp
-
-    Box(modifier.fillMaxWidth().height(bandHeight)) {
-        // 顶部渐隐羽化带：随滚动渐显
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(bandHeight)
-                .graphicsLayer {
-                    alpha = (scrollProgress() / 0.28f).coerceIn(0f, 1f)
-                }
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to colors.surface.copy(alpha = 0.86f),
-                        0.55f to colors.surface.copy(alpha = 0.58f),
-                        0.82f to colors.surface.copy(alpha = 0.16f),
-                        1.0f to Color.Transparent,
-                    ),
-                ),
-        )
-
-        // 返回键
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(top = statusTop, start = 8.dp),
-        ) {
-            Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
-                contentDescription = "返回",
-                modifier = Modifier.size(24.dp),
-                tint = colors.onBackground,
-            )
-        }
-
-        // 居中标题：滚动后渐显
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(barHeight)
-                .padding(top = statusTop),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = "关于",
-                fontSize = 20.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = colors.onBackground,
-                maxLines = 1,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.graphicsLayer {
-                    val a = ((scrollProgress() - 0.35f) / 0.65f).coerceIn(0f, 1f)
-                    alpha = a
-                    translationY = 8.dp.toPx() * (1f - a)
-                },
-            )
-        }
-    }
-}
-
-/**
  * 首屏头图：108dp 应用图标 + 35sp 标题 + 版本号。
- * 滚动时三段错峰淡出缩小：版本最早（0.05），标题其次（0.20），图标最后（0.35）。
+ * v1.0.148 起作为 LazyColumn 首项随列表自然滚走，不再固定悬浮盖住滚动卡片、也不留额外空白。
  */
 @Composable
 private fun AboutHeader(
-    statusTop: Dp,
     versionLabel: String,
-    scrollProgress: () -> Float,
-    versionClickable: Boolean,
     onVersionTap: () -> Unit,
-    onHeightChanged: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = MiuixTheme.colorScheme
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .onSizeChanged { onHeightChanged(it.height) }
-            .padding(top = statusTop + 72.dp),
+            .padding(top = 8.dp, bottom = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
+        Image(
+            painter = painterResource(R.mipmap.ic_launcher),
+            contentDescription = "Remusic",
             modifier = Modifier
-                .size(108.dp)
-                .graphicsLayer {
-                    val p = ((scrollProgress() - 0.35f) / 0.15f).coerceIn(0f, 1f)
-                    alpha = 1f - p
-                    scaleX = 1f - p * 0.05f
-                    scaleY = 1f - p * 0.05f
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                painter = painterResource(R.mipmap.ic_launcher),
-                contentDescription = "Remusic",
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(27.dp)),
-            )
-        }
+                .size(96.dp)
+                .clip(RoundedCornerShape(24.dp)),
+        )
 
         Text(
             text = "Remusic",
-            modifier = Modifier
-                .padding(top = 12.dp, bottom = 4.dp)
-                .graphicsLayer {
-                    val p = ((scrollProgress() - 0.20f) / 0.15f).coerceIn(0f, 1f)
-                    alpha = 1f - p
-                    scaleX = 1f - p * 0.05f
-                    scaleY = 1f - p * 0.05f
-                },
+            modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
             fontWeight = FontWeight.Bold,
-            fontSize = 35.sp,
+            fontSize = 32.sp,
             color = colors.onBackground,
             maxLines = 1,
         )
@@ -521,21 +411,8 @@ private fun AboutHeader(
             color = colors.onBackgroundVariant,
             fontSize = 14.sp,
             modifier = Modifier
-                .graphicsLayer {
-                    val p = ((scrollProgress() - 0.05f) / 0.15f).coerceIn(0f, 1f)
-                    alpha = 1f - p
-                    scaleX = 1f - p * 0.05f
-                    scaleY = 1f - p * 0.05f
-                }
-                .then(
-                    if (versionClickable) {
-                        Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable { onVersionTap() }
-                    } else {
-                        Modifier
-                    },
-                )
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { onVersionTap() }
                 .padding(horizontal = 14.dp, vertical = 7.dp),
         )
     }
@@ -599,13 +476,10 @@ private fun DiagDialog(result: DiagResult, onDismiss: () -> Unit) {
 /** 组标题：左对齐小字，照 StegoTank 的 14sp Medium */
 @Composable
 private fun GroupTitle(title: String) {
-    val colors = MiuixTheme.colorScheme
-    Text(
+    SmallTitle(
         text = title,
-        fontSize = 14.sp,
-        fontWeight = FontWeight.Medium,
-        color = colors.onBackgroundVariant.copy(alpha = 0.72f),
-        modifier = Modifier.padding(start = Insets.page + 6.dp, top = 16.dp, bottom = 8.dp),
+        modifier = Modifier.padding(start = 12.dp, top = 6.dp),
+        textColor = MiuixTheme.colorScheme.onBackgroundVariant,
     )
 }
 
@@ -704,7 +578,12 @@ private fun AboutRow(
         }
         if (onClick != null) {
             Spacer(Modifier.width(6.dp))
-            Text(text = "›", fontSize = 18.sp, color = colors.primary.copy(alpha = 0.7f))
+            Icon(
+                painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.onBackgroundVariant.copy(alpha = 0.65f),
+            )
         }
     }
 }

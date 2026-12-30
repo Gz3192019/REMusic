@@ -3479,10 +3479,14 @@ private fun AppShell() {
                         skipSilence = skipSilenceOn,
                         replayGain = replayGainOn,
                         personalizeSummary = "${ThemePrefs.modeLabel()} · ${
-                            if (ThemePrefs.sourceValue == 4) "#" + String.format(
-                                "%06X",
-                                ThemePrefs.customSeedValue and 0xFFFFFF
-                            ) else ThemePrefs.presetLabel()
+                            when (ThemePrefs.sourceValue) {
+                                4 -> "#" + String.format(
+                                    "%06X",
+                                    ThemePrefs.customSeedValue and 0xFFFFFF,
+                                )
+                                0 -> ThemePrefs.presetLabel()
+                                else -> ThemePrefs.sourceLabel()
+                            }
                         }",
                         scanRuleSummary = remember(scanRuleTick, tracks.size) {
                             settings.scanRuleSummary()

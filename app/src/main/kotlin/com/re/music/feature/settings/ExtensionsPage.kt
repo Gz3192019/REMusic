@@ -65,10 +65,13 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.Card
+import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -89,10 +92,15 @@ fun ExtensionsPage(
     val colors = MiuixTheme.colorScheme
     val bottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
 
+    ImmersiveSubPage(
+        title = "扩展能力",
+        onBack = onBack,
+        modifier = modifier,
+    ) {
     LazyColumn(
-        modifier = modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            top = LocalSubPageTopInset.current + 4.dp,
+            top = LocalSubPageTopInset.current,
             bottom = bottomInset + 32.dp,
         ),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -233,9 +241,12 @@ fun ExtensionsPage(
             }
 
             ExtGroup(title = "MusicFree 插件兼容", subtitle = "安装后自动并入「脚本」源参与搜索与取流；在 WebView 隔离沙箱运行，支持 axios / cheerio 主流插件") {
-                TextField(state = urlState, label = "", useLabelAsPlaceholder = false, modifier = Modifier.fillMaxWidth())
-                Spacer(Modifier.height(4.dp))
-                Text(text = "上方粘贴插件 JS 直链（GitHub raw 地址亦可）", fontSize = 11.sp, color = colors.onBackgroundVariant)
+                TextField(
+                    state = urlState,
+                    label = "插件 JS 直链 URL",
+                    useLabelAsPlaceholder = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(
@@ -457,6 +468,7 @@ fun ExtensionsPage(
             }
         }
     }
+    }
 }
 
 private fun clientPrefsToken(context: android.content.Context): String =
@@ -483,28 +495,26 @@ private fun makeQrBitmap(text: String): Bitmap? = runCatching {
 @Composable
 private fun ExtGroup(title: String, subtitle: String, content: @androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
     val colors = MiuixTheme.colorScheme
-    Column(Modifier.fillMaxWidth().padding(horizontal = Insets.page, vertical = 6.dp)) {
-        Text(
+    Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        SmallTitle(
             text = title,
-            fontSize = 15.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onBackground,
-            modifier = Modifier.padding(start = 4.dp, bottom = 2.dp),
+            modifier = Modifier.padding(start = 12.dp),
+            textColor = colors.onBackgroundVariant,
         )
-        Text(
-            text = subtitle,
-            fontSize = 11.5.sp,
-            color = colors.onBackgroundVariant,
-            modifier = Modifier.padding(start = 4.dp, bottom = 8.dp),
-            lineHeight = 16.sp,
-        )
-        Column(
-            Modifier
+        Card(
+            modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(colors.surfaceVariant)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
+                .padding(horizontal = 12.dp),
+            cornerRadius = 16.dp,
+            insideMargin = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
         ) {
+            Text(
+                text = subtitle,
+                fontSize = 11.5.sp,
+                color = colors.onBackgroundVariant,
+                lineHeight = 16.sp,
+                modifier = Modifier.padding(bottom = 10.dp),
+            )
             content()
         }
     }
@@ -512,22 +522,28 @@ private fun ExtGroup(title: String, subtitle: String, content: @androidx.compose
 
 @Composable
 private fun RowSwitch(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-        Text(text = label, fontSize = 14.sp, color = MiuixTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
+    SwitchPreference(
+        title = label,
+        checked = checked,
+        onCheckedChange = onChange,
+        insideMargin = PaddingValues(vertical = 6.dp),
+    )
 }
 
 @Composable
 private fun SimpleInput(placeholder: String, value: String, onChange: (String) -> Unit) {
     val state = rememberTextFieldState(value)
+    var lastLocalText by remember { mutableStateOf(value) }
+    // 只在外部值变化（非本输入框刚发出的值）时回写，避免打字过程中被重置光标到末尾
     androidx.compose.runtime.LaunchedEffect(value) {
-        if (state.text.toString() != value) {
+        if (value != lastLocalText && state.text.toString() != value) {
+            lastLocalText = value
             state.setTextAndPlaceCursorAtEnd(value)
         }
     }
     androidx.compose.runtime.LaunchedEffect(state) {
         androidx.compose.runtime.snapshotFlow { state.text.toString() }.collect { text ->
+            lastLocalText = text
             onChange(text)
         }
     }
