@@ -11,7 +11,7 @@
   <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc08-FF6900?style=flat-square">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.11.2-34A853?style=flat-square">
   <img alt="minSdk" src="https://img.shields.io/badge/minSdk-24-brightgreen?style=flat-square">
-  <img alt="version" src="https://img.shields.io/badge/version-v1.0.159.MIUI-blue?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v1.0.160.MIUI-blue?style=flat-square">
 </p>
 
 ## 预览
@@ -84,7 +84,7 @@ gradlew.bat assembleDebug      # Windows
 | Miuix | 0.9.5-rc08（含官方 miuix-glass、miuix-icons-symbol 与 miuix-preference，无本地修补 AAR） |
 | 播放内核 | media3 1.11.2（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
-| versionCode / versionName | 309 / `v-1.0.159.MIUI` |
+| versionCode / versionName | 310 / `v-1.0.160.MIUI` |
 
 ## 目录
 
