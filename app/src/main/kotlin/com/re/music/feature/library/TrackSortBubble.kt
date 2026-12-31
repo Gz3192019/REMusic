@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -80,7 +81,7 @@ fun RowScope.TrackSortBubbleButton(state: TrackSortBubbleState) {
 /**
  * 排序气泡菜单（miuix-glass 官方 `GlassIconDropdownMenu`）：
  * - 第一段为排序字段，第二段为「倒序」开关（选中项自带主题色高亮与勾选标记）；
- * - 点击字段立即应用排序并缩回按钮。
+ * - 点击排序字段立即应用并缩回按钮；点击「倒序」只切换方向不收起气泡，便于连续点按调整顺序（04）。
  */
 @Composable
 fun TrackSortBubbleMenu(
@@ -90,24 +91,37 @@ fun TrackSortBubbleMenu(
     onSelectMode: (Int) -> Unit,
     onToggleDescending: () -> Unit,
 ) {
-    val fieldsEntry = DropdownEntry(
-        TrackSortModel.LABELS.mapIndexed { index, label ->
-            DropdownItem(
-                text = label,
-                selected = sortMode == index,
-                onClick = { onSelectMode(index) },
-            )
-        },
-    )
-    val directionEntry = DropdownEntry(
-        listOf(
-            DropdownItem(
-                text = "倒序",
-                selected = sortDescending,
-                onClick = onToggleDescending,
+    // 用 rememberUpdatedState 固定 lambda 引用，让 fieldsEntry / directionEntry 只在选中态变化时重建，
+    // 避免排序状态未变时列表 entries 每次重组都重建导致气泡项抖动（04）。
+    val currentOnSelectMode = rememberUpdatedState(onSelectMode)
+    val currentOnToggleDescending = rememberUpdatedState(onToggleDescending)
+
+    val fieldsEntry = remember(sortMode, state, currentOnSelectMode) {
+        DropdownEntry(
+            TrackSortModel.LABELS.mapIndexed { index, label ->
+                DropdownItem(
+                    text = label,
+                    selected = sortMode == index,
+                    onClick = {
+                        currentOnSelectMode.value(index)
+                        state.open = false
+                    },
+                )
+            },
+        )
+    }
+    val directionEntry = remember(sortDescending, currentOnToggleDescending) {
+        DropdownEntry(
+            listOf(
+                DropdownItem(
+                    text = "倒序",
+                    selected = sortDescending,
+                    onClick = { currentOnToggleDescending.value() },
+                ),
             ),
-        ),
-    )
+        )
+    }
+    val entries = remember(fieldsEntry, directionEntry) { listOf(fieldsEntry, directionEntry) }
     Box {
         GlassIconDropdownMenu(
             show = state.open,
@@ -116,8 +130,9 @@ fun TrackSortBubbleMenu(
             backdrop = LocalSubPageBackdrop.current,
             horizontalAlignment = Alignment.End,
             sizing = GlassPopupSizing(minWidth = 196.dp, maxWidth = 240.dp),
-            collapseOnSelection = true,
-            entries = listOf(fieldsEntry, directionEntry),
+            // 关掉组件一刀切收起：字段项在自己的 onClick 里手动关，「倒序」项保持展开
+            collapseOnSelection = false,
+            entries = entries,
             anchorContent = {
                 Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
                     Icon(

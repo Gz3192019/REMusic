@@ -7,14 +7,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -89,6 +95,7 @@ fun DuplicatesPage(
                 SubPageCard(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
                         .padding(bottom = 10.dp),
                 ) {
                     Row(
@@ -126,7 +133,7 @@ fun DuplicatesPage(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(
                 top = LocalSubPageTopInset.current,
-                bottom = 116.dp,
+                bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 116.dp,
             ),
         ) {
             item(key = "dup-tabs") {
@@ -217,7 +224,13 @@ fun DuplicatesPage(
         show = confirmOpen,
         onDismissRequest = { confirmOpen = false },
     ) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 20.dp)) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+        ) {
             Text(
                 "确认删除选中的 ${selectedTracks.size} 个音频文件？",
                 fontSize = 17.sp,

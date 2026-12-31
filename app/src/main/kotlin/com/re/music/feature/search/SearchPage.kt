@@ -16,9 +16,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -49,8 +52,6 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
@@ -77,8 +78,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -412,7 +415,7 @@ fun SearchPage(
 
         LazyColumn(
             state = s.listState,
-            contentPadding = PaddingValues(bottom = 28.dp),
+            contentPadding = PaddingValues(bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             items(s.local, key = { "local-${it.id}" }) { track ->
@@ -617,27 +620,18 @@ private fun SpectrumBars(width: Dp, height: Dp, color: Color) {
     }
 }
 
-/** 按钮上的小转圈（整圈 850ms，110° 弧，避免细线在深色底上看不见）。 */
+/** 按钮上的小转圈：改用 miuix 官方不定态 `CircularProgressIndicator`（透明底轨道，保留原弧线粗细）。 */
 @Composable
 private fun SearchSpinner(size: Dp, color: Color) {
-    val transition = rememberInfiniteTransition(label = "spinner")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
+    CircularProgressIndicator(
+        progress = null,
+        modifier = Modifier.size(size),
+        colors = ProgressIndicatorDefaults.progressIndicatorColors(
+            foregroundColor = color,
+            backgroundColor = Color.Transparent,
         ),
-        label = "angle",
+        strokeWidth = size * 0.18f,
+        size = size,
     )
-    Canvas(Modifier.size(size)) {
-        drawArc(
-            color = color,
-            startAngle = angle,
-            sweepAngle = 110f,
-            useCenter = false,
-            style = Stroke(width = this.size.minDimension * 0.18f, cap = StrokeCap.Round),
-        )
-    }
 }
 

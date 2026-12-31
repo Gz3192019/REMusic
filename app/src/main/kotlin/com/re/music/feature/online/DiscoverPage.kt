@@ -1,5 +1,6 @@
 package com.re.music.feature.online
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -70,6 +71,7 @@ import com.re.music.ui.design.AdaptiveLayout
 import com.re.music.ui.design.AdaptiveMultiColumn
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalPushLayerActive
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
 import com.re.music.ui.design.SoftButton
@@ -77,6 +79,7 @@ import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.design.meloxGlass
 import com.re.music.ui.design.rememberAdaptiveLayoutInfo
 import com.re.music.ui.isInDarkTheme
+import com.re.music.ui.shell.CapsuleListBottomPadding
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -198,15 +201,19 @@ fun DiscoverPage(
     }
 
     // 顶栏走统一外壳：返回键在详情子页里先「回列表」，再退页面
+    val layerActive = LocalPushLayerActive.current
+    fun handleInternalBack(): Boolean {
+        if (opened == null) return false
+        opened = null
+        message = ""
+        return true
+    }
+    BackHandler(enabled = opened != null && layerActive) { handleInternalBack() }
+
     ImmersiveSubPage(
         title = opened?.name ?: "发现",
         onBack = {
-            if (opened != null) {
-                opened = null
-                message = ""
-            } else {
-                onBack()
-            }
+            if (!handleInternalBack()) onBack()
         },
         modifier = modifier,
     ) {
@@ -214,7 +221,7 @@ fun DiscoverPage(
         if (page != null) {
             LazyColumn(
                 // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
-                contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 28.dp),
+                contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = CapsuleListBottomPadding),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 // 说明文字也放进列表：跟着一起滚走，顶栏后面才有内容可模糊
@@ -259,7 +266,7 @@ fun DiscoverPage(
         LazyColumn(
             // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
             // 底部留出胶囊高度（push 页底部叠了播放胶囊）
-            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 108.dp),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = CapsuleListBottomPadding),
             modifier = Modifier.fillMaxSize(),
         ) {
             item {

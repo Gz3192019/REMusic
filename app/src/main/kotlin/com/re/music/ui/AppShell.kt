@@ -1426,6 +1426,8 @@ private fun AppShell() {
     var cropDir by remember { mutableStateOf("home_wallpaper") }
     // 上次崩溃的堆栈：启动时读一次（IO 线程读文件），有就弹一屏可复制的记录（v0.15.83）
     var crashText by remember { mutableStateOf<String?>(null) }
+    var crashDialogShow by remember { mutableStateOf(false) }
+    var crashClearOnDismiss by remember { mutableStateOf(false) }
     val pickHomeWallpaper = rememberHomeWallpaperPicker { uri ->
         cropDir = "home_wallpaper"
         cropUri = uri
@@ -1437,6 +1439,12 @@ private fun AppShell() {
 
     LaunchedEffect(Unit) {
         crashText = withContext(Dispatchers.IO) { readCrashLog(context) }
+    }
+    LaunchedEffect(crashText) {
+        if (!crashText.isNullOrBlank()) {
+            crashClearOnDismiss = false
+            crashDialogShow = true
+        }
     }
 
     // 跟随封面：当前曲目一换就异步取封面主色，写进 ThemePrefs 触发换主题（带插值渐变）。
@@ -3763,18 +3771,29 @@ private fun AppShell() {
             )
         }
 
-        // 上次崩溃的回执：启动时读到落盘的堆栈就弹，能复制 / 另存成文件
-        // 与说明弹窗互斥，避免两屏 Dialog 叠在一起（崩溃优先，说明等下次再看）
-        val pendingCrash = crashText
-        if (pendingCrash != null) {
-            CrashDialog(
-                text = pendingCrash,
-                onClose = {
+        // 上次崩溃的回执：常驻挂载让 OverlayDialog 自己跑平滑退场；与说明弹窗互斥由 CrashDialog 展示状态自管。
+        // 05：仅明确点「关闭并清除这条记录」才删除落盘日志；点遮罩/返回只关弹窗，不误删未导出的崩溃栈。
+        CrashDialog(
+            show = crashDialogShow,
+            text = crashText.orEmpty(),
+            onDismissRequest = {
+                crashClearOnDismiss = false
+                crashDialogShow = false
+            },
+            onConfirmClose = {
+                crashClearOnDismiss = true
+                crashDialogShow = false
+            },
+            onDismissFinished = {
+                if (!crashDialogShow) {
+                    if (crashClearOnDismiss) {
+                        clearCrashLog(context)
+                        crashClearOnDismiss = false
+                    }
                     crashText = null
-                    clearCrashLog(context)
-                },
-            )
-        }
+                }
+            },
+        )
 
         // 播放队列：Melox 的贴底抽屉形态 —— 压在当前界面上，不是二级页
         QueuePage(

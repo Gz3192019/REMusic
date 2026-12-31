@@ -2,11 +2,16 @@ package com.re.music.ui.shell
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.re.music.data.SettingsStore
 import com.re.music.data.Track
@@ -126,7 +131,18 @@ internal fun BottomCapsuleBox(
             onQueue = onOpenQueue,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .navigationBarsPadding()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
         )
     }
 }
+
+/**
+ * 带悬浮音乐胶囊 push 页的列表底部预留高度：
+ * 胶囊本体高 [MiniPlayerHeight] + 胶囊底部间距 10.dp + 列表额外呼吸位 16.dp + 系统导航栏高度。
+ * 胶囊自身加了 navigationBarsPadding，因此三键导航/手势条下最后一张卡片都能完整滚到胶囊上方（07）。
+ */
+internal val CapsuleListBottomPadding: Dp
+    @Composable
+    get() = MiniPlayerHeight + 10.dp + 16.dp +
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()

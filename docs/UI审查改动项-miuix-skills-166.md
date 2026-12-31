@@ -76,6 +76,8 @@
 ### P0 — 返回层级、弹窗数据安全与交互逻辑（01–05）
 
 #### 01. 3 个页面内部子状态未接系统返回（顶栏返回 ≠ 侧滑/返回键）【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`AllSongsPage`（多选）、`AccountsPage`（编辑/Web/福利/粘贴/扫码模式）、`DiscoverPage`（歌单详情子页）均已接 `BackHandler`（叠加 `LocalPushLayerActive` 防隐藏页抢返回），与顶栏 `onBack` 走同一退出函数
 - **机制根因**：`ImmersiveSubPage.onBack` 只绑在顶栏返回箭头按钮（`ui/design/ImmersiveSubPage.kt:89` `IconButton(onClick = onBack)`）。系统返回键/侧滑由 `AppShell` 顶层拦截：`AppShell.kt:609`（API 34+ `PredictiveBackHandler`）与 `AppShell.kt:766`（API <34 `BackHandler`），触发后直接 `closePush()` 弹出整个 push 路由，**不会调用页面传入的 `onBack`**。只有页面内部自行声明 `BackHandler` 才能先消费系统返回。
 - **漏接的 3 处**（全项目非平凡 `onBack` 共 8 处，已逐一核对：其余 5 处中 `LocalPlaylistsPage.kt:100`、`ExtensionsPage.kt:162` 已正确加带 `layerActive` 的 `BackHandler`，`SettingsPage`、`SoundEffectsHubPage`、`SoundEffectsPage` 直接 `onBack` 无内部子状态）：
   1. **全部音乐多选模式** — `feature/library/AllSongsPage.kt:140-146,213-214`
@@ -99,6 +101,8 @@
 - **实机验收方法**：分别进入上述 3 种子状态 → 侧滑返回（或三键返回键）→ 预期只退回上一级内部视图（多选→普通列表；编辑→账号列表；子列表→发现目录），再按一次返回才退出该二级页；底层 push 页被遮挡时（在其上打开播放页）侧滑不应误触发隐藏页的这个 `BackHandler`。
 
 #### 02. `TrackActionSheet` 底表内子面板未拦截系统返回【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`TrackActionSheet` 内容区新增 `NavigationBackHandler(isBackEnabled = panel != SheetPanel.Actions)`，利用同优先级 overlayHandlers LIFO 在底表关闭前先回动作列表
 - **源码位置**：`feature/library/TrackActionSheet.kt:70`（`enum class SheetPanel { Actions, Info, LyricSource, EditMeta, AddPlaylist }`）、`:97-114`（注释明确「不另开第二个 sheet（叠两层 overlay 会抢返回键）」，用 `var panel by remember(track.id) { mutableStateOf(SheetPanel.Actions) }` 单表内切换；视觉返回仅 `onBack = { panel = SheetPanel.Actions }`，全文件与 `MetadataEditPanel.kt` 均**无** `BackHandler`/`NavigationBackHandler`）。挂载点 `AppShell.kt:3804-3806`（`OverlayBottomSheet(show = sheetVisible, onDismissRequest = { sheetVisible = false })`）。
 - **上游机制**：`OverlayBottomSheet` → `BottomSheetContentLayout.kt:389-395` 内部用 `androidx.navigationevent.compose.NavigationBackHandler`（`isBackEnabled = show`）监听系统返回，触发即播放滑出动画并调用 `onDismissRequest` 关掉**整张底表**。
 - **触发与影响**：
@@ -112,6 +116,8 @@
 - **实机验收方法**：操作表 → 编辑歌曲信息 → 改歌手名 → 侧滑返回：预期回到操作列表（或弹放弃确认），底表不关闭；再按一次返回才关闭底表。
 
 #### 03. 4 个在用输入弹窗在退出动画期间仍可点「确定/保存」（取消不安全）【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`BandValueDialog`、`DownloadNameDialog`、`PitchInputDialog`、`EkeyDialog` 四弹窗改用本地 `visible` 驱动 `OverlayDialog(show = visible)`，加 `cancelled` 标记区分确认/取消并在 `onDismissFinished` 统一回调；退场期按钮 `enabled = visible` 且内置 `!visible` 早退，content 内挂 `isBackEnabled = !visible` 的 `NavigationBackHandler` 吞掉退场期系统返回防穿透
 - **源码位置与代码模式**（4 处完全一致：都用 `pending` 暂存 + `onDismissFinished` 提交，`TextButton` 的 `enabled` 只看输入合法性、不看 `visible`）：
   | 弹窗 | 文件:行号 | 关键行 |
   |---|---|---|
@@ -128,6 +134,8 @@
 - **注**：第 5 个同模式的 `SleepTimerDialog`（`ui/design/SleepTimerDialog.kt:40-105`）全项目 **0 调用**，不在现网触发，归入 19 死代码清理。
 
 #### 04. 曲库排序气泡「倒序」一按即收起，菜单项每次重组重建【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`TrackSortBubbleMenu` 改 `collapseOnSelection = false`，字段项点击在自身 `onClick` 里手动收起，「倒序」项只切方向不收起；`entries` 用 `remember` + `rememberUpdatedState` 稳定引用不再每次重组重建
 - **源码位置**：`feature/library/TrackSortBubble.kt`（`TrackSortBubbleMenu`，`:93-101` `fieldsEntry` 排序字段单选列表、`:102-110` `directionEntry`「倒序」开关项 `onClick = onToggleDescending`、`:119` `collapseOnSelection = true`）。
 - **上游依据与对比**：
   - 上游 `miuix-glass` `GlassIconDropdownMenu.kt:102` 默认签名是 `collapseOnSelection: Boolean = entries.size <= 1` —— **官方刻意设计成「只有单组时选中才自动收起，多分组并存时保持展开」**。项目显式传 `true` 把这条保护覆盖了。
@@ -139,6 +147,8 @@
 - **实机验收方法**：打开曲库排序气泡 → 连续点「倒序」两次再点「歌名」→ 预期点「倒序」气泡保持打开且倒序状态即时切换；点字段后按选定策略收起，切换过程无闪烁。
 
 #### 05. 崩溃回执弹窗（`CrashDialog`）条件挂载导致关闭无退场动画【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`CrashDialog` 改用官方 `OverlayDialog` 常驻挂载，自绘 `PillButton` 换官方 `Button`/`TextButton`，`AppShell` 用 `crashDialogShow` + `onDismissFinished` 收尾且本地缓存 `shownText` 防退场文字闪空；只有点「关闭并清除这条记录」才在退场后 `clearCrashLog`，点遮罩/返回只关弹窗保留落盘日志
 - **源码位置**：`ui/shell/AppShell.kt:3768-3776`（`if (pendingCrash != null) { CrashDialog(..., onClose = { crashText = null; clearCrashLog(...) }) }`）、`ui/shell/CrashDialog.kt:63`（`MeloxDialog(onDismissRequest = onClose)`）、`ui/design/PopupSurface.kt:20-38`（`MeloxDialog` 包 `OverlayDialog(show = true, ...)`）、`CrashDialog.kt:156` 附近自绘「关闭/知道了」裸 `Text` + `.clickable(onClick = onClose)`。
 - **触发与影响**：App 启动检测到上次崩溃日志弹出回执框 → 用户点关闭文字、点遮罩或按系统返回 → `onClose` 立刻把 `crashText` 置 null → 外层 `if (pendingCrash != null)` **瞬间把 `CrashDialog` 从组合树移除** → `OverlayDialog(show = true)` 的退场动画根本来不及播，弹窗生硬消失；且关闭按钮是无 `Role.Button` 语义的自绘文字。
 - **依据**：`overlays.md`（关闭时先改 `show = false` 播完退场动画，在 `onDismissFinished` 移除节点）。
@@ -153,6 +163,8 @@
 ### P1 — 底部安全区/胶囊遮挡、主题联动、滚动与官方控件（06–11）
 
 #### 06. `ImmersiveSubPage` 二级页底部未统一处理 `navigationBars`（22/28 页写死底部留白）【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：22 个未正确预留底部导航栏安全区的二级页/列表（含 `AllSongsPage`、`AccountsPage`、收藏/文件夹/下载/查重/设置/歌词/个性化/解锁/搜索/插件/统计等）统一补 `navigationBars` 底部 inset，悬浮操作条补 `.navigationBarsPadding()`
 - **源码位置与机制**：`ImmersiveSubPage.kt` 只定义并下发了 `LocalSubPageTopInset`（顶部安全区），**底部不处理也不下发 inset**，由各页自理。统计使用 `ImmersiveSubPage` 的 **28 个文件**，其中 **22 个文件内未出现 `navigationBars`**。典型写死值（已核实）：
   - `AllSongsPage.kt:217`：`bottom = if (selectionMode) 92.dp else 28.dp`；底部多选操作条（`:364-370`）自身也只有 `.padding(horizontal = Insets.page, vertical = 12.dp)`，**无 `navigationBars` 或背景延伸**。
   - `SettingsPage.kt:248,265`：`bottom = 32.dp`（注意 `SettingsPage.kt` 内其他底部或滚动区未用 `navigationBars`）。
@@ -165,6 +177,8 @@
 - **实机验收方法**：系统设置切到三键导航 → 逐页打开设置、歌词设置、个性化、全部音乐（普通态与多选态）、搜索 → 滚到最底，确认末行与多选操作条完整露出在「△ ○ □」上方且不被手势条压住（手势模式也回归一遍）。
 
 #### 07. 二级页悬浮播放胶囊贴底 10.dp（压导航区/比主页低一截）+ 发现页子列表漏留胶囊高度【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`BottomCapsuleBox` 内 `PlaybackCapsule` 加 `.navigationBarsPadding()`，新增统一公式 `CapsuleListBottomPadding = MiniPlayerHeight + 10.dp + 16.dp + navBottom`；歌单/榜单/在线歌单详情底部 `104.dp` 与发现页 2 处列表底部统一改用它
 - **源码链路**：
   - 胶囊容器 `BottomCapsuleBox`（`ui/shell/PlaybackCapsule.kt:104-132`）：`Box` 内 `PlaybackCapsule`（内部即 `MiniPlayer`，`PlaybackCapsule.kt:71-94`）对齐 `Alignment.BottomCenter`，外边距仅 `.padding(horizontal = 12.dp, vertical = 10.dp)`（`:127-129`）；`PlaybackCapsule.kt:51` 注释写明「列表底部留白由各页自己加」。
   - `MiniPlayer.kt` 全文件 `navigationBars` 命中 **0**；而主壳底部播放坞 `PlayerDock` 在 `AppShell.kt:2650,2660` 是显式加了 `Spacer(Modifier.height(navBottom + 8.dp))` 抬升的。
@@ -179,6 +193,8 @@
 - **实机验收方法**：播放一首歌 → 分别从主页底部胶囊与「发现/榜单/歌单/在线歌单」二级页看悬浮胶囊的底边高度：预期两处胶囊下缘距导航栏顶部的间距一致；在「发现」页任意点进一个超过一屏的子列表滚到底 → 最后一首完整可见、不被胶囊遮挡（分别在手势导航与三键导航下各验一次）。
 
 #### 08. 6 个 `OverlayBottomSheet` 底部未留导航栏 inset（上游只加 `imePadding`）【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`TrackActionSheet` 4 处面板、`QueuePage`、`BackupRestoreSheet`（加滚动）、`SourcePrioritySheet`（不加滚动保护固定高 LazyColumn）、`DuplicatesPage` 删除确认底表（加滚动）补底部导航栏 inset；`MinDurationSheet` 改为 `maxOf(imeBottom, navBottom)` 避免键盘弹出双倍底部空白
 - **上游源码事实**（`miuix-ui` `OverlayBottomSheet.kt` / `BottomSheetContentLayout.kt`）：
   - `BottomSheetDefaults`：`cornerRadius = 28.dp`、`maxWidth = 640.dp`、`outsideMargin = DpSize(0.dp, 0.dp)`、`insideMargin = DpSize(24.dp, 0.dp)`（**默认垂直内外边距均为 0.dp**）。
   - `BottomSheetContentLayout.kt:876`：`defaultWindowInsetsPadding: Boolean = true` 只做 `Modifier.imePadding()` —— **全文件没有任何 `navigationBars` 底部内边距**。底表高度自适应贴屏幕底边。
@@ -195,6 +211,8 @@
 - **实机验收方法**：三键导航模式下依次打开上述 6 个底表 → 底部按钮/最后一行应完整位于导航栏上方；再把手机横屏或系统字体调最大重开「删除确认」与「备份恢复」底表 → 底部按钮不丢、内容可滚动到。
 
 #### 09. App 内主题深浅与系统不一致时，状态栏/导航栏图标明暗与 Recents 配色不同步【静态确认（代码缺失已核实）】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`Theme.kt` 内新增 `SyncSystemBarsWithMiuixTheme()` 在 `SideEffect` 读取 miuix `surface` 色联动 `isAppearanceLightStatusBars`/`isAppearanceLightNavigationBars` 与最近任务 `TaskDescription` 主色（API 33+ Builder / 28–32 三参构造 / 24–27 沿用主题默认色，分函数 `@RequiresApi` 防 NewApi）；新增 `values-v27`/`values-night-v27` 并更新 `values-v31`/`values-night-v31` 静态 `windowLightNavigationBar`
 - **源码位置与静态证据**：
   - `MainActivity`（`app/src/main/kotlin/com/re/music/MainActivity.kt:17`）只调用了 `enableEdgeToEdge()`；manifest 中 `MainActivity` 的 `android:configChanges` 包含 `uiMode`（即 App 内切换深色/MonetDark/主题色时 Activity **不重建**，系统栏主题仍停留在启动时的系统 `uiMode`）。
   - 全项目 `.kt` 与 `.xml` 搜索 `isAppearanceLightStatusBars`、`isAppearanceLightNavigationBars`、`InsetsController`、`WindowCompat`、`SystemUiController`、`TaskDescription` 全部 **0 命中**。
@@ -208,6 +226,8 @@
 - **实机验收方法**：分别在①系统浅色+App 深色、②系统深色+App 浅色、③跟随系统切深浅色三种组合下，看顶部时间与信号/Wi-Fi 图标、底部三键图标是否始终清晰可读，并打开最近任务界面看卡片底色。
 
 #### 10. `ImmersiveSubPage` 折叠顶栏在 `scrollToItem` 程序跳转后折叠状态错位【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`ImmersiveSubPage` 新增默认 `null` 参数 `collapseResetSignal`（置于 `content` 前保证原 trailing lambda 绑定不变），非 null 信号变化时清零 `scrollPx`/`collapseValue`/`bandValue`；全部音乐回顶部与字母栏回首组、专辑与歌手切 Tab 及回首组均触发复位，跳中部保持折叠
 - **源码位置与机制**：
   - `ImmersiveSubPage.kt:188-208`：`scrollPx`/`collapseValue`/`bandValue` 是私有的 `remember` 累加值，只在 `NestedScrollConnection.onPostScroll` 按 `consumed.y` 累加（刻意设计为多滚动源兼容，见文件 103–108 注释），**没有对外重置接口**。
   - 程序调用 `LazyListState.scrollToItem(...)` / `LazyGridState.scrollToItem(...)` 会瞬间重定位列表，不产生普通用户滚动的 nested-scroll delta，因此顶栏 `collapseValue` 保持旧值。
@@ -220,6 +240,8 @@
 - **实机验收方法**：「全部音乐」下滚一屏 → 点右侧字母索引跳到中部 → 预期顶栏保持折叠符合当前滚动位置；再点「回到顶部」→ 预期列表回 index=0 同时顶栏标题完整展开复位。「专辑与歌手」页下滚折叠标题后切换「专辑/歌手」→ 预期回顶且标题展开。
 
 #### 11. 3 处自绘 Canvas 加载转圈未走官方 `ProgressIndicator` + `SettingsGroupRow` 忙态细节【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`SettingsRowSpinner`/`SearchSpinner`/`ProbeSpinner` 三处自绘 Canvas 转圈全部换官方不定态 `CircularProgressIndicator`（透明底轨道、保留原尺寸与线宽）；`SettingsGroupRow` 开关与 `BasicComponent` 加 `enabled = !entry.busy`（`busy` 时不触发开关），非开关行按有无 `onClick` 传 `Role.Button`/`Role.DropdownList`/`null`，装饰箭头 `contentDescription = null` 去重复播报（`titleColor` 与搜索按钮自守卫逻辑未动）
 - **上游官方组件已核实存在**（`miuix-ui` `top/yukonga/miuix/kmp/basic/ProgressIndicator.kt`）：
   - `CircularProgressIndicator(progress: () -> Float, ...)`（`:143`）与**不定态（旋转加载）** `CircularProgressIndicator(modifier, progress: Float? = null, colors, strokeWidth, size)`（`:201`，默认 `progress = null` 即官方无限旋转加载动画）；
   - `InfiniteProgressIndicator`（`:289`）；`LinearProgressIndicator(progress: () -> Float, ...)`（`:55`）与 `LinearProgressIndicator(modifier, progress: Float? = null, ...)`（`:89`）；颜色统一经 `ProgressIndicatorDefaults.progressIndicatorColors(...)` 配置。
@@ -242,6 +264,8 @@
 ### P2 — 表单细节、按钮语义、分组标题与稳健性（12–18）
 
 #### 12. 输入弹窗 label 显示、字段级红字校验与正负号键盘【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：4 个输入弹窗 `useLabelAsPlaceholder = false` 补常驻 label（频段增益/命名模板/音调偏移/EKey）；dB 与音调增加 `colors.error` 字段级红字提示与超范围确认拦截（不再静默截断），EKey 偏短提示转 error 红；dB 键盘由 `KeyboardType.Number` 改 `KeyboardType.Ascii` 保证可输入负号
 - **「命名模板」label 填字即消失（上游源码已证根因）**：
   - 位置：`DownloadBackupPage.kt:213-218` `TextField(..., label = "命名模板", useLabelAsPlaceholder = true)`，默认模板非空。
   - 上游证据：`TextField.kt:117` `useLabelAsPlaceholder && state.text.isNotEmpty()` 使标签进入 `LabelAnimState.Placeholder`；`TextField.kt:553` `if (labelState != LabelAnimState.Hidden && labelState != LabelAnimState.Placeholder)` —— **`Placeholder` 状态下 label 的 `Text` 完全不组合、不绘制**。这与 v1.0.164 在 `MetadataEditPanel` 修掉的坑一模一样。
@@ -317,6 +341,8 @@
 - **实机验收方法**：开几个二级页并搜索出结果 → 按 Home 退后台 → 开发者选项开「不保留活动」或用 `adb shell am kill com.re.music` 模拟进程回收 → 重新点开 App → 检查能否恢复到离开的页面与 tab/搜索词。
 
 #### 18. 玻璃能力判断口径统一与过期注释清理【静态确认】
+
+> ✅ 已在 v1.0.168.MIUI（versionCode 318，2027-01-01）落地：`Glass.kt` 的 `rememberGlassBackdrop` 与 `isGlassSupported()` 均叠加 `isRuntimeShaderSupported()` 判断，与顶栏/底栏 RuntimeShader 能力口径一致（全局开关仍由调用方既有 `GlassPrefs.enabledValue` 控制）
 - **源码位置**：`ui/shell/Glass.kt:20-38`（`rememberGlassBackdrop`/`isGlassSupported()` 仅判断 `GlassPrefs.enabledValue && Build.VERSION.SDK_INT >= BLUR_MIN_SDK(33)`，未叠加 `isRuntimeShaderSupported()`）；对比 `AboutEffectBackground.kt:50`、`DynamicFlowBackground.kt:249`、`GlassNavBar.kt:210` 均已使用 `isRuntimeShaderSupported()`。
 - **影响**：部分定制 ROM 或后续规则调整下，`SDK_INT >= 33` 不必然等于 `RuntimeShader`/模糊采样链路完整可用；各页面判断口径不一致会导致某些自研玻璃组件（`Glass.kt` 消费方）与顶栏/背景层模糊表现不一致。
 - **附带过期注释**：`Glass.kt:28` 注释仍写「已通过 `libs/miuix-glass-0.9.5-rc02-fix.aar` 从二进制修复」，而当前 `app/build.gradle.kts` 早已使用官方 `top.yukonga.miuix.kmp:miuix-glass:0.9.5-rc08`，且已核实 `app/libs` 目录为空（无残留 AAR 文件），只需清理过期文字注释。
@@ -393,6 +419,11 @@
 - 「编辑歌曲信息」面板拥挤问题（封面卡按钮折行贴死、输入框堆叠偏高）已重排：64.dp 封面+副标题行、下方整宽两颗官方 `Button`（`spacedBy(12.dp)`、`maxLines = 1`）、输入框 `insideMargin = DpSize(14.dp, 10.dp)`、字段间距 8.dp、根 Column `navigationBarsPadding()`；164 输入框灰底/常驻 label/trailingIcon 红线保留。
 - 验收：`testDebugUnitTest` 98/528/0/0/0；`lintDebug` 0 errors / 15 warnings（存量 UseKtx）+ 存量 Hint，`lintVitalRelease` 0/0；`verify_release.py` 14/14 PASS；lint-baseline 199 项无改动。
 
-### v1.0.168.MIUI 计划范围（用户已明确排期，167 完成后立即执行）
-- 用户指定：「第一批（纯 bug 修正、不动视觉）：01、02、03、04、05、06、08、10、11；第二批：在第一批基础上加 07、09、12、18」，合计 **13 项：01、02、03、04、05、06、07、08、09、10、11、12、18**。
-- 明确不在本批范围（未拍板项）：13、14、15、16、17、19、20（其中 14 顺带提及的 `TrackActionSheet` 返回文字换官方 `TextButton` 与 `AllSongsPage` 多选底栏样式，除安全区避让外不动样式；`SettingsGroupRow` 的 role/contentDescription/busy 门控属 11 项明确内容，会做）。
+### v1.0.168.MIUI（versionCode 318，2027-01-01）已落地
+
+- **本版范围（用户拍板「第一批 + 第二批追加」共 13 项）**：第一批 `01、02、03、04、05、06、08、10、11`（纯 bug 修正、不动视觉）+ 第二批追加 `07、09、12、18`，合并即 **`01–12` 加 `18`**。上方各条标题下方已附对应实现摘要（`> ✅ 已在 v1.0.168.MIUI…`）。
+- **明确未改动（未勾选项）**：`13、14、15、16、17、19、20` 一律未动——包括 `TrackActionSheet` 里两处裸 `Text("返回")`（属 14）、`AllSongsPage` 多选底栏样式（仅按 06 补导航栏 inset）、`SettingsGroupRow` 的 `titleColor` 表达式、`SleepTimerDialog`（0 调用）、MiniPlayer 2.dp 进度线、搜索按钮 loading 态自守卫逻辑、设置分组标题体系、搜索框一键清空、进程回收路由恢复、未用弹层组件清理等全部保持原样。
+- **冻结边界**：`ExtensionsPage.kt`（167 徽标口径定稿）与 `MetadataEditPanel.kt`（167 解挤定稿）在 168 **零改动**；关于页 #49、玻璃顶栏/底栏外壳、`repack_release.py` 禁用规则均照旧遵守。
+- **05 崩溃日志清除策略说明**：本版采用报告推荐的安全策略——只有明确点「关闭并清除这条记录」才在退场后删除落盘崩溃日志；点遮罩或按系统返回仅关闭弹窗（弹窗内已加小字提示，下次冷启动若文件还在会再次提示，防止用户还没导出日志就误删证据）。
+- **构建验收**：`testDebugUnitTest` 98 suites / 528 tests / 0 failures / 0 errors / 0 skipped；`release` 发布闸门（`lintDebug` + `assembleRelease` + `verify_release.py` 318 / `v-1.0.168.MIUI`）通过；`assembleDebug` 通过；双包 `aapt2 dump badging` 均校验为 `versionCode='318' versionName='v-1.0.168.MIUI'`（未跑二次压缩脚本，发 R8 原生体积包）。
+- **产物与归档**：`REmusic-v1.0.168.MIUI-release.apk`（6379230 B，SHA-256 `1333e411966372685845a01ee9472bd42de9d6d4e2924682901845c97e04e7fb`）、`REmusic-v1.0.168.MIUI-debug.apk`（26221101 B，SHA-256 `486938a20fa4bf61718eeb644b632fa4c5b53e784e80581d80aa7e8a0079199e`）、`REmusic-v1.0.168.sha256` 放仓库根目录；167 三件在核对哈希不变后移入 `archive/apk/v1.0.167/`，正式版历史包永不删除。

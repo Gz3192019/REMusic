@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -29,15 +31,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.crashLogTime
 import com.re.music.exportCrashLog
-import com.re.music.ui.design.MeloxDialog
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
@@ -45,22 +51,39 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
  *
  * 崩溃当场已经会弹 `CrashActivity`；这个弹窗管的是「那一刻没截到图 / 页面被系统收掉」的情况：
  * 下次正常启动时把落盘的堆栈重新摆出来，给「复制错误日志」「保存到本地」两条出路。
- * 关掉即清除记录，不会每次启动都弹同一份旧崩溃。
+ * 点「关闭并清除这条记录」会在退场动画结束后清除落盘记录；点遮罩/系统返回只关弹窗、保留记录防误删。
  */
 @Composable
 fun CrashDialog(
+    show: Boolean,
     text: String,
-    onClose: () -> Unit,
+    onDismissRequest: () -> Unit,
+    onConfirmClose: () -> Unit,
+    onDismissFinished: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val tertiary = colors.onBackgroundVariant.copy(alpha = 0.68f)
-    val time = remember(text) { crashLogTime(text) }
+    // 退场期间 text 可能已被调用方置空，用本地缓存保住最后一份非空文本，防止退场闪烁空白
+    var shownText by remember { mutableStateOf(text) }
+    if (text.isNotEmpty() && text != shownText) {
+        shownText = text
+    }
+    val time = remember(shownText) { crashLogTime(shownText) }
     var saving by remember { mutableStateOf(false) }
     var savedPath by remember { mutableStateOf<String?>(null) }
 
-    MeloxDialog(onDismissRequest = onClose) {
+    OverlayDialog(
+        show = show,
+        onDismissRequest = onDismissRequest,
+        onDismissFinished = onDismissFinished,
+        cornerRadius = 24.dp,
+    ) {
+        Column(
+            Modifier.fillMaxWidth(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text(
                 text = "上次运行时崩了",
                 fontSize = 17.sp,
@@ -88,7 +111,7 @@ fun CrashDialog(
             ) {
                 SelectionContainer {
                     Text(
-                        text = text,
+                        text = shownText,
                         fontSize = 10.5.sp,
                         lineHeight = 15.sp,
                         fontFamily = FontFamily.Monospace,
@@ -115,83 +138,75 @@ fun CrashDialog(
                     .padding(top = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                PillButton(
-                    text = "复制错误日志",
-                    filled = true,
+                Button(
+                    onClick = {
+                        val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cb.setPrimaryClip(ClipData.newPlainText("crash", shownText))
+                        Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                    },
                     modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 ) {
-                    val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                    cb.setPrimaryClip(ClipData.newPlainText("crash", text))
-                    Toast.makeText(context, "已复制", Toast.LENGTH_SHORT).show()
+                    Text(
+                        "复制错误日志",
+                        fontSize = 13.sp,
+                        color = colors.onPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
-                PillButton(
-                    text = if (saving) "保存中…" else "保存到本地",
-                    filled = false,
+                Button(
+                    onClick = {
+                        if (saving) return@Button
+                        saving = true
+                        // 写文件走 IO：MediaStore 在少数机型上会慢一拍，别卡住弹窗
+                        scope.launch {
+                            val path = withContext(Dispatchers.IO) { exportCrashLog(context, shownText) }
+                            saving = false
+                            if (path != null) {
+                                savedPath = path
+                                Toast.makeText(context, "已保存：$path", Toast.LENGTH_LONG).show()
+                            } else {
+                                Toast.makeText(context, "保存失败", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
                     enabled = !saving,
                     modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.buttonColors(),
+                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 10.dp),
                 ) {
-                    if (saving) return@PillButton
-                    saving = true
-                    // 写文件走 IO：MediaStore 在少数机型上会慢一拍，别卡住弹窗
-                    scope.launch {
-                        val path = withContext(Dispatchers.IO) { exportCrashLog(context, text) }
-                        saving = false
-                        if (path != null) {
-                            savedPath = path
-                            Toast.makeText(context, "已保存：$path", Toast.LENGTH_LONG).show()
-                        } else {
-                            Toast.makeText(context, "保存失败", Toast.LENGTH_SHORT).show()
-                        }
-                    }
+                    Text(
+                        if (saving) "保存中…" else "保存到本地",
+                        fontSize = 13.sp,
+                        color = if (!saving) colors.onSecondaryVariant else colors.disabledOnSecondaryVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
 
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = "关闭后不再显示这条记录",
-                fontSize = 12.sp,
-                color = tertiary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(12.dp))
-                    .clickable(onClick = onClose)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-            )
-    }
-}
-
-@Composable
-private fun PillButton(
-    text: String,
-    filled: Boolean,
-    modifier: Modifier = Modifier,
-    enabled: Boolean = true,
-    onClick: () -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    Box(
-        modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(21.dp))
-            .background(
-                when {
-                    filled && enabled -> colors.primary
-                    filled -> colors.primary.copy(alpha = 0.5f)
-                    else -> colors.surfaceVariant
+            Spacer(Modifier.height(6.dp))
+            // 只有明确点这个按钮才在退场后清除落盘日志；点遮罩或按系统返回只关弹窗（05）
+            TextButton(
+                text = "关闭并清除这条记录",
+                onClick = {
+                    if (!show) return@TextButton
+                    onConfirmClose()
                 },
+                enabled = show,
+                minWidth = 0.dp,
+                insideMargin = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
             )
-            .clickable(enabled = enabled, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(
-            text = text,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            color = when {
-                filled && enabled -> colors.onPrimary
-                filled -> colors.onPrimary.copy(alpha = 0.7f)
-                else -> colors.onBackground
-            },
-        )
+            Text(
+                text = "点遮罩或按返回仅关闭弹窗，未清除的记录下次启动仍会提示",
+                fontSize = 10.5.sp,
+                color = tertiary,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+        }
     }
 }
 

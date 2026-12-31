@@ -44,7 +44,9 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.Radii
 import kotlinx.coroutines.CancellationException
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Refresh
@@ -393,28 +395,19 @@ internal fun ProbeBar(fraction: Float, label: String) {
     }
 }
 
-/** 12dp 的圆弧转圈（与搜索页那颗同款），用于「这一条正在跑」。 */
+/** 12dp 官方不定态进度圈（与搜索页同款 miuix `CircularProgressIndicator`），用于「这一条正在跑」。 */
 @Composable
 internal fun ProbeSpinner(size: Dp, color: Color) {
-    val transition = rememberInfiniteTransition(label = "probe-spinner")
-    val angle by transition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 850, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
+    CircularProgressIndicator(
+        progress = null,
+        modifier = Modifier.size(size),
+        colors = ProgressIndicatorDefaults.progressIndicatorColors(
+            foregroundColor = color,
+            backgroundColor = Color.Transparent,
         ),
-        label = "probe-angle",
+        strokeWidth = size * 0.18f,
+        size = size,
     )
-    Canvas(Modifier.size(size)) {
-        drawArc(
-            color = color,
-            startAngle = angle,
-            sweepAngle = 110f,
-            useCenter = false,
-            style = Stroke(width = this.size.minDimension * 0.18f, cap = StrokeCap.Round),
-        )
-    }
 }
 
 @Composable

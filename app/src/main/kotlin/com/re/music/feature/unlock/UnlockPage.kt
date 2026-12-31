@@ -11,9 +11,12 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -42,6 +45,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.re.music.data.Track
 import com.re.music.data.online.QqEkey
 import com.re.music.data.unlock.AllFilesAccess
@@ -64,10 +70,10 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
-import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Info
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -326,7 +332,7 @@ fun UnlockPage(
     ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 32.dp),
+        contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp),
     ) {
         // ---------------------------------------------------------------- 两种加密格式说明
         item {
@@ -742,28 +748,40 @@ private fun EkeyDialog(
     onDismiss: () -> Unit,
     onSave: (String) -> Unit,
 ) {
-    // v-1.0.56 起用 TextFieldState（旧 value/onValueChange 版 Miuix TextField 已弃用）
     val field = rememberTextFieldState(initial)
     val text = field.text.toString()
     val cleaned = text.filterNot { it.isWhitespace() }
-    // v-1.0.140：换成 miuix 官方 OverlayDialog + TextField + TextButton，
-    // 等退场动画结束（onDismissFinished）再通知调用方；保存前仍按旧规则去掉空白。
     var visible by remember { mutableStateOf(true) }
     var pending by remember { mutableStateOf<String?>(null) }
+    var cancelled by remember { mutableStateOf(false) }
     val colors = MiuixTheme.colorScheme
 
     OverlayDialog(
         show = visible,
         title = "填写 EKey",
         summary = "QQ 音乐加密文件的 base64 密钥串；粘进来会自动去掉空白与换行。",
-        onDismissRequest = { visible = false },
+        onDismissRequest = {
+            cancelled = true
+            pending = null
+            visible = false
+        },
         onDismissFinished = {
             val v = pending
-            if (v != null) onSave(v) else onDismiss()
+            if (!cancelled && v != null) onSave(v) else onDismiss()
         },
     ) {
+        // 退场动画期 OverlayDialog 自身 BackHandler 随 show=false 失效，这里吞掉返回防穿透下层页面
+        val exitBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+        NavigationBackHandler(
+            state = exitBackState,
+            isBackEnabled = !visible,
+            onBackCancelled = {},
+            onBackCompleted = {},
+        )
         TextField(
             state = field,
+            label = "EKey",
+            useLabelAsPlaceholder = false,
             modifier = Modifier.fillMaxWidth(),
             lineLimits = TextFieldLineLimits.MultiLine(minHeightInLines = 3, maxHeightInLines = 6),
         )
@@ -771,24 +789,31 @@ private fun EkeyDialog(
         Text(
             text = if (cleaned.length < 16) "长度偏短，正常 ekey 至少 16 个字符" else "当前 ${cleaned.length} 个字符",
             fontSize = 11.sp,
-            color = colors.onBackgroundVariant,
+            color = if (cleaned.isNotEmpty() && cleaned.length < 16) colors.error else colors.onBackgroundVariant,
         )
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(
                 text = "取消",
-                onClick = { visible = false },
+                onClick = {
+                    if (!visible) return@TextButton
+                    cancelled = true
+                    pending = null
+                    visible = false
+                },
+                enabled = visible,
                 modifier = Modifier.weight(1f),
             )
             TextButton(
                 text = "保存",
                 onClick = {
-                    if (cleaned.length >= 16) {
-                        pending = cleaned
-                        visible = false
-                    }
+                    if (!visible) return@TextButton
+                    if (cleaned.length < 16) return@TextButton
+                    cancelled = false
+                    pending = cleaned
+                    visible = false
                 },
-                enabled = cleaned.length >= 16,
+                enabled = visible && cleaned.length >= 16,
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.weight(1f),
             )

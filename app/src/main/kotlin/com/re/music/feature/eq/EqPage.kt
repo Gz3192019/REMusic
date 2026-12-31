@@ -1,4 +1,5 @@
 package com.re.music.feature.eq
+
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -28,6 +29,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.re.music.play.CUSTOM_SOUND_PRESET
 import com.re.music.play.EqBand
 import com.re.music.play.PresetEq
@@ -197,48 +201,87 @@ internal fun BandValueDialog(
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit,
 ) {
-    // v-1.0.56：改用 TextFieldState（value/onValueChange 重载已弃用）
+    val colors = MiuixTheme.colorScheme
     val field = remember(band.index) { TextFieldState(formatDbForInput(band.db)) }
     val text = field.text.toString()
-    val parsed = text.toFloatOrNull()
-    // v-1.0.140：弹窗换成 miuix 官方 OverlayDialog + TextField + TextButton，
-    // show 用本地状态驱动，关闭时等退场动画结束（onDismissFinished）再通知调用方移除本节点。
+    val parsed = text.trim().toFloatOrNull()
+    val inRange = parsed != null && parsed >= band.minDb && parsed <= band.maxDb
+    val showError = text.isNotBlank() && !inRange
+    // 弹窗本地 show 驱动，退场动画结束（onDismissFinished）后再通知外部移除节点（无闪烁收起动画）。
+    // cancelled 区分「确认保存」与「取消/遮罩/系统返回」，退场期间再点取消或返回都只会触发一次 onDismiss（03）。
     var visible by remember { mutableStateOf(true) }
     var pending by remember { mutableStateOf<Float?>(null) }
+    var cancelled by remember { mutableStateOf(false) }
 
     OverlayDialog(
         show = visible,
         title = "调整 ${band.freqHz}Hz",
         summary = "范围 ${formatDb(band.minDb)} ~ ${formatDb(band.maxDb)} dB",
-        onDismissRequest = { visible = false },
+        onDismissRequest = {
+            cancelled = true
+            pending = null
+            visible = false
+        },
         onDismissFinished = {
             val v = pending
-            if (v != null) onConfirm(v) else onDismiss()
+            if (!cancelled && v != null) onConfirm(v) else onDismiss()
         },
     ) {
+        // 退场动画期 OverlayDialog 自身 BackHandler 随 show=false 失效，这里吞掉返回防穿透下层页面
+        val exitBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+        NavigationBackHandler(
+            state = exitBackState,
+            isBackEnabled = !visible,
+            onBackCancelled = {},
+            onBackCompleted = {},
+        )
         TextField(
             state = field,
+            label = "频段增益 (dB)",
+            useLabelAsPlaceholder = false,
             modifier = Modifier.fillMaxWidth(),
-            // 只收数字、负号、小数点，最多 6 个字符；不符合就整次撤掉，和旧 onValueChange 的「忽略本次输入」一致
+            // 只收数字、负号、小数点，最多 6 个字符；不符合就整次撤掉
             inputTransformation = DbValueInputTransformation,
             lineLimits = TextFieldLineLimits.SingleLine,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            // Ascii 键盘才保证有负号键（12：Number 键盘多数机型打不出负数增益）
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Ascii),
         )
-        Spacer(Modifier.height(14.dp))
+        if (showError) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = if (parsed == null) {
+                    "请输入有效数字"
+                } else {
+                    "超出范围（${formatDb(band.minDb)} ~ ${formatDb(band.maxDb)} dB）"
+                },
+                fontSize = 11.sp,
+                color = colors.error,
+            )
+        }
+        Spacer(Modifier.height(if (showError) 10.dp else 14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(
                 text = "取消",
-                onClick = { visible = false },
+                onClick = {
+                    if (!visible) return@TextButton
+                    cancelled = true
+                    pending = null
+                    visible = false
+                },
+                enabled = visible,
                 modifier = Modifier.weight(1f),
             )
             TextButton(
                 text = "确定",
                 onClick = {
-                    val v = parsed ?: band.db
-                    pending = v.coerceIn(band.minDb, band.maxDb)
+                    if (!visible) return@TextButton
+                    val v = parsed ?: return@TextButton
+                    if (v !in band.minDb..band.maxDb) return@TextButton
+                    cancelled = false
+                    pending = v
                     visible = false
                 },
-                enabled = parsed != null,
+                enabled = visible && inRange,
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.weight(1f),
             )

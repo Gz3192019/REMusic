@@ -1,11 +1,17 @@
 package com.re.music.ui
 
+import android.app.Activity
+import android.app.ActivityManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.os.Build
+import androidx.annotation.RequiresApi
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -15,9 +21,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.lerp as lerpC
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.core.view.WindowCompat
 import com.re.music.data.SettingsStore
 import com.re.music.ui.design.Accent
 import com.re.music.ui.design.AccentPresets
@@ -484,5 +493,59 @@ private fun MiuixSurface(
             title4 = base.title4.copy(shadow = shadow),
         )
     }
-    MiuixTheme(colors = colors, textStyles = styles, content = content)
+    MiuixTheme(colors = colors, textStyles = styles) {
+        SyncSystemBarsWithMiuixTheme()
+        content()
+    }
+}
+
+/**
+ * 把 miuix 当前主题背景色同步给系统状态栏/导航栏图标明暗和最近任务卡片底色（09）。
+ * 在 SideEffect 中读取 [MiuixTheme] 颜色，跟随 App 内浅色/深色/封面取色即时生效，不依赖 Activity 重建。
+ */
+@Composable
+private fun SyncSystemBarsWithMiuixTheme() {
+    val surface = MiuixTheme.colorScheme.surface
+    val context = LocalContext.current
+    SideEffect {
+        val activity = context.findActivity() ?: return@SideEffect
+        try {
+            val isLight = surface.luminance() >= 0.5f
+            val controller = WindowCompat.getInsetsController(activity.window, activity.window.decorView)
+            controller.isAppearanceLightStatusBars = isLight
+            controller.isAppearanceLightNavigationBars = isLight
+            updateTaskDescriptionColor(activity, surface.toArgb())
+        } catch (_: Exception) {
+            // 个别 ROM 禁止后台设置 TaskDescription 时静默降级，不影响主题本身
+        }
+    }
+}
+
+private fun updateTaskDescriptionColor(activity: Activity, colorInt: Int) {
+    when {
+        Build.VERSION.SDK_INT >= 33 -> updateTaskDescription33(activity, colorInt)
+        Build.VERSION.SDK_INT >= 28 -> updateTaskDescription28(activity, colorInt)
+        else -> Unit // API 24–27 不公开 TaskDescription 颜色构造，Recents 沿用主题默认 colorPrimary
+    }
+}
+
+@RequiresApi(33)
+private fun updateTaskDescription33(activity: Activity, colorInt: Int) {
+    activity.setTaskDescription(
+        ActivityManager.TaskDescription.Builder()
+            .setPrimaryColor(colorInt)
+            .build(),
+    )
+}
+
+@RequiresApi(28)
+@Suppress("DEPRECATION")
+private fun updateTaskDescription28(activity: Activity, colorInt: Int) {
+    activity.setTaskDescription(ActivityManager.TaskDescription(null, 0, colorInt))
+}
+
+private fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

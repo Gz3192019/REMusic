@@ -41,6 +41,7 @@ import com.re.music.data.online.OnlineSong
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
+import com.re.music.ui.shell.CapsuleListBottomPadding
 import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
@@ -102,7 +103,7 @@ fun ChartsPage(
     ) {
         LazyColumn(
             // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
-            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 104.dp),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = CapsuleListBottomPadding),
             modifier = Modifier.fillMaxSize(),
         ) {
         if (message.isNotBlank()) {

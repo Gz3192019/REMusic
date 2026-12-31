@@ -1,7 +1,10 @@
 package com.re.music.feature.library
 
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -64,7 +67,7 @@ fun FolderTracksPage(
     ) {
         LazyColumn(
             state = listState,
-            contentPadding = PaddingValues(top = LocalSubPageTopInset.current + 4.dp, bottom = 24.dp),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current + 4.dp, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp),
             modifier = Modifier.fillMaxSize(),
         ) {
             items(ordered, key = { it.id }) { track ->

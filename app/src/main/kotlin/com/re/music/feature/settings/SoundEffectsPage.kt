@@ -71,6 +71,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
 import com.re.music.data.SettingsStore
 import com.re.music.feature.eq.BandRow
 import com.re.music.feature.eq.BandValueDialog
@@ -1168,44 +1171,75 @@ private fun PitchInputDialog(
     onDismiss: () -> Unit,
     onConfirm: (Float) -> Unit,
 ) {
+    val colors = MiuixTheme.colorScheme
     val field = remember { TextFieldState(String.format(Locale.US, "%.2f", initialPitch)) }
-    val parsed = field.text.toString().trim().toFloatOrNull()?.takeIf { it in 0.5f..2f }
-    // v-1.0.140：换成 miuix 官方 OverlayDialog + TextField + TextButton，
-    // 等退场动画结束（onDismissFinished）再通知调用方，避免弹窗直接消失没有收起动画。
+    val rawText = field.text.toString()
+    val parsed = rawText.trim().toFloatOrNull()?.takeIf { it in 0.5f..2f }
+    val showError = rawText.isNotEmpty() && parsed == null
     var visible by remember { mutableStateOf(true) }
     var pending by remember { mutableStateOf<Float?>(null) }
+    var cancelled by remember { mutableStateOf(false) }
     OverlayDialog(
         show = visible,
         title = "精确设置音调",
         summary = "范围 0.50x ~ 2.00x，1.00x 为原调",
-        onDismissRequest = { visible = false },
+        onDismissRequest = {
+            cancelled = true
+            pending = null
+            visible = false
+        },
         onDismissFinished = {
             val v = pending
-            if (v != null) onConfirm(v) else onDismiss()
+            if (!cancelled && v != null) onConfirm(v) else onDismiss()
         },
     ) {
+        // 退场动画期 OverlayDialog 自身 BackHandler 随 show=false 失效，这里吞掉返回防穿透下层页面
+        val exitBackState = rememberNavigationEventState(currentInfo = NavigationEventInfo.None)
+        NavigationBackHandler(
+            state = exitBackState,
+            isBackEnabled = !visible,
+            onBackCancelled = {},
+            onBackCompleted = {},
+        )
         TextField(
             state = field,
+            label = "音调偏移",
+            useLabelAsPlaceholder = false,
             modifier = Modifier.fillMaxWidth(),
             lineLimits = TextFieldLineLimits.SingleLine,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         )
-        Spacer(Modifier.height(14.dp))
+        if (showError) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "请输入 0.5 ~ 2.0 之间的数值",
+                fontSize = 11.sp,
+                color = colors.error,
+            )
+        }
+        Spacer(Modifier.height(if (showError) 10.dp else 14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton(
                 text = "取消",
-                onClick = { visible = false },
+                onClick = {
+                    if (!visible) return@TextButton
+                    cancelled = true
+                    pending = null
+                    visible = false
+                },
+                enabled = visible,
                 modifier = Modifier.weight(1f),
             )
             TextButton(
                 text = "确定",
                 onClick = {
-                    parsed?.let {
-                        pending = it
-                        visible = false
-                    }
+                    if (!visible) return@TextButton
+                    val v = parsed ?: return@TextButton
+                    cancelled = false
+                    pending = v
+                    visible = false
                 },
-                enabled = parsed != null,
+                enabled = visible && parsed != null,
                 colors = ButtonDefaults.textButtonColorsPrimary(),
                 modifier = Modifier.weight(1f),
             )

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.ui.design.BadgeColors
@@ -30,7 +31,9 @@ import com.re.music.ui.design.SettingsCardSection
 import com.re.music.ui.design.SettingsDivider
 import com.re.music.ui.design.SettingsRowPadding
 import top.yukonga.miuix.kmp.basic.BasicComponent
+import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.ProgressIndicatorDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.ChevronForward
@@ -97,6 +100,7 @@ internal fun SettingsGroupRow(entry: SettingsRowData) {
                 SettingsBadge(painter = entry.icon, tint = entry.badgeColor)
             },
             insideMargin = SettingsRowPadding,
+            enabled = !entry.busy,
         )
         return
     }
@@ -108,7 +112,13 @@ internal fun SettingsGroupRow(entry: SettingsRowData) {
         ),
         summary = entry.subtitle?.takeIf { it.isNotBlank() },
         insideMargin = SettingsRowPadding,
+        enabled = !entry.busy,
         onClick = entry.onClick,
+        role = if (entry.onClick != null) {
+            if (entry.expandable) Role.DropdownList else Role.Button
+        } else {
+            null
+        },
         startAction = {
             SettingsBadge(painter = entry.icon, tint = entry.badgeColor)
         },
@@ -132,7 +142,7 @@ internal fun SettingsGroupRow(entry: SettingsRowData) {
                     painter = rememberSymbolPainter(
                         if (entry.expandable) MiuixIcons.Symbol.ExpandMore else MiuixIcons.Symbol.ChevronForward,
                     ),
-                    contentDescription = if (entry.expandable) "展开" else "进入",
+                    contentDescription = null,
                     modifier = Modifier.size(18.dp),
                     tint = colors.onBackgroundVariant.copy(alpha = 0.7f),
                 )
@@ -141,29 +151,17 @@ internal fun SettingsGroupRow(entry: SettingsRowData) {
     )
 }
 
-/** 就地执行的忙碌指示：18dp 旋转弧线，不引新依赖，也不占二级页箭头的位置。 */
+/** 就地执行的忙碌指示：官方 `CircularProgressIndicator`（不定态），与全站 miuix 进度指示一致。 */
 @Composable
 internal fun SettingsRowSpinner(color: Color) {
-    val rotation by rememberInfiniteTransition(label = "rowSpinner").animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
+    CircularProgressIndicator(
+        progress = null,
+        modifier = Modifier.size(18.dp),
+        colors = ProgressIndicatorDefaults.progressIndicatorColors(
+            foregroundColor = color,
+            backgroundColor = Color.Transparent,
         ),
-        label = "rowSpinnerRotation",
+        strokeWidth = 2.dp,
+        size = 18.dp,
     )
-    Canvas(Modifier.size(18.dp)) {
-        val stroke = 2.dp.toPx()
-        val inset = stroke / 2
-        drawArc(
-            color = color,
-            startAngle = rotation,
-            sweepAngle = 270f,
-            useCenter = false,
-            topLeft = Offset(inset, inset),
-            size = Size(size.width - stroke, size.height - stroke),
-            style = Stroke(width = stroke, cap = StrokeCap.Round),
-        )
-    }
 }

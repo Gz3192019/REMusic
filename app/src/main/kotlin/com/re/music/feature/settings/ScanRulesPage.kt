@@ -7,11 +7,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -119,7 +122,7 @@ fun ScanRulesPage(
         modifier = modifier,
     ) {
         LazyColumn(
-                contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 28.dp),
+                contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp),
                 modifier = Modifier.fillMaxSize(),
             ) {
                 item(key = "hint") {
@@ -359,11 +362,15 @@ private fun MinDurationSheet(
         snapshotFlow { field.text.toString() }.drop(1).collect { showHint = false }
     }
 
+    // ime 与 navigationBars 取较大值：键盘弹出用键盘高度、收起用导航栏高度，绝不双倍叠加（08）
+    val bottomBarOrImeInset = maxOf(
+        WindowInsets.ime.asPaddingValues().calculateBottomPadding(),
+        WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(),
+    )
     Column(
         Modifier
             .fillMaxWidth()
-            .imePadding()
-            .padding(bottom = 8.dp),
+            .padding(bottom = maxOf(8.dp, bottomBarOrImeInset)),
     ) {
         Column(
             Modifier

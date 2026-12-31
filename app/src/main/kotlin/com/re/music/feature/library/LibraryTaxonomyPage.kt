@@ -11,11 +11,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -132,12 +135,18 @@ fun LibraryTaxonomyPage(
     }
 
     val activeSections = if (tab == 0) albumPlan.sections else artistPlan.sections
-    LaunchedEffect(tab) { gridState.scrollToItem(0) }
+    var collapseResetSignal by remember { mutableIntStateOf(0) }
+    // 切 Tab 属于程序跳回顶部，同步复位顶栏折叠态（10）
+    LaunchedEffect(tab) {
+        gridState.scrollToItem(0)
+        collapseResetSignal++
+    }
 
     ImmersiveSubPage(
         title = "专辑与歌手",
         onBack = onBack,
         modifier = modifier,
+        collapseResetSignal = collapseResetSignal,
     ) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val horizontalPad = Insets.page * 2 + 18.dp
@@ -154,7 +163,7 @@ fun LibraryTaxonomyPage(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = LocalSubPageTopInset.current,
-                    bottom = 32.dp,
+                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
                     start = Insets.page,
                     end = Insets.page + sideEndPadding,
                 ),
@@ -319,7 +328,11 @@ fun LibraryTaxonomyPage(
                         .padding(end = 2.dp),
                     onSectionSelected = { index ->
                         val target = activeSections.getOrNull(index)?.cellIndex ?: return@AlphabetSideBar
-                        scope.launch { gridState.scrollToItem(target) }
+                        // 跳中部保持折叠，跳首组（cellIndex == 0）复位顶栏展开（10）
+                        scope.launch {
+                            gridState.scrollToItem(target)
+                            if (target == 0) collapseResetSignal++
+                        }
                     },
                 )
             }

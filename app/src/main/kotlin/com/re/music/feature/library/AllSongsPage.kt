@@ -1,5 +1,6 @@
 package com.re.music.feature.library
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -7,9 +8,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -40,6 +45,7 @@ import com.re.music.feature.search.filterLocalTracks
 import com.re.music.ui.design.AlphabetSideBar
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalPushLayerActive
 import com.re.music.ui.design.LocalSubPageTopInset
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -134,17 +140,29 @@ fun AllSongsPage(
     }
     val listState = rememberLazyListState()
     val sectionScope = rememberCoroutineScope()
+    var collapseResetSignal by remember { mutableIntStateOf(0) }
 
     // lab29：多选。长按不再直接弹操作表以外的路径，这里给出「选择」入口：
     // 进选择模式后点行是勾选、顶部显示已选数量与全选、底部给「播放所选 / 加入队列」。
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     val allSelected = selectionMode && selectedIds.size == ordered.size && ordered.isNotEmpty()
+    val layerActive = LocalPushLayerActive.current
+    val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+
+    fun exitSelection() {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
+
+    // 系统返回先退多选再退页面；栈内被覆盖的隐藏页不抢返回（01）
+    BackHandler(enabled = selectionMode && layerActive) { exitSelection() }
 
     ImmersiveSubPage(
         title = if (selectionMode) "已选 ${selectedIds.size} 项" else "全部音乐",
-        onBack = { if (selectionMode) { selectionMode = false; selectedIds = emptySet() } else onBack() },
+        onBack = { if (selectionMode) exitSelection() else onBack() },
         modifier = modifier,
+        collapseResetSignal = collapseResetSignal,
         overlay = {
             TrackSortBubbleMenu(
                 state = sortBubbleState,
@@ -214,7 +232,7 @@ fun AllSongsPage(
             // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
             contentPadding = PaddingValues(
                 top = LocalSubPageTopInset.current,
-                bottom = if (selectionMode) 92.dp else 28.dp,
+                bottom = if (selectionMode) navBottom + 104.dp else navBottom + 16.dp,
             ),
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -338,7 +356,10 @@ fun AllSongsPage(
                         .padding(bottom = 4.dp)
                         .size(18.dp)
                         .clickable {
-                            sectionScope.launch { listState.scrollToItem(0) }
+                            sectionScope.launch {
+                                listState.scrollToItem(0)
+                                collapseResetSignal++
+                            }
                         },
                     textAlign = TextAlign.Center,
                 )
@@ -348,8 +369,11 @@ fun AllSongsPage(
                 modifier = Modifier.weight(1f),
                 onSectionSelected = { index ->
                     val target = sectionStarts.getOrNull(index) ?: return@AlphabetSideBar
-                    // 拖动过程中直接 jump，跟手比动画更直接
-                    sectionScope.launch { listState.scrollToItem(target) }
+                    // 拖动直接 jump：跳到中部保持顶栏折叠，仅跳回首组(index 0)同步展开顶栏（10）
+                    sectionScope.launch {
+                        listState.scrollToItem(target)
+                        if (target == 0) collapseResetSignal++
+                    }
                 },
             )
         }
@@ -365,6 +389,7 @@ fun AllSongsPage(
                 Modifier
                     .align(Alignment.BottomCenter)
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = Insets.page, vertical = 12.dp)
                     .background(colors.background, RoundedCornerShape(16.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp),

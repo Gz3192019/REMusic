@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
@@ -156,6 +157,8 @@ fun ImmersiveSubPage(
      * 避免放进 `content` 被列表/窄 Box 裁剪或被采样层录进去自采样。锚点与弹层都以窗口坐标换算位置。
      */
     overlay: @Composable BoxScope.() -> Unit = {},
+    /** 程序跳回顶部信号：非 null 值变化时清零折叠累计位移（配合外部 scrollToItem 使用），默认 null 不影响普通滚动。 */
+    collapseResetSignal: Any? = null,
     content: @Composable () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -188,6 +191,13 @@ fun ImmersiveSubPage(
     val scrollPx = remember { mutableFloatStateOf(0f) }
     val collapseValue = remember { mutableFloatStateOf(0f) }
     val bandValue = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(collapseResetSignal) {
+        if (collapseResetSignal != null) {
+            scrollPx.floatValue = 0f
+            collapseValue.floatValue = 0f
+            bandValue.floatValue = 0f
+        }
+    }
     val connection = remember(travelPx, rampPx) {
         object : NestedScrollConnection {
             // 只累计子内容真正消费掉的滚动量：页面内容不足一屏、根本滚不动时

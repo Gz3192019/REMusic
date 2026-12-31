@@ -7,10 +7,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -217,7 +220,7 @@ fun SettingsPage(
                     modifier = Modifier
                         .width(196.dp)
                         .fillMaxHeight(),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                    contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 4.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     sections.forEachIndexed { index, section ->
@@ -245,7 +248,7 @@ fun SettingsPage(
                         start = 4.dp,
                         end = 8.dp,
                         top = 4.dp,
-                        bottom = 32.dp,
+                        bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
                     ),
                 ) {
                     item(key = sections[safeSelected].title) {
@@ -262,7 +265,7 @@ fun SettingsPage(
                     start = 0.dp,
                     end = 0.dp,
                     top = LocalSubPageTopInset.current + 4.dp,
-                    bottom = 32.dp,
+                    bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + 16.dp,
                 ),
                 modifier = Modifier.fillMaxSize(),
             ) {

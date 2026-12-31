@@ -36,6 +36,7 @@ import com.re.music.data.online.Source
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
+import com.re.music.ui.shell.CapsuleListBottomPadding
 import com.re.music.ui.shell.rememberRemoteArt
 import top.yukonga.miuix.kmp.basic.Text
 
@@ -107,7 +108,7 @@ fun OnlinePlaylistPage(
         LazyColumn(
             // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
             // 底部留出胶囊高度：不加的话最后一行会被悬浮的播放胶囊压住
-            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = 104.dp),
+            contentPadding = PaddingValues(top = LocalSubPageTopInset.current, bottom = CapsuleListBottomPadding),
             modifier = Modifier.fillMaxSize(),
         ) {
             item(key = "head") {

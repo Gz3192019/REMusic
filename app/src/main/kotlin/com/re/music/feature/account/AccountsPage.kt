@@ -8,6 +8,7 @@ import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -49,6 +51,7 @@ import com.re.music.data.online.Source
 import com.re.music.quietly
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
+import com.re.music.ui.design.LocalPushLayerActive
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
 import com.re.music.ui.design.SoftButton
@@ -244,25 +247,33 @@ fun AccountsPage(
         }
     }
 
+    val layerActive = LocalPushLayerActive.current
+    val hasInternalMode = editing != null || webMode || benefitMode || pasteMode || qrMode
+
+    // 统一内部返回：顶栏返回与系统返回共用同一行为（先退内部状态，无内部状态时退页面）（01）
+    fun handleInternalBack(): Boolean {
+        if (!(editing != null || webMode || benefitMode || pasteMode || qrMode)) return false
+        editing = null
+        webMode = false
+        benefitMode = false
+        pasteMode = false
+        qrMode = false
+        qrBitmap = null
+        message = ""
+        return true
+    }
+
+    BackHandler(enabled = hasInternalMode && layerActive) { handleInternalBack() }
+
     ImmersiveSubPage(
         title = editing?.let { "${it.label} 登录" } ?: "账号登录",
         onBack = {
-            if (editing != null) {
-                editing = null
-                webMode = false
-                benefitMode = false
-                pasteMode = false
-                qrMode = false
-                qrBitmap = null
-                message = ""
-            } else {
-                onBack()
-            }
+            if (!handleInternalBack()) onBack()
         },
         modifier = modifier,
     ) {
         // 仅用于给 WebView 的 weight(1f) 保留 ColumnScope，布局行为与原页面一致
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().navigationBarsPadding()) {
         Spacer(Modifier.height(LocalSubPageTopInset.current + 6.dp))
 
         val current = editing
