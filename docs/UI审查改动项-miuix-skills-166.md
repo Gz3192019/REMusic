@@ -21,6 +21,7 @@
    - 165 既定结构（`ImmersiveSubPage` + 总览与 5 个子面板、`key(section)` 隔离、带 `layerActive` 门控的 `BackHandler`、草稿 state 在 `key(section)` 外、弹窗节点在 `key(section)` 前）全部保留。
    - 共享 `SettingsBadge` / `SettingsDivider` **未改动**，其他徽标页零影响。
    - **本报告其余改动项全部只列清单，未擅自改代码**，等你勾选批次后逐项落地。
+   - **167 更正与后续落地说明**：166 将「换扩展能力的彩绘图标」误解为全部去彩色改单色；用户在 167 明确纠正为「只把总览选项条换成其他彩绘的，二级子页面不动」。因此 167 已把扩展页 5 个二级子面板徽标/分隔线恢复 165 彩色原样，仅将总览 5 行换为另一组彩色 `SettingsBadge`（`SoundWave`+橙、`Widget`+蓝、`Mic`+粉、`MagicWand`+紫、`UniversalRemote`+青碧）；166 单色方案仅作历史记录。下文引用的源码行号基线为 166，其中 `MetadataEditPanel.kt` 封面卡按钮折行与输入框高度已在 167 重排，行号已偏移。
 
 ---
 
@@ -359,7 +360,7 @@
   - 13 需你选「A 明示实时生效并松手落盘」或「B 草稿预览、完成才落盘、取消回滚」。
 - **按需拍板的专项 —— 17（跨进程恢复轻量快照）、19（删除 3 个 0 调用死代码组件）**
 - **另行确认的全局视觉项（默认不动）**：
-  - 其他仍带彩色徽标的页面（歌词设置 `LyricsSettingsPage`、个性化 `PersonalizePage`、设置主页 `SettingsPage` / 下载备份 `DownloadBackupPage` 的 `SettingsGroupCard`）是否也要像扩展页一样去掉彩色底块？你只点名了扩展页，所以我一个都没动。
+  - 其他仍带彩色徽标的页面（歌词设置 `LyricsSettingsPage`、个性化 `PersonalizePage`、设置主页 `SettingsPage` / 下载备份 `DownloadBackupPage` 的 `SettingsGroupCard`）以及扩展能力页总览与二级页徽标：**均保留彩色徽标，不去掉彩色底块**（扩展页口径已于 v1.0.167 由用户明确更正拍板）。
   - 关于页 #49 拍板的鎏光磨砂样式：不动。
 
 ---
@@ -382,3 +383,16 @@
   - `REmusic-v1.0.166.sha256`：198 B，UTF-8 无 BOM、纯 LF，release 行在前。
   - v1.0.165 三件（release 6,378,778 B `7f05dbaeed07d1b46fa25d1b4ca5e7a77422804c7d86b561d45e819c5a2d514f`、debug 25,856,730 B `13523851542ce2691445524bb817d4838d6e4e4c44d49b5f8dd29b5e1fb05faf`、sha256 198 B）已**移动而非删除**至 `archive/apk/v1.0.165/`，移动前后哈希与大小复核一致；根目录当前仅保留 166 三件。
 - **实机待验说明**：本轮未连接真机做 UI 自动化截图验收；扩展页单色图标观感、深色/主题染色下图标对比度请装机后按 `docs/回归清单.md`「v1.0.166.MIUI 回归清单」核对。
+
+---
+
+## 七、批次落地进度注记（v1.0.167 起）
+
+### v1.0.167.MIUI（versionCode 317，2027-01-01）已落地（非 20 项清单内，属用户单独拍板修正项）
+- 扩展能力徽标按用户口径纠偏（总览换其他彩绘、二级页恢复 165 彩色徽标与分隔线），详见 `CONTRIBUTING.md` §7 第 7 条。
+- 「编辑歌曲信息」面板拥挤问题（封面卡按钮折行贴死、输入框堆叠偏高）已重排：64.dp 封面+副标题行、下方整宽两颗官方 `Button`（`spacedBy(12.dp)`、`maxLines = 1`）、输入框 `insideMargin = DpSize(14.dp, 10.dp)`、字段间距 8.dp、根 Column `navigationBarsPadding()`；164 输入框灰底/常驻 label/trailingIcon 红线保留。
+- 验收：`testDebugUnitTest` 98/528/0/0/0；`lintDebug` 0 errors / 15 warnings（存量 UseKtx）+ 存量 Hint，`lintVitalRelease` 0/0；`verify_release.py` 14/14 PASS；lint-baseline 199 项无改动。
+
+### v1.0.168.MIUI 计划范围（用户已明确排期，167 完成后立即执行）
+- 用户指定：「第一批（纯 bug 修正、不动视觉）：01、02、03、04、05、06、08、10、11；第二批：在第一批基础上加 07、09、12、18」，合计 **13 项：01、02、03、04、05、06、07、08、09、10、11、12、18**。
+- 明确不在本批范围（未拍板项）：13、14、15、16、17、19、20（其中 14 顺带提及的 `TrackActionSheet` 返回文字换官方 `TextButton` 与 `AllSongsPage` 多选底栏样式，除安全区避让外不动样式；`SettingsGroupRow` 的 role/contentDescription/busy 门控属 11 项明确内容，会做）。

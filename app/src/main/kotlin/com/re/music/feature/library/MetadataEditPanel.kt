@@ -6,14 +6,17 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -44,6 +47,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.re.music.data.Track
@@ -61,6 +65,8 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import top.yukonga.miuix.kmp.basic.Button
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
@@ -86,7 +92,8 @@ private enum class EditMetaPage { Main, CoverPicker }
  * 对标 Halcyon `SongMetadataEditorSheet` 的元信息编辑面板。
  *
  * - 顶栏：左 X 关闭/返回，中标题，右 ✓ 主题色保存（与 Halcyon startAction/endAction 一致）；
- * - 分组：紧凑横排封面卡（96dp 小封面 + 选封面 / 保存封面 + 还原默认封面）与基础信息卡
+ * - 分组（v1.0.167 解挤优化）：封面卡首行 64dp 圆角封面 + 整宽歌名/歌手信息，下方独立整宽双按钮行
+ *   （weight(1f) 等宽 + 12dp 间距 + maxLines=1 强制单行，杜绝「选择封/面」折字与按钮贴死）；基础信息卡
  *   （各字段均支持「撤销 / 重做」与清空，输入框用 miuix 原生 TextField 自带标题）；
  * - 封面选择收进本面板内的子页面切换，**不叠开第二层 BottomSheet**（避免抢返回键）；
  * - 只改 App 内覆盖显示，绝不改动原音频文件标签；未真实支持的字段不放空壳。
@@ -133,6 +140,7 @@ internal fun MetadataEditPanel(
         Modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState())
+            .navigationBarsPadding()
             .padding(bottom = 20.dp),
     ) {
         // 顶栏：左 X / 标题 / 右 ✓（Halcyon 布局）
@@ -211,7 +219,7 @@ internal fun MetadataEditPanel(
                 onPicked = { page = EditMetaPage.Main },
             )
         } else {
-            // ① 封面分组（紧凑横排：左 96dp 小封面 + 右标题与操作按钮，让基础信息输入框在首屏露出）
+            // ① 封面分组（首行 64dp 封面 + 歌曲信息，次行整宽双按钮不折行，保持基础信息在首屏露出）
             SectionHeader(text = "封面")
             EditGroupCard {
                 val overrideCover = CoverOverrideStore.overrideOf(track)
@@ -234,8 +242,8 @@ internal fun MetadataEditPanel(
                     ) {
                         Box(
                             Modifier
-                                .size(96.dp)
-                                .clip(RoundedCornerShape(16.dp))
+                                .size(64.dp)
+                                .clip(RoundedCornerShape(12.dp))
                                 .background(colors.surfaceVariant),
                             contentAlignment = Alignment.Center,
                         ) {
@@ -244,18 +252,18 @@ internal fun MetadataEditPanel(
                                     bitmap = art,
                                     contentDescription = track.title,
                                     contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxWidth(),
+                                    modifier = Modifier.fillMaxSize(),
                                 )
                             } else {
                                 Icon(
                                     painter = rememberSymbolPainter(MiuixIcons.Symbol.Playlist),
                                     contentDescription = null,
                                     tint = colors.onBackgroundVariant,
-                                    modifier = Modifier.size(32.dp),
+                                    modifier = Modifier.size(28.dp),
                                 )
                             }
                         }
-                        Spacer(Modifier.width(14.dp))
+                        Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
                                 text = track.title,
@@ -265,7 +273,7 @@ internal fun MetadataEditPanel(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(Modifier.height(2.dp))
+                            Spacer(Modifier.height(4.dp))
                             Text(
                                 text = subInfo.ifBlank { track.format },
                                 fontSize = 12.sp,
@@ -273,31 +281,55 @@ internal fun MetadataEditPanel(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Spacer(Modifier.height(8.dp))
-                            Row(Modifier.fillMaxWidth()) {
-                                TextButton(
-                                    text = "选择封面",
-                                    onClick = { page = EditMetaPage.CoverPicker },
-                                    modifier = Modifier.weight(1f),
-                                )
-                                TextButton(
-                                    text = "保存封面",
-                                    onClick = {
-                                        scope.launch {
-                                            val ok = saveCoverToGallery(context, art, track.title)
-                                            Toast.makeText(
-                                                context,
-                                                if (ok) "已保存封面到相册" else "保存失败：暂无可用封面",
-                                                Toast.LENGTH_SHORT,
-                                            ).show()
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Button(
+                            onClick = { page = EditMetaPage.CoverPicker },
+                            modifier = Modifier.weight(1f),
+                            minHeight = 44.dp,
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = "选择封面",
+                                fontSize = 14.sp,
+                                color = colors.onPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                scope.launch {
+                                    val ok = saveCoverToGallery(context, art, track.title)
+                                    Toast.makeText(
+                                        context,
+                                        if (ok) "已保存封面到相册" else "保存失败：暂无可用封面",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                            minHeight = 44.dp,
+                            colors = ButtonDefaults.buttonColors(),
+                            insideMargin = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        ) {
+                            Text(
+                                text = "保存封面",
+                                fontSize = 14.sp,
+                                color = colors.onSecondaryVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
                     }
                     if (overrideCover.isNotBlank()) {
+                        Spacer(Modifier.height(6.dp))
                         Row(
                             Modifier
                                 .clip(RoundedCornerShape(10.dp))
@@ -305,7 +337,7 @@ internal fun MetadataEditPanel(
                                     CoverOverrideStore.remove(context, track)
                                     Toast.makeText(context, "已还原默认封面", Toast.LENGTH_SHORT).show()
                                 }
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -315,7 +347,7 @@ internal fun MetadataEditPanel(
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(Modifier.width(6.dp))
-                            Text(text = "还原默认封面", fontSize = 13.sp, color = colors.primary)
+                            Text(text = "还原默认封面", fontSize = 13.sp, color = colors.primary, maxLines = 1)
                         }
                     }
                 }
@@ -331,42 +363,42 @@ internal fun MetadataEditPanel(
                         state = titleState,
                         fieldColors = fieldColors,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     MetadataUndoField(
                         label = "歌手",
                         initial = initialArtist,
                         state = artistState,
                         fieldColors = fieldColors,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     MetadataUndoField(
                         label = "专辑",
                         initial = initialAlbum,
                         state = albumState,
                         fieldColors = fieldColors,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     MetadataUndoField(
                         label = "专辑艺术家",
                         initial = initialAlbumArtist,
                         state = albumArtistState,
                         fieldColors = fieldColors,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     MetadataUndoField(
                         label = "流派",
                         initial = initialGenre,
                         state = genreState,
                         fieldColors = fieldColors,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     MetadataUndoField(
                         label = "年份",
                         initial = initialYear,
                         state = yearState,
                         fieldColors = fieldColors,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     MetadataUndoField(
                         label = "音轨号",
                         initial = initialTrackNumber,
@@ -386,7 +418,7 @@ internal fun MetadataEditPanel(
                         state = composerState,
                         fieldColors = fieldColors,
                     )
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
                     MetadataUndoField(
                         label = "作词",
                         initial = initialLyricist,
@@ -548,6 +580,7 @@ private fun MetadataUndoField(
         label = label,
         useLabelAsPlaceholder = false,
         colors = fieldColors,
+        insideMargin = DpSize(14.dp, 10.dp),
         lineLimits = TextFieldLineLimits.SingleLine,
         modifier = Modifier.fillMaxWidth(),
         trailingIcon = {
