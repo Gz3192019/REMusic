@@ -492,13 +492,11 @@ private fun AboutHeader(
                 },
             contentAlignment = Alignment.Center,
         ) {
-            // 桌面图标在 API 26+ 解析为 AdaptiveIconDrawable，painterResource 不支持，关于页改用独立位图。
+            // 关于页用无底色透明位图（只有 G 与音符）：不加载 AdaptiveIconDrawable（painterResource 不支持），也不带底板色。
             Image(
                 painter = painterResource(R.drawable.ic_about_logo),
                 contentDescription = "Remusic",
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(27.dp)),
+                modifier = Modifier.fillMaxSize(),
             )
         }
 

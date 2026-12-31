@@ -60,22 +60,56 @@
           `current = mediaId?.let { tracksById[it] }` 只能拿到 null，
           于是「服务里还在播、界面却显示没在播」（迷你播放器消失、播放页空白）。
         -->
+        <!--
+          MainActivity 本体始终 enabled=true，但不直接持有 LAUNCHER：
+          通知栏 PendingIntent、超级岛、静态快捷方式的显式 Intent 都指向它，禁用会导致这些跳转失败。
+          桌面入口交给下面两个 activity-alias，由 LauncherIconSwitcher 按日期开关其中一个。
+        -->
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|uiMode|fontScale|density|locale|layoutDirection"
             android:exported="true"
             android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-
             <!-- 桌面长按图标快捷方式：全部音乐搜索、随机播放 -->
             <meta-data
                 android:name="android.app.shortcuts"
                 android:resource="@xml/shortcuts" />
         </activity>
+
+        <!-- 常态桌面图标入口（默认启用） -->
+        <activity-alias
+            android:name=".LauncherDefault"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
+
+        <!-- 春节限定桌面图标入口（默认关闭，除夕至正月十五由 LauncherIconSwitcher 启用） -->
+        <activity-alias
+            android:name=".LauncherSpring"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_spring"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <meta-data
+                android:name="android.app.shortcuts"
+                android:resource="@xml/shortcuts" />
+        </activity-alias>
 
         <!-- 崩溃详情页：放独立进程，主进程被杀掉后这一屏还能留着看/截图 -->
         <activity

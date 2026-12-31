@@ -102,6 +102,10 @@ object ThemePrefs {
     var splashDurationMsValue by mutableIntStateOf(1500)
         private set
 
+    /** 春节限定图标：true = 除夕至正月十五自动换新春图标，其余时间普通图标；false = 常年普通图标。 */
+    var springIconAutoValue by mutableStateOf(true)
+        private set
+
     private var store: SettingsStore? = null
 
     /** 应用启动时载入一次持久化偏好。 */
@@ -131,6 +135,7 @@ object ThemePrefs {
         splashPosterEnabledValue = s.splashPosterEnabled
         splashPosterPathValue = s.splashPosterPath
         splashDurationMsValue = s.splashDurationMs
+        springIconAutoValue = s.springIconAuto
     }
 
 
@@ -239,6 +244,12 @@ object ThemePrefs {
     fun setSplashPosterEnabled(value: Boolean) {
         splashPosterEnabledValue = value
         store?.splashPosterEnabled = value
+    }
+
+    /** 春节限定图标开关。 */
+    fun setSpringIconAuto(value: Boolean) {
+        springIconAutoValue = value
+        store?.springIconAuto = value
     }
 
     /** 设置自定义开屏图；旧文件会被清掉，传空表示清除。 */

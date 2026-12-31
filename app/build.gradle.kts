@@ -194,8 +194,12 @@ android {
         // 关闭 1.9+ 默认 10s 播放卡死误跳歌检测）；AGP 9.4.1→9.5.3、activity-compose 1.13.1、documentfile 1.1.0、zxing 3.6.0、测试 org.json 20261213。
         // 308 / v-1.0.158.MIUI：修复关于页 painterResource 加载自适应图标（AdaptiveIconDrawable）崩溃
         // （Only VectorDrawables and rasterized asset types are supported），关于页改用独立位图 R.drawable.ic_about_logo。
-        versionCode = 308
-        versionName = "v-1.0.158.MIUI"
+        // 309 / v-1.0.159.MIUI：图标最终分层定稿——常态午夜蓝银 G+青色玻璃音符，春节红金鞭炮版
+        // 仅在除夕至正月十五自动切换（activity-alias 开关入口，MainActivity 本体保持可用保证通知/快捷方式跳转），
+        // 背景层纯背景板、前景层 G+音符（春节连同鞭炮），个性化设置新增春节限定图标开关；
+        // 关于页改为无底色透明 G+音符位图并去掉圆角裁剪。
+        versionCode = 309
+        versionName = "v-1.0.159.MIUI"
     }
 
     lint {

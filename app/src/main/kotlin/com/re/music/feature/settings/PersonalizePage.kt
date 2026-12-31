@@ -644,7 +644,24 @@ fun PersonalizePage(
             }
             Spacer(Modifier.height(Insets.cardGap))
 
-            // 5) 字体
+            // 5) 应用图标：常态普通图标，春节窗口自动切换新春图标
+            Spacer(Modifier.height(Insets.cardGap))
+            SettingsCardSection(title = "应用图标") {
+                val iconContext = LocalContext.current
+                SwitchPreference(
+                    title = "春节限定图标",
+                    summary = "除夕至正月十五自动使用新春图标，其余时间为默认图标",
+                    checked = ThemePrefs.springIconAutoValue,
+                    onCheckedChange = { enabled ->
+                        ThemePrefs.setSpringIconAuto(enabled)
+                        com.re.music.LauncherIconSwitcher.apply(iconContext)
+                    },
+                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Music), BadgeColors.Red) },
+                    insideMargin = SettingsRowPadding,
+                )
+            }
+
+            // 6) 字体
             SettingsCardSection(title = "字体") {
                 val shadowOn = ThemePrefs.fontShadowValue
                 SwitchPreference(

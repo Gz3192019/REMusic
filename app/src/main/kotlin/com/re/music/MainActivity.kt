@@ -16,6 +16,8 @@ class MainActivity : ComponentActivity() {
         resetWallpaperAfterBadBoot()
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
+        // 常态普通图标，春节窗口内自动切春节图标（开关关闭时恒为普通图标）
+        LauncherIconSwitcher.apply(this)
         // 只有真正的冷启动才放开屏：重建（旋屏/进程恢复）跳过海报；通知栏直达播放页也跳过海报
         val fromNotification = intent?.getBooleanExtra(EXTRA_OPEN_PLAYER, false) == true
         // 快捷方式直达动作：跳过普通开屏海报（首次免责声明由 SplashPosterHost 独立保留仍会弹）
@@ -40,6 +42,12 @@ class MainActivity : ComponentActivity() {
         setIntent(intent)
         consumeOpenPlayer(intent)
         consumeShortcut(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // 跨午夜停留在前台后回切页面、或春节窗口结束回到前台时，把图标校正回当天应显示的版本。
+        LauncherIconSwitcher.apply(this)
     }
 
     companion object {

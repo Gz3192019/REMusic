@@ -809,7 +809,13 @@ class SettingsStore(context: Context) {
         prefs.edit().putString(KEY_RECENT_ENTRIES, RecentHistory.encode(entries)).apply()
     }
 
+    /** 春节限定图标自动切换开关：默认开启（除夕至正月十五春节图标，其余时间普通图标）。 */
+    var springIconAuto: Boolean
+        get() = prefs.getBoolean(KEY_SPRING_ICON_AUTO, true)
+        set(value) = prefs.edit().putBoolean(KEY_SPRING_ICON_AUTO, value).apply()
+
     private companion object {
+        const val KEY_SPRING_ICON_AUTO = "spring_icon_auto"
         /** "没有曲目"哨兵：`lastTrackId` 的初值。真实曲目 id 只会是正数（MediaStore）或 ≤ -1（在线/解锁）。 */
         const val NO_TRACK_ID = -1L
         const val KEY_LYRIC_WORD_COLORING = "lyric_word_coloring"
