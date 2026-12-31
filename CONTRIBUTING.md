@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 314`，`versionName = "v-1.0.164.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 315`，`versionName = "v-1.0.165.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc08、Media3 1.11.2（AGP 9.5.3 / Gradle 9.6.0）、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -318,6 +318,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 5. **设置枚举下拉与输入框统一官方组件（v1.0.164 起）**：
    - 多值枚举选项（配色、对齐、词源优先等）一律用 miuix 官方 `WindowDropdownPreference`（参考「个性化 → 封面形状」，点行尾小箭头弹出独立圆角小菜单、选中即收起并同步当前值），**禁止用 `ArrowPreference` 点击循环盲切值**；确需进入二级页的选项保留跳转箭头说明。
    - 文本输入框用官方 `TextField` 的 `label`（配 `useLabelAsPlaceholder = false` 使非空标题上浮、空值显示标题，**不要传 `label = ""` 造成框内无提示**）与官方 `trailingIcon` 槽位放清空/撤销重做按钮（不在 `Box` 外层叠按钮遮挡输入文字）；多行歌词用 `lineLimits = TextFieldLineLimits.MultiLine(...)`；输入框底色与分组卡片底色拉开亮度差（卡片用官方 `Card` 的 `surfaceContainer`，输入框 `backgroundColor` 在其上加深/提亮）。
+6. **显式保存表单与扩展子面板规范（v1.0.165 起，对齐官方 miuix-skills）**：需要确认写入的密钥、URL 等字段用 `ArrowPreference` 行摘要 + 官方 `OverlayDialog` + `TextField`（`label` + `useLabelAsPlaceholder = false`，不放额外 `placeholder` 参数——miuix `TextField` 无此参数）；草稿 `TextFieldState` 放页面级稳定作用域，只在打开时从已保存值初始化，`onDismissRequest`（取消、遮罩、系统返回）共用关闭逻辑且不写入；校验红字放输入框下方，底部「取消 / 确认」等宽 `weight(1f)` + `spacedBy(12.dp)`，主操作用 `textButtonColorsPrimary()`、破坏性确认用 `textButtonColors(color = colors.error, textColor = Color.White)`；删除/退出前弹确认说明影响范围。扩展能力中心采用总览目录 + 页内子面板：`BackHandler(enabled = 子面板非总览 && LocalPushLayerActive.current)` 先退回总览，并用 `key(section)` 让各子面板顶栏展开态与滚动位置独立从头开始。
 ---
 
 ## 8. 发版、APK 归档与文档同步流程（每次发版照此走一遍）
@@ -325,10 +326,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.164.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.164.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.164.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.164 发版时把 v1.0.163 三件移到 `archive/apk/v1.0.163/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.165.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.165.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.165.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.165 发版时把 v1.0.164 三件移到 `archive/apk/v1.0.164/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 7 份文档
 

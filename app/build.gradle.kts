@@ -211,8 +211,10 @@ android {
         // SuperLyricX / 旧版 SuperLyric 歌词中枢，供外部底栏/超级岛等接收端按原生词源显示。
         // 314 / v-1.0.164.MIUI：歌词设置 4 处盲切枚举项改为官方 WindowDropdownPreference 气泡下拉；
         // 修复编辑歌曲信息输入框无标题与底色融底问题并改紧凑横排封面卡。
-        versionCode = 314
-        versionName = "v-1.0.164.MIUI"
+        // 315 / v-1.0.165.MIUI：按官方 miuix-skills 规范重构扩展能力页为总览目录 + 页内 5 个独立子面板，
+        // 全面对齐 Megurine 徽标卡与官方 Preference 组件；密钥、URL 输入收进确认弹窗表单并修正在 IO 线程弹 Toast。
+        versionCode = 315
+        versionName = "v-1.0.165.MIUI"
     }
 
     lint {
