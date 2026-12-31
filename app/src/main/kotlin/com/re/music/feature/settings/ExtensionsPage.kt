@@ -68,14 +68,11 @@ import com.re.music.data.online.ListenMoeClient
 import com.re.music.data.online.ListenMoeModel
 import com.re.music.play.PlaybackService
 import com.re.music.play.ServiceExtensionHost
-import com.re.music.ui.design.BadgeColors
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalPushLayerActive
 import com.re.music.ui.design.LocalSubPageTopInset
-import com.re.music.ui.design.SettingsBadge
 import com.re.music.ui.design.SettingsCardSection
-import com.re.music.ui.design.SettingsDivider
 import com.re.music.ui.design.SettingsExpand
 import com.re.music.ui.design.SettingsRowPadding
 import kotlinx.coroutines.Dispatchers
@@ -85,6 +82,7 @@ import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.HorizontalDivider
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Text
@@ -116,6 +114,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
+import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -131,11 +130,14 @@ private enum class ExtSection(val title: String) {
 /**
  * 扩展能力中心（第 10 口，v1.0.130）。
  *
- * v1.0.165 按官方 miuix-skills 规范与 Megurine 徽标设置卡重构：
+ * v1.0.165 按官方 miuix-skills 规范重构为总览目录 + 5 个子面板（分组卡片 + 官方 Preference 组件）；
+ * v1.0.166 将 30 处彩色底块徽标换成单色线稿 Symbol 图标：
  * - 总览目录 + 页内 5 个独立详情面板（顶栏标题随之切换，返回先回总览再退出，不新增全局路由）；
- * - 分组用 SettingsCardSection（卡外 SmallTitle 起点对齐 28dp），行说明放 summary，不再把成段说明塞卡片顶部；
- *   只读信息用 BasicComponent（无跳转箭头），二态用 SwitchPreference，枚举用 WindowDropdownPreference，
- *   动作与编辑入口用 ArrowPreference；
+ * - 分组用 SettingsCardSection，行说明放 summary，不再把成段说明塞卡片顶部；只读信息用 BasicComponent（无跳转箭头），
+ *   二态用 SwitchPreference，枚举用 WindowDropdownPreference，动作与编辑入口用 ArrowPreference；
+ * - 行首图标用 22dp 单色线稿 Symbol（ExtRowIcon，无彩色底块、装饰图标 contentDescription = null），卡内分隔线用
+ *   ExtRowDivider 缩进 46dp（16dp 行内边距 + 22dp 图标 + BasicComponent 自带 8dp 间距）与文字起点对齐；共享
+ *   SettingsBadge/SettingsDivider 不动，其他徽标设置页不受影响。
  * - 密钥 / URL 等需确认写入的表单放进 OverlayDialog：草稿 TextFieldState 在稳定页面作用域持有，只在主动打开时
  *   从已保存值初始化，取消、遮罩与返回共用关闭逻辑，确认后才写入；输入框 label 常驻上浮（useLabelAsPlaceholder = false）
  *   并配与卡面拉开对比的底色与官方 trailingIcon 清空，校验提示放字段旁；删除插件、退出登录先确认后果；
@@ -602,11 +604,11 @@ fun ExtensionsPage(
                                         lfReady -> "凭证已就绪，上报未开启"
                                         else -> "同步播放记录到 Last.fm · 未配置凭证"
                                     },
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Cloud), BadgeColors.Red) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Cloud) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = { section = ExtSection.LastFm },
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = "MusicFree 插件",
                                     summary = if (mfPlugins.isEmpty()) {
@@ -614,19 +616,19 @@ fun ExtensionsPage(
                                     } else {
                                         "已安装 ${mfPlugins.size} 个 · ${mfPlugins.count { it.enabled }} 个启用"
                                     },
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Playlist), BadgeColors.Orange) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Playlist) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = { section = ExtSection.MusicFree },
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = "LISTEN.moe 电台",
                                     summary = "JPOP / KPOP 24 小时公开流媒体直播",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Audio), BadgeColors.Purple) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Audio) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = { section = ExtSection.ListenMoe },
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = "AI 歌曲解读",
                                     summary = if (aiApiKey.isBlank()) {
@@ -634,11 +636,11 @@ fun ExtensionsPage(
                                     } else {
                                         "已配置模型 $aiModel"
                                     },
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Ai), BadgeColors.Blue) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Ai) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = { section = ExtSection.AiExplain },
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = "局域网网页遥控",
                                     summary = when {
@@ -646,7 +648,7 @@ fun ExtensionsPage(
                                         liveUrl.isNullOrBlank() -> "已开启 · 等待播放服务启动"
                                         else -> "已开启 · 可扫码打开遥控页"
                                     },
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Hotspot), BadgeColors.Green) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Hotspot) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = { section = ExtSection.WebRemote },
                                 )
@@ -669,10 +671,10 @@ fun ExtensionsPage(
                                             lfClient.enabled = next
                                         }
                                     },
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Cloud), BadgeColors.Red) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Cloud) },
                                     insideMargin = SettingsRowPadding,
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 BasicComponent(
                                     title = "当前账号",
                                     summary = when {
@@ -680,7 +682,7 @@ fun ExtensionsPage(
                                         lfSessionSaved.isNotBlank() -> "已设置 Session Key"
                                         else -> "当前未连接账号"
                                     },
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Profile), BadgeColors.Blue) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Profile) },
                                     insideMargin = SettingsRowPadding,
                                 )
                             }
@@ -689,26 +691,26 @@ fun ExtensionsPage(
                                 ArrowPreference(
                                     title = if (lfBusy) "正在处理…" else "浏览器授权登录",
                                     summary = "推荐方式：自动打开 Last.fm 授权页，无需手动复制密钥",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Link), BadgeColors.Blue) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Link) },
                                     insideMargin = SettingsRowPadding,
                                     enabled = !lfBusy,
                                     onClick = { startLastFmAuth() },
                                 )
                                 SettingsExpand(visible = lfAuthToken.isNotBlank()) {
-                                    SettingsDivider()
+                                    ExtRowDivider()
                                     ArrowPreference(
                                         title = "完成授权并连接",
                                         summary = "已在浏览器点 Allow 后，点此换取登录凭证",
-                                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.CheckCircle), BadgeColors.Green) },
+                                        startAction = { ExtRowIcon(MiuixIcons.Symbol.CheckCircle) },
                                         insideMargin = SettingsRowPadding,
                                         enabled = !lfBusy,
                                         onClick = { finishLastFmAuth() },
                                     )
-                                    SettingsDivider()
+                                    ExtRowDivider()
                                     ArrowPreference(
                                         title = "复制授权链接",
                                         summary = "浏览器未自动打开时，手动粘贴到浏览器打开",
-                                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Copy), BadgeColors.Cyan) },
+                                        startAction = { ExtRowIcon(MiuixIcons.Symbol.Copy) },
                                         insideMargin = SettingsRowPadding,
                                         onClick = {
                                             copyText(
@@ -719,7 +721,7 @@ fun ExtensionsPage(
                                         },
                                     )
                                 }
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = "API Key 与 Secret",
                                     summary = if (lfApiKeySaved.isNotBlank() && lfSecretSaved.isNotBlank()) {
@@ -727,7 +729,7 @@ fun ExtensionsPage(
                                     } else {
                                         "未填写完整 · 点击填写应用密钥"
                                     },
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Key), BadgeColors.Yellow) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Key) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = {
                                         lfKeyState.setTextAndPlaceCursorAtEnd(lfApiKeySaved)
@@ -735,11 +737,11 @@ fun ExtensionsPage(
                                         showLfKeys = true
                                     },
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = "手动填写 Session Key",
                                     summary = if (lfSessionSaved.isNotBlank()) "已设置（点击修改）" else "已有会话凭证可直接粘贴",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Lock), BadgeColors.Purple) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Lock) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = {
                                         lfSessionState.setTextAndPlaceCursorAtEnd(lfSessionSaved)
@@ -747,12 +749,12 @@ fun ExtensionsPage(
                                     },
                                 )
                                 if (lfSessionSaved.isNotBlank()) {
-                                    SettingsDivider()
+                                    ExtRowDivider()
                                     ArrowPreference(
                                         title = "退出登录",
                                         summary = "清除 Session Key 并关闭上报（保留 API 密钥）",
                                         titleColor = BasicComponentDefaults.titleColor().copy(color = colors.error),
-                                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Close), BadgeColors.Red) },
+                                        startAction = { ExtRowIcon(MiuixIcons.Symbol.Close, tint = colors.error) },
                                         insideMargin = SettingsRowPadding,
                                         onClick = { showLfLogout = true },
                                     )
@@ -767,16 +769,16 @@ fun ExtensionsPage(
                                 ArrowPreference(
                                     title = "从 URL 安装插件",
                                     summary = if (mfBusy) "正在下载与验证插件…" else "输入插件 JS 直链地址，下载并校验后安装",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.CloudDownload), BadgeColors.Blue) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.CloudDownload) },
                                     insideMargin = SettingsRowPadding,
                                     enabled = !mfBusy,
                                     onClick = { showMfUrl = true },
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = "从本地 .js 文件导入",
                                     summary = "从文件管理器选择插件脚本，校验规则与 URL 安装一致",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Import), BadgeColors.Green) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Import) },
                                     insideMargin = SettingsRowPadding,
                                     enabled = !mfBusy,
                                     onClick = { importLauncher.launch("*/*") },
@@ -788,14 +790,14 @@ fun ExtensionsPage(
                                     BasicComponent(
                                         title = "尚未安装插件",
                                         summary = "安装后会并入「脚本」源参与搜索与取流；第三方插件来源请自行甄别",
-                                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.MusicNote), BadgeColors.Gray) },
+                                        startAction = { ExtRowIcon(MiuixIcons.Symbol.MusicNote) },
                                         insideMargin = SettingsRowPadding,
                                     )
                                 }
                             } else {
                                 SettingsCardSection(title = "已安装插件（${mfPlugins.size}）") {
                                     mfPlugins.forEachIndexed { index, p ->
-                                        if (index > 0) SettingsDivider()
+                                        if (index > 0) ExtRowDivider()
                                         SwitchPreference(
                                             title = p.name,
                                             summary = "v${p.version} · ${p.author}",
@@ -804,7 +806,7 @@ fun ExtensionsPage(
                                                 MfPluginStore.setEnabled(p.id, next)
                                                 mfPlugins = MfPluginStore.all()
                                             },
-                                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.MusicNote), BadgeColors.Orange) },
+                                            startAction = { ExtRowIcon(MiuixIcons.Symbol.MusicNote) },
                                             endActions = {
                                                 IconButton(
                                                     onClick = {
@@ -838,15 +840,15 @@ fun ExtensionsPage(
                                     selectedIndex = if (listenKpop) 1 else 0,
                                     title = "电台频道",
                                     summary = if (listenKpop) "韩国流行音乐 24 小时直播" else "日本流行与动漫歌曲 24 小时直播",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Audio), BadgeColors.Purple) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Audio) },
                                     insideMargin = SettingsRowPadding,
                                     onSelectedIndexChange = { idx -> listenKpop = idx == 1 },
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = "播放 ${if (listenKpop) "KPOP" else "JPOP"} 直播",
                                     summary = "公开流媒体，不消耗曲库解析额度；播放时以直播流常驻",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Play), BadgeColors.Green) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Play) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = {
                                         val channel = if (listenKpop) ListenMoeModel.Channel.KPOP else ListenMoeModel.Channel.JPOP
@@ -869,7 +871,7 @@ fun ExtensionsPage(
                                         "获取 ${if (listenKpop) "KPOP" else "JPOP"} 最近曲目"
                                     },
                                     summary = "按接口返回顺序拉取最近 6 首曲目",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Refresh), BadgeColors.Blue) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Refresh) },
                                     insideMargin = SettingsRowPadding,
                                     enabled = !recentLoading,
                                     onClick = { loadListenRecent() },
@@ -879,11 +881,11 @@ fun ExtensionsPage(
                                 Spacer(Modifier.height(Insets.cardGap))
                                 SettingsCardSection(title = recentLabel) {
                                     recent.forEachIndexed { index, song ->
-                                        if (index > 0) SettingsDivider()
+                                        if (index > 0) ExtRowDivider()
                                         BasicComponent(
                                             title = song.title,
                                             summary = song.artist + if (song.album.isNotBlank()) " · ${song.album}" else "",
-                                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.MusicNote), BadgeColors.Purple) },
+                                            startAction = { ExtRowIcon(MiuixIcons.Symbol.MusicNote) },
                                             insideMargin = SettingsRowPadding,
                                         )
                                     }
@@ -898,29 +900,29 @@ fun ExtensionsPage(
                                 ArrowPreference(
                                     title = "接口地址 Base URL",
                                     summary = aiBaseUrl.ifBlank { "未设置" },
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Link), BadgeColors.Blue) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Link) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = {
                                         aiBaseUrlState.setTextAndPlaceCursorAtEnd(aiBaseUrl)
                                         showAiBaseUrl = true
                                     },
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = "模型名称",
                                     summary = aiModel.ifBlank { "未设置" },
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Ai), BadgeColors.Purple) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Ai) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = {
                                         aiModelState.setTextAndPlaceCursorAtEnd(aiModel)
                                         showAiModel = true
                                     },
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = "API Key",
                                     summary = if (aiApiKey.isBlank()) "未设置 · 点击填写" else "已设置（••••${aiApiKey.takeLast(4)}）",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Key), BadgeColors.Yellow) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Key) },
                                     insideMargin = SettingsRowPadding,
                                     onClick = {
                                         aiKeyState.setTextAndPlaceCursorAtEnd(aiApiKey)
@@ -935,14 +937,14 @@ fun ExtensionsPage(
                                     summary = currentTrack?.let { t ->
                                         t.artist + if (t.album.isNotBlank()) " · ${t.album}" else ""
                                     } ?: "播放任意歌曲后即可生成 AI 短评",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.MusicNote), BadgeColors.Green) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.MusicNote) },
                                     insideMargin = SettingsRowPadding,
                                 )
-                                SettingsDivider()
+                                ExtRowDivider()
                                 ArrowPreference(
                                     title = if (aiBusy) "正在生成解读…" else "解读当前播放歌曲",
                                     summary = if (aiBusy) "模型响应最长约需 45 秒，请稍候" else "基于歌曲信息与当前歌词生成解读短评",
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Ai), BadgeColors.Blue) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Ai) },
                                     insideMargin = SettingsRowPadding,
                                     enabled = !aiBusy,
                                     onClick = { runAiExplain() },
@@ -959,10 +961,10 @@ fun ExtensionsPage(
                                             color = if (aiIsError) colors.error else colors.onBackground,
                                         )
                                     }
-                                    SettingsDivider()
+                                    ExtRowDivider()
                                     ArrowPreference(
                                         title = "复制解读内容",
-                                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Copy), BadgeColors.Cyan) },
+                                        startAction = { ExtRowIcon(MiuixIcons.Symbol.Copy) },
                                         insideMargin = SettingsRowPadding,
                                         onClick = { copyText("ai_explain_result", aiResult, "已复制解读内容") },
                                     )
@@ -989,25 +991,25 @@ fun ExtensionsPage(
                                             }
                                         }
                                     },
-                                    startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Hotspot), BadgeColors.Green) },
+                                    startAction = { ExtRowIcon(MiuixIcons.Symbol.Hotspot) },
                                     insideMargin = SettingsRowPadding,
                                 )
                                 SettingsExpand(visible = webEnabled) {
                                     val url = liveUrl
                                     if (url == null) {
-                                        SettingsDivider()
+                                        ExtRowDivider()
                                         BasicComponent(
                                             title = "等待服务启动",
                                             summary = "监听未启动或端口暂不可用。请先播放一首歌拉起播放服务，并确认手机已连接 Wi-Fi",
-                                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Refresh), BadgeColors.Gray) },
+                                            startAction = { ExtRowIcon(MiuixIcons.Symbol.Refresh) },
                                             insideMargin = SettingsRowPadding,
                                         )
                                     } else {
-                                        SettingsDivider()
+                                        ExtRowDivider()
                                         ArrowPreference(
                                             title = "复制遥控地址",
                                             summary = url,
-                                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Link), BadgeColors.Blue) },
+                                            startAction = { ExtRowIcon(MiuixIcons.Symbol.Link) },
                                             insideMargin = SettingsRowPadding,
                                             onClick = { copyText("web_remote_url", url, "遥控地址已复制") },
                                         )
@@ -1173,4 +1175,36 @@ private fun makeQrBitmap(content: String): Bitmap? {
         }
         bmp
     }.getOrNull()
+}
+
+/**
+ * 扩展能力页行首单色线稿图标（无彩色底块、无内层额外 Spacer）。
+ * 尺寸 22dp：BasicComponent 会在 startAction 后补 8.dp 间距，
+ * 因此行文字起点在卡内为 16 + 22 + 8 = 46.dp（屏幕左缘起 12 + 46 = 58.dp）。
+ */
+@Composable
+private fun ExtRowIcon(
+    symbol: VariableSymbol,
+    tint: Color = MiuixTheme.colorScheme.onBackgroundVariant,
+) {
+    Icon(
+        painter = rememberSymbolPainter(symbol),
+        contentDescription = null,
+        modifier = Modifier.size(22.dp),
+        tint = tint,
+    )
+}
+
+/**
+ * 与 [ExtRowIcon]（22dp）+ BasicComponent 默认 8dp 间距对齐的行内分隔线。
+ * 只作用于本页（卡片外边距 Insets.cardH = 12dp 已由 SettingsCardSection 处理），
+ * 不改动共享 SettingsDivider 默认 60dp 口径，避免影响仍用彩色徽标的设置页。
+ */
+@Composable
+private fun ExtRowDivider() {
+    HorizontalDivider(
+        modifier = Modifier.padding(start = 46.dp, end = 16.dp),
+        thickness = 0.5.dp,
+        color = MiuixTheme.colorScheme.dividerLine,
+    )
 }
