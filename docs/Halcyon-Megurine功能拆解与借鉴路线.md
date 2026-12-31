@@ -607,3 +607,7 @@
 ### 补充记录：接入外部歌词中枢生态，设置页 SuperLyric 卡保持 Megurine 徽标规范（v1.0.163 / 313，2027-01-01）
 
 本轮不改既有借鉴页面的结构、配色与动效。在「歌词与悬浮」设置页新增与既有卡片同规格的 20dp 大圆角卡「SuperLyric 推送」，行结构复用 `SettingsCardSection` + `SettingsBadge`（Layers 紫徽标 / Refresh 蓝徽标）+ 官方 `SwitchPreference` / `ArrowPreference` + `SettingsExpand` 开启后才展开的子项动画（子项行尾用 `ValueText` 显示连接状态读数，不写解释性小字），严格对齐 Megurine 徽标卡规范与项目约定。功能借鉴收益：外部 SuperLyricX + HyperCeiler 超级岛/状态栏歌词等接收端展示 REmusic 的跨源逐字与翻译时，由中枢按 MediaSession 时间轴精确外推，逐字精度与翻译支持优于 REmusic 自带焦点通知自绘纯文本（1.5s 节流）；自带超级岛、状态栏、桌面歌词保留独立开关不变。
+
+### 补充记录：设置枚举项统一气泡下拉与编辑面板官方输入框收敛（v1.0.164 / 314，2027-01-01）
+
+本轮为自有交互一致性与输入框可用性修复，不改借鉴页的借鉴结构：1）将 Megurine 风格徽标卡内的 4 处 `ArrowPreference` 循环盲切枚举项（逐字词源优先、状态栏对齐位置、状态栏文字颜色、桌面歌词文字配色）统一换为 miuix 官方 `WindowDropdownPreference`（与「个性化 → 封面形状」同一官方气泡菜单组件），保留彩色徽标、20dp 圆角卡片与 `SettingsDivider` 行分隔，点选时弹独立小菜单、选中自动收起并显示当前值；2）歌曲信息编辑面板由 Megurine 大封面卡改为紧凑横排封面卡以露出首屏输入框，输入框全部回归 miuix 官方 `TextField` 自带 `label` 与 `trailingIcon` 槽位（撤销/重做/清空收进输入框右侧官方槽位），自定义歌词框启用官方多行 `lineLimits`。属于参考布局的自有微调与 miuix 官方组件规范收拢，不涉及新的外部功能借鉴。

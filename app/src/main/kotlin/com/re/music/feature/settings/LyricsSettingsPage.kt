@@ -62,12 +62,13 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.preference.SliderPreference
 import top.yukonga.miuix.kmp.preference.SwitchPreference
+import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 歌词与悬浮设置（对标 Megurine 设置页排版）：
- * 五张 20dp 大圆角卡（逐字 / 超级岛 / SuperLyric 推送 / 状态栏 / 桌面），每行带彩色徽标与官方 SwitchPreference / ArrowPreference / SliderPreference，
+ * 五张 20dp 大圆角卡（逐字 / 超级岛 / SuperLyric 推送 / 状态栏 / 桌面），每行带彩色徽标与官方 SwitchPreference / ArrowPreference / SliderPreference / WindowDropdownPreference，
  * 不再在选项下方写解释性小字，当前值直接放在行尾或滑块读数上。
  */
 @Composable
@@ -192,12 +193,15 @@ fun LyricsSettingsPage(
                         insideMargin = SettingsRowPadding,
                     )
                     SettingsDivider()
-                    ArrowPreference(
+                    WindowDropdownPreference(
+                        items = listOf("酷狗", "网易云"),
+                        selectedIndex = if (preferKugouOn) 0 else 1,
                         title = "逐字词源优先",
-                        onClick = { LyricWordColoringPrefs.setPreferKugou(context, !preferKugouOn) },
                         startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Playlist), BadgeColors.Orange) },
-                        endActions = { ValueText(if (preferKugouOn) "酷狗" else "网易云") },
                         insideMargin = SettingsRowPadding,
+                        onSelectedIndexChange = { index ->
+                            LyricWordColoringPrefs.setPreferKugou(context, index == 0)
+                        },
                     )
                     SettingsDivider()
                     ArrowPreference(
@@ -345,46 +349,30 @@ fun LyricsSettingsPage(
                     )
                     SettingsExpand(visible = statusBarOn) {
                         SettingsDivider()
-                        ArrowPreference(
+                        WindowDropdownPreference(
+                            items = listOf("靠左", "居中", "靠右"),
+                            selectedIndex = statusBarAlign.coerceIn(0, 2),
                             title = "对齐位置",
-                            onClick = {
-                                val next = (statusBarAlign + 1) % 3
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Filter), BadgeColors.Purple) },
+                            insideMargin = SettingsRowPadding,
+                            onSelectedIndexChange = { next ->
                                 statusBarAlign = next
                                 store.statusBarLyricAlign = next
                                 syncSystemLyricService(context)
                             },
-                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Filter), BadgeColors.Purple) },
-                            endActions = {
-                                ValueText(
-                                    when (statusBarAlign) {
-                                        0 -> "靠左"
-                                        2 -> "靠右"
-                                        else -> "居中"
-                                    },
-                                )
-                            },
-                            insideMargin = SettingsRowPadding,
                         )
                         SettingsDivider()
-                        ArrowPreference(
+                        WindowDropdownPreference(
+                            items = listOf("白字", "黑字", "主题色"),
+                            selectedIndex = statusBarColor.coerceIn(0, 2),
                             title = "文字颜色",
-                            onClick = {
-                                val next = (statusBarColor + 1) % 3
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Theme), BadgeColors.Pink) },
+                            insideMargin = SettingsRowPadding,
+                            onSelectedIndexChange = { next ->
                                 statusBarColor = next
                                 store.statusBarLyricColorMode = next
                                 syncSystemLyricService(context)
                             },
-                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Theme), BadgeColors.Pink) },
-                            endActions = {
-                                ValueText(
-                                    when (statusBarColor) {
-                                        1 -> "黑字"
-                                        2 -> "主题色"
-                                        else -> "白字"
-                                    },
-                                )
-                            },
-                            insideMargin = SettingsRowPadding,
                         )
                         SettingsDivider()
                         SwitchPreference(
@@ -496,25 +484,17 @@ fun LyricsSettingsPage(
                             insideMargin = SettingsRowPadding,
                         )
                         SettingsDivider()
-                        ArrowPreference(
+                        WindowDropdownPreference(
+                            items = listOf("经典白", "主题色", "黑字"),
+                            selectedIndex = desktopColorMode.coerceIn(0, 2),
                             title = "文字配色",
-                            onClick = {
-                                val next = (desktopColorMode + 1) % 3
+                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Theme), BadgeColors.Pink) },
+                            insideMargin = SettingsRowPadding,
+                            onSelectedIndexChange = { next ->
                                 desktopColorMode = next
                                 store.desktopLyricColorMode = next
                                 syncSystemLyricService(context)
                             },
-                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Theme), BadgeColors.Pink) },
-                            endActions = {
-                                ValueText(
-                                    when (desktopColorMode) {
-                                        1 -> "主题色"
-                                        2 -> "黑字"
-                                        else -> "经典白"
-                                    },
-                                )
-                            },
-                            insideMargin = SettingsRowPadding,
                         )
                         SettingsDivider()
                         SwitchPreference(

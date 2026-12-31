@@ -209,8 +209,10 @@ android {
         // 春节 S1、关于页折中 2、通知小图标与自动切换逻辑均不变。
         // 313 / v-1.0.163.MIUI：接入 SuperLyricApi 原生歌词推送（默认关闭），把 REmusic 精确逐字/翻译歌词推给
         // SuperLyricX / 旧版 SuperLyric 歌词中枢，供外部底栏/超级岛等接收端按原生词源显示。
-        versionCode = 313
-        versionName = "v-1.0.163.MIUI"
+        // 314 / v-1.0.164.MIUI：歌词设置 4 处盲切枚举项改为官方 WindowDropdownPreference 气泡下拉；
+        // 修复编辑歌曲信息输入框无标题与底色融底问题并改紧凑横排封面卡。
+        versionCode = 314
+        versionName = "v-1.0.164.MIUI"
     }
 
     lint {
