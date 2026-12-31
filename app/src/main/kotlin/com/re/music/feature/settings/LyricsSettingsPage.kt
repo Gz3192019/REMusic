@@ -15,10 +15,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -28,6 +30,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.re.music.data.SettingsStore
 import com.re.music.data.lyrics.LyricWordColoringPrefs
+import com.re.music.play.lyric.SuperLyricBridge
 import com.re.music.quietly
 import com.re.music.ui.design.BadgeColors
 import com.re.music.ui.design.ImmersiveSubPage
@@ -39,6 +42,7 @@ import com.re.music.ui.design.SettingsDivider
 import com.re.music.ui.design.SettingsExpand
 import com.re.music.ui.design.SettingsRowPadding
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -63,7 +67,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
  * 歌词与悬浮设置（对标 Megurine 设置页排版）：
- * 四张 20dp 大圆角卡（逐字 / 超级岛 / 状态栏 / 桌面），每行带彩色徽标与官方 SwitchPreference / ArrowPreference / SliderPreference，
+ * 五张 20dp 大圆角卡（逐字 / 超级岛 / SuperLyric 推送 / 状态栏 / 桌面），每行带彩色徽标与官方 SwitchPreference / ArrowPreference / SliderPreference，
  * 不再在选项下方写解释性小字，当前值直接放在行尾或滑块读数上。
  */
 @Composable
@@ -79,6 +83,10 @@ fun LyricsSettingsPage(
     val crossWordOn = LyricWordColoringPrefs.crossSourceEnabled
     val preferKugouOn = LyricWordColoringPrefs.preferKugouFirst
     var showSourcePriority by remember { mutableStateOf(false) }
+
+    var superLyricOn by remember { mutableStateOf(store.superLyricPushEnabled) }
+    var superLyricStatus by remember { mutableStateOf("未开启") }
+    val superLyricScope = rememberCoroutineScope()
 
     var superIslandOn by remember { mutableStateOf(store.superIslandLyricEnabled) }
     var islandShareOn by remember { mutableStateOf(store.islandShareEnabled) }
@@ -147,6 +155,10 @@ fun LyricsSettingsPage(
     SourcePrioritySheet(show = showSourcePriority, onDismiss = { showSourcePriority = false })
     if (showStatusBarTune) {
         StatusBarTuneDialog(onDismiss = { showStatusBarTune = false })
+    }
+
+    LaunchedEffect(superLyricOn) {
+        superLyricStatus = if (superLyricOn) SuperLyricBridge.queryStatusText() else "未开启"
     }
 
     ImmersiveSubPage(
@@ -271,6 +283,42 @@ fun LyricsSettingsPage(
             }
 
             // 3) 状态栏歌词
+            // SuperLyric 外部歌词推送（默认关闭，开启后把歌词推给 SuperLyric 中枢）
+            item(key = "lyric-superlyric") {
+                SettingsCardSection(title = "SuperLyric 推送") {
+                    SwitchPreference(
+                        title = "推送到歌词模块",
+                        checked = superLyricOn,
+                        onCheckedChange = { next ->
+                            superLyricOn = next
+                            store.superLyricPushEnabled = next
+                            syncSystemLyricService(context)
+                            superLyricScope.launch { superLyricStatus = SuperLyricBridge.queryStatusText() }
+                        },
+                        startAction = {
+                            SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Layers), BadgeColors.Purple)
+                        },
+                        insideMargin = SettingsRowPadding,
+                    )
+                    SettingsExpand(visible = superLyricOn) {
+                        SettingsDivider()
+                        ArrowPreference(
+                            title = "连接状态",
+                            onClick = {
+                                syncSystemLyricService(context)
+                                superLyricScope.launch { superLyricStatus = SuperLyricBridge.queryStatusText() }
+                            },
+                            startAction = {
+                                SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Refresh), BadgeColors.Blue)
+                            },
+                            endActions = { ValueText(superLyricStatus) },
+                            insideMargin = SettingsRowPadding,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(Insets.cardGap))
+            }
+
             item(key = "lyric-statusbar") {
                 SettingsCardSection(title = "状态栏歌词") {
                     SwitchPreference(

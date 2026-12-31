@@ -603,3 +603,7 @@
 ### 补充记录：底层依赖升级与玻璃/气泡稳定性收益（v1.0.157 / 307，2026-12-31）
 
 本轮为纯依赖升级与兼容性适配，自有页面结构、主题色 `GlassTransformPopup` 气泡排版、Megurine 风格徽标/20dp 圆角卡片等借鉴布局均无改动。对既有借鉴交互的直接收益：1）曲库右上角排序气泡（对标 Megurine 的 `GlassIconDropdownMenu`）随 Miuix `0.9.5-rc08` 获得上游「连续快速点击卡在打开态」修复与浮层首帧内容刷新修复，交互手感与 Megurine 对齐更稳；2）全站玻璃顶栏/底栏获得 Adreno 8 系着色器崩溃修复与 Squircle 轮廓预计算缓存；3）Symbol 归一迁移顺带把播放队列行尾「移除」按钮从误用的导出箭头（旧 `Remove1` 实为 `Export`）改回设计原意的减号圆圈 `RemoveCircle`（与 Melox `GlassIcons.Remove` 语义一致）。
+
+### 补充记录：接入外部歌词中枢生态，设置页 SuperLyric 卡保持 Megurine 徽标规范（v1.0.163 / 313，2027-01-01）
+
+本轮不改既有借鉴页面的结构、配色与动效。在「歌词与悬浮」设置页新增与既有卡片同规格的 20dp 大圆角卡「SuperLyric 推送」，行结构复用 `SettingsCardSection` + `SettingsBadge`（Layers 紫徽标 / Refresh 蓝徽标）+ 官方 `SwitchPreference` / `ArrowPreference` + `SettingsExpand` 开启后才展开的子项动画（子项行尾用 `ValueText` 显示连接状态读数，不写解释性小字），严格对齐 Megurine 徽标卡规范与项目约定。功能借鉴收益：外部 SuperLyricX + HyperCeiler 超级岛/状态栏歌词等接收端展示 REmusic 的跨源逐字与翻译时，由中枢按 MediaSession 时间轴精确外推，逐字精度与翻译支持优于 REmusic 自带焦点通知自绘纯文本（1.5s 节流）；自带超级岛、状态栏、桌面歌词保留独立开关不变。

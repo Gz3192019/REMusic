@@ -27,6 +27,12 @@ dependencyResolutionManagement {
             }
         }
         mavenCentral()
+        // SuperLyric / SuperLyricX 歌词 SDK 发布在 JitPack（仅放行 HChenX 作者 group，避免其他依赖额外查询）
+        maven("https://jitpack.io") {
+            mavenContent {
+                includeGroupByRegex("com\\.github\\.HChenX.*")
+            }
+        }
     }
 }
 

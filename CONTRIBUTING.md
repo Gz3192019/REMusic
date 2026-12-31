@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 307`，`versionName = "v-1.0.157.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 313`，`versionName = "v-1.0.163.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc08、Media3 1.11.2（AGP 9.5.3 / Gradle 9.6.0）、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -25,7 +25,7 @@
 | 路径 | 职责 | 注意事项 |
 |---|---|---|
 | `app/` | 唯一 Android 应用模块（`build.gradle.kts` 含 R8 / Lint / 版本配置，`proguard-rules.pro` 是混淆规则） | 改版本号只改这里；R8 开启 |
-| `app/lint-baseline.xml` | Lint 基线文件（当前 **198** 条 `<issue>`：36 errors + 129 warnings + 33 hints） | 改函数归属/包路径时要同步 `<location file>`（`src/main/kotlin/...` 前缀） |
+| `app/lint-baseline.xml` | Lint 基线文件（当前 **199** 条 `<issue>`（基线文件未改；当前命中 195 条，另 4 条存量旧条目未命中只产生 `LintBaselineFixed` 提示）） | 改函数归属/包路径时要同步 `<location file>`（`src/main/kotlin/...` 前缀） |
 | `scripts/verify_release.py` | Release 包产物验收脚本（14 项 PASS） | **打包 Release 后必跑**，不过不能交付 |
 | `build.ps1` | PowerShell 构建入口（`pwsh` 7 运行，支持 `assembleDebug` / `assembleRelease` / `release`） | 部分机器缺 aapt2 参数时需直接用本文 §5 的离线 `java` 命令 |
 | `docs/` | 规划、回归清单、借鉴路线、发布规则与截图 | 部分文档被 gitignore（见 §8） |
@@ -65,7 +65,7 @@
 | `feature/online/`（6）、`feature/search/`（3）、`feature/plugin/`（3） | 发现/榜单/网络歌单（`DiscoverPage` 等）、本地/全标签搜索（`SearchPage`/`LocalSearchRanker`/`LibraryTagQuery`）、源中心与插件页（`SourcesPage`/`PluginsPage`/`SourceWidgets`） |
 | `feature/account/`、`feature/download/`、`feature/eq/`、`feature/folders/`、`feature/unlock/` | 各对应独立功能页（账号登录、下载管理、音效主页、文件夹浏览、加密解锁页） |
 
-测试目录：`app/src/test/kotlin/`（当前 **90** 个测试文件 / 90 个测试套件、共 **487** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
+测试目录：`app/src/test/kotlin/`（当前 **98** 个测试文件 / 98 个测试套件、共 **528** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
 
 ---
 
@@ -168,6 +168,7 @@
 - **节流与生命周期**：`SystemLyricSyncEngine` 挂在 `PlaybackService` 生命周期内，仅监听 `Player` 回调与 1s 心跳重评估；仅在歌曲/播放状态变化、行切换、进度百分比变化或距离上次超级岛更新超过 `DEFAULT_ISLAND_INTERVAL_MS`（1.5s）时才重发 Focus 通知，防系统限频拒收与岛闪烁。关闭开关、服务销毁、暂停后隐藏逻辑（超级岛暂停保留静态卡片/状态栏暂停可配隐藏）与切歌 seek 通过 `PlaybackService.ACTION_SYNC_SYSTEM_LYRIC` Intent 即时触发 `refreshNow()`；**外部页面（如设置页）通知已运行的播放服务刷新时，必须发本地显式广播 `PlaybackService.ACTION_SYNC_SYSTEM_LYRIC_LOCAL`**（由 `PlaybackService` 动态注册的 `RECEIVER_NOT_EXPORTED` receiver 接收），不要用 `context.startService` 去拉一个未前台化的服务（在 `PlaybackService` 未运行时触发 5 秒 FGS 超时崩溃）。
 - **歌词与封面复用隔离**：`SystemLyricDataSource` 只做后台读取——用自带 LRU 内存缓存 + `OnlineSearch.cachedLyricEntry` / `lyrics`（缓存 key 与 `AppShell` 完全一致：在线按 `source + onlineId`，本地用 `KUGOU` + `local_word_v1_<id>`），**禁止在后台同步引擎调用 `LyricOriginTracker.publish` 或修改 Track 元数据**，避免后台刷新把用户歌词页正在看的来源标签或 Track 字段改掉。封面复用 `RemusicBitmapLoader` + `NotificationArtwork.uriOf` 三级缓存并缩成圆角小图，主题色沿用 `ArtworkColor` 的饱和度加权网格思路取主色。
 - **状态栏悬浮窗兼容细节**：`StatusBarLyricOverlay` 用原生 `LinearLayout` + 两个 `TextView`（非 Compose 环境，`minSdk 24` 下 API 26 方法必须判 `Build.VERSION.SDK_INT`）。窗口 `TYPE_APPLICATION_OVERLAY` + `FLAG_NOT_TOUCHABLE`（触摸穿透不挡下拉状态栏）+ `layoutInDisplayCutoutMode`（API 30+ `ALWAYS`，API 28-29 `SHORT_EDGES`）画进状态栏行；文本/布局/颜色 key 分层缓存，仅文本变化时才 `setText` 防跑马灯反复重滚。`SettingsPage` 无悬浮窗权限时跳 `ACTION_MANAGE_OVERLAY_PERMISSION` 并用 `StartActivityForResult` launcher 在返回时复检 `Settings.canDrawOverlays` 自动完成开启；微调弹窗滑杆实时写 `SettingsStore` 并发同步 Intent 实现所见即所得。
+- **SuperLyric 外部歌词推送（v1.0.163 起，默认关闭）**：依赖走 JitPack（`settings.gradle.kts` 仅放行 `com\.github\.HChenX.*` 分组），坐标 `com.github.HChenX.SuperLyricApi:SuperLyricApi:5.0`（不要用顶层聚合 POM，AAR 会自动带入 `SuperLyricApiLegacy` 兼容 3.x）；AAR 声明 minSdk 26，`AndroidManifest.xml` 的 `tools:overrideLibrary` 已含 `com.hchen.superlyricapi,com.hchen.superlyricapi.legacy`，代码里所有 SDK 调用前必须有 `SDK_INT >= Build.VERSION_CODES.O` 守卫（桥接器入口统一拦截）。开关存 `SettingsStore.superLyricPushEnabled`（默认 `false`），UI 在「设置 → 歌词与悬浮 → SuperLyric 推送」；桥接器 `com.re.music.play.lyric.SuperLyricBridge` 挂在 `PlaybackService` 上，与自带超级岛/状态栏/桌面三开关完全独立。**一首歌只 `publish` 一次整首 `Lyric`**，进度/暂停/倍速由 SuperLyric 服务端从 MediaSession 采集，不要改成轮询推帧；`Publisher` 的 `publish`/`clear` 均为 `@WorkerThread`，必须在 IO 协程调用；`Publisher.PublishResult.code` 标了 `@RestrictTo(LIBRARY_GROUP)` **外部禁止读取**，按枚举值走 `SuperLyricMapper.actionFor` 分流；第 3 次重试传 `duration = 0` 让服务端跳过 `PublishGuard` 时长容差校验（标题仍需与 MediaSession `title` 严格一致）。词源映射纯逻辑在 `SuperLyricMapper`（对应单测 `SuperLyricMapperTest`）。
 - **SettingsStore 与 lint 基线约定**：给 `SettingsStore` 新增属性时**统一加在类体末尾（companion object 之后）**，不要插在原有属性中间把后续 setter 行号大幅推后导致 `lint-baseline.xml` 失配（v1.0.123 实测推后 20+ 行会让原有 `UseKtx` 警告冲出基线）；新 setter 直接用 KTX `prefs.edit { putXxx(...) }`。所有新增配置项在 `remusic` 主 prefs 内，`BackupStoreBridge` 导出全部 prefs 键自动包含备份恢复，无需改备份代码。
 - **播放页「音效广场/播放与音效」入口图标**：对标 Megurine `PlayerTransport` 第 3 颗播放设置图标 `MiuixIcons.Symbol.Audio`（`TrackDetailPage` / `LandscapePlayerLayout` / `WidePlayerLayout` 三处布局同步），横屏下切到歌词视图时的其它图标逻辑保持不变。
 ### 3.11 桌面大字歌词悬浮窗与元信息扩展覆盖字段约定（v1.0.124 起）
@@ -289,16 +290,16 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 
 | 项目 | 达标标准 | 怎么核对 |
 |---|---|---|
-| 单元测试 | **518 条全绿**（96 套件，0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
-| `lintDebug` 非基线 | **15 warnings、1 hint，0 errors**（txt 口径：14 个存量 `UseKtx` + 1 个 `MonochromeLauncherIcon`（自适应图标未加 monochrome 标签，v1.0.156 起存量保留）警告，以及 `AutoboxingStateCreation` 1 条 hint；SARIF 非 suppress 共 18 条，另含 `LintBaseline` / `LintBaselineFixed` 元信息各 1 条。zxing 升 3.6.0 后 `NewerVersionAvailable` 已消除。txt 报告在 `app/build/reports/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
-| `lint-baseline.xml` | **198 个 `<issue>` 条目**，无大面积 stale 失效（v1.0.157 依赖升级后仅 4 条存量条目不再命中：`AutoboxingStateCreation`、`NewerVersionAvailable`、`UnsafeOptInUsageError`×2，只产生 `LintBaselineFixed` 提示；按下方约定不删条目，保持 198 条） | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
+| 单元测试 | **528 条全绿**（98 套件，0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
+| `lintDebug` 非基线 | **15 warnings、1 hint，0 errors**（txt/XML 口径：15 个存量 `UseKtx`（`LxSources.kt`×2、`ScriptStore.kt`×5、`SettingsStore.kt`×8 老行）警告（`MonochromeLauncherIcon` 已并入基线），以及 `AutoboxingStateCreation` 1 条 hint；SARIF 非 suppress 共 18 条，另含 `LintBaseline` / `LintBaselineFixed` 元信息各 1 条。zxing 升 3.6.0 后 `NewerVersionAvailable` 已消除。txt 报告在 `app/build/reports/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
+| `lint-baseline.xml` | **199 个 `<issue>` 条目**（基线文件未改；当前命中 195 条、4 条存量旧条目暂未命中只产生 `LintBaselineFixed` 提示；按下方约定不删条目，保持 199 条） | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
 | `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 287 v-1.0.137.MIUI`（两个数字/串改成当次版本） |
 
 ### 6.2 Lint 基线与自定义规则维护
 
 - **什么时候允许更新 `lint-baseline.xml` 的 `<location file>`**：当你搬移了文件路径（改包名）或把函数原封不动拆到另一个新文件，AGP 按 `id + message + file` 匹配基线，原基线条目的 `file` 路径失配就会暴露成「非基线 warning」。
-  - **正确做法**：从 `lint-results-debug.txt` 找出这些「非新增、只是换了文件位置」的条目，到 `app/lint-baseline.xml` 里把对应 `<issue>` 的 `file` 更新为新路径（行号 `line=` 偏差 AGP 有容差，或同步修正为新行号），使基线条目数仍保持 198（`<issue ` 计数，注意别把根标签 `<issues>` 数进去）、非基线回到存量水平。
+  - **正确做法**：从 `lint-results-debug.txt` 找出这些「非新增、只是换了文件位置」的条目，到 `app/lint-baseline.xml` 里把对应 `<issue>` 的 `file` 更新为新路径（行号 `line=` 偏差 AGP 有容差，或同步修正为新行号），使基线条目数仍保持 199（`<issue ` 计数，注意别把根标签 `<issues>` 数进去）、非基线回到存量水平。
   - **错误做法**：为了让 lint 通过，把新引入的真 Error 直接塞进 baseline 充数——禁止这么做。新写的代码必须 0 lint error。
 - **自定义 Lint 规则 `ModifierParameter`**：项目 lint 检查要求**带默认值的参数不能排在无默认值参数前面**（常见出现在 `modifier: Modifier = Modifier` 之后跟了没默认值的参数）。新增页面参数时：所有无默认值参数放前面，`modifier` 和其它带默认值参数放后面。
   - 例如 `SettingsPage(actions: SettingsCallbacks, ...)` 中 `actions` **故意不加默认值**且放在签名最前，既符合该规则，又强制所有调用处显式传入回调包。
@@ -321,10 +322,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.157.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.157.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.157.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.157 发版时把 v1.0.156 三件移到 `archive/apk/v1.0.156/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.163.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.163.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.163.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.163 发版时把 v1.0.162 三件移到 `archive/apk/v1.0.162/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 7 份文档
 

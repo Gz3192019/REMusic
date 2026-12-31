@@ -949,6 +949,7 @@ class SettingsStore(context: Context) {
         const val KEY_DESKTOP_LYRIC_X = "desktop_lyric_x"
         const val KEY_DESKTOP_LYRIC_Y = "desktop_lyric_y"
         const val KEY_DOWNLOAD_NAME_TEMPLATE = "download_name_template"
+        const val KEY_SUPER_LYRIC_PUSH_ENABLED = "super_lyric_push_enabled"
     }
 
     // ---------- HyperOS 超级岛 / 状态栏歌词（v1.0.123，置于类末尾保持原有行号稳定） ----------
@@ -1048,6 +1049,11 @@ class SettingsStore(context: Context) {
     var downloadNameTemplate: String
         get() = prefs.getString(KEY_DOWNLOAD_NAME_TEMPLATE, "") ?: ""
         set(value) = prefs.edit { putString(KEY_DOWNLOAD_NAME_TEMPLATE, value.take(200)) }
+
+    /** SuperLyric / SuperLyricX 歌词推送开关，默认关闭（开启后才把本地/在线词源推给外部歌词中枢）。 */
+    var superLyricPushEnabled: Boolean
+        get() = prefs.getBoolean(KEY_SUPER_LYRIC_PUSH_ENABLED, false)
+        set(value) = prefs.edit { putBoolean(KEY_SUPER_LYRIC_PUSH_ENABLED, value) }
 }
 
 /**

@@ -28,6 +28,7 @@ import com.re.music.data.SettingsStore
 import com.re.music.data.Track
 import com.re.music.data.stat.ListeningStatsStore
 import com.re.music.play.dsp.DspAudioProcessor
+import com.re.music.play.lyric.SuperLyricBridge
 import com.re.music.play.lyric.SystemLyricSyncEngine
 import com.re.music.play.dsp.SoundProfile
 import com.re.music.quietly
@@ -66,6 +67,7 @@ class PlaybackService : MediaSessionService() {
     private val allPlayers = LinkedHashSet<ExoPlayer>()
     private lateinit var crossfadeCoordinator: CrossfadeCoordinator
     private var systemLyricEngine: SystemLyricSyncEngine? = null
+    private var superLyricBridge: SuperLyricBridge? = null
     private val extensionHost: ServiceExtensionHost by lazy { ServiceExtensionHost(this, serviceScope) { currentActivePlayer } }
 
     private val mediaAudioAttributes: AudioAttributes by lazy {
@@ -107,6 +109,7 @@ class PlaybackService : MediaSessionService() {
                 stopListenTick()
                 ListeningStatsStore.maybeSave(force = true)
             }
+            superLyricBridge?.refreshNow()
         }
 
         override fun onPlaybackStateChanged(playbackState: Int) {
@@ -115,6 +118,7 @@ class PlaybackService : MediaSessionService() {
                 finishListenSession()
                 ListeningStatsStore.maybeSave(force = true)
             }
+            superLyricBridge?.refreshNow()
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
@@ -123,6 +127,7 @@ class PlaybackService : MediaSessionService() {
                 ?.getFloat(KEY_REPLAY_GAIN_DB, 0f) ?: 0f
             syncReplayGain()
             beginListenSession()
+            superLyricBridge?.refreshNow()
         }
     }
 
@@ -301,6 +306,7 @@ class PlaybackService : MediaSessionService() {
         setMediaNotificationProvider(IslandShareNotificationProvider(this, provider, serviceScope) { currentActivePlayer })
         scheduleSleep(SettingsStore(this).sleepDeadlineMs)
         systemLyricEngine = SystemLyricSyncEngine(this, serviceScope) { currentActivePlayer }.also { it.start() }
+        superLyricBridge = SuperLyricBridge(this, serviceScope) { currentActivePlayer }.also { it.start() }
         activeInstance = this
         runCatching { extensionHost.start() }
         runCatching {
@@ -356,6 +362,7 @@ class PlaybackService : MediaSessionService() {
         override fun onReceive(context: android.content.Context?, intent: Intent?) {
             if (intent?.action == ACTION_SYNC_SYSTEM_LYRIC_LOCAL) {
                 systemLyricEngine?.refreshNow()
+                superLyricBridge?.refreshNow()
             }
         }
     }
@@ -363,6 +370,7 @@ class PlaybackService : MediaSessionService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_SYNC_SYSTEM_LYRIC) {
             systemLyricEngine?.refreshNow()
+            superLyricBridge?.refreshNow()
         }
         return super.onStartCommand(intent, flags, startId)
     }
@@ -401,6 +409,8 @@ class PlaybackService : MediaSessionService() {
         ListeningStatsStore.maybeSave(force = true)
         cancelSleepRunnable()
         runCatching { unregisterReceiver(systemLyricLocalReceiver) }
+        superLyricBridge?.stop()
+        superLyricBridge = null
         systemLyricEngine?.stop()
         systemLyricEngine = null
         runCatching { extensionHost.stop() }

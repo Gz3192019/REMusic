@@ -207,8 +207,10 @@ android {
         // 312 / v-1.0.162.MIUI：常态桌面图标前景保持琉璃透石 G+音符 58dp，背景层加 C 青提海盐
         // （薄荷青+湖水蓝+嫩芽绿+鹅黄）水彩晕染底板，旧版整图同步带晕染底圆角块；
         // 春节 S1、关于页折中 2、通知小图标与自动切换逻辑均不变。
-        versionCode = 312
-        versionName = "v-1.0.162.MIUI"
+        // 313 / v-1.0.163.MIUI：接入 SuperLyricApi 原生歌词推送（默认关闭），把 REmusic 精确逐字/翻译歌词推给
+        // SuperLyricX / 旧版 SuperLyric 歌词中枢，供外部底栏/超级岛等接收端按原生词源显示。
+        versionCode = 313
+        versionName = "v-1.0.163.MIUI"
     }
 
     lint {
@@ -291,6 +293,9 @@ dependencies {
     // 扫码登录：网易云只给 unikey、不给二维码图，需要本地把登录 URL 编成二维码
     // （ZXing core 只有 Java 部分，R8 之后约 300KB，不引 Android 端）
     implementation("com.google.zxing:core:3.6.0")
+
+    // SuperLyric / SuperLyricX 原生歌词发布端 SDK（LGPL-2.1；JitPack 子模块坐标，自带运行时兼容层与授权 meta-data）
+    implementation("com.github.HChenX.SuperLyricApi:SuperLyricApi:5.0")
 
     // 解密核心的单元测试（纯 JVM，不需要真机/模拟器）
     testImplementation("junit:junit:4.13.2")

@@ -11,7 +11,7 @@
   <img alt="Miuix" src="https://img.shields.io/badge/Miuix-0.9.5--rc08-FF6900?style=flat-square">
   <img alt="Media3" src="https://img.shields.io/badge/Media3-1.11.2-34A853?style=flat-square">
   <img alt="minSdk" src="https://img.shields.io/badge/minSdk-24-brightgreen?style=flat-square">
-  <img alt="version" src="https://img.shields.io/badge/version-v1.0.162.MIUI-blue?style=flat-square">
+  <img alt="version" src="https://img.shields.io/badge/version-v1.0.163.MIUI-blue?style=flat-square">
 </p>
 
 ## 预览
@@ -84,7 +84,7 @@ gradlew.bat assembleDebug      # Windows
 | Miuix | 0.9.5-rc08（含官方 miuix-glass、miuix-icons-symbol 与 miuix-preference，无本地修补 AAR） |
 | 播放内核 | media3 1.11.2（ExoPlayer + MediaSession） |
 | 脚本引擎 | QuickJS（`libquickjs.so`，arm64 / armv7 / x86_64） |
-| versionCode / versionName | 312 / `v-1.0.162.MIUI` |
+| versionCode / versionName | 313 / `v-1.0.163.MIUI` |
 
 ## 目录
 
@@ -124,6 +124,7 @@ app/src/main/kotlin/com/re/music/
 
 - [Miuix](https://github.com/compose-miuix-ui/miuix) —— 澎湃 OS 风格的 Compose 组件库
 - [Media3](https://github.com/androidx/media) —— 播放与媒体会话
+- [SuperLyricApi](https://github.com/HChenX/SuperLyricApi) —— 外部歌词中枢原生歌词推送接口（v1.0.163 起接入，默认关闭）
 - [QuickJS](https://bellard.org/quickjs/)（quickjs-java）—— 音源脚本运行时
 - [Kotlin](https://github.com/JetBrains/kotlin) / [Compose Multiplatform](https://github.com/JetBrains/compose-multiplatform) —— 开发语言与跨平台声明式 UI
 - [洛雪音乐](https://github.com/lyswhut/lx-music-desktop) —— 自定义音源协议

@@ -3,11 +3,10 @@
     xmlns:tools="http://schemas.android.com/tools">
 
     <!--
-      miuix-blur 自身声明 minSdk 33（它依赖 RuntimeShader）。
-      这里显式 override：低于 33 的设备由 Glass.kt 里的守卫退回实色，
-      只有真正支持 RuntimeShader 的机型才会走到模糊分支。
+      miuix-blur 自身声明 minSdk 33（RuntimeShader），SuperLyricApi 声明 minSdk 26。
+      代码中已分别有 SDK_INT 守卫（低于 33 走非模糊分支，低于 26 不启用 SuperLyric 推送），在此显式合并放行。
     -->
-    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur" />
+    <uses-sdk tools:overrideLibrary="top.yukonga.miuix.kmp.blur,com.hchen.superlyricapi,com.hchen.superlyricapi.legacy" />
 
     <!-- 本地曲库：13 起拆成细分媒体权限，读音频只要这一条 -->
     <uses-permission
