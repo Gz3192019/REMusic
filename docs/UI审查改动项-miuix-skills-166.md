@@ -370,6 +370,13 @@
 - **建议**：删除 `SleepTimerDialog.kt` 整个文件，并从 `ComponentKit.kt` 移除 `PopupSurface`、`ExpandableSection`（连同不再使用的 import 一起清，`release` 的 R8/lint 可佐证无引用）。**按你工作区「删除/覆盖前先确认目标」铁律，我不擅自删，等你一句「删掉这 3 处死代码」即执行。**
 
 #### 20. 低优先观察项与可选增强（不列入默认修复批次）【静态确认 / 待实机】
+
+> ✅ 已在 v1.0.170.MIUI（versionCode 320，2027-01-01）按本条各子项自带结论处理（20.1、20.2 落地，20.3、20.4 保留现状）：
+> - **20.1 已落地**：新增 `Modifier.mirrorIfRtl()`（`graphicsLayer { scaleX = -1f }`，LTR 原样不变，RTL 仅镜像一次），接入 9 个非冻结文件 11 处返回/前进方向 Symbol（含 `ImmersiveTopBar`、`SubPageHeader`、`SettingsGroupRow` 前进态——其 `ExpandMore` 态不翻，及宽屏/横屏播放器返回、发现排行榜查看全部、专辑列表、音效广场 3 处、扫描规则前进箭头）；冻结外壳 `AboutPage.kt`、`MyPage.kt` 按边界未动。
+> - **20.2 已落地**：三处长按拖拽全部具备按热区比例平滑变速、按真实帧间隔（60/120Hz 同速）计算的边缘自动滚动，被拖行跟手钉在手指下不跳变、滚到尽头不空滚不堆积残余偏移；顺手修掉 `QueuePage` 拖动后的固定帧步长高刷屏倍速与 `pointerInput` 捕获陈旧 `index` 导致二次拖拽可能错移他行的问题。
+> - **20.3 保留现状（按本条建议「不动现有手感优先，建议你实机对比后再说」）**：跨轴接管需关掉原生 `userScrollEnabled` 换整套 `pagerGestureOverride` 手势引擎，会改变既定主 Pager 切页手感，留待实机对比后单独拍板。
+> - **20.4 保留现状（按本条结论「保留现有线稿视觉统一性即可」）**：上游无同名 `MusicFill`/`ProfileFill`，底栏 `Music`/`Search`/`Profile` 线稿保持不变。
+> 下方原 4 条分析正文保留作历史记录。
 1. **方向图标 RTL（从右向左语言）不镜像**【静态确认】：
    - 上游铁证：`VariableSymbolPainter.kt:64-90` `DrawScope.onDraw` 直接画 `ImageVector` 路径，**不读 `LocalLayoutDirection`、不做水平翻转**；`Symbol.kt:171` `toImageVector` 固定 `autoMirror = false`。（对比上游 `GlassIconDropdownMenu.kt:124` 菜单子箭头特意处理了 RTL 旋转，说明方向图标镜像责任在使用方。）
    - 影响点：`ImmersiveSubPage.kt:91`、`SubPage.kt:65` 返回图标 `rememberSymbolPainter(MiuixIcons.Symbol.Back)`，`SettingsComponents.kt:133` `ChevronForward`。中文/英文 LTR 下完全正常；仅阿拉伯语等 RTL 系统下返回箭头会指错方向。修法成本低：给方向图标加 `Modifier.mirrorIfRtl()`（`if (LocalLayoutDirection.current == LayoutDirection.Rtl) graphicsLayer { scaleX = -1f } else this`）。
@@ -443,3 +450,12 @@
 - **19 实现细节**：`SleepTimerDialog.kt` 除死组件外还含活跃纯函数 `sleepRemainingMinutes`（被 `AppShell.kt:1291` 与单测 `ReleaseV164Test.kt` 共 7 处引用），删除文件时将该函数原包名 `com.re.music.ui.design` 与签名原样迁至 `SleepTimerMath.kt`，既有调用与测试零改动通过。
 - **构建验收**：`testDebugUnitTest` **99 suites / 531 tests / 0 failures / 0 errors / 0 skipped**（新增 `SystemLyricOffsetPreviewTest` 3 tests）；`lintDebug` **0 errors / 15 warnings（全为存量 UseKtx）/ 3 Hint**，`app/lint-baseline.xml` 未改动；`release` 发布闸门（`lintDebug` + R8 `assembleRelease` + `verify_release.py` 319 / `v-1.0.169.MIUI`）通过（14/14 PASS），`lintVitalRelease` 0 errors/0 warnings，`assembleDebug` 通过；双包 `aapt2 dump badging` 均校验为 `versionCode='319' versionName='v-1.0.169.MIUI'`（未跑二次压缩脚本，发 R8 原生体积包）。
 - **产物与归档**：`REmusic-v1.0.169.MIUI-release.apk`（6,379,230 B，SHA-256 `a96eea34c744eb93d596f16053ddc555135a52de08c608d6ef720827518dcfd1`）、`REmusic-v1.0.169.MIUI-debug.apk`（25,857,198 B，SHA-256 `971e49d468f06cfd1f28d47964b086e5f438bf39ad2ac32972e83cb0bb9b6213`）、`REmusic-v1.0.169.sha256`（198 B）放仓库根目录；168 三件在核对大小与 SHA-256 不变后移入 `archive/apk/v1.0.168/`（release `1333e411966372685845a01ee9472bd42de9d6d4e2924682901845c97e04e7fb`、debug `486938a20fa4bf61718eeb644b632fa4c5b53e784e80581d80aa7e8a0079199e`），165/166/167 归档不动。
+
+### v1.0.170.MIUI（versionCode 320，2027-01-01）已落地
+
+- **本版范围（用户拍板第 20 项）**：用户回复「20」→ 处理 **`20` 低优先观察项与可选增强**。其中 **`20.1`（方向图标 RTL 镜像）与 `20.2`（长按拖拽边缘自动滚动）落地**；**`20.3`（主 `HorizontalPager` 跨轴惯性接管）与 `20.4`（底栏线稿 vs 填充图标）按本条报告自带结论保留现状未改**（20.3 改整套手势引擎会动既定切页手感，报告建议实机对比后再说；20.4 报告明确结论保留线稿统一性不强换异构填充图标）。
+- **明确未改动（仍未勾选项）**：**`16`、`17` 两项一律未动**——`SearchPage`/`AllSongsPage` 搜索框未加一键清空 `trailingIcon`、未换 `SearchBar`、排序气泡 `backdrop` 未改、未试点 `GlassDropdownPreference`（16）；未加跨进程恢复路由 `rememberSaveable` 快照（17）。**至此审查报告 20 项中未做的只剩 `16`、`17`**（外加 20.3 这一保留待实机对比的选项）。
+- **20.1 细节与边界**：新增 `ui/design/DirectionalIconMirror.kt`（`shouldMirrorDirectionalIcon` 纯函数 + `Modifier.mirrorIfRtl`）。9 个非冻结 `.kt` 共 11 处 `Symbol.Back`/`Symbol.ChevronForward` 接入（`SettingsComponents.kt` 传 `enabled = !entry.expandable` 保证 `ExpandMore` 不镜像）；LTR 中文/英文界面像素级零变化。**冻结边界**：`AboutPage.kt`（其内 1 处 `Back`）、`MyPage.kt`（其内 4 处 `ChevronForward`）与 `ExtensionsPage.kt` 字节级零改动；`LxSources.kt`、`ScriptStore.kt`、`SettingsStore.kt` 与 `app/lint-baseline.xml` 零改动。
+- **20.2 细节**：新增 `ui/design/ReorderAutoScroll.kt`（`computeDragEdgeScrollVelocity` + `dragEdgeFrameDelta` 纯逻辑，附 JVM 单测 5 项）。`QueuePage` 升级为按真实帧间隔平滑变速并修复 `pointerInput(track.id)` 闭包陈旧 `index` 导致二次拖动错移歌曲的隐患；`SourcePrioritySheet` 补 `listState` 与边缘自动滚动，自动滚动位移经 `applySourceDragDelta` 抵消 `translationY` 使被拖行精确跟手、换位即时落盘；`LocalPlaylistsPage` 详情列表补 `detailListState` 与避开顶栏/底部安全区的边缘自动滚动，经 `applyPlaylistDragDelta` 抵消位移保持跟手，松手照旧保存顺序。
+- **构建验收**：`testDebugUnitTest` **100 suites / 536 tests / 0 failures / 0 errors / 0 skipped**（较 169 新增 1 suite / 5 tests）；`lintDebug` **0 errors / 15 warnings（全存量 UseKtx）/ 3 Hint**，`app/lint-baseline.xml` 未改动；`release` 发布闸门（`lintDebug` + R8 `assembleRelease` + `verify_release.py` 320 / `v-1.0.170.MIUI`）通过（14/14 PASS），`lintVitalRelease` 0 errors / 0 warnings，`assembleDebug` 通过；双包 `aapt2 dump badging` 均为 `versionCode='320' versionName='v-1.0.170.MIUI'`（未跑 `repack_release.py`，发 R8 原生体积包）。
+- **产物与归档**：`REmusic-v1.0.170.MIUI-release.apk`（6,379,230 B，SHA-256 `f44f0cb584c07ad9b6176653b238a4ece58cd57edaa5df088d79ff8ffda95dce`）、`REmusic-v1.0.170.MIUI-debug.apk`（25,873,582 B，SHA-256 `c77acf40f1ef04f2bb86e2a0d8fcdec3d4459acd01d3b46c682b08b6d7522433`）、`REmusic-v1.0.170.sha256`（198 B）放仓库根目录；169 三件核对大小与 SHA-256 不变后移入 `archive/apk/v1.0.169/`（release `a96eea34c744eb93d596f16053ddc555135a52de08c608d6ef720827518dcfd1`、debug `971e49d468f06cfd1f28d47964b086e5f438bf39ad2ac32972e83cb0bb9b6213`），165–168 归档不动。

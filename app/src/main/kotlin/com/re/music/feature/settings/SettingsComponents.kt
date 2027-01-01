@@ -30,6 +30,7 @@ import com.re.music.ui.design.SettingsBadge
 import com.re.music.ui.design.SettingsCardSection
 import com.re.music.ui.design.SettingsDivider
 import com.re.music.ui.design.SettingsRowPadding
+import com.re.music.ui.design.mirrorIfRtl
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.CircularProgressIndicator
 import top.yukonga.miuix.kmp.basic.Icon
@@ -144,7 +145,7 @@ internal fun SettingsGroupRow(entry: SettingsRowData) {
                         if (entry.expandable) MiuixIcons.Symbol.ExpandMore else MiuixIcons.Symbol.ChevronForward,
                     ),
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp),
+                    modifier = Modifier.size(18.dp).mirrorIfRtl(enabled = !entry.expandable),
                     tint = colors.onBackgroundVariant.copy(alpha = 0.7f),
                 )
             }

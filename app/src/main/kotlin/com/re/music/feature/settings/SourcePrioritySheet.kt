@@ -49,6 +49,10 @@ import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.withFrameNanos
+import com.re.music.ui.design.computeDragEdgeScrollVelocity
+import com.re.music.ui.design.dragEdgeFrameDelta
 
 /**
  * 跨源优先级排序弹层（v1.0.119）。
@@ -77,7 +81,56 @@ fun SourcePrioritySheet(
         }
     }
 
-    val stepPx = with(LocalDensity.current) { 68.dp.toPx() }
+    val density = LocalDensity.current
+    val stepPx = with(density) { 68.dp.toPx() }
+    val edgeZonePx = with(density) { 64.dp.toPx() }
+    val maxEdgeSpeedPx = with(density) { 420.dp.toPx() }
+    val listState = rememberLazyListState()
+    var pointerViewportY by remember { mutableFloatStateOf(0f) }
+
+    // 手指位移与自动滚动位移共用同一入口：自动滚动多少就把多少折算进剩余偏移，
+    // 抵消被拖行槽位随列表滚动产生的位移，让拖动行在屏幕上始终钉在手指下方不跳变
+    fun applySourceDragDelta(deltaY: Float) {
+        val active = draggingSource ?: return
+        accumOffset += deltaY
+        val curIdx = order.indexOf(active)
+        if (curIdx >= 0) {
+            val slotDelta = (accumOffset / stepPx).roundToInt()
+            if (slotDelta != 0) {
+                val nextOrder = SourceOrderModel.moveBySlotDelta(order, curIdx, slotDelta)
+                if (nextOrder != order) {
+                    val movedDelta = nextOrder.indexOf(active) - curIdx
+                    order = nextOrder
+                    StreamSourcePreferences.setOrder(order)
+                    accumOffset -= movedDelta * stepPx
+                }
+            }
+        }
+        dragOffsetY = accumOffset
+    }
+
+    // 长按拖拽靠近列表上下边缘时自动滚动，手指离开边缘热区或松手即停
+    LaunchedEffect(draggingSource) {
+        var lastFrameNs: Long? = null
+        while (draggingSource != null) {
+            val frameNs = withFrameNanos { it }
+            val dtNs = lastFrameNs?.let { frameNs - it } ?: 0L
+            lastFrameNs = frameNs
+            val info = listState.layoutInfo
+            val speed = computeDragEdgeScrollVelocity(
+                pointerYInViewport = pointerViewportY,
+                viewportStartPx = info.viewportStartOffset.toFloat(),
+                viewportEndPx = info.viewportEndOffset.toFloat(),
+                edgeZonePx = edgeZonePx,
+                maxSpeedPxPerSec = maxEdgeSpeedPx,
+            )
+            val step = dragEdgeFrameDelta(speed, dtNs)
+            if (step != 0f) {
+                val consumed = listState.dispatchRawDelta(step)
+                if (consumed != 0f) applySourceDragDelta(consumed)
+            }
+        }
+    }
 
     OverlayBottomSheet(
         show = show,
@@ -114,10 +167,12 @@ fun SourcePrioritySheet(
                 ),
             ) {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(340.dp)
                         .padding(vertical = 4.dp),
+                    userScrollEnabled = draggingSource == null,
                 ) {
                     itemsIndexed(items = order, key = { _, src -> src.name }) { index, src ->
                         val isDragging = draggingSource == src
@@ -143,37 +198,30 @@ fun SourcePrioritySheet(
                                 .animateItem()
                                 .pointerInput(src.name, stepPx) {
                                     detectDragGesturesAfterLongPress(
-                                        onDragStart = { _ ->
+                                        onDragStart = { localOffset ->
                                             draggingSource = src
                                             accumOffset = 0f
                                             dragOffsetY = 0f
+                                            pointerViewportY = (listState.layoutInfo.visibleItemsInfo
+                                                .firstOrNull { it.key == src.name }?.offset ?: 0).toFloat() + localOffset.y
                                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         },
                                         onDrag = { change, dragAmount ->
                                             change.consume()
-                                            accumOffset += dragAmount.y
-                                            val curIdx = order.indexOf(src)
-                                            if (curIdx >= 0) {
-                                                val slotDelta = (accumOffset / stepPx).roundToInt()
-                                                val nextOrder = SourceOrderModel.moveBySlotDelta(order, curIdx, slotDelta)
-                                                if (nextOrder != order) {
-                                                    val movedDelta = nextOrder.indexOf(src) - curIdx
-                                                    order = nextOrder
-                                                    StreamSourcePreferences.setOrder(order)
-                                                    accumOffset -= movedDelta * stepPx
-                                                }
-                                            }
-                                            dragOffsetY = accumOffset
+                                            pointerViewportY += dragAmount.y
+                                            applySourceDragDelta(dragAmount.y)
                                         },
                                         onDragEnd = {
                                             draggingSource = null
                                             dragOffsetY = 0f
                                             accumOffset = 0f
+                                            pointerViewportY = 0f
                                         },
                                         onDragCancel = {
                                             draggingSource = null
                                             dragOffsetY = 0f
                                             accumOffset = 0f
+                                            pointerViewportY = 0f
                                         },
                                     )
                                 },

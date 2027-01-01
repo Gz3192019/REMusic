@@ -57,6 +57,7 @@ import com.re.music.data.Track
 import com.re.music.data.lyrics.LyricLine
 import com.re.music.data.track.TrackText
 import com.re.music.ui.design.PlayerGlyphs
+import com.re.music.ui.design.mirrorIfRtl
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -241,7 +242,7 @@ internal fun LandscapeFormLayout(
                         Icon(
                             painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
                             contentDescription = "返回",
-                            modifier = Modifier.size(22.dp),
+                            modifier = Modifier.size(22.dp).mirrorIfRtl(),
                             tint = colors.onBackground,
                         )
                     }

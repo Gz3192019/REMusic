@@ -64,7 +64,7 @@ fun SubPageHeader(
                 Icon(
                     painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
                     contentDescription = "返回",
-                    modifier = Modifier.size(24.dp),
+                    modifier = Modifier.size(24.dp).mirrorIfRtl(),
                     tint = colors.onBackground,
                 )
             }

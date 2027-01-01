@@ -78,6 +78,7 @@ import com.re.music.ui.design.SoftButton
 import com.re.music.ui.design.UiStylePrefs
 import com.re.music.ui.design.meloxGlass
 import com.re.music.ui.design.rememberAdaptiveLayoutInfo
+import com.re.music.ui.design.mirrorIfRtl
 import com.re.music.ui.isInDarkTheme
 import com.re.music.ui.shell.CapsuleListBottomPadding
 import com.re.music.ui.shell.rememberRemoteArt
@@ -1181,7 +1182,7 @@ fun DiscoverTab(
                                         painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
                                         contentDescription = "查看全部排行榜",
                                         tint = colors.onSurfaceVariantActions,
-                                        modifier = Modifier.size(18.dp),
+                                        modifier = Modifier.size(18.dp).mirrorIfRtl(),
                                     )
                                 }
                             },

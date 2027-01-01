@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 319`，`versionName = "v-1.0.169.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 320`，`versionName = "v-1.0.170.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc08、Media3 1.11.2（AGP 9.5.3 / Gradle 9.6.0）、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -327,6 +327,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
    - 实时预览类微调弹窗（如状态栏歌词「位置微调」）用纯内存预览草稿层（`SystemLyricOffsetPreview`）供悬浮窗绘制，**拖动与「恢复默认位置」只改草稿和发服务刷新广播，绝不写 `SettingsStore`/SharedPreferences**；点「完成」才先写存档再清预览后广播，取消、遮罩、系统返回与 `DisposableEffect` 兜底统一清预览回滚到打开前的存档值。需要退场的 `OverlayDialog` 继续在退场期挂 `NavigationBackHandler` 吞返回防穿透。
    - 分组标题统一走 miuix 官方 `SmallTitle`（14.sp Bold `subtitle` token、`onBackgroundVariant`、上下 8.dp）或保留右侧操作槽的 `Row` + `subtitle` 左标题；`insideMargin.start` 要把父容器已计入的水平边距算进去，与下方卡片行首真实起点对齐；空组连同标题与间距一起去掉。关于页 `GroupTitle`、我的页 `MySectionHeader`、扩展总览卡头属已定稿外壳，不在此列。
    - 裸 `Modifier.clickable` 必须显式传 `role = Role.Button`（或换官方 `Button`/`TextButton`，它们自带 `Role.Button` 语义与 48.dp 热区）；横向 chip 胶囊行只补 `role` 不撑高既定行高。
+
+10. **方向图标 RTL 单次镜像与拖拽自动滚动（v1.0.170 起）**：
+   - 上游 `VariableSymbolPainter` 不读 `LocalLayoutDirection`、`Symbol.toImageVector` 固定 `autoMirror=false`，方向类图标（返回 `Back`、前进 `ChevronForward`）由使用方调 `Modifier.mirrorIfRtl()`（`ui/design/DirectionalIconMirror.kt`）在 RTL 下用 `graphicsLayer { scaleX = -1f }` **水平镜像一次**，LTR 下原样返回零开销。只镜像方向图标：`ExpandMore` 等下拉箭头（如 `SettingsGroupRow` 展开态，用 `mirrorIfRtl(enabled = !entry.expandable)` 关闭）、媒体播放控制键、非方向图标不要翻。关于页 `AboutPage.kt` 与「我的」页 `MyPage.kt` 属用户冻结外壳，改动需先拍板。
+   - 自研长按拖拽列表做边缘自动滚动统一复用 `ui/design/ReorderAutoScroll.kt`：① 速度用 `computeDragEdgeScrollVelocity` 按手指深入上下热区的比例平滑计算，位移用 `dragEdgeFrameDelta` 按**真实帧间隔**换算（钳制单帧最多 64ms，防 120Hz 高刷屏速度翻倍与卡顿恢复跳变）；② 只按 `LazyListState.dispatchRawDelta` 实际消费位移（非 0）驱动换位补偿，滚到尽头不空滚也不堆积残余偏移，热区避开顶栏与底部安全区 `contentPadding`；③ 「`translationY` 相对槽位偏移」模型（`SourcePrioritySheet`、`LocalPlaylistsPage`）必须把实际滚动位移喂回与手指 `onDrag` 共用的增量函数抵消位移，保证被拖行钉在手指下方不跳变；「按手指视口坐标命中」模型（`QueuePage`）滚动后直接按当前 `visibleItemsInfo` 重算目标格。拖拽闭包里的目标行下标一律用 key/id 从当前列表状态动态查，禁止捕获 `itemsIndexed` 的陈旧 `index` 参数。
 ---
 
 ## 8. 发版、APK 归档与文档同步流程（每次发版照此走一遍）
@@ -334,10 +338,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.169.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.169.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.169.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.169 发版时把 v1.0.168 三件移到 `archive/apk/v1.0.168/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.170.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.170.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.170.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.170 发版时把 v1.0.169 三件移到 `archive/apk/v1.0.169/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 7 份文档
 

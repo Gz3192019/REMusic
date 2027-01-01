@@ -59,6 +59,8 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalPushLayerActive
 import com.re.music.ui.design.LocalSubPageTopInset
+import com.re.music.ui.design.computeDragEdgeScrollVelocity
+import com.re.music.ui.design.dragEdgeFrameDelta
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
@@ -70,6 +72,9 @@ import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.semantics.Role
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.withFrameNanos
 
 /**
  * 本地自建歌单页（第 8 口，v1.0.130）：与云端引用歌单 [com.re.music.data.online.MyPlaylistStore] 完全分开。
@@ -314,14 +319,63 @@ fun LocalPlaylistsPage(
             var draggingKey by remember { mutableStateOf<String?>(null) }
             var dragOffsetY by remember { mutableFloatStateOf(0f) }
             val rowHeightDp = 68.dp
-            val rowHeightPx = with(LocalDensity.current) { rowHeightDp.toPx() }
+            val density = LocalDensity.current
+            val rowHeightPx = with(density) { rowHeightDp.toPx() }
+            val detailListState = rememberLazyListState()
+            var pointerViewportY by remember { mutableFloatStateOf(0f) }
+            val dragEdgeZonePx = with(density) { 72.dp.toPx() }
+            val dragMaxEdgeSpeedPx = with(density) { 420.dp.toPx() }
+            val topContentPadPx = with(density) { (LocalSubPageTopInset.current + 4.dp).toPx() }
+            val bottomContentPadPx = with(density) { (bottomInset + 32.dp).toPx() }
+
+            // 与 onDrag 完全同一段换位步进：自动滚动位移也走这里，同步抵消 translationY 保持跟手不跳
+            fun applyPlaylistDragDelta(deltaY: Float) {
+                val activeKey = draggingKey ?: return
+                dragOffsetY += deltaY
+                var guard = 0
+                while (guard++ < 64) {
+                    val curIdx = localItems.indexOfFirst { it.key == activeKey }
+                    if (curIdx < 0) break
+                    val (nextIdx, rem) = LocalPlaylistModel.dragStep(curIdx, dragOffsetY, rowHeightPx, localItems.size)
+                    if (nextIdx == curIdx) break
+                    localItems = LocalPlaylistModel.move(localItems, curIdx, nextIdx)
+                    dragOffsetY = rem
+                }
+            }
+
+            // 长按拖拽边缘自动滚动：上下热区避开顶栏与底部导航栏 contentPadding 遮挡区，
+            // 手指离开热区、松手或滚到列表尽头（dispatchRawDelta 返回 0）即停且不堆积残余偏移
+            LaunchedEffect(draggingKey) {
+                var lastFrameNs: Long? = null
+                while (draggingKey != null) {
+                    val frameNs = withFrameNanos { it }
+                    val dtNs = lastFrameNs?.let { frameNs - it } ?: 0L
+                    lastFrameNs = frameNs
+                    val info = detailListState.layoutInfo
+                    val vpEnd = (info.viewportSize.height.toFloat() - bottomContentPadPx).coerceAtLeast(topContentPadPx + 1f)
+                    val speed = computeDragEdgeScrollVelocity(
+                        pointerYInViewport = pointerViewportY,
+                        viewportStartPx = topContentPadPx,
+                        viewportEndPx = vpEnd,
+                        edgeZonePx = dragEdgeZonePx,
+                        maxSpeedPxPerSec = dragMaxEdgeSpeedPx,
+                    )
+                    val step = dragEdgeFrameDelta(speed, dtNs)
+                    if (step != 0f) {
+                        val consumed = detailListState.dispatchRawDelta(step)
+                        if (consumed != 0f) applyPlaylistDragDelta(consumed)
+                    }
+                }
+            }
 
             LazyColumn(
+                state = detailListState,
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(
                     top = LocalSubPageTopInset.current + 4.dp,
                     bottom = bottomInset + 32.dp,
                 ),
+                userScrollEnabled = draggingKey == null,
             ) {
                 item(key = "lpd-actions-1") {
                     Column(Modifier.padding(horizontal = Insets.page, vertical = 4.dp)) {
@@ -437,9 +491,11 @@ fun LocalPlaylistsPage(
                             .background(if (dragging) colors.surfaceVariant else colors.background)
                             .pointerInput(item.key) {
                                 detectDragGesturesAfterLongPress(
-                                    onDragStart = {
+                                    onDragStart = { localOffset ->
                                         draggingKey = item.key
                                         dragOffsetY = 0f
+                                        pointerViewportY = (detailListState.layoutInfo.visibleItemsInfo
+                                            .firstOrNull { it.key == item.key }?.offset ?: 0).toFloat() + localOffset.y
                                     },
                                     onDragCancel = {
                                         if (draggingKey != null) {
@@ -448,25 +504,19 @@ fun LocalPlaylistsPage(
                                         }
                                         draggingKey = null
                                         dragOffsetY = 0f
+                                        pointerViewportY = 0f
                                     },
                                     onDragEnd = {
                                         LocalPlaylistStore.replaceItems(context, openPlaylist.id, localItems)
                                         draggingKey = null
                                         dragOffsetY = 0f
+                                        pointerViewportY = 0f
                                         reload()
                                     },
                                     onDrag = { change, dragAmount ->
                                         change.consume()
-                                        dragOffsetY += dragAmount.y
-                                        var guard = 0
-                                        while (guard++ < 64) {
-                                            val curIdx = localItems.indexOfFirst { it.key == item.key }
-                                            if (curIdx < 0) break
-                                            val (nextIdx, rem) = LocalPlaylistModel.dragStep(curIdx, dragOffsetY, rowHeightPx, localItems.size)
-                                            if (nextIdx == curIdx) break
-                                            localItems = LocalPlaylistModel.move(localItems, curIdx, nextIdx)
-                                            dragOffsetY = rem
-                                        }
+                                        pointerViewportY += dragAmount.y
+                                        applyPlaylistDragDelta(dragAmount.y)
                                     },
                                 )
                             }

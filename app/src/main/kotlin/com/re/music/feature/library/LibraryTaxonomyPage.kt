@@ -64,6 +64,7 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.MeloxCard
 import com.re.music.ui.design.SegmentedTabs
+import com.re.music.ui.design.mirrorIfRtl
 import com.re.music.ui.shell.rememberAlbumArt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -437,7 +438,7 @@ private fun AlbumTile(
                 Text(album.title, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = colors.onBackground, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text("${album.artistLabel} · ${album.tracks.size} 首", fontSize = 12.sp, color = colors.onBackgroundVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-            Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward), contentDescription = null, tint = colors.onBackgroundVariant, modifier = Modifier.size(18.dp))
+            Icon(painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward), contentDescription = null, tint = colors.onBackgroundVariant, modifier = Modifier.size(18.dp).mirrorIfRtl())
         }
     }
 }

@@ -53,6 +53,7 @@ import com.re.music.play.dsp.SoundStyles
 import com.re.music.play.dsp.matchGraphicEqPreset
 import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.LocalSubPageTopInset
+import com.re.music.ui.design.mirrorIfRtl
 import java.util.Locale
 import kotlin.math.abs
 import top.yukonga.miuix.kmp.basic.Icon
@@ -497,7 +498,7 @@ private fun ModuleTileCard(
                     painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
                     contentDescription = null,
                     tint = colors.onBackgroundVariant.copy(alpha = 0.6f),
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(16.dp).mirrorIfRtl(),
                 )
             }
             Spacer(Modifier.height(18.dp))
@@ -604,7 +605,7 @@ private fun ModuleBannerCard(
             painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
             contentDescription = null,
             tint = colors.onBackgroundVariant,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(18.dp).mirrorIfRtl(),
         )
     }
 }
@@ -674,7 +675,7 @@ private fun ModuleEntryRow(
             painter = rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
             contentDescription = null,
             tint = colors.onBackgroundVariant,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(18.dp).mirrorIfRtl(),
         )
     }
 }

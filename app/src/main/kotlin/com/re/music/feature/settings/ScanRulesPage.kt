@@ -45,6 +45,7 @@ import com.re.music.ui.design.ImmersiveSubPage
 import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.design.Radii
+import com.re.music.ui.design.mirrorIfRtl
 import kotlinx.coroutines.flow.drop
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Checkbox
@@ -531,7 +532,7 @@ private fun PresetRow(
         } else if (showChevron) {
             Icon(rememberSymbolPainter(MiuixIcons.Symbol.ChevronForward),
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(16.dp).mirrorIfRtl(),
                 tint = colors.onBackgroundVariant.copy(alpha = 0.5f),
             )
         }

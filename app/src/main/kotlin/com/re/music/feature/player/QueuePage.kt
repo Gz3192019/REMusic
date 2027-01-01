@@ -67,6 +67,8 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.semantics.Role
+import com.re.music.ui.design.computeDragEdgeScrollVelocity
+import com.re.music.ui.design.dragEdgeFrameDelta
 
 /**
  * 播放队列 —— 照 Melox `screen/playback/QueueSheet.kt`：
@@ -87,9 +89,9 @@ private val QueueRowVerticalPadding = 8.dp
 private val QueueArtworkTextGap = 4.dp
 private val QueueRowHeight = QueueArtworkSize + QueueRowVerticalPadding * 2
 
-// 靠近上下边缘多近开始自动滚动，以及每帧滚多少
+// 靠近上下边缘多近开始自动滚动，以及贴边时的最大速度（按真实帧间隔换算，高低刷屏同速）
 private val QueueAutoScrollEdge = 76.dp
-private val QueueAutoScrollStep = 3.dp
+private val QueueAutoScrollMaxSpeed = 420.dp
 
 @Composable
 fun QueuePage(
@@ -109,14 +111,13 @@ fun QueuePage(
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
     val edgeZonePx = with(density) { QueueAutoScrollEdge.toPx() }
-    val autoScrollStepPx = with(density) { QueueAutoScrollStep.toPx() }
+    val maxEdgeSpeedPx = with(density) { QueueAutoScrollMaxSpeed.toPx() }
 
     // 本地草稿：拖动时就地换位，松手才提交通知播放器
     var draft by remember { mutableStateOf(queue) }
     var dragId by remember { mutableStateOf<Long?>(null) }
     var dragStartIndex by remember { mutableIntStateOf(-1) }
     var dragY by remember { mutableFloatStateOf(0f) }
-    var scrollDir by remember { mutableFloatStateOf(0f) }
 
     // 播放器侧队列变化（播放/移除/清空）时同步草稿；拖动中不打断
     LaunchedEffect(queue, dragId) {
@@ -152,14 +153,26 @@ fun QueuePage(
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
     }
 
-    // 边缘自动滚动：拖动中每帧推一点，推完重算目标格
+    // 边缘自动滚动：按手指深入上下边缘热区比例平滑变速，用真实帧间隔换算（60/120Hz 同速）；
+    // 列表滚多少就按新视口重算目标格（手指不动时下方可见行持续变化）
     LaunchedEffect(dragId) {
+        var lastFrameNs: Long? = null
         while (dragId != null) {
-            val dir = scrollDir
-            if (dir != 0f) {
-                if (listState.dispatchRawDelta(dir * autoScrollStepPx) != 0f) reorderToPointer()
+            val frameNs = withFrameNanos { it }
+            val dtNs = lastFrameNs?.let { frameNs - it } ?: 0L
+            lastFrameNs = frameNs
+            val info = listState.layoutInfo
+            val speed = computeDragEdgeScrollVelocity(
+                pointerYInViewport = dragY,
+                viewportStartPx = info.viewportStartOffset.toFloat(),
+                viewportEndPx = info.viewportEndOffset.toFloat(),
+                edgeZonePx = edgeZonePx,
+                maxSpeedPxPerSec = maxEdgeSpeedPx,
+            )
+            val step = dragEdgeFrameDelta(speed, dtNs)
+            if (step != 0f && listState.dispatchRawDelta(step) != 0f) {
+                reorderToPointer()
             }
-            withFrameNanos { }
         }
     }
 
@@ -283,32 +296,28 @@ fun QueuePage(
                                 .pointerInput(track.id) {
                                     detectDragGesturesAfterLongPress(
                                         onDragStart = { offset ->
-                                            val info = listState.layoutInfo.visibleItemsInfo
-                                                .firstOrNull { it.index == index }
-                                            dragY = (info?.offset ?: 0) + offset.y
-                                            dragId = track.id
-                                            dragStartIndex = index
-                                            scrollDir = 0f
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            // 动态查当前下标，不用 pointerInput(track.id) 闭包里可能过期的组合参数 index
+                                            val curIdx = draft.indexOfFirst { it.id == track.id }
+                                            if (curIdx >= 0) {
+                                                val info = listState.layoutInfo.visibleItemsInfo
+                                                    .firstOrNull { it.index == curIdx }
+                                                dragY = (info?.offset ?: 0) + offset.y
+                                                dragId = track.id
+                                                dragStartIndex = curIdx
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            }
                                         },
                                         onDrag = { change, dragAmount ->
                                             change.consume()
                                             // dragY 是「手指在列表视口里的纵坐标」：起拖时按行首偏移 + 落点算，
-                                            // 之后只叠加手指位移，列表自己滚动时目标格会跟着变
+                                            // 之后只叠加手指位移，列表自动滚动时目标格随视口变化重算
                                             dragY += dragAmount.y
-                                            val viewportH = listState.layoutInfo.viewportSize.height.toFloat()
-                                            scrollDir = when {
-                                                dragY < edgeZonePx -> -1f
-                                                dragY > viewportH - edgeZonePx -> 1f
-                                                else -> 0f
-                                            }
                                             reorderToPointer()
                                         },
                                         onDragCancel = {
                                             draft = queue
                                             dragId = null
                                             dragStartIndex = -1
-                                            scrollDir = 0f
                                         },
                                         onDragEnd = {
                                             val end = draft.indexOfFirst { it.id == track.id }
@@ -318,7 +327,6 @@ fun QueuePage(
                                             }
                                             dragId = null
                                             dragStartIndex = -1
-                                            scrollDir = 0f
                                         },
                                     )
                                 },

@@ -91,7 +91,7 @@ fun ImmersiveTopBar(
             Icon(
                 painter = rememberSymbolPainter(MiuixIcons.Symbol.Back),
                 contentDescription = onBackLabel,
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(24.dp).mirrorIfRtl(),
                 tint = colors.onBackground,
             )
         }
