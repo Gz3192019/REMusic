@@ -55,4 +55,42 @@ class AlphabetIndexMathTest {
         assertEquals(0, AlphabetIndexMath.indexAt(50f, 0, 0))
         assertEquals(0, AlphabetIndexMath.indexAt(50f, 0, 5))
     }
+
+    @Test
+    fun adaptivePitchStretchesToFillLargePhoneScreen() {
+        // 大屏 650dp 可视高（density=3 -> 1950px），27 格均分 72.2px，超过基准 45px（15dp）但未达封顶 90px（30dp）：
+        // 应自动拉伸到 72px 铺满可视区（总高 1944 <= 1950），不再只是 45px*27=1215px 半屏短条
+        val cell = AlphabetIndexMath.cellPitchPx(
+            preferredCellPx = 45f,
+            availableHeightPx = 1950f,
+            count = 27,
+            maxCellPx = 90f,
+        )
+        assertEquals(72, cell)
+        assertTrue(cell > 45)
+        assertTrue(cell * 27 <= 1950)
+    }
+
+    @Test
+    fun adaptivePitchCapsOnVeryTallTabletScreen() {
+        // 超大平板高度 4000px，均分 148px 超过封顶 90px，必须封顶在 90px
+        val cell = AlphabetIndexMath.cellPitchPx(
+            preferredCellPx = 45f,
+            availableHeightPx = 4000f,
+            count = 27,
+            maxCellPx = 90f,
+        )
+        assertEquals(90, cell)
+        assertTrue(cell * 27 <= 4000f)
+    }
+
+    @Test
+    fun adaptivePitchNeverOverflowsAcrossHeightsOrInfiniteBounds() {
+        for (h in floatArrayOf(1f, 10f, 200f, 770f, 1375f, 1950f, 3000f)) {
+            val cell = AlphabetIndexMath.cellPitchPx(45f, h, 27, 90f)
+            assertTrue("cell=$cell must fit in h=$h", cell >= 1 && cell * 27 <= maxOf(h, 27f))
+        }
+        // 无界约束回退 1，不抛异常不溢出
+        assertEquals(1, AlphabetIndexMath.cellPitchPx(45f, Float.POSITIVE_INFINITY, 27, 90f))
+    }
 }

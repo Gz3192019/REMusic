@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 323`，`versionName = "v-1.0.173.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 324`，`versionName = "2.0.0"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（自 2.0.0 正式版起 `versionName` 采用标准语义版本号，不再带 `v-` 前缀与 `.MIUI` 后缀；Git tag / Release 名为 `v2.0.0`，对外 APK 文件名为 `REmusic-v2.0.0-release.apk` / `REmusic-v2.0.0-debug.apk`）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc08、Media3 1.11.2（AGP 9.5.3 / Gradle 9.6.0）、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -24,7 +24,8 @@
 
 | 路径 | 职责 | 注意事项 |
 |---|---|---|
-| `app/` | 唯一 Android 应用模块（`build.gradle.kts` 含 R8 / Lint / 版本配置，`proguard-rules.pro` 是混淆规则） | 改版本号只改这里；R8 开启 |
+| `app/` | 唯一 Android 应用模块（`com.android.application`，`build.gradle.kts` 含 R8 / Lint / 版本配置，`proguard-rules.pro` 是混淆规则） | 改版本号只改这里；R8 开启 |
+| `hidden-api/` | 编译期隐藏接口签名模块（纯 Java Android library，仅含 `android.net.IConnectivityManager` 与 `android.os.INetworkManagementService` 接口及 `Stub.asInterface` 签名，v2.0.0 引入） | **只允许 `compileOnly(project(":hidden-api"))` 引用**（严禁改 `implementation` 或 `api`，否则接口类会被打进 APK）；运行时走系统真实类字节码 `invoke-interface`，不依赖反射方法查找 |
 | `app/lint-baseline.xml` | Lint 基线文件（**199 个 `<issue>` 条目**，基线文件未改；当前命中过滤 194 条、另 5 条存量旧条目暂未命中只产生 `LintBaselineFixed` 提示，保持 199 条） | 改函数归属/包路径时要同步 `<location file>`（`src/main/kotlin/...` 前缀） |
 | `scripts/verify_release.py` | Release 包产物验收脚本（14 项 PASS） | **打包 Release 后必跑**，不过不能交付 |
 | `build.ps1` | PowerShell 构建入口（`pwsh` 7 运行，支持 `assembleDebug` / `assembleRelease` / `release`） | 部分机器缺 aapt2 参数时需直接用本文 §5 的离线 `java` 命令 |
@@ -54,10 +55,10 @@
 | `data/net/`、`data/stat/`、`data/report/` | `Http` 网络封装、`ListeningStatsStore` 听歌统计、`Scrobble` / `ScrobbleReporter` / `ReportQueue` / `ReportChannels` 播放上报与 Last.fm 类 Scrobble |
 | `data/ai/`（2）、`data/lastfm/`（2）、`data/share/`（1） | `AiExplainClient` / `AiExplainModel`（OpenAI 兼容「AI 解读」）、`LastFmClient` / `LastFmModel`（Last.fm 签名与 Scrobble 状态机）、`IslandShareModel`（超级岛分享卡片模型） |
 | `data/musicfree/`（4）、`data/playlist/`（2） | MusicFree 插件沙箱（`MfModel` / `MfPluginStore` / `MfShim` / `MfRuntime`）与本地自建歌单（`LocalPlaylistModel` / `LocalPlaylistStore`） |
-| `play/`（11）+ `play/dsp/`（5）+ `play/lyric/`（12） | 播放内核：`PlaybackController`（UI 侧遥控器与队列状态）、`PlaybackService`（Media3 前台播放服务，维护双 ExoPlayer 实例池与 Session 切换）、`RemusicAudioSink`（自定义音频输出挂接 DSP 与交叉淡化 PCM 包络）、`CrossfadeModel` / `CrossfadeCoordinator`（交叉淡化模型与双播放器状态机，v1.0.122）、`PresetEq`、`TrackSnapshot`、`VendorSound`、`NotificationArtwork`、`IslandShareProvider`（超级岛分享卡片通知，v1.0.130）、`ServiceExtensionHost`（Last.fm / 网页遥控等扩展能力宿主）；`play/dsp/` 为 `DspAudioProcessor`、`GraphicEqPreset`、`ParamEqPresets`、`ParametricEqModel`、`SoundProfile`；`play/lyric/` 系统歌词（v1.0.123）：`SystemLyricModel`（纯 JVM 分栏/窗口/行索引/副行/几何计算）、`SystemLyricDataSource`（歌词与封面缓存/取色）、`SuperIslandFocusBuilder`（纯原生 `miui.focus.param` 构造）、`SuperIslandLyricService`（独立 specialUse FGS 发焦点通知）、`StatusBarLyricOverlay`（状态栏穿透悬浮窗）、`DesktopLyricOverlay`（可拖拽/可锁定的桌面大字歌词原生 View 悬浮窗与行内跟唱绘制，v1.0.124）、`SystemLyricSyncEngine`（统一节流同步引擎）、`SuperIslandGate`（超级岛前置门禁纯 JVM 判定，v1.0.173）、`SuperIslandPrivilegeHelper`（Shizuku/Root 权限采集与 XMSF 白名单短暂阻断绕过发送器，v1.0.173） |
+| `play/`（11）+ `play/dsp/`（5）+ `play/lyric/`（12） | 播放内核：`PlaybackController`（UI 侧遥控器与队列状态）、`PlaybackService`（Media3 前台播放服务，维护双 ExoPlayer 实例池与 Session 切换）、`RemusicAudioSink`（自定义音频输出挂接 DSP 与交叉淡化 PCM 包络）、`CrossfadeModel` / `CrossfadeCoordinator`（交叉淡化模型与双播放器状态机，v1.0.122）、`PresetEq`、`TrackSnapshot`、`VendorSound`、`NotificationArtwork`、`IslandShareProvider`（超级岛分享卡片通知，v1.0.130）、`ServiceExtensionHost`（Last.fm / 网页遥控等扩展能力宿主）；`play/dsp/` 为 `DspAudioProcessor`、`GraphicEqPreset`、`ParamEqPresets`、`ParametricEqModel`、`SoundProfile`；`play/lyric/` 系统歌词（v1.0.123）：`SystemLyricModel`（纯 JVM 分栏/窗口/行索引/副行/几何计算）、`SystemLyricDataSource`（歌词与封面缓存/取色）、`SuperIslandFocusBuilder`（纯原生 `miui.focus.param` 构造）、`SuperIslandLyricService`（独立 specialUse FGS 发焦点通知）、`StatusBarLyricOverlay`（状态栏穿透悬浮窗）、`DesktopLyricOverlay`（可拖拽/可锁定的桌面大字歌词原生 View 悬浮窗与行内跟唱绘制，v1.0.124）、`SystemLyricSyncEngine`（统一节流同步引擎）、`SuperIslandGate`（超级岛前置门禁纯 JVM 判定，v1.0.173）、`SuperIslandPrivilegeHelper`（Shizuku/Root 权限采集与 XMSF 白名单绕过发送器：v1.0.173 引入，v2.0.0 重写为 `compileOnly` `:hidden-api` 强类型接口 `invoke-interface` 直调 + generation 连续断网窗口 + 跨进程阻断标记自愈合 + 连续失败熔断）、`SuperLyricBridge`（SuperLyric 推送桥与 `checkAvailability()` 服务可用性检测） |
 | `ui/`（根 8 个） | **应用外壳与导航**：`AppShell.kt`（单一大外壳，所有一级/二级页组合与导航调度中心）、`PushRoute.kt`（二级页 sealed 路由）、`PushStackMath.kt`（push 栈操作数学纯函数）、`BackGestureMath.kt`（预测性返回手势几何）、`RootPagerState.kt`（底栏三主页 pager 状态）、`Theme.kt`、`ColorPicker.kt`、`AppPlayerHosts.kt` |
 | `ui/shell/`（17） | 外壳视觉件：底栏胶囊与液态折射（`PlaybackCapsule.kt` 内含 `BottomCapsuleBox`、`LiquidLens`、`LiquidNavBarModel`）、悬浮底栏 `FloatingNavBar` / `GlassNavBar`、顶栏 `GlassTopBar`、迷你播放条 `MiniPlayer` / `MiniLyricLine`、封面共享飞行状态 `PlayerCoverMorph`、开屏海报 `SplashPoster`、壁纸 `HomeWallpaper` / `WallpaperCrop`、玻璃实验室 `GlassLab` / `Glass` |
-| `ui/design/`（24） | 设计系统与通用件：`Tokens`（间距/圆角/字号 Token，如 `Insets.page`）、`ImmersiveSubPage` / `SubPage`（二级页防透底/状态栏容器）、`GlassKit` / `GlassMotion` / `GlassPrefs`（玻璃材质与参数）、`ComponentKit`、`ResponsiveGrid`、`AlphabetSideBar`（可视区居中与整数像素节距）、`AlphabetIndexMath`（字母索引节距与触摸映射纯函数，v1.0.173）、`SleepTimerDialog` 等 |
+| `ui/design/`（24） | 设计系统与通用件：`Tokens`（间距/圆角/字号 Token，如 `Insets.page`）、`ImmersiveSubPage` / `SubPage`（二级页防透底/状态栏容器）、`GlassKit` / `GlassMotion` / `GlassPrefs`（玻璃材质与参数）、`ComponentKit`、`ResponsiveGrid`、`AlphabetSideBar`（可视区居中、自适应拉伸铺满与 30.dp 封顶，v2.0.0）、`AlphabetIndexMath`（字母索引自适应节距与触摸映射纯函数，v1.0.173 引入、v2.0.0 增加 `maxCellPx` 上限参数）、`SleepTimerDialog` 等 |
 | `ui/playback/`（2） | 播放页动态流背景 `DynamicFlowBackground` 与抖动绘制器 |
 | `feature/library/`（14） | 曲库主页「曲库/我的」及曲库子页：`LibraryPage`、`MyPage`（含同文件内 `MyPageCallbacks`）、`AllSongsPage`、`FavoritesPage`、`DuplicatesPage`（重复歌曲去重）、`LibraryTaxonomyPage`、`ListeningStatsPage`、`TrackActionSheet`（长按歌曲菜单 UI 壳，仅切子面板不叠开第二层 BottomSheet）、`MetadataEditPanel`（对标 Halcyon 的元信息编辑面板，含封面卡/选封面内嵌子页/字段撤销重做/清空，v1.0.116）、`MetadataEditModel`（字段撤销重做纯逻辑）、`FolderTracksPage` 等 |
 | `feature/player/`（12） | 播放详情页全家桶（v1.0.115 从 2146 行的 `TrackDetailPage.kt` 拆为 5 个实现文件 + 原 7 个组件文件）：主文件 `TrackDetailPage.kt`（主 `TrackDetailPage` 函数与 Activity 查找），布局拆分 `WidePlayerLayout.kt`（平板分栏）/ `LandscapePlayerLayout.kt`（手机横屏 + 封面页）/ `PlayerArtwork.kt`（封面羽化/共享飞行封面/翻转封面）/ `PlayerControls.kt`（底栏图标按钮/顶栏行/时长格式化），另有 `TrackDetailLyrics`（滚动歌词、阴影条与 5 秒无滑动自动回正）、`TrackDetailScrubber`（辉光进度条）、`PlayerDrawers`（队列/音效/更多抽屉）、`QueuePage`、`PlayerFormModel`（手机竖屏/横屏/平板/小窗形态判定）、`CoverFlipLogic`、`TrackSwipeModel`（封面页上下滑切歌纯逻辑与手势扩展；原封面长按浮层 `CoverEditOverlay` 已于 v1.0.116 删除） |
@@ -65,7 +66,7 @@
 | `feature/online/`（6）、`feature/search/`（3）、`feature/plugin/`（3） | 发现/榜单/网络歌单（`DiscoverPage` 等）、本地/全标签搜索（`SearchPage`/`LocalSearchRanker`/`LibraryTagQuery`）、源中心与插件页（`SourcesPage`/`PluginsPage`/`SourceWidgets`） |
 | `feature/account/`、`feature/download/`、`feature/eq/`、`feature/folders/`、`feature/unlock/` | 各对应独立功能页（账号登录、下载管理、音效主页、文件夹浏览、加密解锁页） |
 
-测试目录：`app/src/test/kotlin/`（当前 **102** 个测试文件 / 102 个测试套件、共 **550** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
+测试目录：`app/src/test/kotlin/`（当前 **103** 个测试文件 / 103 个测试套件、共 **557** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
 
 ---
 
@@ -271,7 +272,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 在 `app/build.gradle.kts` 的 `defaultConfig` 中：
 
 1. `versionCode` 每次发版 **+1**（如 271 → 272），用于避免同版本号覆盖安装问题；
-2. `versionName` 改为 `"v-1.0.119.MIUI"`（保持 `v-1.0.x.MIUI` 格式）；
+2. `versionName` 按版本通道命名：自 2.0.0 正式版起正式版用标准语义版本号（如 `"2.0.0"`，tag 为 `v2.0.0`）；早期 `1.0.x` 内测迭代期使用 `"v-1.0.x.MIUI"` 格式；
 3. 其它地方不需要改版本号，`verify_release.py` 与关于页都会读构建产物里的真实版本。
 
 ---
@@ -291,7 +292,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 | 项目 | 达标标准 | 怎么核对 |
 |---|---|---|
 | 单元测试 | **528 条全绿**（98 套件，0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
-| `lintDebug` 非基线 | **15 warnings、1 hint，0 errors**（txt/XML 口径：15 个存量 `UseKtx`（`LxSources.kt`×2、`ScriptStore.kt`×5、`SettingsStore.kt`×8 老行）警告（`MonochromeLauncherIcon` 已并入基线），以及 `AutoboxingStateCreation` 1 条 hint；SARIF 非 suppress 共 18 条，另含 `LintBaseline` / `LintBaselineFixed` 元信息各 1 条。zxing 升 3.6.0 后 `NewerVersionAvailable` 已消除。txt 报告在 `app/build/reports/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
+| `lintDebug` 非基线 | **15 warnings、1 hint，0 errors**（txt/XML 口径：存量 15 个 `UseKtx` 警告与 1 条 `AutoboxingStateCreation` hint，2.0.0 新增代码保持 0 警告、0 Error） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
 | `lint-baseline.xml` | **199 个 `<issue>` 条目**（基线文件未改；当前命中 194 条、5 条存量旧条目暂未命中只产生 `LintBaselineFixed` 提示；按下方约定不删条目，保持 199 条） | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
 | `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 287 v-1.0.137.MIUI`（两个数字/串改成当次版本） |
@@ -338,9 +339,15 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 12. **超级岛歌词前置门禁与 XMSF 白名单绕过（v1.0.173 起，按用户点名 Root/Shizuku 拍板）**：
    - **禁止裸开假超级岛**：澎湃 OS 对焦点通知（`miui.focus.param`）有应用白名单限制，非白名单应用若不绕过校验会被系统 `filterWhenNoPermission` 默认降级成通知栏普通卡片。因此「超级岛歌词」开关开启前必须经 `SuperIslandGate` 判定：小米/红米 HyperOS/MIUI 系统 + 系统通知权限开启 + 具备 **Shizuku 已授权** 或 **Root 可用** 至少其一绕过通道；任一不满足必须保持 `superIslandOn = false` 与 `SettingsStore.superIslandLyricEnabled = false` 并弹官方 `OverlayDialog` 逐项说明缺失项与引导按钮。
    - **系统权限入口常驻**：「焦点通知权限」`ArrowPreference` 常驻显示在开关卡片内（不放进 `SettingsExpand` 折叠区），跳转 `Settings.ACTION_APP_NOTIFICATION_SETTINGS`（API 26+，低版本回退应用详情页）直达本应用通知设置，方便用户手动开启系统「焦点通知」权限。
-   - **白名单绕过安全边界**：`SuperIslandPrivilegeHelper.publishWithBypass` 串行互斥执行，优先 Shizuku `setUidFirewallRule(9, uid, rule)`（`IConnectivityManager` / `INetworkManagementService` 多后端反射，先经 `HiddenApiBypass` 豁免）、Root `iptables -m owner --uid-owner` 兜底，**只针对 `com.xiaomi.xmsf` 单包 UID 阻断约 100ms** 后立即恢复，绝不触碰音乐播放器自身网络（不影响在线听歌）。恢复逻辑必须放在 `try { ... } finally { withContext(NonCancellable + Dispatchers.IO) { ... } }` 中，协程取消/切歌也保证恢复；Root iptables 恢复用 `while ... -D ...; do :; done` 循环删净。
-   - **宁可不发不降级**：若阻断未成功或发送通道不可用，`publishWithBypass` 返回 `false`，运行期**绝不直接调用普通通知发送冒充超级岛**，改为清理残留并保留重试；开关开启后的历史误开状态在页面进入时由非交互自检自动纠正关闭。
-   - **新依赖与权限配套**：`dev.rikka.shizuku:api` / `provider`（13.1.5）与 `org.lsposed.hiddenapibypass:hiddenapibypass`（6.2，`minSdk=1`）；Manifest 声明 `moe.shizuku.manager.permission.API_V23`、`queries` 包 `moe.shizuku.privileged.api`、`ShizukuProvider`（authority `${applicationId}.shizuku`）与 `moe.shizuku.client.V3_SUPPORT` meta-data；`proguard-rules.pro` 保留 Shizuku 与 HiddenApiBypass 类；涉及 API 26/28+ 调用必须做 `SDK_INT` 版本守卫，**不往冻结的 `app/lint-baseline.xml` 塞新条目**。
+   - **白名单绕过安全边界（v2.0.0 加固）**：`SuperIslandPrivilegeHelper.publishWithBypass` 通过 `networkMutex`（显式 `lock()` + `try/finally unlock()`，不在锁内套非 suspend `withLock`）与 `dispatchGeneration` 实现**连续断网窗口模型**：窗口内新歌词递增代数并复用同一断网窗口发最新句，最后一句稳定 120ms 无更新才恢复 `rule=0`；取消/暂停/停机走 `NonCancellable` 恢复。Shizuku 路径优先 `ShizukuBinderWrapper` + `compileOnly(project(":hidden-api"))` 强类型 `IConnectivityManager` / `INetworkManagementService` 接口 `invoke-interface` 直调（适配 Android 16/17 反射抹除隐藏方法限制），兜底反射**只做精确 `(int,int,int)` 签名匹配，严禁 Int↔Boolean 互转**（防阻断 2 变 Boolean true 放行的语义反转）；**只针对 `com.xiaomi.xmsf` 单包 UID**（OEM chain 9）阻断，绝不碰播放器自身网络。Root `iptables` 恢复用循环 `-D` 删净，且在 `super_island_guard` prefs 持久化阻断标记，服务启动时 `selfHealLeftoverFirewall` 自愈合清理进程被杀遗留的断网规则。
+   - **Root 不假可用与宁可不发不降级**：Root 门禁必须真实执行 `su -c id -u` 验证通过（记录 `root_verified_cache`），非交互检查只看已验证缓存、绝不只看 `su` 文件存在或主动 fork `su` 弹窗；Root 阻断非 0 立即清除授权缓存。若阻断未成功，`publishWithBypass` 返回 `false` 且**绝不发普通通知冒充超级岛**；运行期连续投递失败达 **3 次自动熔断关闭开关**并主线程 Toast 告知（注意调用 `publishWithBypass` 等 suspend 时必须用 `runCancellableCatching` 或重抛 `CancellationException`，**严禁裸 `runCatching` 吞掉协程取消把正常取消误判为失败**）。
+   - **新依赖与权限配套**：`dev.rikka.shizuku:api` / `provider`（13.1.5）与 `org.lsposed.hiddenapibypass:hiddenapibypass`（6.2，`minSdk=1`）；Manifest 声明 `moe.shizuku.manager.permission.API_V23`、`queries` 包 `moe.shizuku.privileged.api`、`ShizukuProvider`（authority `${applicationId}.shizuku`）与 `moe.shizuku.client.V3_SUPPORT` meta-data；`proguard-rules.pro` 保留 Shizuku 与 HiddenApiBypass 类；涉及 API 26/28+ 调用必须做 `SDK_INT` 版本守卫或关闭 stdin 等 API 1 兼容写法，**不往冻结的 `app/lint-baseline.xml` 塞新条目**。
+13. **功能前置条件分级门禁规范（v2.0.0 起，全量盘点见 `docs/前置条件盘点与大检查-2.0.0.md`）**：
+   - **外部模块服务门禁（如 SuperLyric 推送）**：只要求 Android 8.0（API 26）+ 外部 SuperLyric 服务在线可用且未拒绝授权（`SuperLyricBridge.checkAvailability()`）；**不得给推送端设本机 Root/Shizuku 门槛**（Root/LSPosed 是外部模块自身的要求）。开关开启前做交互式检测，未达标保持开关与存档为 `false` 并弹官方 `OverlayDialog` 说明引导；进入页面做非交互自纠历史假开启（不弹窗）。
+   - **Root/Shizuku 特权门禁（如自研超级岛）**：仅限真正需要跨应用特权通道的功能；开关必须按门禁判定开启，未达标不假开、不静默降级冒充目标效果。
+   - **普通系统权限门禁（状态栏/桌面歌词、曲库扫描、覆盖写回等）**：状态栏与桌面歌词本质为悬浮窗，前置只有 `Settings.canDrawOverlays`；除 `onClick` 开启前检测外，还必须用 `LifecycleEventEffect(Lifecycle.Event.ON_RESUME)` 监听用户从系统设置页返回及外部撤销权限，自动自纠开关状态并在未授予返回时 Toast 说明；**不得误加 Root/Shizuku 门槛**。
+   - **能力探测门禁而非权限门禁（系统均衡器 `PresetEq`）**：以 `Equalizer(0,0)` 常驻句柄真实创建并可用（`setEnabled` 返回 `Boolean`）为准；只有真挂载成功才落盘 `eqEnabled=true` 并 `closeDspStyle()` 让内置 DSP 退出，挂载失败必须回滚开关、保留内置音效并 Toast 说明（冷启动恢复与拖频段回调同样遵守）。
+   - **纯本地行为开关与云备份红线**：解锁页「覆盖原文件/备份/自动替换」、脚本启停、主题外观等纯本地偏好不设权限门槛；云备份/换机规则（`backup_rules.xml`、`data_extraction_rules.xml`）必须排除账号 Cookie、Last.fm Session、AI Key、插件凭据等敏感 SharedPreferences。
 ---
 
 ## 8. 发版、APK 归档与文档同步流程（每次发版照此走一遍）
@@ -348,10 +355,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.173.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.173.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.173.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.173 发版时把 v1.0.172 三件移到 `archive/apk/v1.0.172/`），**不要删除历史正式版 APK**。
+  - `REmusic-v2.0.0-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v2.0.0-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v2.0.0.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v2.0.0 发版时把 v1.0.173 三件移到 `archive/apk/v1.0.173/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 7 份文档
 
@@ -371,6 +378,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.3 Git 提交流程（默认只本地 commit，不 push）
 
 - **用户明确要求推送前，只在本地 `git commit`，绝不自动 `git push` 到 GitHub**（仓库 GitHub 同步历史上也有用 `gh` API 推送的方式，未经要求不动远端）。
+- **用户明确要求发布正式版到 GitHub 时**（如 v2.0.0 正式版）：先确认 `git push origin main:main` 为普通 fast-forward（严禁 `--force`，不动其它分支），随后用 `gh release create v<versionName> <根目录 release.apk> --repo Gz3192019/REMusic --title "v<versionName>" --target main --latest --notes-file <说明文件>` 创建**非 prerelease 正式 Release**（Release 说明用「增加/优化/修复」短句，不写 AI 腔），并用 `gh release view` 核实 tag、Latest 状态与资产 URL。
 - 提交步骤：
 
 ```powershell

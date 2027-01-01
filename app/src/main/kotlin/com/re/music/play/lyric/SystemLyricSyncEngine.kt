@@ -8,6 +8,7 @@ import androidx.media3.common.Player
 import com.re.music.data.SettingsStore
 import com.re.music.data.Track
 import com.re.music.data.lyrics.LyricLine
+import com.re.music.data.util.runCancellableCatching
 import java.util.Locale
 import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
@@ -48,12 +49,13 @@ class SystemLyricSyncEngine(
         context = appContext,
         playerProvider = playerProvider,
         onOpenPlayer = {
-            runCatching {
+            try {
                 appContext.startActivity(
                     android.content.Intent(appContext, com.re.music.MainActivity::class.java)
                         .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                         .putExtra(com.re.music.MainActivity.EXTRA_OPEN_PLAYER, true),
                 )
+            } catch (_: Throwable) {
             }
         },
     )
@@ -74,6 +76,9 @@ class SystemLyricSyncEngine(
     private var islandActive = false
     private var lastSentIslandKey: String? = null
     private var lastIslandSentAtMs = 0L
+
+    @Volatile
+    private var islandConsecutiveFailures = 0
     private val dispatchSeq = AtomicLong(0L)
 
     @Volatile
@@ -82,9 +87,21 @@ class SystemLyricSyncEngine(
     fun start() {
         if (started) return
         started = true
+        // 启动自愈合：清理上次进程意外退出残留的 XMSF 防火墙断网标记，绝不遗留推送断网
+        scope.launch(Dispatchers.IO) {
+            try {
+                SuperIslandPrivilegeHelper.selfHealLeftoverFirewall(appContext)
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
+            } catch (_: Throwable) {
+            }
+        }
         loopJob = scope.launch(Dispatchers.Main) {
             while (isActive) {
-                runCatching { tick() }
+                try {
+                    tick()
+                } catch (_: Throwable) {
+                }
                 delay(TICK_INTERVAL_MS)
             }
         }
@@ -93,7 +110,10 @@ class SystemLyricSyncEngine(
     fun refreshNow() {
         if (!started) return
         scope.launch(Dispatchers.Main) {
-            runCatching { tick() }
+            try {
+                tick()
+            } catch (_: Throwable) {
+            }
         }
     }
 
@@ -110,7 +130,12 @@ class SystemLyricSyncEngine(
         dispatchJob = null
         overlay.release()
         desktopOverlay.release()
-        runCatching { SuperIslandLyricService.stop(appContext) }
+        SuperIslandPrivilegeHelper.restoreNetworkOnStop(appContext)
+        try {
+            SuperIslandLyricService.stop(appContext)
+        } catch (_: Throwable) {
+        }
+        islandConsecutiveFailures = 0
         islandActive = false
         lastSentIslandKey = null
         lastIslandSentAtMs = 0L
@@ -273,16 +298,37 @@ class SystemLyricSyncEngine(
             }.getOrNull() ?: return@launch
             // 只接受最新一次构建结果，防止后台慢构建把旧歌词盖回灵动岛
             if (seq != dispatchSeq.get() || !started) return@launch
-            val published = runCatching {
+            val published = runCancellableCatching {
                 SuperIslandPrivilegeHelper.publishWithBypass(appContext, notification)
             }.getOrDefault(false)
             if (!published) {
-                // 白名单绕过通道未走通（如权限被撤回）：不发降级普通通知，清理残留并允许权限恢复后重试
-                SuperIslandLyricService.stop(appContext)
+                // 白名单绕过通道未走通：不发降级普通通知，清理残留；连续失败 3 次自动关闭开关并 Toast 告知，防后台空转
+                try {
+                    SuperIslandLyricService.stop(appContext)
+                } catch (_: Throwable) {
+                }
                 islandActive = false
                 lastSentIslandKey = null
+                val fails = ++islandConsecutiveFailures
+                if (fails >= MAX_ISLAND_CONSECUTIVE_FAILURES) {
+                    islandConsecutiveFailures = 0
+                    settings.superIslandLyricEnabled = false
+                    com.re.music.data.util.DiagLog.event(
+                        "lyric",
+                        "超级岛通道连续投递失败 $fails 次（权限撤回或绕过未生效），已自动关闭超级岛开关",
+                    )
+                    android.os.Handler(android.os.Looper.getMainLooper()).post {
+                        android.widget.Toast.makeText(
+                            appContext,
+                            "超级岛通道异常（权限或绕过未生效），已自动关闭超级岛歌词",
+                            android.widget.Toast.LENGTH_SHORT,
+                        ).show()
+                    }
+                }
                 return@launch
             }
+            if (seq != dispatchSeq.get() || !started) return@launch
+            islandConsecutiveFailures = 0
             islandActive = true
         }
     }
@@ -291,10 +337,14 @@ class SystemLyricSyncEngine(
         dispatchSeq.incrementAndGet()
         dispatchJob?.cancel()
         dispatchJob = null
+        SuperIslandPrivilegeHelper.restoreNetworkOnStop(appContext)
         islandActive = false
         lastSentIslandKey = null
         lastIslandSentAtMs = 0L
-        SuperIslandLyricService.stop(appContext)
+        try {
+            SuperIslandLyricService.stop(appContext)
+        } catch (_: Throwable) {
+        }
     }
 
     private fun onTrackChanged(track: Track, trackKey: String) {
@@ -354,6 +404,7 @@ class SystemLyricSyncEngine(
     }
 
     companion object {
+        private const val MAX_ISLAND_CONSECUTIVE_FAILURES = 3
         private const val TICK_INTERVAL_MS = 250L
         private const val MIN_ISLAND_INTERVAL_MS = 1_500L
 

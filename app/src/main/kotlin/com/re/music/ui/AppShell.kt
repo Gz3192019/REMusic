@@ -973,14 +973,29 @@ private fun AppShell() {
 
     /** 系统均衡器总开关：设置页那一行和音效广场里的开关共用这一份逻辑。 */
     val toggleSystemEq: (Boolean) -> Unit = { on ->
-        // 子开关（PresetEq.eqEnabled）也要跟着总开关走：
-        // 只开总开关而子开关是关的，照样听不出变化；关的时候也应该把子开关一起关掉，
-        // 否则界面上「均衡器」那颗开关读的是 eqActive（= enabled && eqEnabled），会一直亮着。
-        eq.updateEqEnabled(on)
-        settings.eqEnabled = on
-        eq.setEnabled(context, on)
-        // 只有系统那层真的挂上了才让 DSP 退出，否则两头都空
-        if (on) closeDspStyle()
+        // 前置条件：系统均衡器（session 0 接口）必须真实挂载成功才接管音效（不需 Root/Shizuku）。
+        // 旧版只写注释「挂上才退 DSP」却无条件 closeDspStyle()，本机不开放接口时会关掉内置音效且系统层为空。
+        if (on) {
+            eq.updateEqEnabled(true)
+            val attached = eq.setEnabled(context, true)
+            if (attached) {
+                settings.eqEnabled = true
+                closeDspStyle()
+            } else {
+                eq.setEnabled(context, false)
+                eq.updateEqEnabled(false)
+                settings.eqEnabled = false
+                android.widget.Toast.makeText(
+                    context,
+                    "本机未开放系统均衡接口，开关保持关闭并保留当前应用音效",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            }
+        } else {
+            eq.setEnabled(context, false)
+            eq.updateEqEnabled(false)
+            settings.eqEnabled = false
+        }
     }
 
     val accounts = remember { AccountStore(context) }
@@ -1071,7 +1086,11 @@ private fun AppShell() {
             settings.virtualizerOn = false
             settings.eqEnabled = false
         } else {
-            if (settings.eqEnabled) eq.setEnabled(context, true)
+            if (settings.eqEnabled && !eq.setEnabled(context, true)) {
+                // 冷启动恢复时本机系统均衡接口不可用：纠正落盘状态，不干扰内置音效恢复
+                settings.eqEnabled = false
+                eq.updateEqEnabled(false)
+            }
             // 老数据里的响度值可能超过新上限，读的时候夹一下
             val mb = settings.loudnessMb.coerceIn(0, PresetEq.MAX_LOUDNESS_MB)
             if (mb != settings.loudnessMb) settings.loudnessMb = mb
@@ -1205,10 +1224,18 @@ private fun AppShell() {
             },
             onToggleSystemEq = toggleSystemEq,
             onBandDb = { index, db ->
-                // 拖频段也算均衡器接管：开关落盘为开，DSP 风格让位
-                settings.eqEnabled = true
-                eq.setBandDb(index, db)
-                closeDspStyle()
+                // 拖频段也算均衡器接管：只有系统层真实挂载成功才落盘并让位 DSP，否则保持原音效并提示
+                if (eq.setEnabled(context, true)) {
+                    settings.eqEnabled = true
+                    eq.setBandDb(index, db)
+                    closeDspStyle()
+                } else {
+                    android.widget.Toast.makeText(
+                        context,
+                        "本机未开放系统均衡接口，系统频段调节未生效",
+                        android.widget.Toast.LENGTH_SHORT,
+                    ).show()
+                }
             },
             onLoudness = { mb ->
                 settings.loudnessMb = mb

@@ -40,9 +40,9 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 /**
  * 曲库字母索引条（lab27，v1.0.173 修正垂直居中与坐标映射一致性）。
  *
- * 条宽 20dp、单格首选 15dp；当分组多到装不下时按「可用高度 ÷ 分组数」等比压缩
- * （例如 27 格在 280dp 可视高里压成约 10dp 一格）。每格高度统一取整数像素节距，
- * 字母列作为一个整体在外层传入的可视高度内垂直居中，不再从容器顶部贴着排。
+ * 条宽 20dp、自适应格高（v2.0.0）：基准 15dp、封顶 30dp；可视空间宽裕时自动拉伸铺满列表可视高度，
+ * 分组过多装不下时按「可用高度 ÷ 分组数」等比压缩，特大屏超过 30dp 封顶居中不拉散。
+ * 每格高度统一取整数像素节距，字母列作为一个整体在外层传入的可视高度内垂直居中。
  *
  * 触摸 Column 与左侧 44dp 预览气泡挂在同一个固定高度、垂直居中的容器下，
  * 触摸坐标与气泡偏移天然共用同一原点，不受居中位置影响而错位。
@@ -66,9 +66,10 @@ fun AlphabetSideBar(
     BoxWithConstraints(modifier) {
         val count = sections.size
         val preferredCellPx = with(density) { AlphabetCellHeight.toPx() }
+        val maxCellPx = with(density) { AlphabetMaxCellHeight.toPx() }
         val availableHeightPx = with(density) { maxHeight.toPx() }
-        // 整数像素节距：每格实际像素高与手指映射严格一致，无小数舍入累计误差
-        val cellPxInt = AlphabetIndexMath.cellPitchPx(preferredCellPx, availableHeightPx, count)
+        // 整数像素节距：每格实际像素高与手指映射严格一致，自适应拉伸并在可用高度内不溢出
+        val cellPxInt = AlphabetIndexMath.cellPitchPx(preferredCellPx, availableHeightPx, count, maxCellPx)
         val cellDp = with(density) { cellPxInt.toDp() }
         val totalHeightDp = cellDp * count
         val totalHeightPx = cellPxInt * count
@@ -159,7 +160,10 @@ fun AlphabetSideBar(
                     .align(Alignment.TopStart)
                     .offset(
                         x = (-52).dp,
-                        y = cellDp * activeIndex.coerceAtLeast(0) + (cellDp - 44.dp) / 2,
+                        y = with(density) {
+                            val bubblePx = 44.dp.toPx().toInt()
+                            (cellPxInt * activeIndex.coerceAtLeast(0) + (cellPxInt - bubblePx) / 2).toDp()
+                        },
                     ),
             ) {
                 Box(
@@ -184,3 +188,4 @@ fun AlphabetSideBar(
 
 val AlphabetSideBarWidth = 20.dp
 val AlphabetCellHeight = 15.dp
+val AlphabetMaxCellHeight = 30.dp

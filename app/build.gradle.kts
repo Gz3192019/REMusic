@@ -215,8 +215,8 @@ android {
         // 全面对齐 Megurine 徽标卡与官方 Preference 组件；密钥、URL 输入收进确认弹窗表单并修正在 IO 线程弹 Toast。
         // 316 / v-1.0.166.MIUI：扩展能力页行首 30 处彩色底块徽标换成 22dp 单色线稿 Symbol 图标，
         // 行内分隔线起点收至 46dp 与文字对齐；附全项目 miuix-skills UI 审查改动项报告。
-        versionCode = 323
-        versionName = "v-1.0.173.MIUI" 
+        versionCode = 324
+        versionName = "2.0.0" 
     }
 
     lint {
@@ -258,6 +258,8 @@ android {
 }
 
 dependencies {
+    // 仅编译期签名引用：运行时直接使用系统 bootclasspath 中的真实隐藏接口类，避免 Android 16/17 反射抹除方法
+    compileOnly(project(":hidden-api"))
     implementation("androidx.activity:activity-compose:1.13.1")
 
     // SAF 目录遍历（解锁页选文件夹后要递归列出里面的加密文件）

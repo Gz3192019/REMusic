@@ -372,5 +372,56 @@ class SuperLyricBridge(
                 SuperLyric.ServiceStatus.V5 -> "已连接 (API ${SuperLyric.serverApiVersion()})"
             }
         }
+
+        /** 歌词模块推送的前置可用性检测结果。 */
+        data class SuperLyricAvailability(
+            val ready: Boolean,
+            val statusText: String,
+            val reason: String,
+        )
+
+        /**
+         * 开启「推送到歌词模块」前的门禁检测（内部在 IO 线程、带超时，绝不卡主线程）。
+         *
+         * 前置条件：Android 8.0+ 且外部 SuperLyric 歌词服务在线（如已激活的 SuperLyricX 模块）并允许本应用接入。
+         * 本桥接本身不需要 REmusic 拥有 Root 或 Shizuku 权限。
+         */
+        suspend fun checkAvailability(): SuperLyricAvailability = withContext(Dispatchers.IO) {
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+                return@withContext SuperLyricAvailability(
+                    false,
+                    "需 Android 8.0+",
+                    "SuperLyric 协议要求 Android 8.0（API 26）及以上系统，当前系统版本过低。",
+                )
+            }
+            val st = withTimeoutOrNull(1_800L) {
+                runCatching {
+                    if (!SuperLyric.isAvailable()) {
+                        SuperLyric.ServiceStatus.UNAVAILABLE
+                    } else {
+                        SuperLyric.status()
+                    }
+                }.getOrDefault(SuperLyric.ServiceStatus.UNAVAILABLE)
+            } ?: SuperLyric.ServiceStatus.UNAVAILABLE
+
+            val statusText = when (st) {
+                SuperLyric.ServiceStatus.UNAVAILABLE -> "未检测到 SuperLyric"
+                SuperLyric.ServiceStatus.DENIED -> "未获服务授权"
+                SuperLyric.ServiceStatus.LEGACY -> "已连接 3.x 服务"
+                SuperLyric.ServiceStatus.V4 -> "已连接 (API ${runCatching { SuperLyric.serverApiVersion() }.getOrDefault(4)})"
+                SuperLyric.ServiceStatus.V5 -> "已连接 (API ${runCatching { SuperLyric.serverApiVersion() }.getOrDefault(5)})"
+            }
+            val ready = st == SuperLyric.ServiceStatus.LEGACY ||
+                st == SuperLyric.ServiceStatus.V4 ||
+                st == SuperLyric.ServiceStatus.V5
+            val reason = when {
+                ready -> ""
+                st == SuperLyric.ServiceStatus.DENIED ->
+                    "SuperLyric 服务拒绝了本应用的歌词推送（未授权）。请在歌词模块侧将 REmusic 加入允许列表后点击「重新检测」。"
+                else ->
+                    "未检测到运行中的 SuperLyric 歌词服务。本功能是把歌词推送给外部歌词模块显示，需要设备已安装并激活支持 SuperLyric 的歌词模块（例如 LSPosed/Xposed 模块 SuperLyricX，或兼容 SuperLyric 服务的歌词应用），并确保该模块服务正在运行。功能本身不要求本机 Root / Shizuku 授权。"
+            }
+            SuperLyricAvailability(ready, statusText, reason)
+        }
     }
 }

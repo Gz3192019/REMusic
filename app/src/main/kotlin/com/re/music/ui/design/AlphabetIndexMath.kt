@@ -12,12 +12,21 @@ import kotlin.math.floor
 object AlphabetIndexMath {
 
     /**
-     * 计算整数像素节距：空间充足时不高于首选格高 [preferredCellPx]，分组过多时在 [availableHeightPx] 内等比压缩。
+     * 计算整数像素节距（自适应拉伸 / 压缩 / 封顶）：
+     * - 空间比首选格高 [preferredCellPx] 更宽裕时，自动拉伸铺满可用高度（v2.0.0 自适应）；
+     * - 超过封顶 [maxCellPx]（默认与首选格高一致，即不拉伸）时封顶居中，避免平板拉散；
+     * - 空间不足 [preferredCellPx] 时按「可用高度 ÷ 分组数」等比压缩，向下取整保证总高绝不溢出。
      */
-    fun cellPitchPx(preferredCellPx: Float, availableHeightPx: Float, count: Int): Int {
-        if (count <= 0 || availableHeightPx <= 0f) return 1
+    fun cellPitchPx(
+        preferredCellPx: Float,
+        availableHeightPx: Float,
+        count: Int,
+        maxCellPx: Float = preferredCellPx,
+    ): Int {
+        if (count <= 0 || !availableHeightPx.isFinite() || availableHeightPx <= 0f) return 1
         val fitPx = availableHeightPx / count
-        val target = if (fitPx < preferredCellPx) fitPx else preferredCellPx
+        val capPx = if (maxCellPx.isFinite() && maxCellPx > preferredCellPx) maxCellPx else preferredCellPx
+        val target = minOf(fitPx, capPx)
         // 向下取整：保证 cellPx * count <= availableHeightPx 恒成立，绝不因向上舍入溢出容器
         return floor(target).toInt().coerceAtLeast(1)
     }

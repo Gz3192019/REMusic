@@ -27,6 +27,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -106,6 +107,10 @@ fun LyricsSettingsPage(
     var superLyricOn by remember { mutableStateOf(store.superLyricPushEnabled) }
     var superLyricStatus by remember { mutableStateOf("未开启") }
     val superLyricScope = rememberCoroutineScope()
+    var superLyricGateDialog by remember { mutableStateOf(false) }
+    var superLyricGateBusy by remember { mutableStateOf(false) }
+    var superLyricGateReason by remember { mutableStateOf<String?>(null) }
+    var superLyricGateStatus by remember { mutableStateOf("未检测") }
 
     var superIslandOn by remember { mutableStateOf(store.superIslandLyricEnabled) }
     var pendingSuperIslandEnable by remember { mutableStateOf(false) }
@@ -146,6 +151,9 @@ fun LyricsSettingsPage(
             store.statusBarLyricEnabled = true
             syncSystemLyricService(context)
         } else {
+            if (pendingStatusBarEnable && !Settings.canDrawOverlays(context)) {
+                Toast.makeText(context, "未授予悬浮窗权限，状态栏歌词保持关闭", Toast.LENGTH_SHORT).show()
+            }
             pendingStatusBarEnable = false
         }
         if (pendingDesktopEnable && Settings.canDrawOverlays(context)) {
@@ -154,6 +162,9 @@ fun LyricsSettingsPage(
             store.desktopLyricEnabled = true
             syncSystemLyricService(context)
         } else {
+            if (pendingDesktopEnable && !Settings.canDrawOverlays(context)) {
+                Toast.makeText(context, "未授予悬浮窗权限，桌面歌词保持关闭", Toast.LENGTH_SHORT).show()
+            }
             pendingDesktopEnable = false
         }
     }
@@ -309,11 +320,94 @@ fun LyricsSettingsPage(
         onLaunchShizuku = { launchShizukuManagerApp() },
     )
 
+    fun applySuperLyricState(enabled: Boolean, statusText: String? = null) {
+        superLyricOn = enabled
+        store.superLyricPushEnabled = enabled
+        if (statusText != null) superLyricStatus = statusText
+        syncSystemLyricService(context)
+    }
+
+    fun runSuperLyricEnableCheck() {
+        if (superLyricGateBusy) return
+        superLyricGateBusy = true
+        superLyricScope.launch {
+            val avail = SuperLyricBridge.checkAvailability()
+            superLyricGateBusy = false
+            superLyricGateStatus = avail.statusText
+            superLyricStatus = avail.statusText
+            if (avail.ready) {
+                superLyricGateDialog = false
+                superLyricGateReason = null
+                applySuperLyricState(true, avail.statusText)
+            } else {
+                // 外部歌词模块服务不在线：保持关闭并弹官方说明弹窗（不假开启、不静默降级）
+                applySuperLyricState(false, avail.statusText)
+                superLyricGateReason = avail.reason
+                superLyricGateDialog = true
+            }
+        }
+    }
+
+    SuperLyricGateDialog(
+        visible = superLyricGateDialog,
+        busy = superLyricGateBusy,
+        statusText = superLyricGateStatus,
+        reason = superLyricGateReason,
+        onDismiss = {
+            if (!superLyricGateBusy) {
+                superLyricGateDialog = false
+                superLyricGateReason = null
+            }
+        },
+        onRetry = { runSuperLyricEnableCheck() },
+    )
+
     LaunchedEffect(Unit) {
         // 自纠历史版本遗留的假开启：若存档里已开启但当前非交互门禁不达标（如非小米或无 Shizuku/Root），自动关闭
         if (store.superIslandLyricEnabled && !SuperIslandPrivilegeHelper.evaluateNonInteractive(context).allowed) {
             applySuperIslandState(false)
         }
+        // SuperLyric 推送非交互自纠：外部歌词服务未在线时把存档开关落回关闭（IO 检测带超时，不卡主线程）
+        if (store.superLyricPushEnabled) {
+            val avail = SuperLyricBridge.checkAvailability()
+            if (avail.ready) {
+                superLyricStatus = avail.statusText
+            } else {
+                applySuperLyricState(false, avail.statusText)
+            }
+        }
+    }
+
+    // 系统设置页授予/撤销权限后返回本页（ON_RESUME）：悬浮窗权限被撤销则同步关闭对应开关，杜绝「显示开但悬浮窗不弹」
+    val lyricLifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lyricLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                val canOverlay = Settings.canDrawOverlays(context)
+                if (!canOverlay) {
+                    var dirty = false
+                    if (statusBarOn) {
+                        statusBarOn = false
+                        dirty = true
+                    }
+                    if (store.statusBarLyricEnabled) {
+                        store.statusBarLyricEnabled = false
+                        dirty = true
+                    }
+                    if (desktopOn) {
+                        desktopOn = false
+                        dirty = true
+                    }
+                    if (store.desktopLyricEnabled) {
+                        store.desktopLyricEnabled = false
+                        dirty = true
+                    }
+                    if (dirty) syncSystemLyricService(context)
+                }
+            }
+        }
+        lyricLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lyricLifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     LaunchedEffect(superLyricOn) {
@@ -448,10 +542,11 @@ fun LyricsSettingsPage(
                         title = "推送到歌词模块",
                         checked = superLyricOn,
                         onCheckedChange = { next ->
-                            superLyricOn = next
-                            store.superLyricPushEnabled = next
-                            syncSystemLyricService(context)
-                            superLyricScope.launch { superLyricStatus = SuperLyricBridge.queryStatusText() }
+                            if (next) {
+                                runSuperLyricEnableCheck()
+                            } else {
+                                applySuperLyricState(false, "未开启")
+                            }
                         },
                         startAction = {
                             SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Layers), BadgeColors.Purple)
@@ -1073,5 +1168,87 @@ private fun syncSystemLyricService(context: Context) {
             Intent(com.re.music.play.PlaybackService.ACTION_SYNC_SYSTEM_LYRIC_LOCAL)
                 .setPackage(context.packageName),
         )
+    }
+}
+/**
+ * 「推送到歌词模块」前置条件门禁弹窗（v2.0.0）：
+ * 前置 = Android 8.0+ 且外部 SuperLyric 歌词模块/服务在线并授权本应用；本功能本身不需要 Root/Shizuku。
+ * 全部使用官方 OverlayDialog / Button / TextButton，两个按钮均全宽不折行。
+ */
+@Composable
+private fun SuperLyricGateDialog(
+    visible: Boolean,
+    busy: Boolean,
+    statusText: String,
+    reason: String?,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    val sdkOk = android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O
+    val serviceOk = statusText.startsWith("已连接")
+    OverlayDialog(
+        show = visible,
+        title = "无法开启歌词模块推送",
+        summary = "满足全部前置条件后才会开启；未达标时保持关闭。",
+        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissFinished = {},
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            NavigationBackHandler(
+                state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+                isBackEnabled = !visible,
+                onBackCancelled = {},
+                onBackCompleted = {},
+            )
+
+            ConditionStatusRow(
+                label = "Android 8.0 及以上",
+                status = if (sdkOk) "已满足" else "系统版本过低",
+                ok = sdkOk,
+            )
+            Spacer(Modifier.height(6.dp))
+            ConditionStatusRow(
+                label = "SuperLyric 歌词服务",
+                status = statusText,
+                ok = serviceOk,
+            )
+
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = reason ?: "请确认外部歌词模块服务已启动并允许本应用接入。",
+                fontSize = 12.5.sp,
+                color = colors.onBackground,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "提示：本功能负责把歌词推送给 SuperLyricX 等外部歌词模块去显示，本身不需要 Root 或 Shizuku 权限；如果你只想用本应用自带的状态栏/桌面悬浮歌词，直接开启下方的「状态栏歌词」或「桌面歌词」即可（只需系统悬浮窗权限）。",
+                fontSize = 11.5.sp,
+                color = colors.onBackgroundVariant,
+            )
+
+            Spacer(Modifier.height(14.dp))
+            Button(
+                onClick = { if (!busy) onRetry() },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 14.dp,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+            ) {
+                Text(
+                    text = if (busy) "正在检测…" else "重新检测",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                text = "取消",
+                onClick = { if (!busy) onDismiss() },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }

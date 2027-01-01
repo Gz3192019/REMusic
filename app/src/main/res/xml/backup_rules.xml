@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 11 及以下系统全量备份规则：排除含第三方登录 Cookie / Session / API Key 的配置，防止账号凭据随云备份或 adb backup 外泄。 -->
+<full-backup-content>
+    <exclude domain="sharedpref" path="remusic_accounts.xml" />
+    <exclude domain="sharedpref" path="lastfm_prefs.xml" />
+    <exclude domain="sharedpref" path="ai_explain_prefs.xml" />
+    <exclude domain="sharedpref" path="remusic_lx.xml" />
+    <exclude domain="sharedpref" path="remusic_plugins.xml" />
+</full-backup-content>

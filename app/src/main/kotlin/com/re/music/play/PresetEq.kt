@@ -174,16 +174,24 @@ class PresetEq {
         private set
 
     /** 按开关状态应用；重复调用安全。 */
-    fun setEnabled(context: Context, on: Boolean) {
+    /**
+     * @return 关闭时恒为 `true`；开启时只有常驻 `Equalizer(0,0)` 句柄真实存在且接口可用才返回 `true`。
+     * 调用方据此决定 App 内置 DSP 是否让位，避免「系统均衡没挂上却把内置音效关了」两头都空。
+     */
+    fun setEnabled(context: Context, on: Boolean): Boolean {
         enabled = on
         if (on) {
             ensureCreated()
-            quietly { equalizer?.enabled = eqEnabled }
+            val handle = equalizer
+            if (handle != null) {
+                quietly { handle.enabled = true }
+            }
             refreshBands()
         } else {
             quietly { equalizer?.enabled = false }
         }
         com.re.music.data.util.DiagLog.event("eq", "系统均衡器总开关 → $on（available=$available）")
+        return !on || (equalizer != null && available)
     }
 
     /**

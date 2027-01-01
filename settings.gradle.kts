@@ -38,3 +38,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "REmusic"
 include(":app")
+include(":hidden-api")
