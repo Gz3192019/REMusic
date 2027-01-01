@@ -1,7 +1,12 @@
 package com.re.music.feature.library
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.background
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,7 +28,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,7 +39,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
@@ -56,6 +59,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
@@ -197,21 +201,22 @@ fun AllSongsPage(
                         selectedIds = if (allSelected) emptySet() else ordered.map { it.id }.toSet()
                     },
                     minWidth = 0.dp,
-                    minHeight = 48.dp,
-                    cornerRadius = 9.dp,
-                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    minHeight = 40.dp,
+                    cornerRadius = 12.dp,
+                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
                     textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
                 )
+                Spacer(Modifier.width(4.dp))
                 TextButton(
                     text = "完成",
                     onClick = { selectionMode = false; selectedIds = emptySet() },
                     minWidth = 0.dp,
-                    minHeight = 48.dp,
-                    cornerRadius = 9.dp,
-                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    minHeight = 40.dp,
+                    cornerRadius = 12.dp,
+                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     colors = ButtonDefaults.textButtonColorsPrimary(),
-                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
+                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
                 )
             } else {
                 TrackSortBubbleButton(sortBubbleState)
@@ -402,81 +407,89 @@ fun AllSongsPage(
             )
         }
 
-        // 选择模式底部操作条：播放所选 / 加入队列
-        if (selectionMode) {
+        // 选择模式底部操作条（v1.0.172 重做）：官方大圆角 Card 容器 + 上浮淡入过渡 + 等宽主次双按钮
+        AnimatedVisibility(
+            visible = selectionMode,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(horizontal = Insets.page, vertical = 12.dp),
+            enter = fadeIn(animationSpec = tween(durationMillis = 180)) +
+                slideInVertically(animationSpec = tween(durationMillis = 220), initialOffsetY = { it / 2 }),
+            exit = fadeOut(animationSpec = tween(durationMillis = 150)) +
+                slideOutVertically(animationSpec = tween(durationMillis = 180), targetOffsetY = { it / 2 }),
+        ) {
             // 选中集合变一次才重算：原来每次重组都 filter 一遍全表，
             // 而播放进度 500ms 回填一次会让这页跟着重组。
             val picked = remember(ordered, selectedIds) {
                 ordered.filter { it.id in selectedIds }
             }
-            Row(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = Insets.page, vertical = 12.dp)
-                    .background(colors.background, RoundedCornerShape(16.dp))
-                    .padding(horizontal = 10.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                cornerRadius = 20.dp,
+                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
             ) {
-                SelectionAction(
-                    text = "播放所选",
-                    enabled = picked.isNotEmpty(),
-                    onClick = {
-                        onPlay(picked, 0)
-                        selectionMode = false
-                        selectedIds = emptySet()
-                    },
-                )
-                SelectionAction(
-                    text = "加入队列",
-                    enabled = picked.isNotEmpty(),
-                    onClick = {
-                        onEnqueue(picked)
-                        selectionMode = false
-                        selectedIds = emptySet()
-                    },
-                )
-                Text(
-                    text = "${picked.size} 首",
-                    fontSize = 12.sp,
-                    color = colors.onBackgroundVariant,
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.End,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SelectionAction(
+                        text = "加入队列",
+                        primary = false,
+                        enabled = picked.isNotEmpty(),
+                        onClick = {
+                            onEnqueue(picked)
+                            selectionMode = false
+                            selectedIds = emptySet()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SelectionAction(
+                        text = "播放所选",
+                        primary = true,
+                        enabled = picked.isNotEmpty(),
+                        onClick = {
+                            onPlay(picked, 0)
+                            selectionMode = false
+                            selectedIds = emptySet()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
         }
     }
 }
 
-/** 选择模式底部按钮：官方 Button（浅主色底 + 主色字），48.dp 触控高与标准按钮语义，未选歌时不可点 */
+/**
+ * 选择模式底部按钮（v1.0.172）：统一走 miuix 官方配色（次操作 `buttonColors()` 中性底，主操作 `buttonColorsPrimary()` 实心主色），
+ * 自带官方禁用态颜色与标准按钮语义；等宽 `weight(1f)` 对称并排，未选歌时禁用不可点。
+ */
 @Composable
 private fun SelectionAction(
     text: String,
+    primary: Boolean,
     enabled: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
-    val colors = MiuixTheme.colorScheme
     Button(
         onClick = onClick,
         enabled = enabled,
-        cornerRadius = 12.dp,
+        modifier = modifier,
+        cornerRadius = 14.dp,
         minWidth = 0.dp,
-        minHeight = 48.dp,
-        colors = ButtonDefaults.buttonColors(
-            color = colors.primary.copy(alpha = 0.14f),
-            disabledColor = colors.surface.copy(alpha = 0.6f),
-            contentColor = colors.primary,
-            disabledContentColor = colors.onBackgroundVariant.copy(alpha = 0.45f),
-        ),
-        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+        minHeight = 44.dp,
+        colors = if (primary) ButtonDefaults.buttonColorsPrimary() else ButtonDefaults.buttonColors(),
+        insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
     ) {
         Text(
             text = text,
             fontSize = 13.sp,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = FontWeight.Medium,
             maxLines = 1,
         )
     }

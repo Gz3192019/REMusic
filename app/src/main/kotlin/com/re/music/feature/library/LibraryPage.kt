@@ -72,10 +72,10 @@ import androidx.compose.ui.semantics.Role
 /**
  * 曲库首页（v1.0.67 重构）：只保留本地听歌内容。
  *
- * 从上到下：为你推荐（纯随机本地曲目）→ 最近在听 → 听得最多 → 听歌统计卡片 → 最近添加。
+ * 从上到下：为你推荐 → 最近在听 → 听歌统计卡片 → 最近添加（v1.0.172 用户拍板移除「听得最多」列表区块）。
  * 在线推荐 / 发现 / 网络歌单 / 排行榜全部迁到「发现」tab；
  * 文件夹、我的歌单、收藏、下载在「我的」；全部音乐入口也在「我的」。
- * v1.0.171 用户拍板：区块右上角不再挂「换一批 / 查看全部 / 听歌统计 / 全部音乐 ›」蓝色文字按钮，避免突兀；听歌统计仍可点下方统计摘要卡进入，全部音乐走「我的」主卡。
+ * v1.0.171 / v1.0.172 用户拍板：区块右上角不再挂蓝色文字按钮，并删除「听得最多」列表；放宽区块上下呼吸间距。听歌统计点下方统计摘要卡进入，全部音乐走「我的」主卡。
  */
 @Composable
 fun LibraryPage(
@@ -104,19 +104,11 @@ fun LibraryPage(
     val sectionMargin = if (adaptive.wideCoverGrid) adaptive.pageMargin else Insets.page
     // 本地曲库为空但「最近在听」里还有在线歌曲时，不整页退化成空状态
     val empty = tracks.isEmpty() && recent.isEmpty()
-    val trackIndex = remember(tracks) { tracks.associateBy { it.id } }
 
     val recentAdded = remember(tracks) {
         tracks.filter { it.addedAt > 0L }
             .sortedByDescending { it.addedAt }
             .take(12)
-    }
-    val topTracks = remember(mostPlayed, trackIndex) {
-        mostPlayed.mapNotNull { stat ->
-            if (stat.localTrackId != 0L) trackIndex[stat.localTrackId] else {
-                tracks.firstOrNull { it.title == stat.title && it.artist == stat.artist }
-            }
-        }.distinctBy { it.id }.take(10)
     }
     // 首页推荐板块（v1.0.91，参考 YumaPlayer）：遗忘收藏 + 近两周常听 + 探索。
     // 首帧先用同种子随机兜底避免推荐栏晚一帧出现，个性化结果在 Default 线程算完替换。
@@ -205,6 +197,7 @@ fun LibraryPage(
                         "从曲库随机挑的 ${recommended.size} 首"
                     },
                     horizontalPadding = sectionMargin,
+                    topPadding = 14.dp,
                 )
             }
             item(key = "recommend-rail") {
@@ -259,6 +252,7 @@ fun LibraryPage(
             } else {
                 item(key = "recent-rail") {
                     LazyRow(
+                        modifier = Modifier.padding(vertical = 4.dp),
                         contentPadding = PaddingValues(horizontal = Insets.page),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -280,58 +274,6 @@ fun LibraryPage(
             }
         }
 
-        // ---------- 听得最多 ----------
-        if (topTracks.isNotEmpty()) {
-            item(key = "top-header") {
-                SectionHeader(
-                    title = "听得最多",
-                    horizontalPadding = sectionMargin,
-                )
-            }
-            if (adaptive.wideCoverGrid) {
-                item(key = "top-grid") {
-                    AdaptiveMultiColumn(
-                        items = topTracks,
-                        columns = adaptive.gridColumns,
-                        horizontalPadding = adaptive.pageMargin,
-                        cellMaxWidthDp = AdaptiveLayout.CoverCellMaxWidthDp,
-                        verticalSpacing = 14.dp,
-                        modifier = Modifier.padding(vertical = 4.dp),
-                    ) { track ->
-                        val stat = mostPlayed.firstOrNull {
-                            it.localTrackId == track.id || (it.title == track.title && it.artist == track.artist)
-                        }
-                        HomeTrackCard(
-                            track = track,
-                            subtitle = stat?.let { "${it.plays} 次" } ?: track.artist,
-                            onClick = { onTrackOpen(track) },
-                            onLongClick = { onTrackLongPress(track) },
-                            fillWidth = true,
-                        )
-                    }
-                }
-            } else {
-                item(key = "top-rail") {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = Insets.page),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        items(topTracks, key = { "top-${it.id}" }) { track ->
-                            val stat = mostPlayed.firstOrNull {
-                                it.localTrackId == track.id || (it.title == track.title && it.artist == track.artist)
-                            }
-                            HomeTrackCard(
-                                track = track,
-                                subtitle = stat?.let { "${it.plays} 次" } ?: track.artist,
-                                onClick = { onTrackOpen(track) },
-                                onLongClick = { onTrackLongPress(track) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-
         // ---------- 听歌统计摘要 ----------
         item(key = "stats-card") {
             StatsSummaryCard(
@@ -339,7 +281,7 @@ fun LibraryPage(
                 onClick = onOpenListeningStats,
                 modifier = Modifier
                     .padding(horizontal = sectionMargin)
-                    .padding(top = 14.dp),
+                    .padding(top = 24.dp),
             )
         }
 
@@ -373,6 +315,7 @@ fun LibraryPage(
             } else {
                 item(key = "added-rail") {
                     LazyRow(
+                        modifier = Modifier.padding(vertical = 4.dp),
                         contentPadding = PaddingValues(horizontal = Insets.page),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -398,13 +341,14 @@ private fun SectionHeader(
     title: String,
     subtitle: String? = null,
     horizontalPadding: Dp = Insets.page,
+    topPadding: Dp = 24.dp,
 ) {
     val colors = MiuixTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding)
-            .padding(top = 8.dp, bottom = 8.dp),
+            .padding(top = topPadding, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {

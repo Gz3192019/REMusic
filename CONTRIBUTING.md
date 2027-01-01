@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 321`，`versionName = "v-1.0.171.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 322`，`versionName = "v-1.0.172.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc08、Media3 1.11.2（AGP 9.5.3 / Gradle 9.6.0）、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -333,7 +333,8 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
    - 自研长按拖拽列表做边缘自动滚动统一复用 `ui/design/ReorderAutoScroll.kt`：① 速度用 `computeDragEdgeScrollVelocity` 按手指深入上下热区的比例平滑计算，位移用 `dragEdgeFrameDelta` 按**真实帧间隔**换算（钳制单帧最多 64ms，防 120Hz 高刷屏速度翻倍与卡顿恢复跳变）；② 只按 `LazyListState.dispatchRawDelta` 实际消费位移（非 0）驱动换位补偿，滚到尽头不空滚也不堆积残余偏移，热区避开顶栏与底部安全区 `contentPadding`；③ 「`translationY` 相对槽位偏移」模型（`SourcePrioritySheet`、`LocalPlaylistsPage`）必须把实际滚动位移喂回与手指 `onDrag` 共用的增量函数抵消位移，保证被拖行钉在手指下方不跳变；「按手指视口坐标命中」模型（`QueuePage`）滚动后直接按当前 `visibleItemsInfo` 重算目标格。拖拽闭包里的目标行下标一律用 key/id 从当前列表状态动态查，禁止捕获 `itemsIndexed` 的陈旧 `index` 参数。
 11. **miuix-glass 锚点气泡宿主与顶栏图标按钮口径（v1.0.171 起）**：
    - `GlassIconDropdownMenu` / `GlassTransformPopup` 等官方玻璃弹层必须与锚点共享同一个根 `BoxScope`：直接放在 `ImmersiveSubPage` 的 `overlay`（全屏根 `Box` 作用域）里，或封装为 `BoxScope` 扩展函数后在 `overlay` 内直调；**严禁在弹层函数体外层再包一层普通 `Box { ... }`**——组件内部宿主层用 `Modifier.matchParentSize()` 铺满父容器，`matchParentSize` 子项不向 `wrapContent` 父 `Box` 贡献尺寸，多套一层裸 `Box` 会把它量成 `0×0`，导致状态已切为展开但面板和遮罩都缩在 `0×0` 内画不出也点不到（v1.0.171 全部音乐/文件夹排序气泡根因）。`backdrop` 传 `LocalSubPageBackdrop.current`。
-   - 顶栏 `actions` 槽内的同排按钮统一用官方 `GlassIconButton(size = 36.dp)` + 内部 `20.dp` Symbol `Icon`（`tint = colors.onBackground`），按钮之间用 `Spacer(Modifier.width(8.dp))` 分隔（`GlassTopBar` 的 actions Row 本身无 `spacedBy`）；点击给 `HapticFeedbackType.Confirm` 触感，并提供明确 `contentDescription`。不要把同排按钮一半做图标一半留长文字（如「播放」「选择」文字按钮挤在排序图标旁）；只有多选态的「全选/取消全选」「完成」等确认性文字操作保留 `TextButton` 防误触。
+   - 顶栏 `actions` 槽内的同排按钮统一用官方 `GlassIconButton(size = 36.dp)` + 内部 `20.dp` Symbol `Icon`（`tint = colors.onBackground`），按钮之间用 `Spacer(Modifier.width(8.dp))` 分隔（`GlassTopBar` 的 actions Row 本身无 `spacedBy`）；点击给 `HapticFeedbackType.Confirm` 触感，并提供明确 `contentDescription`。不要把同排按钮一半做图标一半留长文字（如「播放」「选择」文字按钮挤在排序图标旁）；只有多选态的「全选/取消全选」「完成」等确认性文字操作保留 `TextButton`（同排多个文字按钮字重统一、间距至少 4.dp）。
+   - 多选态底部操作条等悬浮动作容器统一用官方 `Card`（20.dp 圆角实色卡片底，不裸贴 `background` 色块、不用透明底让列表文字穿透串行），配 `AnimatedVisibility`（`fadeIn/fadeOut` + `slideInVertically/slideOutVertically`）平滑浮入浮出；内部主次动作按钮等宽 `weight(1f)` 对称并排、间距 10.dp，分别用官方 `ButtonDefaults.buttonColorsPrimary()`（主操作实心主色）与 `ButtonDefaults.buttonColors()`（次操作中性色），不自绘 `primary.copy(alpha = ...)` 浅蓝块（禁用态交由官方配色处理），选中数量等状态由顶栏标题承担、不在底栏角落再塞孤立小灰字（v1.0.172 定稿）。
 ---
 
 ## 8. 发版、APK 归档与文档同步流程（每次发版照此走一遍）
@@ -341,10 +342,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.171.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.171.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.171.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.171 发版时把 v1.0.170 三件移到 `archive/apk/v1.0.170/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.172.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.172.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.172.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.172 发版时把 v1.0.171 三件移到 `archive/apk/v1.0.171/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 7 份文档
 
