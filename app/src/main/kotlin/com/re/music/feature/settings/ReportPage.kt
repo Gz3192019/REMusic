@@ -45,6 +45,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 播放记录回传页（v0.15.76）。
@@ -205,7 +206,7 @@ fun ReportPage(
                                     Modifier
                                         .clip(RoundedCornerShape(50))
                                         .background(colors.surfaceVariant)
-                                        .clickable(enabled = !busy) {
+                                        .clickable(enabled = !busy, role = Role.Button) {
                                             running = src
                                             scope.launch {
                                                 val text = reporter.diagnose(src, sample)

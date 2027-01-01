@@ -45,6 +45,7 @@ import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 网络歌单（D4）：网易云账号的「我的歌单 → 歌单曲目」。
@@ -151,7 +152,7 @@ fun PlaylistsPage(
                     Column(
                         Modifier
                             .width(104.dp)
-                            .clickable { open(playlist) },
+                            .clickable(role = Role.Button) { open(playlist) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         val art = rememberRemoteArt(playlist.coverUrl)
@@ -221,7 +222,7 @@ fun PlaylistsPage(
                                 if (playing) colors.primary.copy(alpha = 0.10f)
                                 else androidx.compose.ui.graphics.Color.Transparent,
                             )
-                            .clickable(enabled = resolving == null) { play(tracks, index) }
+                            .clickable(enabled = resolving == null, role = Role.Button) { play(tracks, index) }
                             .padding(horizontal = Insets.page, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

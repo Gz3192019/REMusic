@@ -74,6 +74,7 @@ internal data class SettingsRowData(
  */
 @Composable
 internal fun SettingsGroupCard(section: SettingsSectionData) {
+    if (section.rows.isEmpty()) return
     SettingsCardSection(title = section.title) {
         section.rows.forEachIndexed { index, entry ->
             if (index > 0) SettingsDivider(hasBadge = true)

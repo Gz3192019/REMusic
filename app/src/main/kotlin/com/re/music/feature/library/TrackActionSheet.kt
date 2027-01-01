@@ -59,6 +59,12 @@ import top.yukonga.miuix.kmp.icon.symbol.Share
 import top.yukonga.miuix.kmp.icon.symbol.Undo
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
 
 /**
  * 曲目操作表。
@@ -311,7 +317,8 @@ private fun ActionList(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onDismiss)
+                .clickable(onClick = onDismiss, role = Role.Button)
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -363,13 +370,14 @@ private fun LyricSourcePanel(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
+            TextButton(
                 text = "返回",
-                fontSize = 13.5.sp,
-                color = colors.primary,
-                modifier = Modifier
-                    .clickable { onBack() }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                onClick = onBack,
+                minWidth = 0.dp,
+                minHeight = 48.dp,
+                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                textStyle = TextStyle(fontSize = 13.5.sp),
             )
         }
         HorizontalDivider()
@@ -385,7 +393,8 @@ private fun LyricSourcePanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onDismiss)
+                .clickable(onClick = onDismiss, role = Role.Button)
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -478,13 +487,14 @@ private fun TrackInfoPanel(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            Text(
+            TextButton(
                 text = "返回",
-                fontSize = 13.5.sp,
-                color = colors.primary,
-                modifier = Modifier
-                    .clickable { onBack() }
-                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                onClick = onBack,
+                minWidth = 0.dp,
+                minHeight = 48.dp,
+                insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                textStyle = TextStyle(fontSize = 13.5.sp),
             )
         }
 
@@ -523,16 +533,17 @@ private fun TrackInfoPanel(
                         color = colors.onBackgroundVariant,
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(
+                    TextButton(
                         text = if (copied) "已复制" else "复制",
-                        fontSize = 12.sp,
-                        color = colors.primary,
-                        modifier = Modifier
-                            .clickable {
-                                copyToClipboard(context, location)
-                                copied = true
-                            }
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+                        onClick = {
+                            copyToClipboard(context, location)
+                            copied = true
+                        },
+                        minWidth = 0.dp,
+                        minHeight = 40.dp,
+                        insideMargin = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        textStyle = TextStyle(fontSize = 12.sp),
                     )
                 }
                 Spacer(Modifier.height(4.dp))
@@ -552,7 +563,8 @@ private fun TrackInfoPanel(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onDismiss)
+                .clickable(onClick = onDismiss, role = Role.Button)
+                .heightIn(min = 48.dp)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -620,7 +632,8 @@ private fun SheetAction(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .heightIn(min = 48.dp)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 24.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -630,7 +643,6 @@ private fun SheetAction(
             modifier = Modifier.size(20.dp),
             tint = colors.primary,
         )
-        Spacer(Modifier.height(0.dp))
         Text(
             text = label,
             fontSize = 15.5.sp,
@@ -639,7 +651,6 @@ private fun SheetAction(
         )
     }
 }
-
 
 /** 「加入本地歌单」面板（第 8 口）：直接读写 LocalPlaylistStore，选择已有歌单或现场新建。 */
 @Composable
@@ -709,7 +720,7 @@ private fun AddToLocalPlaylistPanel(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .clickable { creatingNew = true }
+                    .clickable(role = Role.Button) { creatingNew = true }
                     .padding(horizontal = 24.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -728,7 +739,7 @@ private fun AddToLocalPlaylistPanel(
                         Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .clickable { addTo(p.id, p.name) }
+                            .clickable(role = Role.Button) { addTo(p.id, p.name) }
                             .padding(horizontal = 24.dp, vertical = 11.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

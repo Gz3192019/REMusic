@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 318`，`versionName = "v-1.0.168.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 319`，`versionName = "v-1.0.169.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc08、Media3 1.11.2（AGP 9.5.3 / Gradle 9.6.0）、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -322,6 +322,11 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 7. **扩展能力页徽标口径（v1.0.167 用户拍板更正，替代 v1.0.166 单色方案）**：扩展能力总览（Hub）5 个入口选项条保留彩色底块 `SettingsBadge` 彩绘徽标，定稿图案/配色为：Last.fm `SoundWave`+橙（`BadgeColors.Orange`）、MusicFree `Widget`+蓝（`BadgeColors.Blue`）、LISTEN.moe `Mic`+粉（`BadgeColors.Pink`）、AI 歌曲解读 `MagicWand`+紫（`BadgeColors.Purple`）、局域网网页遥控 `UniversalRemote`+青碧（`BadgeColors.Cyan`）；5 个二级子面板内的彩色 `SettingsBadge` 与 `SettingsDivider` 保持 165 原样，**不要**把子面板徽标改成单色线稿，也**不要**再引入 `ExtRowIcon`/`ExtRowDivider`。共享 `SettingsBadge`/`SettingsDivider` 与其他徽标页（歌词设置、个性化、设置主页/下载备份、关于页）均不动。全项目 UI 规范审查清单见 `docs/UI审查改动项-miuix-skills-166.md`（后续修其中条目前先核对用户是否拍板，勿把用户既定视觉与外壳拍板当违规推翻）。
 
 8. **miuix 弹窗退场与返回分发口径（v1.0.168 起）**：`OverlayDialog` / `OverlayBottomSheet` 关闭必须改本地 `show = false` 让官方动画跑完，退场清理放在 `onDismissFinished`（不要在 `onDismissRequest` 里直接销毁调用方条件节点或清空内容文本）；用本地 `cancelled` 布尔区分确认与取消，退场期间禁用按钮并防重复提交。列表/底表内子状态返回优先用同体系 `androidx.navigationevent.compose.NavigationBackHandler`（同优先级 overlayHandlers LIFO，后组合者先拿到返回，内容里组合即可压在底表自身 handler 前），普通二级页局部状态用 `BackHandler(enabled = 内部状态非空 && LocalPushLayerActive.current)` 防止常驻栈内被覆盖的隐藏页抢返回。
+
+9. **弹窗草稿预览、分组标题与无障碍语义（v1.0.169 起，按用户拍板）**：
+   - 实时预览类微调弹窗（如状态栏歌词「位置微调」）用纯内存预览草稿层（`SystemLyricOffsetPreview`）供悬浮窗绘制，**拖动与「恢复默认位置」只改草稿和发服务刷新广播，绝不写 `SettingsStore`/SharedPreferences**；点「完成」才先写存档再清预览后广播，取消、遮罩、系统返回与 `DisposableEffect` 兜底统一清预览回滚到打开前的存档值。需要退场的 `OverlayDialog` 继续在退场期挂 `NavigationBackHandler` 吞返回防穿透。
+   - 分组标题统一走 miuix 官方 `SmallTitle`（14.sp Bold `subtitle` token、`onBackgroundVariant`、上下 8.dp）或保留右侧操作槽的 `Row` + `subtitle` 左标题；`insideMargin.start` 要把父容器已计入的水平边距算进去，与下方卡片行首真实起点对齐；空组连同标题与间距一起去掉。关于页 `GroupTitle`、我的页 `MySectionHeader`、扩展总览卡头属已定稿外壳，不在此列。
+   - 裸 `Modifier.clickable` 必须显式传 `role = Role.Button`（或换官方 `Button`/`TextButton`，它们自带 `Role.Button` 语义与 48.dp 热区）；横向 chip 胶囊行只补 `role` 不撑高既定行高。
 ---
 
 ## 8. 发版、APK 归档与文档同步流程（每次发版照此走一遍）
@@ -329,10 +334,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.168.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.168.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.168.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.168 发版时把 v1.0.167 三件移到 `archive/apk/v1.0.167/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.169.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.169.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.169.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.169 发版时把 v1.0.168 三件移到 `archive/apk/v1.0.168/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 7 份文档
 

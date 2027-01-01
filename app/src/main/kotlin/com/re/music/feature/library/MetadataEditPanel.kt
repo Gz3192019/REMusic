@@ -85,6 +85,9 @@ import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Undo
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.ui.semantics.Role
+import top.yukonga.miuix.kmp.basic.SmallTitle
 
 private enum class EditMetaPage { Main, CoverPicker }
 
@@ -333,7 +336,7 @@ internal fun MetadataEditPanel(
                         Row(
                             Modifier
                                 .clip(RoundedCornerShape(10.dp))
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     CoverOverrideStore.remove(context, track)
                                     Toast.makeText(context, "已还原默认封面", Toast.LENGTH_SHORT).show()
                                 }
@@ -432,15 +435,19 @@ internal fun MetadataEditPanel(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         (1..5).forEach { star ->
-                            Text(
-                                text = if (star <= ratingValue) "★" else "☆",
-                                fontSize = 26.sp,
-                                color = if (star <= ratingValue) colors.primary else colors.onBackgroundVariant,
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
+                                    .sizeIn(minWidth = 44.dp, minHeight = 48.dp)
                                     .clip(CircleShape)
-                                    .clickable { ratingValue = star }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                            )
+                                    .clickable(role = Role.Button) { ratingValue = star },
+                            ) {
+                                Text(
+                                    text = if (star <= ratingValue) "★" else "☆",
+                                    fontSize = 26.sp,
+                                    color = if (star <= ratingValue) colors.primary else colors.onBackgroundVariant,
+                                )
+                            }
                         }
                         Spacer(Modifier.weight(1f))
                         TextButton(text = "清除", onClick = { ratingValue = 0 })
@@ -486,7 +493,7 @@ internal fun MetadataEditPanel(
                 Column(
                     Modifier
                         .weight(1f)
-                        .clickable { onRestore() }
+                        .clickable(role = Role.Button) { onRestore() }
                         .padding(vertical = 6.dp),
                 ) {
                     Text(text = "恢复原标签", fontSize = 14.sp, color = colors.primary)
@@ -517,12 +524,10 @@ internal fun MetadataEditPanel(
 
 @Composable
 private fun SectionHeader(text: String) {
-    Text(
+    // 对齐下方卡片行首：卡片外边距 16.dp（CoverPicker 外层另有 16.dp）+ 卡内行首 16.dp = 相对当前父容器 32.dp
+    SmallTitle(
         text = text,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
-        color = MiuixTheme.colorScheme.onBackgroundVariant,
-        modifier = Modifier.padding(start = 22.dp, end = 22.dp, top = 12.dp, bottom = 8.dp),
+        insideMargin = PaddingValues(start = 32.dp, end = 32.dp, top = 8.dp, bottom = 8.dp),
     )
 }
 
@@ -671,7 +676,7 @@ private fun CoverPickerInlineContent(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(20.dp))
                 .background(colors.surfaceVariant)
-                .clickable { pickImage.launch(arrayOf("image/*")) }
+                .clickable(role = Role.Button) { pickImage.launch(arrayOf("image/*")) }
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -729,7 +734,7 @@ private fun InlineOnlineCoverRow(song: OnlineSong, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

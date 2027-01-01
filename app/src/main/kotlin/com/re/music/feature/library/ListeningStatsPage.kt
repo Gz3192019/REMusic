@@ -81,6 +81,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 听歌统计二级页（v1.0.68，交互与视觉参考 Melox `ListeningStatisticsScreen`）。
@@ -206,7 +207,7 @@ fun ListeningStatsPage(
                     .padding(end = 12.dp)
                     .clip(RoundedCornerShape(50))
                     .background(colors.surfaceVariant)
-                    .clickable { metric = 1 - metric }
+                    .clickable(role = Role.Button) { metric = 1 - metric }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
             ) {
                 Text(
@@ -428,7 +429,7 @@ private fun PeriodTabs(period: Int, onSelect: (Int) -> Unit) {
                     .weight(1f)
                     .clip(RoundedCornerShape(12.dp))
                     .background(if (selected) colors.primary.copy(alpha = 0.16f) else Color.Transparent)
-                    .clickable { onSelect(index) }
+                    .clickable(role = Role.Button) { onSelect(index) }
                     .padding(vertical = 8.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -450,7 +451,7 @@ private fun NavArrow(text: String, enabled: Boolean, onClick: () -> Unit) {
         Modifier
             .size(32.dp)
             .clip(RoundedCornerShape(10.dp))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick, role = Role.Button),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -464,26 +465,23 @@ private fun NavArrow(text: String, enabled: Boolean, onClick: () -> Unit) {
 @Composable
 private fun SectionTitle(title: String, subtitle: String? = null) {
     val colors = MiuixTheme.colorScheme
+    // LazyColumn contentPadding 左右已为 Insets.page，卡片紧贴左右边；加 14.dp 与卡内行 padding(horizontal = 14.dp) 行首对齐
     Row(
-        Modifier
+        modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 18.dp, bottom = 8.dp)
-            .padding(horizontal = 2.dp),
-        verticalAlignment = Alignment.Bottom,
+            .padding(horizontal = 14.dp)
+            .padding(top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.onBackground,
+            style = MiuixTheme.textStyles.subtitle,
+            color = colors.onBackgroundVariant,
             modifier = Modifier.weight(1f),
         )
         if (subtitle != null) {
-            Text(
-                text = subtitle,
-                fontSize = 11.5.sp,
-                color = colors.onBackgroundVariant,
-            )
+            Spacer(Modifier.width(8.dp))
+            Text(text = subtitle, fontSize = 12.sp, color = colors.onBackgroundVariant)
         }
     }
 }
@@ -508,7 +506,7 @@ private fun StatTrackRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

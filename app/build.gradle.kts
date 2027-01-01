@@ -215,8 +215,8 @@ android {
         // 全面对齐 Megurine 徽标卡与官方 Preference 组件；密钥、URL 输入收进确认弹窗表单并修正在 IO 线程弹 Toast。
         // 316 / v-1.0.166.MIUI：扩展能力页行首 30 处彩色底块徽标换成 22dp 单色线稿 Symbol 图标，
         // 行内分隔线起点收至 46dp 与文字对齐；附全项目 miuix-skills UI 审查改动项报告。
-        versionCode = 318
-        versionName = "v-1.0.168.MIUI" 
+        versionCode = 319
+        versionName = "v-1.0.169.MIUI" 
     }
 
     lint {

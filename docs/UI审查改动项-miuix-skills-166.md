@@ -280,6 +280,8 @@
 - **实机验收方法**：打开「下载命名模板」弹窗 → 预期输入框左上角/上方「命名模板」label 始终可见；在均衡器 dB 弹窗清空或输入超范围数字 → 预期输入框下方出现明确范围红字提示而非只有按钮变灰。
 
 #### 13. 状态栏歌词「位置微调」写盘频率、取消语义与按钮层级【静态确认；含需拍板交互取舍】
+
+> ✅ 已在 v1.0.169.MIUI（versionCode 319，2027-01-01）按用户拍板的**方案 B（草稿预览确认）**落地：新增纯内存预览层 `SystemLyricOffsetPreview`，拖动滑块与「恢复默认位置」只预览实时效果、零写 `SettingsStore`；仅点主按钮「完成」写入存档并清预览；「取消」/遮罩/系统返回/`DisposableEffect` 销毁兜底统一清预览并回滚打开前存档值，按钮分层为主色「完成」+ 次行「恢复默认位置 / 取消」`TextButton`，附纯 JVM 单测 3 项。下方「待选 A/B」正文保留作历史记录。
 - **源码位置**：`LyricsSettingsPage.kt:569-633` `StatusBarTuneDialog`（弹窗注释 `:569` 明确写着「**状态栏歌词水平/顶部偏移实时微调弹窗：拖动滑块直接写入并下发给 PlaybackService**」，说明实时预览歌词移动是你/此前刻意要的效果）。
 - **已核实的三个具体问题**：
   1. **拖动每一帧都持久化 + 服务同步**：`applyTune()`（`:578-582`）先写 `store.statusBarLyricXOffsetDp` / `statusBarLyricTopOffsetDp`（`SettingsStore.kt:988,992` setter 每次直接 `prefs.edit { putInt(...) }`，无防抖）再 `syncSystemLyricService(context)`；两个 `SliderPreference` 的 `onValueChange`（`:594-597,605-608`）每次数值变化就调 `applyTune()` → 手指滑一下触发几十次 `SharedPreferences` 写入与几十次服务同步。而上游 `SliderPreference` 本身提供 `onValueChangeFinished: (() -> Unit)? = null` 回调。
@@ -293,6 +295,8 @@
 - **实机验收方法**：打开歌词设置 → 状态栏歌词 → 位置微调，拖动水平/顶部滑块（歌词位置实时移动）→ 分别试点「取消」/遮罩/返回与点「完成」→ 验证 B 方案下取消能精确还原打开前的位置，完成才保留新位置。
 
 #### 14. 小按钮与行语义：61 处裸 `.clickable` 未传 `role`，部分自定义按钮热区约 30.dp【静态确认】
+
+> ✅ 已在 v1.0.169.MIUI（versionCode 319，2027-01-01）落地：36 个文件 93 处裸 `.clickable` 补 `role = Role.Button`（chip 胶囊行不撑高）；`AllSongsPage` 顶栏 4 按钮与多选底部 `SelectionAction`、`TrackActionSheet`「返回」「复制/已复制」及底部关闭行/动作行热区、`DuplicatesPage` 两按钮、`FavoritesPage`「更多」、`MetadataEditPanel` 星级热区全部接入官方 `Button`/`TextButton`（48.dp）或 `heightIn(min = 48.dp)`/`sizeIn` 与按钮语义，视觉样式与色彩基调保持原样。
 - **全量统计**：`.clickable(` 全项目共 **61 处**，参数中带 `role` 的 **0 处**（粗扫正则近似，但抽读代码确认均未传 `role`）。`Modifier.clickable` 不传 `role` 时不会设置 `Role.Button` 语义，TalkBack 只读文字而不提示「按钮」；而 miuix 官方 `Button`/`TextButton`/`IconButton`/`BasicComponent`（内部已封装语义）无需自己操心。另外 `BasicComponent` 的 `role` 参数默认也是 `null`（上游 `Component.kt`），行尾是箭头/开关时建议显式传 `role`。
 - **触控高度不足 48.dp 的代表点**（按字号 + padding 推算）：
   - `AllSongsPage.kt:162-207` 顶栏动作：「全选/取消全选」（13.sp，`padding(horizontal = 10.dp, vertical = 6.dp)`，总高约 **30.dp**）、「完成」「播放」「选择」（`vertical = 6.dp` 同款）——注意顶栏右侧槽位宽度有限，若全塞 `Button` 可能挤压折叠标题（`ImmersiveTopBar` `actions` 宽边界**需窄屏大字号实机核对**），建议用紧凑 `TextButton`（减小 `minWidth`/`insideMargin` 但保持最小触控高）或外层包 `heightIn(min = 48.dp)` 的可点热区、视觉 padding 不变。
@@ -305,6 +309,8 @@
 - **实机验收方法**：开启系统「随选朗读 / TalkBack」点按全部音乐「全选」「播放所选」、曲目操作表「歌词换源」「取消」→ 均播报为「按钮」；手指快速点按热区边缘验证不误触相邻项。
 
 #### 15. 分组标题与官方 `SmallTitle` 体系偏离（字号/颜色/边距各自为政）【静态确认】
+
+> ✅ 已在 v1.0.169.MIUI（versionCode 319，2027-01-01）落地：编辑歌曲信息、曲库分类、扫描规则（无右副标题处）、曲库、听歌统计、发现页分组标题统一为官方 `SmallTitle`（14.sp Bold `subtitle` + `onBackgroundVariant` + 上下 8.dp）或保留右侧槽位且左标题使用 `subtitle` token 的 Row，并按父容器边距计入原则对齐下方行首；`LibraryPage`「最近在听」与 `SettingsGroupCard` 补空组连同标题一起省略。关于页 `GroupTitle`、我的页 `MySectionHeader` 与扩展页卡头外壳按既定拍板未动。
 - **现状数据**：官方 `SmallTitle`（上游 `SmallTitle.kt:25-42`）参数仅 `text, textColor, insideMargin, modifier`（**无 trailing 动作槽**），默认 `textColor = onBackgroundVariant`、`InsideMargin = PaddingValues(28.dp, 8.dp)`。全项目 `SmallTitle(` 仅出现在 **2 处**：`PluginsPage.kt` 1 处、`ui/design/SettingsBadge.kt` 的 `SettingsCardSection` 内 1 处。另有 **9 处**自绘标题：
   | 位置 | 标题函数 | 当前字号/颜色/边距特征 |
   |---|---|---|
@@ -354,6 +360,8 @@
 ### P3 — 死代码清理与可选观察项（19–20）
 
 #### 19. 3 个确认 0 调用的自绘弹层/展开组件（建议清理，需你许可删除）【静态确认】
+
+> ✅ 已在 v1.0.169.MIUI（versionCode 319，2027-01-01）落地（用户已明确许可删除）：删除 `SleepTimerDialog.kt` 中的死组件 `SleepTimerDialog` 并移除该文件，同时把文件内仍被 `AppShell` 与 `ReleaseV164Test` 使用的纯函数 `sleepRemainingMinutes` 原包名原签名迁移至 `ui/design/SleepTimerMath.kt`；删除 `ComponentKit.kt` 中 `ExpandableSection`、`PopupSurface`（保留 `SegmentedTabs` 与 `MeloxCard`），同步清理 `PlayerDrawers.kt` KDoc 引用并确认全库 0 引用。下方「需许可」正文保留作历史记录。
 - 逐一全库扫描调用点（排除定义自身）确认均为 **0 调用**：
   1. **`PopupSurface`**（`ui/design/ComponentKit.kt:154-213`）：自绘模态宿主（固定半透明 scrim `Box` + `AnimatedVisibility` + `width(300.dp)` 的卡片），没有系统返回拦截、无 `verticalScroll`/`imePadding`、无退场点击屏蔽。因为没人调用，**现网无 bug**；但留着最大的风险是以后图省事调它，踩「返回穿透关整页 + 键盘顶飞弹窗 + 300.dp 窄屏溢出」的坑。
   2. **`SleepTimerDialog`**（`ui/design/SleepTimerDialog.kt:40-105`）：当前播放页「睡眠定时」真正用的是 `SleepTimerSheet` 底表（`ui/shell/PlayerDrawers.kt:85` 定义、`feature/player/TrackDetailPage.kt:705` 调用 1 处）。旧 `SleepTimerDialog` 文件已 0 调用，内部还是旧的「无独立取消按钮 + 普通 `remember` 草稿 + `onDismissFinished` 靠 `pending` 提交」写法。
@@ -427,3 +435,11 @@
 - **05 崩溃日志清除策略说明**：本版采用报告推荐的安全策略——只有明确点「关闭并清除这条记录」才在退场后删除落盘崩溃日志；点遮罩或按系统返回仅关闭弹窗（弹窗内已加小字提示，下次冷启动若文件还在会再次提示，防止用户还没导出日志就误删证据）。
 - **构建验收**：`testDebugUnitTest` 98 suites / 528 tests / 0 failures / 0 errors / 0 skipped；`release` 发布闸门（`lintDebug` + `assembleRelease` + `verify_release.py` 318 / `v-1.0.168.MIUI`）通过；`assembleDebug` 通过；双包 `aapt2 dump badging` 均校验为 `versionCode='318' versionName='v-1.0.168.MIUI'`（未跑二次压缩脚本，发 R8 原生体积包）。
 - **产物与归档**：`REmusic-v1.0.168.MIUI-release.apk`（6379230 B，SHA-256 `1333e411966372685845a01ee9472bd42de9d6d4e2924682901845c97e04e7fb`）、`REmusic-v1.0.168.MIUI-debug.apk`（26221101 B，SHA-256 `486938a20fa4bf61718eeb644b632fa4c5b53e784e80581d80aa7e8a0079199e`）、`REmusic-v1.0.168.sha256` 放仓库根目录；167 三件在核对哈希不变后移入 `archive/apk/v1.0.167/`，正式版历史包永不删除。
+### v1.0.169.MIUI（versionCode 319，2027-01-01）已落地
+
+- **本版范围（用户拍板剩余项中的 4 项）**：回复「方案 B / 14. / 15 / 19」→ 落地 **`13`（明确选方案 B 草稿预览确认）、`14`、`15`、`19`（明确授权删除 3 个 0 调用死代码组件）**。上方 `13`、`14`、`15`、`19` 标题下已附 `> ✅` 实现摘要，原「待选 A/B」「需许可」正文保留作历史记录。
+- **明确未改动（未勾选项）**：**`16`、`17`、`20` 一律未动**——`SearchPage`/`AllSongsPage` 搜索框未加一键清空 `trailingIcon`、`SearchBar` 未换、排序气泡 `backdrop` 未改、未试点 `GlassDropdownPreference`（16）；未加 `rememberSaveable` 路由快照恢复（17）；未加 RTL `mirrorIfRtl`、拖拽自动滚动/主 Pager 跨轴惯性与底栏图标等改动（20）。`TrackActionSheet` 的 `AddToLocalPlaylistPanel` 新建面板返回逻辑、`GlassKit.kt`/`meloxGlass` 签名也不在范围内未动。
+- **冻结边界**：`ExtensionsPage.kt`、`AboutPage.kt`、`MyPage.kt` 三文件字节级零改动；`MetadataEditPanel.kt` 仅改 `SectionHeader` 分组标题与星级热区，167 封面卡解挤布局与输入框样式原样保留；`LxSources.kt`、`ScriptStore.kt`、`SettingsStore.kt` 与 `app/lint-baseline.xml` 零改动；玻璃顶栏/底栏外壳、关于页 #49 红线、`repack_release.py` 禁用规则照旧遵守。
+- **19 实现细节**：`SleepTimerDialog.kt` 除死组件外还含活跃纯函数 `sleepRemainingMinutes`（被 `AppShell.kt:1291` 与单测 `ReleaseV164Test.kt` 共 7 处引用），删除文件时将该函数原包名 `com.re.music.ui.design` 与签名原样迁至 `SleepTimerMath.kt`，既有调用与测试零改动通过。
+- **构建验收**：`testDebugUnitTest` **99 suites / 531 tests / 0 failures / 0 errors / 0 skipped**（新增 `SystemLyricOffsetPreviewTest` 3 tests）；`lintDebug` **0 errors / 15 warnings（全为存量 UseKtx）/ 3 Hint**，`app/lint-baseline.xml` 未改动；`release` 发布闸门（`lintDebug` + R8 `assembleRelease` + `verify_release.py` 319 / `v-1.0.169.MIUI`）通过（14/14 PASS），`lintVitalRelease` 0 errors/0 warnings，`assembleDebug` 通过；双包 `aapt2 dump badging` 均校验为 `versionCode='319' versionName='v-1.0.169.MIUI'`（未跑二次压缩脚本，发 R8 原生体积包）。
+- **产物与归档**：`REmusic-v1.0.169.MIUI-release.apk`（6,379,230 B，SHA-256 `a96eea34c744eb93d596f16053ddc555135a52de08c608d6ef720827518dcfd1`）、`REmusic-v1.0.169.MIUI-debug.apk`（25,857,198 B，SHA-256 `971e49d468f06cfd1f28d47964b086e5f438bf39ad2ac32972e83cb0bb9b6213`）、`REmusic-v1.0.169.sha256`（198 B）放仓库根目录；168 三件在核对大小与 SHA-256 不变后移入 `archive/apk/v1.0.168/`（release `1333e411966372685845a01ee9472bd42de9d6d4e2924682901845c97e04e7fb`、debug `486938a20fa4bf61718eeb644b632fa4c5b53e784e80581d80aa7e8a0079199e`），165/166/167 归档不动。

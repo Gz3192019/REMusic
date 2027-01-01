@@ -103,6 +103,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 internal val SoundCardCorner = 20.dp
 internal val SoundInnerCorner = 12.dp
@@ -578,7 +579,7 @@ fun SoundEffectsPage(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(colors.surfaceVariant)
-                                .clickable { showPitchInput = true }
+                                .clickable(role = Role.Button) { showPitchInput = true }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
                         ) {
                             Text(
@@ -800,7 +801,7 @@ private fun OffStyleRow(style: SoundStyle, selected: Boolean, onClick: () -> Uni
             .clip(shape)
             .background(colors.surface)
             .border(1.dp, borderColor, shape)
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .heightIn(min = 54.dp)
             .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -865,7 +866,7 @@ private fun StyleTile(style: SoundStyle, selected: Boolean, onClick: () -> Unit,
             .clip(shape)
             .background(colors.surface)
             .border(1.dp, borderColor, shape)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .clickable(interactionSource = source, indication = null, onClick = onClick, role = Role.Button)
             .heightIn(min = 108.dp)
             .padding(horizontal = 12.dp, vertical = 10.dp),
     ) {
@@ -1078,7 +1079,7 @@ internal fun AnimatedChip(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(SoundChipCorner))
             .background(bg)
-            .clickable(interactionSource = source, indication = null, onClick = onClick)
+            .clickable(interactionSource = source, indication = null, onClick = onClick, role = Role.Button)
             .heightIn(min = 34.dp)
             .padding(horizontal = 6.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
@@ -1120,7 +1121,7 @@ internal fun SoundActionButton(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(SoundChipCorner))
             .background(background)
-            .clickable(enabled = enabled, interactionSource = source, indication = null, onClick = onClick)
+            .clickable(enabled = enabled, interactionSource = source, indication = null, onClick = onClick, role = Role.Button)
             .heightIn(min = 36.dp)
             .padding(horizontal = 8.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
@@ -1157,7 +1158,7 @@ internal fun AccentPill(
         modifier = modifier
             .clip(RoundedCornerShape(50))
             .background(bg)
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {

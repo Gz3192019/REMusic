@@ -67,6 +67,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /** 5 个音效模块各自的 Symbol 图标（抽屉紧凑列表与设置整页大气宫格共用同一语义映射）。 */
 private fun soundModuleIcon(section: String): VariableSymbol = when (section) {
@@ -361,7 +362,7 @@ private fun SoundHeroCard(
                         modifier = Modifier
                             .clip(CircleShape)
                             .background(colors.primary)
-                            .clickable(onClick = onBypassAll)
+                            .clickable(onClick = onBypassAll, role = Role.Button)
                             .padding(horizontal = 14.dp, vertical = 7.dp),
                     ) {
                         Text(
@@ -466,7 +467,7 @@ private fun ModuleTileCard(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(20.dp))
             .background(colors.surface)
-            .clickable(interactionSource = interactionSource, onClick = onClick),
+            .clickable(interactionSource = interactionSource, onClick = onClick, role = Role.Button),
     ) {
         Column(
             modifier = Modifier
@@ -553,7 +554,7 @@ private fun ModuleBannerCard(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(20.dp))
             .background(colors.surface)
-            .clickable(interactionSource = interactionSource, onClick = onClick)
+            .clickable(interactionSource = interactionSource, onClick = onClick, role = Role.Button)
             .padding(horizontal = 18.dp, vertical = 20.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -631,7 +632,7 @@ private fun ModuleEntryRow(
             .fillMaxWidth()
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(12.dp))
-            .clickable(interactionSource = interactionSource, onClick = onClick)
+            .clickable(interactionSource = interactionSource, onClick = onClick, role = Role.Button)
             .padding(horizontal = 4.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

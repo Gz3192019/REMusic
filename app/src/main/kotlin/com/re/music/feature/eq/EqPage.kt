@@ -45,6 +45,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /*
  * 音效控件的公用组件库。
@@ -142,7 +143,7 @@ internal fun BandRow(
             Modifier
                 .width(44.dp)
                 .clip(RoundedCornerShape(6.dp))
-                .clickable(enabled = enabled) { onEdit() },
+                .clickable(enabled = enabled, role = Role.Button) { onEdit() },
         ) {
             Text(text = freq, fontSize = 11.sp, color = colors.onBackgroundVariant.copy(alpha = 0.68f))
         }

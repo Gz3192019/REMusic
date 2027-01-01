@@ -54,6 +54,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.icon.symbol.Widget
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 设置主页（v1.0.147 重排）。
@@ -316,7 +317,7 @@ private fun SectionNavItem(
             .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(if (selected) colors.primary.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 14.dp, vertical = 12.dp),
     ) {
         Text(

@@ -62,6 +62,7 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 需要登录才谈得上付费/会员曲目的平台。
@@ -365,7 +366,7 @@ fun AccountsPage(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable {
+                            .clickable(role = Role.Button) {
                                 editing = source
                                 webMode = false
                                 benefitMode = false

@@ -68,6 +68,16 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.Alignment
+import androidx.navigationevent.NavigationEventInfo
+import androidx.navigationevent.compose.NavigationBackHandler
+import androidx.navigationevent.compose.rememberNavigationEventState
+import com.re.music.play.lyric.SystemLyricOffsetPreview
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
 
 /**
  * 歌词与悬浮设置（对标 Megurine 设置页排版）：
@@ -569,67 +579,142 @@ private fun ValueText(text: String) {
     )
 }
 
-/** 状态栏歌词水平/顶部偏移实时微调弹窗：拖动滑块直接写入并下发给 PlaybackService。 */
+/**
+ * 状态栏歌词位置微调（方案 B：草稿语义）。
+ * 拖动滑块或点「恢复默认位置」只更新纯内存预览 [SystemLyricOffsetPreview] 并通知服务刷新，实时预览悬浮窗效果，
+ * 全程不写 `SettingsStore` / SharedPreferences；点主按钮「完成」才一次性保存并清预览；
+ * 点「取消」、系统返回、点遮罩或弹窗销毁（[DisposableEffect] 兜底）一律清预览并回滚到打开前的已保存位置。
+ */
 @Composable
 private fun StatusBarTuneDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val store = remember { SettingsStore(context) }
-    var xOffset by remember { mutableIntStateOf(store.statusBarLyricXOffsetDp) }
-    var topOffset by remember { mutableIntStateOf(store.statusBarLyricTopOffsetDp) }
+    val initialX = remember { store.statusBarLyricXOffsetDp }
+    val initialTop = remember { store.statusBarLyricTopOffsetDp }
+    var xOffset by remember { mutableIntStateOf(initialX) }
+    var topOffset by remember { mutableIntStateOf(initialTop) }
     var visible by remember { mutableStateOf(true) }
 
-    fun applyTune() {
+    fun previewTune(x: Int, top: Int) {
+        SystemLyricOffsetPreview.set(x, top)
+        syncSystemLyricService(context)
+    }
+
+    fun clearPreviewAndRefresh() {
+        SystemLyricOffsetPreview.clear()
+        syncSystemLyricService(context)
+    }
+
+    fun cancelTune() {
+        if (!visible) return
+        xOffset = initialX
+        topOffset = initialTop
+        clearPreviewAndRefresh()
+        visible = false
+    }
+
+    fun confirmTune() {
+        if (!visible) return
+        // 先写存档再清预览最后广播：悬浮窗重读时直接看到新存档值，位置无跳变
         store.statusBarLyricXOffsetDp = xOffset
         store.statusBarLyricTopOffsetDp = topOffset
-        syncSystemLyricService(context)
+        clearPreviewAndRefresh()
+        visible = false
+    }
+
+    LaunchedEffect(Unit) {
+        previewTune(xOffset, topOffset)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            SystemLyricOffsetPreview.clear()
+            syncSystemLyricService(context)
+        }
     }
 
     OverlayDialog(
         show = visible,
         title = "位置微调",
-        onDismissRequest = { visible = false },
+        summary = "拖动实时预览歌词位置，点「完成」才保存；取消、返回或点遮罩会还原。",
+        onDismissRequest = { cancelTune() },
         onDismissFinished = onDismiss,
     ) {
         Column(Modifier.fillMaxWidth()) {
+            // 退场期吞掉系统返回，防一次返回穿透到底层页面（与 168 DownloadNameDialog 同款处理）
+            NavigationBackHandler(
+                state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+                isBackEnabled = !visible,
+                onBackCancelled = {},
+                onBackCompleted = {},
+            )
             SliderPreference(
-                title = "水平偏移",
                 value = xOffset.toFloat(),
-                onValueChange = { value ->
-                    xOffset = value.roundToInt()
-                    applyTune()
+                onValueChange = { v ->
+                    if (!visible) return@SliderPreference
+                    val nextX = v.roundToInt()
+                    xOffset = nextX
+                    previewTune(nextX, topOffset)
                 },
                 valueRange = -180f..180f,
-                valueText = "${xOffset}dp",
-                insideMargin = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                title = "水平偏移（${xOffset} dp）",
+                summary = "相对当前对齐位置的左右微调，拖动实时预览",
+                enabled = visible,
             )
+            Spacer(Modifier.height(4.dp))
             SliderPreference(
-                title = "顶部偏移",
                 value = topOffset.toFloat(),
-                onValueChange = { value ->
-                    topOffset = value.roundToInt()
-                    applyTune()
+                onValueChange = { v ->
+                    if (!visible) return@SliderPreference
+                    val nextTop = v.roundToInt()
+                    topOffset = nextTop
+                    previewTune(xOffset, nextTop)
                 },
                 valueRange = -4f..36f,
-                valueText = "${topOffset}dp",
-                insideMargin = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                title = "顶部偏移（${topOffset} dp）",
+                summary = "默认 14 dp，调大往下移、调小往上移",
+                enabled = visible,
             )
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(12.dp))
             Button(
-                onClick = {
-                    xOffset = 0
-                    topOffset = 14
-                    applyTune()
-                },
+                onClick = { confirmTune() },
+                enabled = visible,
                 modifier = Modifier.fillMaxWidth(),
+                minWidth = 0.dp,
+                minHeight = 44.dp,
+                colors = ButtonDefaults.buttonColorsPrimary(),
+                insideMargin = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
             ) {
-                Text("恢复默认位置", fontSize = 13.sp)
+                Text("完成", fontSize = 14.sp, maxLines = 1)
             }
-            Spacer(Modifier.height(8.dp))
-            Button(
-                onClick = { visible = false },
+            Spacer(Modifier.height(4.dp))
+            Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text("完成", fontSize = 14.sp)
+                TextButton(
+                    text = "恢复默认位置",
+                    onClick = {
+                        if (!visible) return@TextButton
+                        xOffset = 0
+                        topOffset = 14
+                        previewTune(0, 14)
+                    },
+                    enabled = visible,
+                    modifier = Modifier.weight(1f),
+                    minWidth = 0.dp,
+                    minHeight = 44.dp,
+                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                )
+                TextButton(
+                    text = "取消",
+                    onClick = { cancelTune() },
+                    enabled = visible,
+                    modifier = Modifier.weight(0.8f),
+                    minWidth = 0.dp,
+                    minHeight = 44.dp,
+                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
+                )
             }
         }
     }

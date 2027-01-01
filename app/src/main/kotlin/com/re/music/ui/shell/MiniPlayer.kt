@@ -95,6 +95,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /** 迷你播放器高度，外壳留白要据此累加。 */
 val MiniPlayerHeight: Dp = 68.dp
@@ -367,7 +368,7 @@ fun MiniPlayer(
                 .border(1.dp, edge, shape)
                 // lab17：胶囊按下时手指位置的一团光，画在染色层之上、内容之下
                 .then(capsuleHighlight.modifier)
-                .clickable(interactionSource = capsuleInteraction, indication = null) { onOpen() }
+                .clickable(interactionSource = capsuleInteraction, indication = null, role = Role.Button) { onOpen() }
                 .glassPress(capsuleInteraction)
                 .then(capsuleHighlight.gestureModifier),
         ) {
@@ -432,6 +433,7 @@ fun MiniPlayer(
                     .clickable(
                         interactionSource = playInteraction,
                         indication = null,
+                        role = Role.Button,
                     ) { onTogglePlay() },
                 contentAlignment = Alignment.Center,
             ) {
@@ -656,7 +658,7 @@ private fun RoundChip(onClick: () -> Unit, content: @Composable () -> Unit) {
         Modifier
             .size(32.dp)
             .clip(CircleShape)
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .then(highlight.modifier)
             .then(highlight.gestureModifier),
         contentAlignment = Alignment.Center,

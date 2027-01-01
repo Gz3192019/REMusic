@@ -626,3 +626,6 @@
 ### 补充记录：审查报告 13 项交互与安全区批次落地（v1.0.168 / 318，2027-01-01）
 
 本轮属于「交互语义与系统能力对齐官方 miuix」，不改动 Megurine 视觉骨架借鉴结论：按用户勾选只落地 `01–12` 与 `18` 共 13 项（返回一致性、弹窗本地 show 退场与 cancelled 保护、排序气泡倒序不收起、崩溃弹窗官方 `OverlayDialog`/`Button`/`TextButton`、二级页与底表 `navigationBars` 安全区、悬浮音乐胶囊随导航栏抬高与统一列表预留公式、主题色联动系统栏图标明暗与 Recents 卡片主色、`ImmersiveSubPage` 程序跳顶折叠复位信号、3 处自绘转圈换官方 `CircularProgressIndicator` 与 `SettingsGroupRow` 忙态/Role 语义、4 个输入弹窗常驻 label 与红字校验及正负号键盘、`Glass.kt` 加 `RuntimeShader` 同源判断）。借鉴边界继续收紧：未勾选的视觉/排版类条目（13–17、19、20）一律不动——小分组标题体系、裸 `Text("返回")` 与自定义按钮样式、MiniPlayer 2.dp 细进度线、设置分组标题字号边距等保持现状，后续须用户单独拍板再动。
+### 补充记录：歌词微调草稿语义、无障碍语义与分组标题统一（v1.0.169 / 319，2027-01-01）
+
+本轮延续 miuix 官方 `miuix-skills` 规范对齐，不改变 Megurine 借鉴骨架：状态栏歌词「位置微调」按用户拍板的方案 B 改为纯内存草稿预览（实时预览悬浮窗效果，确认才写 `SettingsStore`，取消/返回/遮罩回滚）；按 14/15/19 补齐按钮 `Role` 与 ≥48.dp 热区、分组标题统一 `SmallTitle` token 并去除空组、清理 3 个 0 调用死组件（活跃纯函数 `sleepRemainingMinutes` 迁入 `SleepTimerMath.kt` 保持行为不变）。关于页、我的页标题与扩展页徽标外壳继续遵守用户既定拍板。

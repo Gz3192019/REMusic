@@ -67,6 +67,10 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
 
 /**
  * 曲库首页（v1.0.67 重构）：只保留本地听歌内容。
@@ -229,17 +233,16 @@ fun LibraryPage(
             }
         }
 
-        // ---------- 最近在听 ----------
-        item(key = "recent-header") {
-            SectionHeader(
-                title = "最近在听",
-                subtitle = if (recent.isEmpty()) "播放过的歌会出现在这里" else null,
-                action = if (recent.isNotEmpty() && tracks.isNotEmpty()) "查看全部" else null,
-                onAction = onOpenAllMusic,
-                horizontalPadding = sectionMargin,
-            )
-        }
+        // ---------- 最近在听（空组连同标题与间距一起省略，播放后自动出现） ----------
         if (recent.isNotEmpty()) {
+            item(key = "recent-header") {
+                SectionHeader(
+                    title = "最近在听",
+                    action = if (tracks.isNotEmpty()) "查看全部" else null,
+                    onAction = onOpenAllMusic,
+                    horizontalPadding = sectionMargin,
+                )
+            }
             if (adaptive.wideCoverGrid) {
                 item(key = "recent-grid") {
                     AdaptiveMultiColumn(
@@ -410,32 +413,41 @@ private fun SectionHeader(
 ) {
     val colors = MiuixTheme.colorScheme
     Row(
-        Modifier
+        modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = horizontalPadding)
-            .padding(top = 14.dp, bottom = 8.dp),
+            .padding(top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.onBackground,
+                style = MiuixTheme.textStyles.subtitle,
+                color = colors.onBackgroundVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
-            if (subtitle != null) {
-                Text(text = subtitle, fontSize = 11.5.sp, color = colors.onBackgroundVariant)
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = colors.onBackgroundVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
             }
         }
         if (action != null) {
-            Text(
+            TextButton(
                 text = "$action ›",
-                fontSize = 12.5.sp,
-                color = colors.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onAction)
-                    .padding(horizontal = 6.dp, vertical = 4.dp),
+                onClick = onAction,
+                minWidth = 0.dp,
+                minHeight = 48.dp,
+                cornerRadius = 8.dp,
+                insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                colors = ButtonDefaults.textButtonColorsPrimary(),
+                textStyle = TextStyle(fontSize = 12.5.sp),
             )
         }
     }
@@ -594,7 +606,7 @@ private fun StatsSummaryCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .background(bg)
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(16.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

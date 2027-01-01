@@ -99,8 +99,8 @@ class StatusBarLyricOverlay(context: Context) {
         val windowWidthPx = ((screenWidth * WINDOW_WIDTH_RATIO).toInt()).coerceIn(dp(180f, density), screenWidth - dp(16f, density))
         val layoutKey = listOf(
             settings.statusBarLyricAlign,
-            settings.statusBarLyricXOffsetDp,
-            settings.statusBarLyricTopOffsetDp,
+            SystemLyricOffsetPreview.effectiveX(settings.statusBarLyricXOffsetDp),
+            SystemLyricOffsetPreview.effectiveTop(settings.statusBarLyricTopOffsetDp),
             settings.statusBarLyricFontSp,
             showSecondary,
             windowWidthPx,
@@ -199,9 +199,9 @@ class StatusBarLyricOverlay(context: Context) {
                 windowWidthPx = windowWidthPx,
                 align = settings.statusBarLyricAlign,
                 marginPx = dpInt(16f),
-                offsetPx = (settings.statusBarLyricXOffsetDp * density).roundToInt(),
+                offsetPx = (SystemLyricOffsetPreview.effectiveX(settings.statusBarLyricXOffsetDp) * density).roundToInt(),
             )
-            y = (settings.statusBarLyricTopOffsetDp * density).roundToInt()
+            y = (SystemLyricOffsetPreview.effectiveTop(settings.statusBarLyricTopOffsetDp) * density).roundToInt()
             alpha = 1f
             dimAmount = 0f
             // 允许绘制进刘海/挖孔所在的状态栏行区域，不被系统下推到状态栏下方

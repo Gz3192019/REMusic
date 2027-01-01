@@ -66,6 +66,7 @@ import top.yukonga.miuix.kmp.icon.symbol.RemoveCircle
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 播放队列 —— 照 Melox `screen/playback/QueueSheet.kt`：
@@ -275,7 +276,7 @@ fun QueuePage(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .animateItem()
-                                .clickable {
+                                .clickable(role = Role.Button) {
                                     onJump(index)
                                     onDismiss()
                                 }

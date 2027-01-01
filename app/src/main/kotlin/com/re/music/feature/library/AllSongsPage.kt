@@ -55,6 +55,9 @@ import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import top.yukonga.miuix.kmp.basic.TextButton
 
 /**
  * 全部音乐二级页（v1.0.67 升级，参考 Melox 曲库页）。
@@ -177,51 +180,51 @@ fun AllSongsPage(
         },
         actions = {
             if (selectionMode) {
-                Text(
+                TextButton(
                     text = if (allSelected) "取消全选" else "全选",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable {
-                            selectedIds = if (allSelected) emptySet() else ordered.map { it.id }.toSet()
-                        }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    onClick = {
+                        selectedIds = if (allSelected) emptySet() else ordered.map { it.id }.toSet()
+                    },
+                    minWidth = 0.dp,
+                    minHeight = 48.dp,
+                    cornerRadius = 9.dp,
+                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
                 )
-                Text(
+                TextButton(
                     text = "完成",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable { selectionMode = false; selectedIds = emptySet() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    onClick = { selectionMode = false; selectedIds = emptySet() },
+                    minWidth = 0.dp,
+                    minHeight = 48.dp,
+                    cornerRadius = 9.dp,
+                    insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.SemiBold),
                 )
             } else {
                 TrackSortBubbleButton(sortBubbleState)
                 if (ordered.isNotEmpty()) {
-                    Text(
+                    TextButton(
                         text = "播放",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = colors.primary,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(9.dp))
-                            .clickable { onPlay(ordered, 0) }
-                            .padding(horizontal = 6.dp, vertical = 6.dp),
+                        onClick = { onPlay(ordered, 0) },
+                        minWidth = 0.dp,
+                        minHeight = 48.dp,
+                        cornerRadius = 9.dp,
+                        insideMargin = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                        colors = ButtonDefaults.textButtonColorsPrimary(),
+                        textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
                     )
                 }
-                Text(
+                TextButton(
                     text = "选择",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = colors.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .clickable { selectionMode = true }
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    onClick = { selectionMode = true },
+                    minWidth = 0.dp,
+                    minHeight = 48.dp,
+                    cornerRadius = 9.dp,
+                    insideMargin = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
                 )
             }
         },
@@ -355,7 +358,7 @@ fun AllSongsPage(
                     modifier = Modifier
                         .padding(bottom = 4.dp)
                         .size(18.dp)
-                        .clickable {
+                        .clickable(role = Role.Button) {
                             sectionScope.launch {
                                 listState.scrollToItem(0)
                                 collapseResetSignal++
@@ -427,7 +430,7 @@ fun AllSongsPage(
     }
 }
 
-/** 选择模式底部按钮：主色实心，未选歌时半透明且不可点 */
+/** 选择模式底部按钮：官方 Button（浅主色底 + 主色字），48.dp 触控高与标准按钮语义，未选歌时不可点 */
 @Composable
 private fun SelectionAction(
     text: String,
@@ -435,20 +438,27 @@ private fun SelectionAction(
     onClick: () -> Unit,
 ) {
     val colors = MiuixTheme.colorScheme
-    Text(
-        text = text,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = if (enabled) colors.primary else colors.onBackgroundVariant.copy(alpha = 0.45f),
-        modifier = Modifier
-            .clip(RoundedCornerShape(12.dp))
-            .background(
-                if (enabled) colors.primary.copy(alpha = 0.14f)
-                else colors.surface.copy(alpha = 0.6f),
-            )
-            .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    )
+    Button(
+        onClick = onClick,
+        enabled = enabled,
+        cornerRadius = 12.dp,
+        minWidth = 0.dp,
+        minHeight = 48.dp,
+        colors = ButtonDefaults.buttonColors(
+            color = colors.primary.copy(alpha = 0.14f),
+            disabledColor = colors.surface.copy(alpha = 0.6f),
+            contentColor = colors.primary,
+            disabledContentColor = colors.onBackgroundVariant.copy(alpha = 0.45f),
+        ),
+        insideMargin = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = text,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+        )
+    }
 }
 
 @Composable

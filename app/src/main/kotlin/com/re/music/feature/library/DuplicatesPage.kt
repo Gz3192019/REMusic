@@ -50,6 +50,10 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.TextButton
 
 /**
  * 第 6.2 口「歌曲去重」二级页。
@@ -164,25 +168,25 @@ fun DuplicatesPage(
                         )
                         if (report.groups.isNotEmpty()) {
                             Row(Modifier.padding(top = 6.dp)) {
-                                Text(
-                                    "勾选全部建议",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.primary,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .clickable { selectedIds = report.suggestedIds }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                TextButton(
+                                    text = "勾选全部建议",
+                                    onClick = { selectedIds = report.suggestedIds },
+                                    minWidth = 0.dp,
+                                    minHeight = 48.dp,
+                                    cornerRadius = 9.dp,
+                                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
                                 )
-                                Text(
-                                    "清空勾选",
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = colors.primary,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(9.dp))
-                                        .clickable { selectedIds = emptySet() }
-                                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                                TextButton(
+                                    text = "清空勾选",
+                                    onClick = { selectedIds = emptySet() },
+                                    minWidth = 0.dp,
+                                    minHeight = 48.dp,
+                                    cornerRadius = 9.dp,
+                                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
                                 )
                             }
                         }
@@ -285,7 +289,7 @@ private fun DuplicateGroupCard(
                     Column(
                         Modifier
                             .weight(1f)
-                            .clickable { onPlay(index) },
+                            .clickable(role = Role.Button) { onPlay(index) },
                     ) {
                         Text(
                             text = (if (track.id == group.keepId) "推荐保留 · " else "多余副本 · ") + track.title,

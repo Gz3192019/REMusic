@@ -70,6 +70,7 @@ import com.re.music.play.PlaybackController
 import com.re.music.play.PresetEq
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.ui.semantics.Role
 
 internal fun speedOptionLabel(v: Float): String {
     val text = if (v % 1f == 0f) v.toInt().toString() else v.toString().trimEnd('0')
@@ -78,7 +79,7 @@ internal fun speedOptionLabel(v: Float): String {
 
 /**
  * 睡眠定时抽屉（v1.0.74）：播放页不再弹 Dialog，改成跟 Melox `SleepTimerSheet` 一样的
- * 底部抽屉；内容仍与设置页 [com.re.music.ui.design.SleepTimerDialog] 共用同一套
+ * 底部抽屉；内容仍与设置页 [SleepTimerSheet] 共用同一套
  * 小时/分钟轮与 00:00=关闭语义。
  */
 @Composable
@@ -148,7 +149,7 @@ internal fun SleepTimerSheet(
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .background(colors.surfaceVariant)
-                        .clickable { onConfirm(0) }
+                        .clickable(role = Role.Button) { onConfirm(0) }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -159,7 +160,7 @@ internal fun SleepTimerSheet(
                         .weight(1f)
                         .clip(RoundedCornerShape(14.dp))
                         .background(colors.primary)
-                        .clickable { onConfirm(total) }
+                        .clickable(role = Role.Button) { onConfirm(total) }
                         .padding(vertical = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -235,7 +236,7 @@ internal fun TrackAudioSheet(
                                 .size(44.dp)
                                 .clip(CircleShape)
                                 .background(bg)
-                                .clickable { onSelectSpeed(value) },
+                                .clickable(role = Role.Button) { onSelectSpeed(value) },
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(

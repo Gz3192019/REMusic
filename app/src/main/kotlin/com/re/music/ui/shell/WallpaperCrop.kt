@@ -50,6 +50,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Text
+import androidx.compose.ui.semantics.Role
 
 /**
  * 壁纸裁切预览：选完图先在这里调构图，再决定用不用。
@@ -179,7 +180,7 @@ fun WallpaperCropOverlay(
                     .weight(1f)
                     .clip(RoundedCornerShape(50))
                     .background(Color.White.copy(alpha = 0.16f))
-                    .clickable(enabled = !saving) { onCancel() }
+                    .clickable(enabled = !saving, role = Role.Button) { onCancel() }
                     .padding(vertical = 13.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -190,7 +191,7 @@ fun WallpaperCropOverlay(
                     .weight(1f)
                     .clip(RoundedCornerShape(50))
                     .background(Color.White)
-                    .clickable(enabled = !saving && bmp != null) {
+                    .clickable(enabled = !saving && bmp != null, role = Role.Button) {
                         val b = bmp ?: return@clickable
                         if (b.isRecycled) {
                             error = "这张图已失效，换一张试试"

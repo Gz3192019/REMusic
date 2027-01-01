@@ -39,6 +39,7 @@ import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.shell.CapsuleListBottomPadding
 import com.re.music.ui.shell.rememberRemoteArt
 import top.yukonga.miuix.kmp.basic.Text
+import androidx.compose.ui.semantics.Role
 
 /**
  * 网络歌单详情页（v0.15.12 / v0.15.50 重做播放）。
@@ -205,7 +206,7 @@ fun OnlinePlaylistPage(
                             if (playing) colors.primary.copy(alpha = 0.10f)
                             else androidx.compose.ui.graphics.Color.Transparent,
                         )
-                        .clickable(enabled = busyId == null) { play(current.tracks, index) }
+                        .clickable(enabled = busyId == null, role = Role.Button) { play(current.tracks, index) }
                         .padding(horizontal = Insets.page, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

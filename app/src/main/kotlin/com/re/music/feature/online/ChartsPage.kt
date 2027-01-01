@@ -46,6 +46,7 @@ import com.re.music.ui.shell.rememberRemoteArt
 import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 排行榜（P9）：网易云 `api/toplist` 的公开榜单，点开用 `api/v6/playlist/detail` 取曲目。
@@ -124,7 +125,7 @@ fun ChartsPage(
                     Column(
                         Modifier
                             .width(104.dp)
-                            .clickable { open(chart) },
+                            .clickable(role = Role.Button) { open(chart) },
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         val art = rememberRemoteArt(chart.coverUrl)
@@ -190,7 +191,7 @@ fun ChartsPage(
                     Row(
                         Modifier
                             .fillMaxWidth()
-                            .clickable(enabled = busyId == null) {
+                            .clickable(enabled = busyId == null, role = Role.Button) {
                                 play(tracks, index)
                             }
                             .padding(horizontal = Insets.page, vertical = 8.dp),

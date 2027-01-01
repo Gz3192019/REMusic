@@ -67,6 +67,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 开屏海报 + 首次免责声明（v1.0.85）。
@@ -220,7 +221,7 @@ fun SplashPosterHost(
                     .padding(top = 40.dp, end = 18.dp)
                     .clip(RoundedCornerShape(18.dp))
                     .background(Color.Black.copy(alpha = 0.28f))
-                    .clickable(onClick = { startExit() })
+                    .clickable(onClick = { startExit() }, role = Role.Button)
                     .padding(horizontal = 14.dp, vertical = 7.dp),
             ) {
                 Text(
@@ -430,7 +431,7 @@ private fun SplashIntroCard(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(if (ready) colors.primary else colors.primary.copy(alpha = 0.35f))
-                        .clickable(enabled = ready, onClick = onConfirm)
+                        .clickable(enabled = ready, onClick = onConfirm, role = Role.Button)
                         .padding(vertical = 12.5.dp),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -67,6 +67,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 我的歌单完整页（v1.0.69：单 LazyColumn 滚动，修复固定页头遮挡内容）。
@@ -234,7 +235,7 @@ fun MyPlaylistsPage(
                         Modifier
                             .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .clickable { onOpenDiscover() },
+                            .clickable(role = Role.Button) { onOpenDiscover() },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -396,7 +397,7 @@ private fun PlaylistTab(
     Row(
         Modifier
             .clip(RoundedCornerShape(8.dp))
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(vertical = 8.dp, horizontal = 2.dp),
         verticalAlignment = Alignment.Bottom,
     ) {
@@ -431,7 +432,7 @@ internal fun QqPlaylistRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .padding(horizontal = horizontalPadding, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -515,7 +516,7 @@ internal fun QqPlaylistRow(
                 color = colors.onBackgroundVariant,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .clickable { onRemove() }
+                    .clickable(role = Role.Button) { onRemove() }
                     .padding(horizontal = 8.dp, vertical = 5.dp),
             )
         }

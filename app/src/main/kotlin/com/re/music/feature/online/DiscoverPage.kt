@@ -112,6 +112,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
+import androidx.compose.ui.semantics.Role
 
 /**
  * 发现页（v0.15.6）：每日推荐 + 三平台推荐歌单 + 歌单导入。
@@ -473,7 +474,7 @@ private fun DailyRecommendSection(
                     Modifier
                         .clip(RoundedCornerShape(50))
                         .background(if (selected) colors.primary.copy(alpha = 0.14f) else colors.surface)
-                        .clickable {
+                        .clickable(role = Role.Button) {
                             if (s != source) {
                                 source = s
                                 settings.lastDailySource = s.name
@@ -510,7 +511,7 @@ private fun DailyRecommendSection(
                         text = "换一批",
                         fontSize = 11.5.sp,
                         color = colors.primary,
-                        modifier = Modifier.clickable {
+                        modifier = Modifier.clickable(role = Role.Button) {
                             forceRefresh = true
                             reloadTick++
                         },
@@ -577,9 +578,8 @@ private fun DailyRecommendSection(
 private fun SectionTitle(title: String, horizontalPadding: Dp = Insets.page) {
     Text(
         text = title,
-        fontSize = 15.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = MiuixTheme.colorScheme.onBackground,
+        style = MiuixTheme.textStyles.subtitle,
+        color = MiuixTheme.colorScheme.onBackgroundVariant,
         modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 8.dp),
     )
 }
@@ -594,7 +594,7 @@ private fun PlaylistCard(
     Column(
         Modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(104.dp))
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick, role = Role.Button),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         val art = rememberRemoteArt(ref.cover)
@@ -641,7 +641,7 @@ private fun SongCard(
     Column(
         Modifier
             .then(if (fillWidth) Modifier.fillMaxWidth() else Modifier.width(96.dp))
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick, role = Role.Button),
     ) {
         val art = rememberRemoteArt(song.coverUrl)
         Box(
@@ -689,7 +689,7 @@ private fun SongRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = horizontalPadding, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -1352,17 +1352,18 @@ private fun DiscoverSectionHeader(
     modifier: Modifier = Modifier,
     horizontalPadding: Dp = Insets.page,
 ) {
+    val colors = MiuixTheme.colorScheme
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = horizontalPadding, end = (horizontalPadding - 7.dp).coerceAtLeast(0.dp), bottom = 6.dp),
+            // 右侧 32dp 按钮内 18dp 图标右余量 7.dp，右端收 7.dp 让图标右缘对齐 Insets.page；垂直统一上下 8.dp
+            .padding(start = horizontalPadding, end = (horizontalPadding - 7.dp).coerceAtLeast(0.dp), top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
-            fontSize = 17.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = MiuixTheme.colorScheme.onBackground,
+            style = MiuixTheme.textStyles.subtitle,
+            color = colors.onBackgroundVariant,
             modifier = Modifier.weight(1f),
         )
         actions()

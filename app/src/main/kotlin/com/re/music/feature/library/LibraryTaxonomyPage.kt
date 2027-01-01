@@ -78,6 +78,8 @@ import top.yukonga.miuix.kmp.icon.symbol.FavoritesFill
 import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
+import top.yukonga.miuix.kmp.basic.SmallTitle
 
 private val HeartRed = Color(0xFFE53935)
 
@@ -352,20 +354,18 @@ private fun TaxonomyChip(label: String, selected: Boolean, onClick: () -> Unit) 
         modifier = Modifier
             .clip(RoundedCornerShape(16.dp))
             .background(if (selected) colors.primary.copy(alpha = 0.14f) else colors.surface)
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 12.dp, vertical = 7.dp),
     )
 }
 
 @Composable
 private fun SectionHeaderText(title: String) {
-    val colors = MiuixTheme.colorScheme
-    Text(
+    // 作为 LazyVerticalGrid 跨列 item，网格 contentPadding.start = Insets.page 已计入父容器边距，
+    // 这里水平内缩取 0，使标题左缘与下方封面网格/列表卡片左缘精确对齐。
+    SmallTitle(
         text = title,
-        fontSize = 12.sp,
-        fontWeight = FontWeight.SemiBold,
-        color = colors.onBackgroundVariant,
-        modifier = Modifier.padding(start = 4.dp, top = 12.dp, bottom = 4.dp),
+        insideMargin = PaddingValues(start = 0.dp, end = 0.dp, top = 8.dp, bottom = 8.dp),
     )
 }
 
@@ -391,7 +391,7 @@ private fun AlbumTile(
             modifier = Modifier
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.surface, RoundedCornerShape(14.dp))
-                .clickable(onClick = onClick)
+                .clickable(onClick = onClick, role = Role.Button)
                 .padding(8.dp),
         ) {
             Box(
@@ -418,7 +418,7 @@ private fun AlbumTile(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.surface, RoundedCornerShape(14.dp))
-                .clickable(onClick = onClick)
+                .clickable(onClick = onClick, role = Role.Button)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -466,7 +466,7 @@ private fun ArtistTile(
             modifier = Modifier
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.surface, RoundedCornerShape(14.dp))
-                .clickable(onClick = onClick)
+                .clickable(onClick = onClick, role = Role.Button)
                 .padding(8.dp),
         ) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -490,7 +490,7 @@ private fun ArtistTile(
                     .size(32.dp)
                     .clip(CircleShape)
                     .background(colors.background.copy(alpha = 0.85f), CircleShape)
-                    .clickable(onClick = onToggleFavorite),
+                    .clickable(onClick = onToggleFavorite, role = Role.Button),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painter = heartPainter, contentDescription = if (isFavorite) "取消收藏歌手" else "收藏歌手", tint = heartTint, modifier = Modifier.size(18.dp))
@@ -502,7 +502,7 @@ private fun ArtistTile(
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.surface, RoundedCornerShape(14.dp))
-                .clickable(onClick = onClick)
+                .clickable(onClick = onClick, role = Role.Button)
                 .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -522,7 +522,7 @@ private fun ArtistTile(
                 Text("${artist.tracks.size} 首歌曲", fontSize = 12.sp, color = colors.onBackgroundVariant)
             }
             Box(
-                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onToggleFavorite),
+                modifier = Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onToggleFavorite, role = Role.Button),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(painter = heartPainter, contentDescription = if (isFavorite) "取消收藏歌手" else "收藏歌手", tint = heartTint, modifier = Modifier.size(21.dp))

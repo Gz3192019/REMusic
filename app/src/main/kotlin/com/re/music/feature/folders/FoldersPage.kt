@@ -47,6 +47,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Folder
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /** 文件夹列表二级页：从「我的」进入，带返回顶栏。 */
 @Composable
@@ -131,7 +132,7 @@ private fun FolderEmptyCard(onOpenSearch: (Rect) -> Unit) {
             modifier = Modifier
                 .clip(RoundedCornerShape(22.dp))
                 .background(colors.primary.copy(alpha = 0.10f))
-                .clickable { onOpenSearch(cardRect) }
+                .clickable(role = Role.Button) { onOpenSearch(cardRect) }
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -152,7 +153,7 @@ private fun FolderRow(folder: MusicFolder, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .padding(horizontal = Insets.page)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

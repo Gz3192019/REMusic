@@ -69,6 +69,7 @@ import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.symbol.Playlist
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 本地自建歌单页（第 8 口，v1.0.130）：与云端引用歌单 [com.re.music.data.online.MyPlaylistStore] 完全分开。
@@ -282,7 +283,7 @@ fun LocalPlaylistsPage(
                                 .padding(horizontal = Insets.page, vertical = 4.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(colors.surfaceVariant)
-                                .clickable { openId = p.id }
+                                .clickable(role = Role.Button) { openId = p.id }
                                 .padding(horizontal = 14.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -469,7 +470,7 @@ fun LocalPlaylistsPage(
                                     },
                                 )
                             }
-                            .clickable { playPlaylist(localItems, index) }
+                            .clickable(role = Role.Button) { playPlaylist(localItems, index) }
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {

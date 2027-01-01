@@ -108,6 +108,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 个性化页（v1.0.149 对标 Megurine 主题设置与 Melox 明暗双预览排版）：
@@ -224,7 +225,7 @@ fun PersonalizePage(
                                                 Color.Transparent
                                             },
                                         )
-                                        .clickable {
+                                        .clickable(role = Role.Button) {
                                             haptic.performHapticFeedback(HapticFeedbackType.Confirm)
                                             ThemePrefs.setPreset(preset.id)
                                             ThemePrefs.setSource(0)
@@ -840,7 +841,7 @@ private fun PreviewTile(
                     color = if (selected) themeColors.primary else themeColors.outline.copy(alpha = 0.45f),
                     shape = shape,
                 )
-                .clickable(onClick = onClick)
+                .clickable(onClick = onClick, role = Role.Button)
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
@@ -970,7 +971,7 @@ private fun HsvPickerPanel(
                 modifier = Modifier
                     .clip(RoundedCornerShape(10.dp))
                     .background(colors.surfaceVariant)
-                    .clickable {
+                    .clickable(role = Role.Button) {
                         val text = hexOf(Accent.hslToColor(hue, sat, light))
                         val cb = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                         cb.setPrimaryClip(ClipData.newPlainText("color", text))

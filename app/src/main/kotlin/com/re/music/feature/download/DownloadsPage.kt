@@ -39,6 +39,7 @@ import com.re.music.ui.design.SubPageCard
 import com.re.music.ui.design.SubPageEmpty
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 下载管理页（v1.0.64 重做）。
@@ -225,7 +226,7 @@ private fun DownloadTab(
         modifier
             .clip(RoundedCornerShape(50))
             .background(if (selected) colors.primary.copy(alpha = 0.14f) else colors.surfaceVariant.copy(alpha = 0.55f))
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .padding(vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -247,7 +248,7 @@ private fun JobAction(text: String, accent: Boolean = false, onClick: () -> Unit
         color = if (accent) colors.primary else colors.onBackgroundVariant,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .padding(horizontal = 8.dp, vertical = 5.dp),
     )
 }

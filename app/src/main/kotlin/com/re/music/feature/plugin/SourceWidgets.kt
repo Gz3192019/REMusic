@@ -53,6 +53,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.symbol.VariableSymbol
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 顶栏右上角的主操作：图标 + 两个字的动作名，跑起来换成转圈 + 「停止」。
@@ -68,7 +69,7 @@ internal fun TopProbeAction(running: Boolean, label: String, onClick: () -> Unit
             .height(32.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(colors.primary.copy(alpha = 0.12f))
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -125,7 +126,7 @@ internal fun CompactAction(icon: VariableSymbol, label: String, enabled: Boolean
             .size(30.dp)
             .clip(CircleShape)
             .background(colors.primary.copy(alpha = if (enabled) 0.12f else 0.05f))
-            .clickable(enabled = enabled, onClick = onClick),
+            .clickable(enabled = enabled, onClick = onClick, role = Role.Button),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -184,7 +185,7 @@ internal fun PillAction(
             .height(if (small) 32.dp else 40.dp)
             .clip(RoundedCornerShape(if (small) 16.dp else 20.dp))
             .background(bg)
-            .clickable(enabled = enabled, onClick = onClick)
+            .clickable(enabled = enabled, onClick = onClick, role = Role.Button)
             .padding(horizontal = if (small) 16.dp else 18.dp),
         contentAlignment = Alignment.Center,
     ) {

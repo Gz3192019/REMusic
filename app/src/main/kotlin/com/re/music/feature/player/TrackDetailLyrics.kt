@@ -66,6 +66,7 @@ import com.re.music.data.lyrics.LyricWordTiming
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import com.re.music.data.lyrics.LyricOriginTracker
+import androidx.compose.ui.semantics.Role
 
 /**
  * 歌词页。
@@ -370,6 +371,7 @@ internal fun LyricsPanel(
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null,
+                                role = Role.Button,
                             ) {
                                 val targetMs = line.timeMs
                                 latestSeek(targetMs)
@@ -488,6 +490,7 @@ internal fun LyricsPanel(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
+                        role = Role.Button,
                     ) {
                         browsing = false
                         alignTick++

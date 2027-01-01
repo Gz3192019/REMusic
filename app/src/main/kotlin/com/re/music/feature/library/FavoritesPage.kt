@@ -42,9 +42,12 @@ import com.re.music.ui.design.Insets
 import com.re.music.ui.design.LocalSubPageTopInset
 import com.re.music.ui.shell.rememberAlbumArt
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 
 /**
  * 收藏页（v1.0.66 合并入口，页内分本地 / 网络两页签）。
@@ -77,14 +80,15 @@ fun FavoritesPage(
         modifier = modifier,
         actions = {
             if (onExportM3u8 != null || onImportM3u8 != null) {
-                Text(
+                TextButton(
                     text = "更多",
-                    fontSize = 14.sp,
-                    color = colors.primary,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(10.dp))
-                        .clickable { menuOpen = true }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    onClick = { menuOpen = true },
+                    minWidth = 0.dp,
+                    minHeight = 48.dp,
+                    cornerRadius = 10.dp,
+                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                    colors = ButtonDefaults.textButtonColorsPrimary(),
+                    textStyle = TextStyle(fontSize = 14.sp),
                 )
             }
         },
@@ -214,7 +218,7 @@ private fun FavTab(text: String, selected: Boolean, onClick: () -> Unit, modifie
         modifier
             .clip(RoundedCornerShape(50))
             .background(if (selected) colors.primary.copy(alpha = 0.14f) else colors.surfaceVariant.copy(alpha = 0.55f))
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .padding(vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
@@ -234,7 +238,7 @@ private fun FavoriteRow(track: Track, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .padding(horizontal = Insets.page)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -286,7 +290,7 @@ private fun OnlineFavoriteRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .padding(horizontal = Insets.page)
             .padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -338,7 +342,7 @@ private fun OnlineFavoriteRow(
             color = colors.onBackgroundVariant,
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
-                .clickable { onRemove() }
+                .clickable(role = Role.Button) { onRemove() }
                 .padding(horizontal = 8.dp, vertical = 5.dp),
         )
     }

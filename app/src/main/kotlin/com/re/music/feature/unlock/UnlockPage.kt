@@ -76,6 +76,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /** 单条候选状态，直接映射到行尾的说明文字。 */
 private sealed interface ItemStatus {
@@ -834,7 +835,7 @@ private fun KeyButton(
         modifier
             .clip(RoundedCornerShape(14.dp))
             .background(if (filled) colors.primary.copy(alpha = if (enabled) 1f else 0.4f) else colors.background)
-            .clickable(enabled = enabled) { onClick() }
+            .clickable(enabled = enabled, role = Role.Button) { onClick() }
             .padding(vertical = 11.dp),
         contentAlignment = Alignment.Center,
     ) {

@@ -63,6 +63,8 @@ import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
+import top.yukonga.miuix.kmp.basic.SmallTitle
 
 /**
  * 扫描规则页（v0.15.51）。
@@ -140,7 +142,7 @@ fun ScanRulesPage(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { sheetOpen = true }
+                                .clickable(role = Role.Button) { sheetOpen = true }
                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -227,7 +229,7 @@ fun ScanRulesPage(
                             Row(
                                 Modifier
                                     .fillMaxWidth()
-                                    .clickable { onClearExcluded() }
+                                    .clickable(role = Role.Button) { onClearExcluded() }
                                     .padding(horizontal = 14.dp, vertical = 13.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
@@ -282,7 +284,7 @@ fun ScanRulesPage(
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { onRescan() }
+                                .clickable(role = Role.Button) { onRescan() }
                                 .padding(horizontal = 14.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -476,7 +478,7 @@ private fun MinDurationSheet(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .clickable(onClick = onDismiss)
+                .clickable(onClick = onDismiss, role = Role.Button)
                 .padding(horizontal = 24.dp, vertical = 16.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -501,7 +503,7 @@ private fun PresetRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
+            .clickable(onClick = onClick, role = Role.Button)
             .padding(horizontal = 24.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -539,25 +541,27 @@ private fun PresetRow(
 @Composable
 private fun GroupTitle(title: String, trailing: String? = null) {
     val colors = MiuixTheme.colorScheme
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .padding(start = Insets.page + 4.dp, end = Insets.page + 4.dp, bottom = 8.dp, top = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = title,
-            fontSize = 11.5.sp,
-            fontWeight = FontWeight.Medium,
-            color = colors.onBackgroundVariant.copy(alpha = 0.68f),
-            modifier = Modifier.weight(1f),
-        )
-        if (trailing != null) {
+    // 卡片外边距 Insets.page + 卡内行左内边距 14.dp，与下方 FolderRow/档位行行首起点精确对齐
+    val titlePadding = PaddingValues(start = Insets.page + 14.dp, end = Insets.page + 14.dp, top = 8.dp, bottom = 8.dp)
+    if (trailing == null) {
+        SmallTitle(text = title, insideMargin = titlePadding)
+    } else {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(titlePadding),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = title,
+                style = MiuixTheme.textStyles.subtitle,
+                color = colors.onBackgroundVariant,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = trailing,
-                fontSize = 11.5.sp,
-                color = colors.onBackgroundVariant.copy(alpha = 0.68f),
+                fontSize = 12.sp,
+                color = colors.onBackgroundVariant,
+                maxLines = 1,
             )
         }
     }
@@ -581,7 +585,7 @@ private fun FolderRow(folder: MusicFolder, checked: Boolean, onClick: () -> Unit
     Row(
         Modifier
             .fillMaxWidth()
-            .clickable { onClick() }
+            .clickable(role = Role.Button) { onClick() }
             .padding(start = 14.dp, top = 11.dp, end = 12.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

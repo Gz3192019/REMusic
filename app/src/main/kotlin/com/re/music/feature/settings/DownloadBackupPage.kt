@@ -64,6 +64,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Refresh
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 下载与备份（v1.0.147 从设置主页面拆出）。
@@ -269,7 +270,7 @@ private fun DownloadNameDialog(
                                 .weight(1f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(colors.surfaceVariant)
-                                .clickable { if (visible) fieldState.setTextAndPlaceCursorAtEnd(current + token) }
+                                .clickable(role = Role.Button) { if (visible) fieldState.setTextAndPlaceCursorAtEnd(current + token) }
                                 .padding(vertical = 7.dp),
                             contentAlignment = Alignment.Center,
                         ) {

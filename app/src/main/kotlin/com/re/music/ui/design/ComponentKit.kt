@@ -1,13 +1,5 @@
 package com.re.music.ui.design
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -24,28 +16,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.symbol.ExpandMore
-import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 组件层：选项卡 / 展开区 / 弹窗 / 磁贴 / 卡片。
+ * 组件层：分段选项卡 / 磁贴卡片。
  *
  * 这几类此前分散在各页手写（`SoftButton` 一行、`SubPageCard` 一行、设置页又各写一遍），
  * 结果是同一个 App 里「卡片圆角 16 和 22 混用、按钮按下去有水波有的没有」。
@@ -76,140 +59,6 @@ fun SegmentedTabs(
         modifier = modifier,
         height = height.coerceAtLeast(40.dp),
     )
-}
-
-/** 展开区：标题行 + 箭头旋转 + 内容纵向展开，展开慢、收起快（Miuix 顶栏同一套弹簧）。 */
-@Composable
-fun ExpandableSection(
-    title: String,
-    subtitle: String? = null,
-    initiallyExpanded: Boolean = false,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val colors = MiuixTheme.colorScheme
-    var expanded by remember { mutableStateOf(initiallyExpanded) }
-    val rotation by animateFloatAsState(
-        targetValue = if (expanded) 180f else 0f,
-        animationSpec = if (expanded) GlassMotion.barExpand() else GlassMotion.barCollapse(),
-        label = "expandChevron",
-    )
-    Column(modifier.fillMaxWidth()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .clickable { expanded = !expanded }
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MiuixTheme.textStyles.subtitle,
-                    color = colors.onBackground,
-                )
-                if (!subtitle.isNullOrBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = subtitle,
-                        style = MiuixTheme.textStyles.body2,
-                        color = colors.onBackgroundVariant,
-                    )
-                }
-            }
-            Icon(
-                painter = rememberSymbolPainter(MiuixIcons.Symbol.ExpandMore),
-                contentDescription = if (expanded) "收起" else "展开",
-                modifier = Modifier
-                    .size(20.dp)
-                    .rotate(rotation),
-                tint = colors.onBackgroundVariant,
-            )
-        }
-        AnimatedVisibility(
-            visible = expanded,
-            enter = expandVertically(
-                animationSpec = androidx.compose.animation.core.tween(
-                    durationMillis = 300,
-                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                ),
-            ),
-            exit = shrinkVertically(
-                animationSpec = androidx.compose.animation.core.tween(
-                    durationMillis = 160,
-                    easing = androidx.compose.animation.core.FastOutSlowInEasing,
-                ),
-            ),
-        ) {
-            Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp), content = content)
-        }
-    }
-}
-
-/**
- * 弹窗宿主：放在页面根 Box 里，`visible` 控制遮罩 + 面板的进出。
- * 面板居中，缩放从 0.9 起（不是从 0，避免「从无到有」的空洞感）。
- */
-@Composable
-fun PopupSurface(
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable () -> Unit,
-) {
-    val scrimInteraction = remember { MutableInteractionSource() }
-    Box(modifier.fillMaxSize()) {
-        AnimatedVisibility(
-            visible = visible,
-            enter = fadeIn(animationSpec = GlassMotion.fadeIn()),
-            exit = fadeOut(animationSpec = GlassMotion.fadeOut()),
-        ) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.32f))
-                    .clickable(
-                        interactionSource = scrimInteraction,
-                        indication = null,
-                        onClick = onDismiss,
-                    ),
-            )
-        }
-        AnimatedVisibility(
-            visible = visible,
-            enter = scaleIn(
-                initialScale = 0.9f,
-                animationSpec = GlassMotion.popupEnter(),
-            ) + fadeIn(animationSpec = GlassMotion.fadeIn()),
-            exit = scaleOut(
-                targetScale = 0.94f,
-                animationSpec = GlassMotion.popupExit(),
-            ) + fadeOut(animationSpec = GlassMotion.fadeOut()),
-            modifier = Modifier.align(Alignment.Center),
-        ) {
-            MiuixTheme.colorScheme.let { colors ->
-                if (UiStylePrefs.glassActive()) {
-                    // 用户主动开启「毛玻璃卡片」时，弹窗走纯绘制玻璃渐变（不挂运行时 shader，避免闪退）。
-                    Box(
-                        Modifier
-                            .width(300.dp)
-                            .meloxGlass(backdrop = GlassBackdropHolder.current, cornerRadius = 24.dp)
-                            .padding(18.dp),
-                    ) { content() }
-                } else {
-                    // Miuix 原生：官方 Card 材质（surfaceContainer + squircle 24dp），不加描边
-                    Card(
-                        modifier = Modifier.width(300.dp),
-                        cornerRadius = 24.dp,
-                        colors = CardDefaults.defaultColors(color = colors.surface),
-                        insideMargin = PaddingValues(18.dp),
-                    ) {
-                        Box(Modifier.fillMaxWidth()) { content() }
-                    }
-                }
-            }
-        }
-    }
 }
 
 /** 卡片：20dp 大圆角（Megurine SettingsSection / 曲库卡数值）+ 极淡描边，取代「纯色块 + 阴影」的老写法。 */

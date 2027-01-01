@@ -124,6 +124,7 @@ import top.yukonga.miuix.kmp.icon.symbol.Timer
 import top.yukonga.miuix.kmp.icon.symbol.Tune
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /** 底栏细线图标按钮：Melox 的按下缩放手感，激活态用主题色。 */
 @Composable
@@ -155,6 +156,7 @@ internal fun BottomPlayerButton(
                 indication = null,
                 onClickLabel = description,
                 onClick = onClick,
+                role = Role.Button,
             ),
         contentAlignment = Alignment.Center,
     ) {
@@ -192,6 +194,7 @@ internal fun PlayerIconButton(
                 indication = null,
                 enabled = enabled,
                 onClick = onClick,
+                role = Role.Button,
             ),
         contentAlignment = Alignment.Center,
     ) {

@@ -64,6 +64,7 @@ import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.VerticalSlider
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import androidx.compose.ui.semantics.Role
 
 /**
  * 对标 Melox `EqualizerScreen` 的 10 段图形均衡器（v1.0.133）：
@@ -121,7 +122,7 @@ internal fun GraphicEqSection(
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .clickable(enabled = canReset, onClick = onReset)
+                        .clickable(enabled = canReset, onClick = onReset, role = Role.Button)
                         .padding(horizontal = 8.dp, vertical = 6.dp),
                 ) {
                     Text(
