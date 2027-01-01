@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -70,8 +71,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Play
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import top.yukonga.miuix.kmp.basic.TextButton
 
 /**
  * 全部音乐二级页（v1.0.67 升级，参考 Melox 曲库页）。
@@ -161,7 +160,7 @@ fun AllSongsPage(
     var collapseResetSignal by remember { mutableIntStateOf(0) }
 
     // lab29：多选。长按不再直接弹操作表以外的路径，这里给出「选择」入口：
-    // 进选择模式后点行是勾选、顶部显示已选数量与全选、底部给「播放所选 / 加入队列」。
+    // 进选择模式后点行是勾选；顶栏标题承担「已选 N 项」，底部 2×2 卡片集中承载「全选 / 加入队列 / 取消 / 播放所选」。
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf(emptySet<Long>()) }
     val allSelected = selectionMode && selectedIds.size == ordered.size && ordered.isNotEmpty()
@@ -194,31 +193,8 @@ fun AllSongsPage(
             )
         },
         actions = {
-            if (selectionMode) {
-                TextButton(
-                    text = if (allSelected) "取消全选" else "全选",
-                    onClick = {
-                        selectedIds = if (allSelected) emptySet() else ordered.map { it.id }.toSet()
-                    },
-                    minWidth = 0.dp,
-                    minHeight = 40.dp,
-                    cornerRadius = 12.dp,
-                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                )
-                Spacer(Modifier.width(4.dp))
-                TextButton(
-                    text = "完成",
-                    onClick = { selectionMode = false; selectedIds = emptySet() },
-                    minWidth = 0.dp,
-                    minHeight = 40.dp,
-                    cornerRadius = 12.dp,
-                    insideMargin = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                )
-            } else {
+            // v1.0.173：多选态顶栏不再挂「全选/完成」文字按钮（全部收口到下方多选卡片），只留「已选 N 项」与返回
+            if (!selectionMode) {
                 TrackSortBubbleButton(sortBubbleState)
                 if (ordered.isNotEmpty()) {
                     Spacer(Modifier.width(8.dp))
@@ -261,7 +237,7 @@ fun AllSongsPage(
             // 顶部留白走 contentPadding：列表全屏，内容才滚得进顶栏后面
             contentPadding = PaddingValues(
                 top = LocalSubPageTopInset.current,
-                bottom = if (selectionMode) navBottom + 104.dp else navBottom + 16.dp,
+                bottom = if (selectionMode) navBottom + 150.dp else navBottom + 16.dp,
             ),
             modifier = Modifier.fillMaxSize(),
         ) {
@@ -366,48 +342,67 @@ fun AllSongsPage(
                 }
             }
         }
-        // 右侧字母索引：只在按标题 A-Z 分组时显示（按住拖动直接跳到该分组）
-        if (isAlpha) Column(
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .padding(end = 2.dp)
-                .fillMaxHeight(0.86f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            // Melox 的 ScrollTop 段：不在顶部时给一个「回到顶部」的入口
-            if (listState.firstVisibleItemIndex > 0) {
-                Text(
-                    text = "↑",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.primary,
+        // 右侧字母索引（v1.0.173 修正定位）：严格限制在「半透明顶栏下方 → 底部安全区/多选卡片上方」的可视列表区内，
+        // 不再用从屏幕顶端起算的 fillMaxHeight(0.86f) 溢出到顶栏里；AlphabetSideBar 内部在该可视区内整体垂直居中。
+        if (isAlpha) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .width(28.dp)
+                    .padding(
+                        top = LocalSubPageTopInset.current + 4.dp,
+                        bottom = if (selectionMode) navBottom + 150.dp else navBottom + 20.dp,
+                        end = 4.dp,
+                    ),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                // 固定 24.dp 槽位放「↑ 回到顶部」：不管是否显示都不改变下方字母条的高度与中心位置
+                Box(
+                    modifier = Modifier.size(24.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (listState.firstVisibleItemIndex > 0) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .clickable(role = Role.Button) {
+                                    sectionScope.launch {
+                                        listState.scrollToItem(0)
+                                        collapseResetSignal++
+                                    }
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = "↑",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.primary,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }
+                }
+                AlphabetSideBar(
+                    sections = sections.map { it.first },
                     modifier = Modifier
-                        .padding(bottom = 4.dp)
-                        .size(18.dp)
-                        .clickable(role = Role.Button) {
-                            sectionScope.launch {
-                                listState.scrollToItem(0)
-                                collapseResetSignal++
-                            }
-                        },
-                    textAlign = TextAlign.Center,
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    onSectionSelected = { index ->
+                        val target = sectionStarts.getOrNull(index) ?: return@AlphabetSideBar
+                        // 拖动直接 jump：跳到中部保持顶栏折叠，仅跳回首组(index 0)同步展开顶栏（10）
+                        sectionScope.launch {
+                            listState.scrollToItem(target)
+                            if (target == 0) collapseResetSignal++
+                        }
+                    },
                 )
             }
-            AlphabetSideBar(
-                sections = sections.map { it.first },
-                modifier = Modifier.weight(1f),
-                onSectionSelected = { index ->
-                    val target = sectionStarts.getOrNull(index) ?: return@AlphabetSideBar
-                    // 拖动直接 jump：跳到中部保持顶栏折叠，仅跳回首组(index 0)同步展开顶栏（10）
-                    sectionScope.launch {
-                        listState.scrollToItem(target)
-                        if (target == 0) collapseResetSignal++
-                    }
-                },
-            )
         }
 
-        // 选择模式底部操作条（v1.0.172 重做）：官方大圆角 Card 容器 + 上浮淡入过渡 + 等宽主次双按钮
+        // 选择模式底部操作卡片（v1.0.173 收口）：顶栏不再挂文字按钮，全选/取消全选与退出全部下移到底部卡片；
+        // 已选数量继续由顶栏标题承担，底卡不塞孤立小灰字；2×2 两枚一行等宽并排，窄屏与大字体下也不挤、不折行。
         AnimatedVisibility(
             visible = selectionMode,
             modifier = Modifier
@@ -420,15 +415,13 @@ fun AllSongsPage(
             exit = fadeOut(animationSpec = tween(durationMillis = 150)) +
                 slideOutVertically(animationSpec = tween(durationMillis = 180), targetOffsetY = { it / 2 }),
         ) {
-            // 选中集合变一次才重算：原来每次重组都 filter 一遍全表，
-            // 而播放进度 500ms 回填一次会让这页跟着重组。
             val picked = remember(ordered, selectedIds) {
                 ordered.filter { it.id in selectedIds }
             }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 cornerRadius = 20.dp,
-                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                insideMargin = PaddingValues(horizontal = 12.dp, vertical = 12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -436,14 +429,36 @@ fun AllSongsPage(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SelectionAction(
+                        text = if (allSelected) "取消全选" else "全选",
+                        primary = false,
+                        enabled = ordered.isNotEmpty(),
+                        onClick = {
+                            selectedIds = if (allSelected) emptySet() else ordered.map { it.id }.toSet()
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    SelectionAction(
                         text = "加入队列",
                         primary = false,
                         enabled = picked.isNotEmpty(),
                         onClick = {
                             onEnqueue(picked)
-                            selectionMode = false
-                            selectedIds = emptySet()
+                            exitSelection()
                         },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SelectionAction(
+                        text = "取消",
+                        primary = false,
+                        enabled = true,
+                        onClick = { exitSelection() },
                         modifier = Modifier.weight(1f),
                     )
                     SelectionAction(
@@ -452,21 +467,20 @@ fun AllSongsPage(
                         enabled = picked.isNotEmpty(),
                         onClick = {
                             onPlay(picked, 0)
-                            selectionMode = false
-                            selectedIds = emptySet()
+                            exitSelection()
                         },
                         modifier = Modifier.weight(1f),
                     )
                 }
             }
         }
-        }
     }
+}
 }
 
 /**
- * 选择模式底部按钮（v1.0.172）：统一走 miuix 官方配色（次操作 `buttonColors()` 中性底，主操作 `buttonColorsPrimary()` 实心主色），
- * 自带官方禁用态颜色与标准按钮语义；等宽 `weight(1f)` 对称并排，未选歌时禁用不可点。
+ * 选择模式底部按钮（v1.0.173）：统一走 miuix 官方配色（次操作 `buttonColors()` 中性底，主操作 `buttonColorsPrimary()` 实心主色），
+ * 自带官方禁用态颜色与标准按钮语义；2×2 网格内每行两枚等宽 `weight(1f)` 对称并排，主操作仅「播放所选」，未选歌时对应操作禁用不可点。
  */
 @Composable
 private fun SelectionAction(
@@ -488,7 +502,7 @@ private fun SelectionAction(
     ) {
         Text(
             text = text,
-            fontSize = 13.sp,
+            fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
         )

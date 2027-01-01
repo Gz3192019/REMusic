@@ -43,3 +43,10 @@
 # ---------- 保留行号，崩溃栈可读 ----------
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
+# ---------- Shizuku 与 HiddenApiBypass（超级岛白名单绕过） ----------
+-keep class rikka.shizuku.** { *; }
+-keep class org.lsposed.hiddenapibypass.** { *; }
+-dontwarn rikka.shizuku.**
+-dontwarn org.lsposed.hiddenapibypass.**
+-dontwarn android.net.IConnectivityManager
+-dontwarn android.os.INetworkManagementService

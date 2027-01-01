@@ -11,7 +11,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
@@ -38,12 +38,14 @@ import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /**
- * 曲库字母索引条（lab27），几何照 Melox `component/library/AlphabetSideBar.kt`：
- * 条宽 20dp、单格首选 15dp；当分组多到装不下时按「可用高度 ÷ 分组数」等比压缩，
- * 所以 27 格在 500dp 高的列表里会变成 11dp 一格 —— 手指映射必须跟着实测节距走，
- * 否则底部几个字母会跳错（lab27 第一版就是固定按 15dp 算的，实测 M 之后全部偏移）。
+ * 曲库字母索引条（lab27，v1.0.173 修正垂直居中与坐标映射一致性）。
  *
- * 按住时当前字母放大，并在条左侧弹出一颗 44dp 的预览气泡；切字母给一次触感。
+ * 条宽 20dp、单格首选 15dp；当分组多到装不下时按「可用高度 ÷ 分组数」等比压缩
+ * （例如 27 格在 280dp 可视高里压成约 10dp 一格）。每格高度统一取整数像素节距，
+ * 字母列作为一个整体在外层传入的可视高度内垂直居中，不再从容器顶部贴着排。
+ *
+ * 触摸 Column 与左侧 44dp 预览气泡挂在同一个固定高度、垂直居中的容器下，
+ * 触摸坐标与气泡偏移天然共用同一原点，不受居中位置影响而错位。
  */
 @Composable
 fun AlphabetSideBar(
@@ -62,18 +64,33 @@ fun AlphabetSideBar(
     var activeIndex by remember { mutableIntStateOf(-1) }
 
     BoxWithConstraints(modifier) {
-        val raw = maxHeight / sections.size
-        val cellPitch = if (raw > AlphabetCellHeight) AlphabetCellHeight else raw
-        val cellPx = with(density) { cellPitch.toPx() }.coerceAtLeast(1f)
+        val count = sections.size
+        val preferredCellPx = with(density) { AlphabetCellHeight.toPx() }
+        val availableHeightPx = with(density) { maxHeight.toPx() }
+        // 整数像素节距：每格实际像素高与手指映射严格一致，无小数舍入累计误差
+        val cellPxInt = AlphabetIndexMath.cellPitchPx(preferredCellPx, availableHeightPx, count)
+        val cellDp = with(density) { cellPxInt.toDp() }
+        val totalHeightDp = cellDp * count
+        val totalHeightPx = cellPxInt * count
 
-        Box(Modifier.fillMaxHeight()) {
+        // contentAlignment = Center：字母条整体在给定可视高度内垂直居中；
+        // 内部容器高度恰好等于所有格子总高，pointerInput 的 y 从 0 起算即为首格顶部。
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(AlphabetSideBarWidth)
+                    .height(totalHeightDp),
+            ) {
             Column(
                 Modifier
                     .width(AlphabetSideBarWidth)
-                    .fillMaxHeight()
-                    .pointerInput(sections.size, cellPx) {
+                    .height(totalHeightDp)
+                    .pointerInput(count, cellPxInt) {
                         fun indexAt(y: Float): Int =
-                            (y / cellPx).toInt().coerceIn(0, currentSections.lastIndex)
+                            AlphabetIndexMath.indexAt(y, cellPxInt, currentSections.size)
 
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
@@ -116,7 +133,7 @@ fun AlphabetSideBar(
                     Box(
                         Modifier
                             .width(AlphabetSideBarWidth)
-                            .height(cellPitch),
+                            .height(cellDp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
@@ -133,16 +150,16 @@ fun AlphabetSideBar(
                 }
             }
 
-            // 预览气泡：贴在索引条左侧，只在按住时出现
+            // 预览气泡：与上方触摸 Column 共享同一原点（TopStart），右缘停在索引条左缘外 8dp，不遮挡字母
             AnimatedVisibility(
-                visible = active && activeIndex >= 0,
+                visible = active && activeIndex in 0 until count,
                 enter = fadeIn() + scaleIn(initialScale = 0.8f),
                 exit = fadeOut() + scaleOut(targetScale = 0.8f),
                 modifier = Modifier
-                    .align(Alignment.TopEnd)
+                    .align(Alignment.TopStart)
                     .offset(
-                        x = (-26).dp,
-                        y = cellPitch * activeIndex.coerceAtLeast(0) + (cellPitch - 44.dp) / 2,
+                        x = (-52).dp,
+                        y = cellDp * activeIndex.coerceAtLeast(0) + (cellDp - 44.dp) / 2,
                     ),
             ) {
                 Box(
@@ -159,6 +176,7 @@ fun AlphabetSideBar(
                         color = colors.primary,
                     )
                 }
+            }
             }
         }
     }

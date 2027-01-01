@@ -30,6 +30,9 @@ import kotlinx.coroutines.withContext
  *   并通过单调递增 [dispatchSeq] 保证慢构建的旧歌词绝不覆盖新歌词。
  * - **超级岛节流**：最小间隔 [MIN_ISLAND_INTERVAL_MS] 内只保留最新待发稿，窗口到期由后续 tick 发出；
  *   暂停、切到无曲目、开关关闭或服务销毁时立即收回超级岛并清理前台通知。
+ * - **超级岛前置门禁与绕过（v1.0.173）**：除开关开启外，运行期还要求小米系统、通知权限开启且具备
+ *   Shizuku 授权或 Root 通道；发送前经 [SuperIslandPrivilegeHelper.publishWithBypass] 短暂阻断 XMSF
+ *   网络绕过白名单。若通道未走通则清理且不发送，绝不往通知栏落普通歌词卡片冒充超级岛。
  */
 class SystemLyricSyncEngine(
     context: Context,
@@ -114,7 +117,8 @@ class SystemLyricSyncEngine(
     }
 
     private fun tick() {
-        val islandEnabled = settings.superIslandLyricEnabled && isXiaomiHyperOs()
+        val islandEnabled = settings.superIslandLyricEnabled && isXiaomiHyperOs() &&
+            SuperIslandPrivilegeHelper.isRuntimeReady(appContext)
         val statusEnabled = settings.statusBarLyricEnabled
         val desktopEnabled = settings.desktopLyricEnabled
 
@@ -269,7 +273,16 @@ class SystemLyricSyncEngine(
             }.getOrNull() ?: return@launch
             // 只接受最新一次构建结果，防止后台慢构建把旧歌词盖回灵动岛
             if (seq != dispatchSeq.get() || !started) return@launch
-            SuperIslandLyricService.publish(appContext, notification)
+            val published = runCatching {
+                SuperIslandPrivilegeHelper.publishWithBypass(appContext, notification)
+            }.getOrDefault(false)
+            if (!published) {
+                // 白名单绕过通道未走通（如权限被撤回）：不发降级普通通知，清理残留并允许权限恢复后重试
+                SuperIslandLyricService.stop(appContext)
+                islandActive = false
+                lastSentIslandKey = null
+                return@launch
+            }
             islandActive = true
         }
     }

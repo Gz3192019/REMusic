@@ -648,3 +648,11 @@
 - 多选态底部操作条重构为官方 `Card`（20.dp 圆角）承托的悬浮动作条，以 `AnimatedVisibility` 上浮淡入过渡呈现；内部「加入队列」（中性次按钮）与「播放所选」（实心主色主按钮）等宽对称并排，去掉了原先浅蓝半透明小窄块与右下角孤立计数灰字的拼凑感，也更贴合官方 `Button` 主次语义。
 - 曲库主页移除「听得最多」封面横滑区块（听歌统计摘要卡保留，承接听歌统计入口与最常听摘要），并针对去掉右上角文字按钮后的标题高度塌缩问题，统一放宽 `SectionHeader` 上下留白（上 24.dp / 下 12.dp，首块上 14.dp）与卡片间距，恢复首页信息流分组的呼吸感。
 - 审查报告维持完结归档状态（16、17、20.3、20.4 不动），关于页、我的页、扩展能力页外壳未动。
+
+
+### 补充记录：超级岛 Shizuku/Root 白名单绕过门禁与多选收口、字母索引居中（v1.0.173 / 323，2027-01-01）
+
+- **Megurine / Halcyon 借鉴边界正式更新（用户点名 Root/Shizuku 前置条件拍板）**：此前借鉴路线未引入 Megurine `ShizukuXmsfNetworkHelper` / Halcyon 同名类的「临时断 `com.xiaomi.xmsf` 网络绕过超级岛白名单」能力，原因是旧理解误以为断网会切断播放器在线听歌。本轮经源码精读与外部文档交叉核实，确认其阻断对象**仅为小米推送服务 `com.xiaomi.xmsf` 这一个系统包的 UID**，持续窗口仅 100ms 并在 `finally` + `NonCancellable` 中立即恢复，**不触碰音乐播放器网络**，从而解决「非白名单三方应用发 `miui.focus.param` 被系统 `filterWhenNoPermission` 降级为通知栏普通卡片」的根因。
+- **对齐 Megurine `LabSettingsScreen` 开关门禁思路并做 Root 兼容扩展**：Megurine 在开启时检测 `isXiaomi` 并调 `ShizukuPermissionHelper.ensurePermission()`，未授权不置 `enabled`；本项目在此基础上允许 Root 作为并列兜底通道（`SuperIslandGate` 纯 JVM 判定：小米 ROM + 通知权限 + Shizuku 已授权或 Root 可用，Shizuku 优先、Root 其次），未达标保持关闭并弹官方 `OverlayDialog` 逐项展示条件状态与引导；`SuperIslandPrivilegeHelper` 的 Shizuku 权限请求流程（`OnRequestPermissionResultListener` + `suspendCancellableCoroutine` + 取消移除监听）直接参照 Halcyon `ShizukuPermissionHelper` 实现。
+- **防火墙调用对齐 Halcyon 多后端兜底并加强恢复边界**：采用 `ShizukuBinderWrapper` 包装 `connectivity` / `network_management` binder 后反射 `IConnectivityManager` / `INetworkManagementService` 的 `setUidFirewallRule`（OEM deny chain 9，规则 `2` 阻断、`0` 恢复默认，不关闭 chain 本身），配合 `HiddenApiBypass` 做隐藏 API 豁免；Root 通道用 `iptables -m owner --uid-owner` 幂等清理脚本兜底。若阻断未成功则放弃本次发送、绝不回落普通通知卡片，保证超级岛开关「开了就是真上岛、上不了就不显示假开启」。
+- **UI 工程规范沉淀（非借鉴骨架变动）**：全部音乐右侧字母索引严格限制在可视列表区内整体垂直居中、采用整数像素节距消除非整数密度累计偏移（`AlphabetIndexMath` 纯函数 + 单测）；多选态顶栏彻底去文字按钮，底部 20.dp 官方 `Card` 内以 2×2 等宽官方按钮集中承载「全选 / 加入队列 / 取消 / 播放所选」，「完成」按用户拍板更名「取消」。审查报告维持完结状态（16、17、20.3、20.4 不动），冻结外壳文件零 diff。

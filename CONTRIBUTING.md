@@ -11,7 +11,7 @@
 - **名称**：REmusic（Remusic），Kotlin + Compose Multiplatform + miuix 编写的 Android 本地与在线音乐播放器。
 - **设计目标**：深度对标小米澎湃 OS（HyperOS）原生观感，UI/动效主要参照 miuix 源码与 Melox（`1.5.x`）开源实现，不做简单换肤。
 - **包名**：`applicationId = namespace = "com.re.music"`；源码根 `app/src/main/kotlin/com/re/music`，单元测试根 `app/src/test/kotlin`。
-- **当前版本**（撰写本文时）：`versionCode = 322`，`versionName = "v-1.0.172.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
+- **当前版本**（撰写本文时）：`versionCode = 323`，`versionName = "v-1.0.173.MIUI"`。版本号在 `app/build.gradle.kts` 的 `defaultConfig` 里硬编码（注意**保留 `.MIUI` 后缀，且 `versionName` 是 `"v-1.0.x.MIUI"` 这种写法，对外 APK 文件名则是 `REmusic-v1.0.x.MIUI-...`**，少一个横杠的差异看仔细）。
 - **SDK 基线**：`minSdk = 24`，`targetSdk = 37`，`compileSdk` 用 `release(37) { minorApiLevel = 2 }`（miuix 0.9.5 起强制要求 37.2）。
 - **主要技术栈**：Kotlin 2.5.0、Compose Multiplatform 1.13.0、miuix 0.9.5-rc08、Media3 1.11.2（AGP 9.5.3 / Gradle 9.6.0）、QuickJS（洛雪/LX 音源脚本运行时，native 仅 `arm64-v8a` / `armeabi-v7a`）。
 - **真机分工**：代码、构建、单测、lint、发布包核验全部由助手/开发者离线闭环；**真机安装与交互回归由用户（机主）自行完成**——不主动 ADB 安装、不主动抓真机截图。
@@ -25,7 +25,7 @@
 | 路径 | 职责 | 注意事项 |
 |---|---|---|
 | `app/` | 唯一 Android 应用模块（`build.gradle.kts` 含 R8 / Lint / 版本配置，`proguard-rules.pro` 是混淆规则） | 改版本号只改这里；R8 开启 |
-| `app/lint-baseline.xml` | Lint 基线文件（当前 **199** 条 `<issue>`（基线文件未改；当前命中 195 条，另 4 条存量旧条目未命中只产生 `LintBaselineFixed` 提示）） | 改函数归属/包路径时要同步 `<location file>`（`src/main/kotlin/...` 前缀） |
+| `app/lint-baseline.xml` | Lint 基线文件（**199 个 `<issue>` 条目**，基线文件未改；当前命中过滤 194 条、另 5 条存量旧条目暂未命中只产生 `LintBaselineFixed` 提示，保持 199 条） | 改函数归属/包路径时要同步 `<location file>`（`src/main/kotlin/...` 前缀） |
 | `scripts/verify_release.py` | Release 包产物验收脚本（14 项 PASS） | **打包 Release 后必跑**，不过不能交付 |
 | `build.ps1` | PowerShell 构建入口（`pwsh` 7 运行，支持 `assembleDebug` / `assembleRelease` / `release`） | 部分机器缺 aapt2 参数时需直接用本文 §5 的离线 `java` 命令 |
 | `docs/` | 规划、回归清单、借鉴路线、发布规则与截图 | 部分文档被 gitignore（见 §8） |
@@ -54,10 +54,10 @@
 | `data/net/`、`data/stat/`、`data/report/` | `Http` 网络封装、`ListeningStatsStore` 听歌统计、`Scrobble` / `ScrobbleReporter` / `ReportQueue` / `ReportChannels` 播放上报与 Last.fm 类 Scrobble |
 | `data/ai/`（2）、`data/lastfm/`（2）、`data/share/`（1） | `AiExplainClient` / `AiExplainModel`（OpenAI 兼容「AI 解读」）、`LastFmClient` / `LastFmModel`（Last.fm 签名与 Scrobble 状态机）、`IslandShareModel`（超级岛分享卡片模型） |
 | `data/musicfree/`（4）、`data/playlist/`（2） | MusicFree 插件沙箱（`MfModel` / `MfPluginStore` / `MfShim` / `MfRuntime`）与本地自建歌单（`LocalPlaylistModel` / `LocalPlaylistStore`） |
-| `play/`（11）+ `play/dsp/`（5）+ `play/lyric/`（7） | 播放内核：`PlaybackController`（UI 侧遥控器与队列状态）、`PlaybackService`（Media3 前台播放服务，维护双 ExoPlayer 实例池与 Session 切换）、`RemusicAudioSink`（自定义音频输出挂接 DSP 与交叉淡化 PCM 包络）、`CrossfadeModel` / `CrossfadeCoordinator`（交叉淡化模型与双播放器状态机，v1.0.122）、`PresetEq`、`TrackSnapshot`、`VendorSound`、`NotificationArtwork`、`IslandShareProvider`（超级岛分享卡片通知，v1.0.130）、`ServiceExtensionHost`（Last.fm / 网页遥控等扩展能力宿主）；`play/dsp/` 为 `DspAudioProcessor`、`GraphicEqPreset`、`ParamEqPresets`、`ParametricEqModel`、`SoundProfile`；`play/lyric/` 系统歌词（v1.0.123）：`SystemLyricModel`（纯 JVM 分栏/窗口/行索引/副行/几何计算）、`SystemLyricDataSource`（歌词与封面缓存/取色）、`SuperIslandFocusBuilder`（纯原生 `miui.focus.param` 构造）、`SuperIslandLyricService`（独立 specialUse FGS 发焦点通知）、`StatusBarLyricOverlay`（状态栏穿透悬浮窗）、`DesktopLyricOverlay`（可拖拽/可锁定的桌面大字歌词原生 View 悬浮窗与行内跟唱绘制，v1.0.124）、`SystemLyricSyncEngine`（统一节流同步引擎） |
+| `play/`（11）+ `play/dsp/`（5）+ `play/lyric/`（12） | 播放内核：`PlaybackController`（UI 侧遥控器与队列状态）、`PlaybackService`（Media3 前台播放服务，维护双 ExoPlayer 实例池与 Session 切换）、`RemusicAudioSink`（自定义音频输出挂接 DSP 与交叉淡化 PCM 包络）、`CrossfadeModel` / `CrossfadeCoordinator`（交叉淡化模型与双播放器状态机，v1.0.122）、`PresetEq`、`TrackSnapshot`、`VendorSound`、`NotificationArtwork`、`IslandShareProvider`（超级岛分享卡片通知，v1.0.130）、`ServiceExtensionHost`（Last.fm / 网页遥控等扩展能力宿主）；`play/dsp/` 为 `DspAudioProcessor`、`GraphicEqPreset`、`ParamEqPresets`、`ParametricEqModel`、`SoundProfile`；`play/lyric/` 系统歌词（v1.0.123）：`SystemLyricModel`（纯 JVM 分栏/窗口/行索引/副行/几何计算）、`SystemLyricDataSource`（歌词与封面缓存/取色）、`SuperIslandFocusBuilder`（纯原生 `miui.focus.param` 构造）、`SuperIslandLyricService`（独立 specialUse FGS 发焦点通知）、`StatusBarLyricOverlay`（状态栏穿透悬浮窗）、`DesktopLyricOverlay`（可拖拽/可锁定的桌面大字歌词原生 View 悬浮窗与行内跟唱绘制，v1.0.124）、`SystemLyricSyncEngine`（统一节流同步引擎）、`SuperIslandGate`（超级岛前置门禁纯 JVM 判定，v1.0.173）、`SuperIslandPrivilegeHelper`（Shizuku/Root 权限采集与 XMSF 白名单短暂阻断绕过发送器，v1.0.173） |
 | `ui/`（根 8 个） | **应用外壳与导航**：`AppShell.kt`（单一大外壳，所有一级/二级页组合与导航调度中心）、`PushRoute.kt`（二级页 sealed 路由）、`PushStackMath.kt`（push 栈操作数学纯函数）、`BackGestureMath.kt`（预测性返回手势几何）、`RootPagerState.kt`（底栏三主页 pager 状态）、`Theme.kt`、`ColorPicker.kt`、`AppPlayerHosts.kt` |
 | `ui/shell/`（17） | 外壳视觉件：底栏胶囊与液态折射（`PlaybackCapsule.kt` 内含 `BottomCapsuleBox`、`LiquidLens`、`LiquidNavBarModel`）、悬浮底栏 `FloatingNavBar` / `GlassNavBar`、顶栏 `GlassTopBar`、迷你播放条 `MiniPlayer` / `MiniLyricLine`、封面共享飞行状态 `PlayerCoverMorph`、开屏海报 `SplashPoster`、壁纸 `HomeWallpaper` / `WallpaperCrop`、玻璃实验室 `GlassLab` / `Glass` |
-| `ui/design/`（20） | 设计系统与通用件：`Tokens`（间距/圆角/字号 Token，如 `Insets.page`）、`ImmersiveSubPage` / `SubPage`（二级页防透底/状态栏容器）、`GlassKit` / `GlassMotion` / `GlassPrefs`（玻璃材质与参数）、`ComponentKit`、`ResponsiveGrid`、`AlphabetSideBar`、`SleepTimerDialog` 等 |
+| `ui/design/`（24） | 设计系统与通用件：`Tokens`（间距/圆角/字号 Token，如 `Insets.page`）、`ImmersiveSubPage` / `SubPage`（二级页防透底/状态栏容器）、`GlassKit` / `GlassMotion` / `GlassPrefs`（玻璃材质与参数）、`ComponentKit`、`ResponsiveGrid`、`AlphabetSideBar`（可视区居中与整数像素节距）、`AlphabetIndexMath`（字母索引节距与触摸映射纯函数，v1.0.173）、`SleepTimerDialog` 等 |
 | `ui/playback/`（2） | 播放页动态流背景 `DynamicFlowBackground` 与抖动绘制器 |
 | `feature/library/`（14） | 曲库主页「曲库/我的」及曲库子页：`LibraryPage`、`MyPage`（含同文件内 `MyPageCallbacks`）、`AllSongsPage`、`FavoritesPage`、`DuplicatesPage`（重复歌曲去重）、`LibraryTaxonomyPage`、`ListeningStatsPage`、`TrackActionSheet`（长按歌曲菜单 UI 壳，仅切子面板不叠开第二层 BottomSheet）、`MetadataEditPanel`（对标 Halcyon 的元信息编辑面板，含封面卡/选封面内嵌子页/字段撤销重做/清空，v1.0.116）、`MetadataEditModel`（字段撤销重做纯逻辑）、`FolderTracksPage` 等 |
 | `feature/player/`（12） | 播放详情页全家桶（v1.0.115 从 2146 行的 `TrackDetailPage.kt` 拆为 5 个实现文件 + 原 7 个组件文件）：主文件 `TrackDetailPage.kt`（主 `TrackDetailPage` 函数与 Activity 查找），布局拆分 `WidePlayerLayout.kt`（平板分栏）/ `LandscapePlayerLayout.kt`（手机横屏 + 封面页）/ `PlayerArtwork.kt`（封面羽化/共享飞行封面/翻转封面）/ `PlayerControls.kt`（底栏图标按钮/顶栏行/时长格式化），另有 `TrackDetailLyrics`（滚动歌词、阴影条与 5 秒无滑动自动回正）、`TrackDetailScrubber`（辉光进度条）、`PlayerDrawers`（队列/音效/更多抽屉）、`QueuePage`、`PlayerFormModel`（手机竖屏/横屏/平板/小窗形态判定）、`CoverFlipLogic`、`TrackSwipeModel`（封面页上下滑切歌纯逻辑与手势扩展；原封面长按浮层 `CoverEditOverlay` 已于 v1.0.116 删除） |
@@ -65,7 +65,7 @@
 | `feature/online/`（6）、`feature/search/`（3）、`feature/plugin/`（3） | 发现/榜单/网络歌单（`DiscoverPage` 等）、本地/全标签搜索（`SearchPage`/`LocalSearchRanker`/`LibraryTagQuery`）、源中心与插件页（`SourcesPage`/`PluginsPage`/`SourceWidgets`） |
 | `feature/account/`、`feature/download/`、`feature/eq/`、`feature/folders/`、`feature/unlock/` | 各对应独立功能页（账号登录、下载管理、音效主页、文件夹浏览、加密解锁页） |
 
-测试目录：`app/src/test/kotlin/`（当前 **98** 个测试文件 / 98 个测试套件、共 **528** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
+测试目录：`app/src/test/kotlin/`（当前 **102** 个测试文件 / 102 个测试套件、共 **550** 条单测；纯 JVM JUnit 测试，避开 `Bitmap` 等 Android 框架类，纯逻辑尽量下沉到 `*Model` / `*Math` 纯函数以便单测）。
 
 ---
 
@@ -292,7 +292,7 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 |---|---|---|
 | 单元测试 | **528 条全绿**（98 套件，0 failures，0 errors），后续只增不减（删功能同步删测试除外） | 解析 `app/build/test-results/testDebugUnitTest/TEST-*.xml` 累加 `tests` 与 `failures+errors` |
 | `lintDebug` 非基线 | **15 warnings、1 hint，0 errors**（txt/XML 口径：15 个存量 `UseKtx`（`LxSources.kt`×2、`ScriptStore.kt`×5、`SettingsStore.kt`×8 老行）警告（`MonochromeLauncherIcon` 已并入基线），以及 `AutoboxingStateCreation` 1 条 hint；SARIF 非 suppress 共 18 条，另含 `LintBaseline` / `LintBaselineFixed` 元信息各 1 条。zxing 升 3.6.0 后 `NewerVersionAvailable` 已消除。txt 报告在 `app/build/reports/lint-results-debug.txt`） | 统计报告中 `: Warning:` / `: Error:` 行数，新增代码须保持 0 警告 |
-| `lint-baseline.xml` | **199 个 `<issue>` 条目**（基线文件未改；当前命中 195 条、4 条存量旧条目暂未命中只产生 `LintBaselineFixed` 提示；按下方约定不删条目，保持 199 条） | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
+| `lint-baseline.xml` | **199 个 `<issue>` 条目**（基线文件未改；当前命中 194 条、5 条存量旧条目暂未命中只产生 `LintBaselineFixed` 提示；按下方约定不删条目，保持 199 条） | 数 `<issue ` 标签（注意别把根标签 `<issues>` 数进去） |
 | `lintVitalRelease` | `Lint found no errors or warnings` | 看 Gradle 控制台输出 |
 | `scripts/verify_release.py` | **14 项全部 PASS**（包名/版本、4 个桥接口在 dex 仍是 interface 且标记函数在、R8 usage.txt 未删桥接口、`libquickjs.so` 在 arm64-v8a/armeabi-v7a 且无 x86） | `python scripts\verify_release.py --expect-version 287 v-1.0.137.MIUI`（两个数字/串改成当次版本） |
 
@@ -333,8 +333,14 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
    - 自研长按拖拽列表做边缘自动滚动统一复用 `ui/design/ReorderAutoScroll.kt`：① 速度用 `computeDragEdgeScrollVelocity` 按手指深入上下热区的比例平滑计算，位移用 `dragEdgeFrameDelta` 按**真实帧间隔**换算（钳制单帧最多 64ms，防 120Hz 高刷屏速度翻倍与卡顿恢复跳变）；② 只按 `LazyListState.dispatchRawDelta` 实际消费位移（非 0）驱动换位补偿，滚到尽头不空滚也不堆积残余偏移，热区避开顶栏与底部安全区 `contentPadding`；③ 「`translationY` 相对槽位偏移」模型（`SourcePrioritySheet`、`LocalPlaylistsPage`）必须把实际滚动位移喂回与手指 `onDrag` 共用的增量函数抵消位移，保证被拖行钉在手指下方不跳变；「按手指视口坐标命中」模型（`QueuePage`）滚动后直接按当前 `visibleItemsInfo` 重算目标格。拖拽闭包里的目标行下标一律用 key/id 从当前列表状态动态查，禁止捕获 `itemsIndexed` 的陈旧 `index` 参数。
 11. **miuix-glass 锚点气泡宿主与顶栏图标按钮口径（v1.0.171 起）**：
    - `GlassIconDropdownMenu` / `GlassTransformPopup` 等官方玻璃弹层必须与锚点共享同一个根 `BoxScope`：直接放在 `ImmersiveSubPage` 的 `overlay`（全屏根 `Box` 作用域）里，或封装为 `BoxScope` 扩展函数后在 `overlay` 内直调；**严禁在弹层函数体外层再包一层普通 `Box { ... }`**——组件内部宿主层用 `Modifier.matchParentSize()` 铺满父容器，`matchParentSize` 子项不向 `wrapContent` 父 `Box` 贡献尺寸，多套一层裸 `Box` 会把它量成 `0×0`，导致状态已切为展开但面板和遮罩都缩在 `0×0` 内画不出也点不到（v1.0.171 全部音乐/文件夹排序气泡根因）。`backdrop` 传 `LocalSubPageBackdrop.current`。
-   - 顶栏 `actions` 槽内的同排按钮统一用官方 `GlassIconButton(size = 36.dp)` + 内部 `20.dp` Symbol `Icon`（`tint = colors.onBackground`），按钮之间用 `Spacer(Modifier.width(8.dp))` 分隔（`GlassTopBar` 的 actions Row 本身无 `spacedBy`）；点击给 `HapticFeedbackType.Confirm` 触感，并提供明确 `contentDescription`。不要把同排按钮一半做图标一半留长文字（如「播放」「选择」文字按钮挤在排序图标旁）；只有多选态的「全选/取消全选」「完成」等确认性文字操作保留 `TextButton`（同排多个文字按钮字重统一、间距至少 4.dp）。
-   - 多选态底部操作条等悬浮动作容器统一用官方 `Card`（20.dp 圆角实色卡片底，不裸贴 `background` 色块、不用透明底让列表文字穿透串行），配 `AnimatedVisibility`（`fadeIn/fadeOut` + `slideInVertically/slideOutVertically`）平滑浮入浮出；内部主次动作按钮等宽 `weight(1f)` 对称并排、间距 10.dp，分别用官方 `ButtonDefaults.buttonColorsPrimary()`（主操作实心主色）与 `ButtonDefaults.buttonColors()`（次操作中性色），不自绘 `primary.copy(alpha = ...)` 浅蓝块（禁用态交由官方配色处理），选中数量等状态由顶栏标题承担、不在底栏角落再塞孤立小灰字（v1.0.172 定稿）。
+   - 顶栏 `actions` 槽内的同排按钮统一用官方 `GlassIconButton(size = 36.dp)` + 内部 `20.dp` Symbol `Icon`（`tint = colors.onBackground`），按钮之间用 `Spacer(Modifier.width(8.dp))` 分隔（`GlassTopBar` 的 actions Row 本身无 `spacedBy`）；点击给 `HapticFeedbackType.Confirm` 触感，并提供明确 `contentDescription`。不要把同排按钮一半做图标一半留长文字（如「播放」「选择」文字按钮挤在排序图标旁）；多选态顶栏同样不挂文字按钮（自 v1.0.173 起）：全部音乐进入多选后顶栏只保留「已选 N 项」标题与左上返回，原顶栏「全选/取消全选」「完成」全部收口到底部多选卡片，其中「完成」改称「取消」。
+   - 多选态底部操作条等悬浮动作容器统一用官方 `Card`（20.dp 圆角实色卡片底，不裸贴 `background` 色块、不用透明底让列表文字穿透串行），配 `AnimatedVisibility`（`fadeIn/fadeOut` + `slideInVertically/slideOutVertically`）平滑浮入浮出；内部主次动作按钮等宽 `weight(1f)` 对称并排、间距 10.dp，分别用官方 `ButtonDefaults.buttonColorsPrimary()`（主操作实心主色）与 `ButtonDefaults.buttonColors()`（次操作中性色），不自绘 `primary.copy(alpha = ...)` 浅蓝块（禁用态交由官方配色处理），选中数量等状态由顶栏标题承担、不在底栏角落再塞孤立小灰字（v1.0.172 定稿）；多选操作项扩充到 4 个及以上（如「全选/取消全选」「加入队列」「取消」「播放所选」）时用 **2×2 两行网格、每行两枚 `weight(1f)` 等宽按钮并排**（间距 10.dp，标准 14.sp 字号不折行），主色实心按钮只保留一枚主操作（v1.0.173 定稿，替代单行三/四列挤压排法）。
+12. **超级岛歌词前置门禁与 XMSF 白名单绕过（v1.0.173 起，按用户点名 Root/Shizuku 拍板）**：
+   - **禁止裸开假超级岛**：澎湃 OS 对焦点通知（`miui.focus.param`）有应用白名单限制，非白名单应用若不绕过校验会被系统 `filterWhenNoPermission` 默认降级成通知栏普通卡片。因此「超级岛歌词」开关开启前必须经 `SuperIslandGate` 判定：小米/红米 HyperOS/MIUI 系统 + 系统通知权限开启 + 具备 **Shizuku 已授权** 或 **Root 可用** 至少其一绕过通道；任一不满足必须保持 `superIslandOn = false` 与 `SettingsStore.superIslandLyricEnabled = false` 并弹官方 `OverlayDialog` 逐项说明缺失项与引导按钮。
+   - **系统权限入口常驻**：「焦点通知权限」`ArrowPreference` 常驻显示在开关卡片内（不放进 `SettingsExpand` 折叠区），跳转 `Settings.ACTION_APP_NOTIFICATION_SETTINGS`（API 26+，低版本回退应用详情页）直达本应用通知设置，方便用户手动开启系统「焦点通知」权限。
+   - **白名单绕过安全边界**：`SuperIslandPrivilegeHelper.publishWithBypass` 串行互斥执行，优先 Shizuku `setUidFirewallRule(9, uid, rule)`（`IConnectivityManager` / `INetworkManagementService` 多后端反射，先经 `HiddenApiBypass` 豁免）、Root `iptables -m owner --uid-owner` 兜底，**只针对 `com.xiaomi.xmsf` 单包 UID 阻断约 100ms** 后立即恢复，绝不触碰音乐播放器自身网络（不影响在线听歌）。恢复逻辑必须放在 `try { ... } finally { withContext(NonCancellable + Dispatchers.IO) { ... } }` 中，协程取消/切歌也保证恢复；Root iptables 恢复用 `while ... -D ...; do :; done` 循环删净。
+   - **宁可不发不降级**：若阻断未成功或发送通道不可用，`publishWithBypass` 返回 `false`，运行期**绝不直接调用普通通知发送冒充超级岛**，改为清理残留并保留重试；开关开启后的历史误开状态在页面进入时由非交互自检自动纠正关闭。
+   - **新依赖与权限配套**：`dev.rikka.shizuku:api` / `provider`（13.1.5）与 `org.lsposed.hiddenapibypass:hiddenapibypass`（6.2，`minSdk=1`）；Manifest 声明 `moe.shizuku.manager.permission.API_V23`、`queries` 包 `moe.shizuku.privileged.api`、`ShizukuProvider`（authority `${applicationId}.shizuku`）与 `moe.shizuku.client.V3_SUPPORT` meta-data；`proguard-rules.pro` 保留 Shizuku 与 HiddenApiBypass 类；涉及 API 26/28+ 调用必须做 `SDK_INT` 版本守卫，**不往冻结的 `app/lint-baseline.xml` 塞新条目**。
 ---
 
 ## 8. 发版、APK 归档与文档同步流程（每次发版照此走一遍）
@@ -342,10 +348,10 @@ $env:GRADLE_USER_HOME = "D:\Github\workhome\REmusic-Compose\.gradle-home"
 ### 8.1 APK 命名与归档（铁律）
 
 - 根目录永远只放**当前最新版本的三件产物**（不入 git，gitignore 已排除 `*.apk`/`*.sha256`，通过 GitHub Release 分发）：
-  - `REmusic-v1.0.172.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
-  - `REmusic-v1.0.172.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
-  - `REmusic-v1.0.172.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
-- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.172 发版时把 v1.0.171 三件移到 `archive/apk/v1.0.171/`），**不要删除历史正式版 APK**。
+  - `REmusic-v1.0.173.MIUI-release.apk`（正式包：复制自 `app/build/outputs/apk/release/app-release.apk`，**原生开启 R8 的包，不跑任何二次体积压缩/repack 脚本**）
+  - `REmusic-v1.0.173.MIUI-debug.apk`（调试包：复制自 `app/build/outputs/apk/debug/app-debug.apk`）
+  - `REmusic-v1.0.173.sha256`（UTF-8 无 BOM、LF 换行，两行格式：`<小写sha256哈希>` + **两个空格** + `<文件名>`）
+- 发新版时把**上一版的这三件**整体移入 `archive/apk/vX.Y.Z/`（例如 v1.0.173 发版时把 v1.0.172 三件移到 `archive/apk/v1.0.172/`），**不要删除历史正式版 APK**。
 
 ### 8.2 需要同步更新的 7 份文档
 

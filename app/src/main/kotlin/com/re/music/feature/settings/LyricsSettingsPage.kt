@@ -27,12 +27,17 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import com.re.music.data.SettingsStore
 import com.re.music.data.lyrics.LyricWordColoringPrefs
+import com.re.music.play.lyric.SuperIslandBlockReason
+import com.re.music.play.lyric.SuperIslandGateDecision
+import com.re.music.play.lyric.SuperIslandGateSnapshot
+import com.re.music.play.lyric.SuperIslandPrivilegeHelper
 import com.re.music.play.lyric.SuperLyricBridge
 import com.re.music.quietly
 import com.re.music.ui.design.BadgeColors
@@ -103,6 +108,13 @@ fun LyricsSettingsPage(
     val superLyricScope = rememberCoroutineScope()
 
     var superIslandOn by remember { mutableStateOf(store.superIslandLyricEnabled) }
+    var pendingSuperIslandEnable by remember { mutableStateOf(false) }
+    var superIslandGateDialog by remember { mutableStateOf(false) }
+    var superIslandGateBusy by remember { mutableStateOf(false) }
+    var superIslandGateDecision by remember { mutableStateOf<SuperIslandGateDecision?>(null) }
+    var superIslandGateSnapshot by remember { mutableStateOf<SuperIslandGateSnapshot?>(null) }
+    var superIslandGateHint by remember { mutableStateOf<String?>(null) }
+    val superIslandScope = rememberCoroutineScope()
     var islandShareOn by remember { mutableStateOf(store.islandShareEnabled) }
     var islandCoverOn by remember { mutableStateOf(store.superIslandShowCover) }
     var islandThemeOn by remember { mutableStateOf(store.superIslandThemeColor) }
@@ -166,9 +178,142 @@ fun LyricsSettingsPage(
         }
     }
 
+    // ---------------- 超级岛歌词前置门禁（v1.0.173） ----------------
+    // 严格按局部声明顺序排列：先状态写入函数 -> 检测协程函数 -> 系统设置返回回调 launcher -> 各跳转辅助函数
+    fun applySuperIslandState(enabled: Boolean) {
+        superIslandOn = enabled
+        store.superIslandLyricEnabled = enabled
+        syncSystemLyricService(context)
+    }
+
+    fun runSuperIslandEnableCheck(showDialogOnFail: Boolean) {
+        if (superIslandGateBusy) return
+        superIslandGateBusy = true
+        superIslandScope.launch {
+            val decision = runCatching {
+                SuperIslandPrivilegeHelper.evaluateInteractive(context)
+            }.getOrElse {
+                SuperIslandGateDecision(allowed = false, backend = null, reasons = emptyList())
+            }
+            superIslandGateDecision = decision
+            superIslandGateSnapshot = SuperIslandPrivilegeHelper.lastSnapshot
+            superIslandGateBusy = false
+            if (decision.allowed) {
+                superIslandGateDialog = false
+                pendingSuperIslandEnable = false
+                superIslandGateHint = null
+                applySuperIslandState(true)
+            } else {
+                // 未达标：坚决保持关闭并同步持久化，杜绝「开关开了却只显示普通通知」
+                applySuperIslandState(false)
+                if (showDialogOnFail) {
+                    superIslandGateDialog = true
+                    superIslandGateHint = "前置条件尚未全部满足，开关保持关闭。"
+                }
+            }
+        }
+    }
+
+    val superIslandSettingsLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) {
+        // 从系统通知/应用详情设置页返回：只有用户本打算开启开关时才自动复查，达标自动开启
+        if (pendingSuperIslandEnable) {
+            runSuperIslandEnableCheck(showDialogOnFail = superIslandGateDialog)
+        }
+    }
+
+    fun launchAppNotificationSettings(fromGate: Boolean) {
+        if (fromGate) pendingSuperIslandEnable = true
+        val pkg = context.applicationContext.packageName
+        val launched = runCatching {
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                superIslandSettingsLauncher.launch(
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(Settings.EXTRA_APP_PACKAGE, pkg),
+                )
+            } else {
+                superIslandSettingsLauncher.launch(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        "package:$pkg".toUri(),
+                    ),
+                )
+            }
+            true
+        }.getOrDefault(false)
+        if (!launched) {
+            try {
+                superIslandSettingsLauncher.launch(
+                    Intent(
+                        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        "package:$pkg".toUri(),
+                    ),
+                )
+            } catch (_: Throwable) {}
+        }
+    }
+
+    fun runShizukuAuthFromDialog() {
+        if (superIslandGateBusy) return
+        superIslandGateBusy = true
+        superIslandGateHint = null
+        superIslandScope.launch {
+            val granted = runCatching {
+                SuperIslandPrivilegeHelper.requestShizukuPermission()
+            }.getOrDefault(false)
+            superIslandGateBusy = false
+            if (granted) {
+                runSuperIslandEnableCheck(showDialogOnFail = true)
+            } else {
+                superIslandGateSnapshot = SuperIslandPrivilegeHelper.lastSnapshot
+                superIslandGateDecision = SuperIslandPrivilegeHelper.evaluateNonInteractive(context)
+                superIslandGateSnapshot = SuperIslandPrivilegeHelper.lastSnapshot
+                superIslandGateHint = "Shizuku 授权未通过。若本机有 Root 权限，可直接点「重新检测权限」。"
+            }
+        }
+    }
+
+    fun launchShizukuManagerApp() {
+        val intent = runCatching {
+            context.packageManager.getLaunchIntentForPackage("moe.shizuku.privileged.api")
+        }.getOrNull()
+        if (intent != null) {
+            try { context.startActivity(intent) } catch (_: Throwable) {}
+            superIslandGateHint = "已打开 Shizuku，启动服务后回来点「重新检测权限」。"
+        } else {
+            superIslandGateHint = "未找到 Shizuku 应用，可安装 Shizuku 后启动服务，或使用 Root 授权。"
+        }
+    }
+
     SourcePrioritySheet(show = showSourcePriority, onDismiss = { showSourcePriority = false })
     if (showStatusBarTune) {
         StatusBarTuneDialog(onDismiss = { showStatusBarTune = false })
+    }
+
+    SuperIslandGateDialog(
+        visible = superIslandGateDialog,
+        busy = superIslandGateBusy,
+        decision = superIslandGateDecision,
+        snapshot = superIslandGateSnapshot,
+        hint = superIslandGateHint,
+        onDismiss = {
+            superIslandGateDialog = false
+            pendingSuperIslandEnable = false
+            superIslandGateHint = null
+            if (!superIslandOn) applySuperIslandState(false)
+        },
+        onAuthorizeShizuku = { runShizukuAuthFromDialog() },
+        onRetry = { runSuperIslandEnableCheck(showDialogOnFail = true) },
+        onOpenNotifications = { fromGate -> launchAppNotificationSettings(fromGate = fromGate) },
+        onLaunchShizuku = { launchShizukuManagerApp() },
+    )
+
+    LaunchedEffect(Unit) {
+        // 自纠历史版本遗留的假开启：若存档里已开启但当前非交互门禁不达标（如非小米或无 Shizuku/Root），自动关闭
+        if (store.superIslandLyricEnabled && !SuperIslandPrivilegeHelper.evaluateNonInteractive(context).allowed) {
+            applySuperIslandState(false)
+        }
     }
 
     LaunchedEffect(superLyricOn) {
@@ -234,9 +379,13 @@ fun LyricsSettingsPage(
                         title = "超级岛歌词",
                         checked = superIslandOn,
                         onCheckedChange = { next ->
-                            superIslandOn = next
-                            store.superIslandLyricEnabled = next
-                            syncSystemLyricService(context)
+                            if (next) {
+                                runSuperIslandEnableCheck(showDialogOnFail = true)
+                            } else {
+                                pendingSuperIslandEnable = false
+                                superIslandGateDialog = false
+                                applySuperIslandState(false)
+                            }
                         },
                         startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Audio), BadgeColors.Blue) },
                         insideMargin = SettingsRowPadding,
@@ -278,23 +427,15 @@ fun LyricsSettingsPage(
                             startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Theme), BadgeColors.Pink) },
                             insideMargin = SettingsRowPadding,
                         )
-                        SettingsDivider()
-                        ArrowPreference(
-                            title = "焦点通知权限",
-                            onClick = {
-                                quietly {
-                                    context.startActivity(
-                                        Intent(
-                                            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                                            "package:${context.packageName}".toUri(),
-                                        ),
-                                    )
-                                }
-                            },
-                            startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Filter), BadgeColors.Gray) },
-                            insideMargin = SettingsRowPadding,
-                        )
                     }
+                    SettingsDivider()
+                    // 焦点通知权限入口常驻可见（不再藏在开关开启后才显示的折叠区里），直达系统应用通知设置
+                    ArrowPreference(
+                        title = "焦点通知权限",
+                        onClick = { launchAppNotificationSettings(fromGate = false) },
+                        startAction = { SettingsBadge(rememberSymbolPainter(MiuixIcons.Symbol.Filter), BadgeColors.Gray) },
+                        insideMargin = SettingsRowPadding,
+                    )
                 }
                 Spacer(Modifier.height(Insets.cardGap))
             }
@@ -585,6 +726,211 @@ private fun ValueText(text: String) {
  * 全程不写 `SettingsStore` / SharedPreferences；点主按钮「完成」才一次性保存并清预览；
  * 点「取消」、系统返回、点遮罩或弹窗销毁（[DisposableEffect] 兜底）一律清预览并回滚到打开前的已保存位置。
  */
+/**
+ * 超级岛歌词前置条件说明弹窗（v1.0.173）：全部按钮走 miuix 官方 `Button` / `TextButton` / `OverlayDialog`，
+ * 逐项展示系统平台、通知权限、Shizuku 授权与 Root 状态，并提供一键补齐引导；只有复检达标才允许开启。
+ */
+@Composable
+private fun SuperIslandGateDialog(
+    visible: Boolean,
+    busy: Boolean,
+    decision: SuperIslandGateDecision?,
+    snapshot: SuperIslandGateSnapshot?,
+    hint: String?,
+    onDismiss: () -> Unit,
+    onAuthorizeShizuku: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenNotifications: (fromGate: Boolean) -> Unit,
+    onLaunchShizuku: () -> Unit,
+) {
+    val colors = MiuixTheme.colorScheme
+    OverlayDialog(
+        show = visible,
+        title = "超级岛歌词前置条件",
+        summary = "满足全部前置条件后才会开启；未达标时保持关闭，不再出现只显示在通知栏的假超级岛。",
+        onDismissRequest = { if (!busy) onDismiss() },
+        onDismissFinished = {},
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            // 退场期吞掉系统返回，防一次返回穿透到底层页面（与 StatusBarTuneDialog 同款处理）
+            NavigationBackHandler(
+                state = rememberNavigationEventState(currentInfo = NavigationEventInfo.None),
+                isBackEnabled = !visible,
+                onBackCancelled = {},
+                onBackCompleted = {},
+            )
+
+            // 逐项条件状态清单
+            ConditionStatusRow(
+                label = "小米 HyperOS / MIUI 系统",
+                status = if (snapshot?.isXiaomiRom == true) "已满足" else "不支持",
+                ok = snapshot?.isXiaomiRom == true,
+            )
+            Spacer(Modifier.height(6.dp))
+            ConditionStatusRow(
+                label = "系统通知权限",
+                status = if (snapshot?.notificationsEnabled == true) "已开启" else "未开启",
+                ok = snapshot?.notificationsEnabled == true,
+            )
+            Spacer(Modifier.height(6.dp))
+            val shizukuOk = snapshot?.shizukuBinderAlive == true && snapshot.shizukuPermissionGranted
+            val shizukuStatus = when {
+                shizukuOk -> "已授权"
+                snapshot?.shizukuBinderAlive == true -> "待授权"
+                else -> "服务未运行"
+            }
+            ConditionStatusRow(label = "Shizuku 授权", status = shizukuStatus, ok = shizukuOk)
+            Spacer(Modifier.height(6.dp))
+            ConditionStatusRow(
+                label = "Root 权限",
+                status = if (snapshot?.rootAvailable == true) "可用" else "未获取",
+                ok = snapshot?.rootAvailable == true,
+            )
+
+            Spacer(Modifier.height(12.dp))
+            val reasons = decision?.reasons.orEmpty()
+            val reasonText = when {
+                snapshot != null && !snapshot.isXiaomiRom ->
+                    "当前设备不是小米 / 红米澎湃 OS（MIUI）系统，系统本身不支持超级岛歌词。"
+                SuperIslandBlockReason.NOTIFICATION_OFF in reasons ->
+                    "系统通知权限未开启，请先开启通知权限；开启后回来会自动复查。"
+                SuperIslandBlockReason.NEED_SHIZUKU_PERMISSION in reasons ->
+                    "检测到 Shizuku 服务正在运行，但尚未授权给本应用。点击「授权 Shizuku」允许后即可开启。"
+                else ->
+                    "澎湃 OS 对焦点通知有应用白名单限制，普通权限发送会被系统降级为通知栏普通卡片。需要 Root 权限或 Shizuku 授权才能绕过白名单上超级岛。"
+            }
+            Text(
+                text = reasonText,
+                fontSize = 12.5.sp,
+                color = colors.onBackground,
+            )
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "原理说明：开启后仅在你授权的通道下，临时阻断小米推送服务（XMSF）联网约 100ms 让焦点通知通过校验后立即恢复，不影响音乐播放网络。也可在系统设置开启「焦点通知」权限。",
+                fontSize = 11.5.sp,
+                color = colors.onBackgroundVariant,
+            )
+            if (hint != null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = hint,
+                    fontSize = 12.sp,
+                    color = colors.primary,
+                )
+            }
+
+            Spacer(Modifier.height(14.dp))
+            if (snapshot != null && !snapshot.isXiaomiRom) {
+                Button(
+                    onClick = onDismiss,
+                    enabled = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    cornerRadius = 14.dp,
+                    colors = ButtonDefaults.buttonColorsPrimary(),
+                ) {
+                    Text(text = "我知道了", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                }
+            } else {
+                // 主按钮：优先引导当前最能直接补齐短板的一步
+                when {
+                    snapshot != null && !snapshot.notificationsEnabled -> {
+                        Button(
+                            onClick = { onOpenNotifications(true) },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 14.dp,
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) {
+                            Text(text = "去开启系统通知权限", fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                        }
+                        TextButton(
+                            text = if (busy) "正在检测…" else "重新检测权限",
+                            onClick = { if (!busy) onRetry() },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    snapshot?.shizukuBinderAlive == true && !snapshot.shizukuPermissionGranted -> {
+                        Button(
+                            onClick = { if (!busy) onAuthorizeShizuku() },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 14.dp,
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) {
+                            Text(
+                                text = if (busy) "正在处理…" else "授权 Shizuku",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                        TextButton(
+                            text = if (busy) "正在检测…" else "重新检测权限（含 Root）",
+                            onClick = { if (!busy) onRetry() },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                    else -> {
+                        Button(
+                            onClick = { if (!busy) onRetry() },
+                            enabled = !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            cornerRadius = 14.dp,
+                            colors = ButtonDefaults.buttonColorsPrimary(),
+                        ) {
+                            Text(
+                                text = if (busy) "正在检测…" else "重新检测权限（Shizuku / Root）",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+
+                if (snapshot != null && !snapshot.shizukuBinderAlive) {
+                    TextButton(
+                        text = "启动 Shizuku 应用",
+                        onClick = onLaunchShizuku,
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                TextButton(
+                    text = "打开应用通知与焦点通知设置",
+                    onClick = { onOpenNotifications(false) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                TextButton(
+                    text = "取消",
+                    onClick = { if (!busy) onDismiss() },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConditionStatusRow(label: String, status: String, ok: Boolean) {
+    val colors = MiuixTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text = label, fontSize = 13.sp, color = colors.onBackground)
+        Text(
+            text = status,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Medium,
+            color = if (ok) colors.primary else colors.error,
+        )
+    }
+}
+
 @Composable
 private fun StatusBarTuneDialog(onDismiss: () -> Unit) {
     val context = LocalContext.current
