@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -34,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -52,8 +56,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
+import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextField
+import top.yukonga.miuix.kmp.glass.GlassIconButton
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.symbol.MultiSelect
+import top.yukonga.miuix.kmp.icon.symbol.Play
+import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
@@ -77,6 +87,7 @@ fun AllSongsPage(
     mergeByAlbumArtist: Boolean = true,
 ) {
     val colors = MiuixTheme.colorScheme
+    val haptic = LocalHapticFeedback.current
     var albumKey by remember { mutableStateOf<String?>(null) }
     val searchField = rememberTextFieldState()
     val query = searchField.text.toString().trim()
@@ -205,27 +216,37 @@ fun AllSongsPage(
             } else {
                 TrackSortBubbleButton(sortBubbleState)
                 if (ordered.isNotEmpty()) {
-                    TextButton(
-                        text = "播放",
-                        onClick = { onPlay(ordered, 0) },
-                        minWidth = 0.dp,
-                        minHeight = 48.dp,
-                        cornerRadius = 9.dp,
-                        insideMargin = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                        colors = ButtonDefaults.textButtonColorsPrimary(),
-                        textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
+                    Spacer(Modifier.width(8.dp))
+                    GlassIconButton(
+                        onClick = {
+                            haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                            onPlay(ordered, 0)
+                        },
+                        size = 36.dp,
+                    ) {
+                        Icon(
+                            painter = rememberSymbolPainter(MiuixIcons.Symbol.Play),
+                            contentDescription = "播放全部",
+                            modifier = Modifier.size(20.dp),
+                            tint = colors.onBackground,
+                        )
+                    }
+                }
+                Spacer(Modifier.width(8.dp))
+                GlassIconButton(
+                    onClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.Confirm)
+                        selectionMode = true
+                    },
+                    size = 36.dp,
+                ) {
+                    Icon(
+                        painter = rememberSymbolPainter(MiuixIcons.Symbol.MultiSelect),
+                        contentDescription = "多选",
+                        modifier = Modifier.size(20.dp),
+                        tint = colors.onBackground,
                     )
                 }
-                TextButton(
-                    text = "选择",
-                    onClick = { selectionMode = true },
-                    minWidth = 0.dp,
-                    minHeight = 48.dp,
-                    cornerRadius = 9.dp,
-                    insideMargin = PaddingValues(horizontal = 6.dp, vertical = 6.dp),
-                    colors = ButtonDefaults.textButtonColorsPrimary(),
-                    textStyle = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Medium),
-                )
             }
         },
     ) {

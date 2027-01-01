@@ -1,6 +1,7 @@
 package com.re.music.feature.library
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -82,9 +83,14 @@ fun RowScope.TrackSortBubbleButton(state: TrackSortBubbleState) {
  * 排序气泡菜单（miuix-glass 官方 `GlassIconDropdownMenu`）：
  * - 第一段为排序字段，第二段为「倒序」开关（选中项自带主题色高亮与勾选标记）；
  * - 点击排序字段立即应用并缩回按钮；点击「倒序」只切换方向不收起气泡，便于连续点按调整顺序（04）。
+ *
+ * **必须直接放在 `ImmersiveSubPage` 的 `overlay`（全屏根 `BoxScope`）里，禁止在外层再包一层无尺寸 `Box`**：
+ * 官方要求菜单与锚点共享同一个根 `BoxScope`，内部宿主层用 `Modifier.matchParentSize()` 铺满父容器并按
+ * 窗口坐标（`positionInWindow`）换算面板位置。若外面再包一层 `Box {}`，由于 `matchParentSize` 子项不贡献尺寸，
+ * 这层 `Box` 会测量成 `0×0`，导致点了排序按钮后气泡面板和全屏遮罩都缩在 `0×0` 盒子里完全显示不出来（v1.0.171 修复）。
  */
 @Composable
-fun TrackSortBubbleMenu(
+fun BoxScope.TrackSortBubbleMenu(
     state: TrackSortBubbleState,
     sortMode: Int,
     sortDescending: Boolean,
@@ -122,27 +128,25 @@ fun TrackSortBubbleMenu(
         )
     }
     val entries = remember(fieldsEntry, directionEntry) { listOf(fieldsEntry, directionEntry) }
-    Box {
-        GlassIconDropdownMenu(
-            show = state.open,
-            onDismissRequest = { state.open = false },
-            anchor = state.anchor,
-            backdrop = LocalSubPageBackdrop.current,
-            horizontalAlignment = Alignment.End,
-            sizing = GlassPopupSizing(minWidth = 196.dp, maxWidth = 240.dp),
-            // 关掉组件一刀切收起：字段项在自己的 onClick 里手动关，「倒序」项保持展开
-            collapseOnSelection = false,
-            entries = entries,
-            anchorContent = {
-                Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
-                    Icon(
-                        painter = rememberSymbolPainter(MiuixIcons.Symbol.Sort),
-                        contentDescription = null,
-                        modifier = Modifier.size(20.dp),
-                        tint = MiuixTheme.colorScheme.onBackground,
-                    )
-                }
-            },
-        )
-    }
+    GlassIconDropdownMenu(
+        show = state.open,
+        onDismissRequest = { state.open = false },
+        anchor = state.anchor,
+        backdrop = LocalSubPageBackdrop.current,
+        horizontalAlignment = Alignment.End,
+        sizing = GlassPopupSizing(minWidth = 196.dp, maxWidth = 240.dp),
+        // 关掉组件一刀切收起：字段项在自己的 onClick 里手动关，「倒序」项保持展开
+        collapseOnSelection = false,
+        entries = entries,
+        anchorContent = {
+            Box(Modifier.size(36.dp), contentAlignment = Alignment.Center) {
+                Icon(
+                    painter = rememberSymbolPainter(MiuixIcons.Symbol.Sort),
+                    contentDescription = null,
+                    modifier = Modifier.size(20.dp),
+                    tint = MiuixTheme.colorScheme.onBackground,
+                )
+            }
+        },
+    )
 }

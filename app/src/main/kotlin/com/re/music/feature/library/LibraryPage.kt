@@ -68,9 +68,6 @@ import top.yukonga.miuix.kmp.icon.symbol.Music
 import top.yukonga.miuix.kmp.symbol.rememberSymbolPainter
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.TextStyle
-import top.yukonga.miuix.kmp.basic.ButtonDefaults
-import top.yukonga.miuix.kmp.basic.TextButton
 
 /**
  * 曲库首页（v1.0.67 重构）：只保留本地听歌内容。
@@ -78,6 +75,7 @@ import top.yukonga.miuix.kmp.basic.TextButton
  * 从上到下：为你推荐（纯随机本地曲目）→ 最近在听 → 听得最多 → 听歌统计卡片 → 最近添加。
  * 在线推荐 / 发现 / 网络歌单 / 排行榜全部迁到「发现」tab；
  * 文件夹、我的歌单、收藏、下载在「我的」；全部音乐入口也在「我的」。
+ * v1.0.171 用户拍板：区块右上角不再挂「换一批 / 查看全部 / 听歌统计 / 全部音乐 ›」蓝色文字按钮，避免突兀；听歌统计仍可点下方统计摘要卡进入，全部音乐走「我的」主卡。
  */
 @Composable
 fun LibraryPage(
@@ -206,8 +204,6 @@ fun LibraryPage(
                     } else {
                         "从曲库随机挑的 ${recommended.size} 首"
                     },
-                    action = "换一批",
-                    onAction = { recommendSeed = Random.nextInt() },
                     horizontalPadding = sectionMargin,
                 )
             }
@@ -238,8 +234,6 @@ fun LibraryPage(
             item(key = "recent-header") {
                 SectionHeader(
                     title = "最近在听",
-                    action = if (tracks.isNotEmpty()) "查看全部" else null,
-                    onAction = onOpenAllMusic,
                     horizontalPadding = sectionMargin,
                 )
             }
@@ -291,8 +285,6 @@ fun LibraryPage(
             item(key = "top-header") {
                 SectionHeader(
                     title = "听得最多",
-                    action = "听歌统计",
-                    onAction = onOpenListeningStats,
                     horizontalPadding = sectionMargin,
                 )
             }
@@ -356,8 +348,6 @@ fun LibraryPage(
             item(key = "added-header") {
                 SectionHeader(
                     title = "最近添加",
-                    action = "全部音乐",
-                    onAction = onOpenAllMusic,
                     horizontalPadding = sectionMargin,
                 )
             }
@@ -407,8 +397,6 @@ fun LibraryPage(
 private fun SectionHeader(
     title: String,
     subtitle: String? = null,
-    action: String? = null,
-    onAction: () -> Unit = {},
     horizontalPadding: Dp = Insets.page,
 ) {
     val colors = MiuixTheme.colorScheme
@@ -437,18 +425,6 @@ private fun SectionHeader(
                     modifier = Modifier.padding(top = 2.dp),
                 )
             }
-        }
-        if (action != null) {
-            TextButton(
-                text = "$action ›",
-                onClick = onAction,
-                minWidth = 0.dp,
-                minHeight = 48.dp,
-                cornerRadius = 8.dp,
-                insideMargin = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                colors = ButtonDefaults.textButtonColorsPrimary(),
-                textStyle = TextStyle(fontSize = 12.5.sp),
-            )
         }
     }
 }
