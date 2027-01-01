@@ -1,5 +1,7 @@
 # REmusic 全项目 UI 审查改动项（对照官方 `miuix-skills`）
 
+> **报告状态：已完结归档（2027-01-01 用户拍板）**。已落地：`01–12`、`18`（v1.0.168），`13（方案 B）`、`14`、`15`、`19`（v1.0.169），`20.1`、`20.2`（v1.0.170）；按报告自带结论保留现状：`20.3`、`20.4`；按用户拍板明确不做、正式关闭：**`16`、`17`**。下方全部分析正文与历史落地小节保留作存档，本报告不再作为待办清单主动推进。
+
 > 版本基线：`v1.0.166.MIUI`（versionCode `316`）｜审查日期：`2027-01-01`
 >
 > 规范来源：`compose-miuix-ui/miuix-skills`（本地参考 `D:\Github\Example\UI组件库\miuix-skills`，commit `ff8d29ab`「Update Miuix skill for 0.9.5-rc08」），已通读 `SKILL.md` 与全部 11 篇 `references`（`verify.md`、`setup.md`、`theme.md`、`blur.md`、`surfaces.md`、`preferences.md`、`groups.md`、`overlays.md`、`navigation.md`、`layout.md`、`optional.md`）。
@@ -330,6 +332,8 @@
 - **实机验收方法**：浏览曲库分类、专辑/歌手、听歌统计、编辑歌曲信息、扫描规则、发现页 → 分组标题上下留白一致、左缘与卡片内文字起点对齐，无单独悬空小字标题。
 
 #### 16. 搜索输入框一键清空、菜单采样层与下拉形态说明【静态确认】
+
+> ⏹ 按用户拍板不做（2027-01-01 审查报告完结），本条正式关闭、不再作为待办推进；下方分析正文保留作历史记录。
 - **搜索框无一键清空按钮**：`SearchPage.kt:296-304`（主搜索框 `TextField`）与 `AllSongsPage.kt:223-231`（全部音乐内搜索框）都只给了 `label`/`placeholder` 和 `lineLimits`，未传 `trailingIcon`。已输入一串词后想换词只能长按删或按系统键盘删除键。而 miuix `TextField` 自带 `trailingIcon` 槽（`ExtensionsPage` 的 `ExtSingleFieldDialog` 已正确使用清空图标，且 `overlays.md` History 要求**点清空后保持输入框焦点**）。
   - 修法：两处 `TextField` 在非空时传 `trailingIcon = { IconButton(onClick = { state.clearText()... }) { Icon(rememberSymbolPainter(MiuixIcons.Symbol.Close), contentDescription = "清空", modifier = Modifier.size(16.dp)) } }`（具体清空 API 以当前 miuix `TextFieldState` 源码方法名为准：用 `state.edit { replace(0, length, "") }` 或上游 `clearText()`，保持焦点 `focusRequester.requestFocus()`）。
   - 关于换官方 `SearchBar`：搜索页入口有 `CircularRevealPage` 圆形铺开转场与 `searchAnchor`（`AppShell.kt:3414` 一带）位置耦合，换 `SearchBar` 会改变锚点测量，**不建议为换而换**；当前 `TextField` + `Button` 组合保留，仅换官方加载圈（11）+ 补清空按钮即可。
@@ -337,6 +341,8 @@
 - **下拉形态说明（保留你的气泡手感）**：`preferences.md` 在标准设置项推荐 `OverlayDropdownPreference`（OS3）/`GlassDropdownPreference`（OS4），全项目这二者均 0 处、用的是 8 处 `WindowDropdownPreference`（窗口级下拉弹层）+ 2 处玻璃气泡（排序、主题色）。8 处 `WindowDropdownPreference` 内部一致且全部 `selectedIndex` 有保护，**建议你保留现状不动**；若未来希望设置项下拉也统一成「玻璃气泡」质感，可在「歌词设置」选 1 处试点 `GlassDropdownPreference` 给你看效果再决定推广。
 
 #### 17. 进程回收恢复（后台被杀重进 / 手动 `recreate`）时路由栈与页内草稿丢失【静态确认；架构级需拍板】
+
+> ⏹ 按用户拍板不做（2027-01-01 审查报告完结），本条正式关闭、不再作为待办推进；下方分析正文保留作历史记录。
 - **源码位置**：`ui/shell/AppShell.kt:318` `pushRoute`、`:331` `pushVisible`、`:333` `pushStack = remember { mutableStateListOf<PushRoute>() }`、`underRoute` 全部是普通 `remember`；`feature/.../PushRoute.kt:16-93` `sealed interface PushRoute` 未标 `@Serializable`，`data class` 直接持有 `Track`、`MusicFolder` 等对象；`SearchSession`（`SearchPage.kt:105-128`）与 `AllSongsPage`/`AccountsPage`/`DiscoverPage` 内部 `remember` 状态同理。
 - **边界说清楚（不夸大）**：
   - **进程存活期间**：push 栈常驻 + `key(route)` 让返回栈、页内滚动位置、`remember` 草稿保留得**很好**（第 10 项未选进返回栈状态损坏，仅 `scrollToItem` 折叠问题）。
@@ -459,3 +465,12 @@
 - **20.2 细节**：新增 `ui/design/ReorderAutoScroll.kt`（`computeDragEdgeScrollVelocity` + `dragEdgeFrameDelta` 纯逻辑，附 JVM 单测 5 项）。`QueuePage` 升级为按真实帧间隔平滑变速并修复 `pointerInput(track.id)` 闭包陈旧 `index` 导致二次拖动错移歌曲的隐患；`SourcePrioritySheet` 补 `listState` 与边缘自动滚动，自动滚动位移经 `applySourceDragDelta` 抵消 `translationY` 使被拖行精确跟手、换位即时落盘；`LocalPlaylistsPage` 详情列表补 `detailListState` 与避开顶栏/底部安全区的边缘自动滚动，经 `applyPlaylistDragDelta` 抵消位移保持跟手，松手照旧保存顺序。
 - **构建验收**：`testDebugUnitTest` **100 suites / 536 tests / 0 failures / 0 errors / 0 skipped**（较 169 新增 1 suite / 5 tests）；`lintDebug` **0 errors / 15 warnings（全存量 UseKtx）/ 3 Hint**，`app/lint-baseline.xml` 未改动；`release` 发布闸门（`lintDebug` + R8 `assembleRelease` + `verify_release.py` 320 / `v-1.0.170.MIUI`）通过（14/14 PASS），`lintVitalRelease` 0 errors / 0 warnings，`assembleDebug` 通过；双包 `aapt2 dump badging` 均为 `versionCode='320' versionName='v-1.0.170.MIUI'`（未跑 `repack_release.py`，发 R8 原生体积包）。
 - **产物与归档**：`REmusic-v1.0.170.MIUI-release.apk`（6,379,230 B，SHA-256 `f44f0cb584c07ad9b6176653b238a4ece58cd57edaa5df088d79ff8ffda95dce`）、`REmusic-v1.0.170.MIUI-debug.apk`（25,873,582 B，SHA-256 `c77acf40f1ef04f2bb86e2a0d8fcdec3d4459acd01d3b46c682b08b6d7522433`）、`REmusic-v1.0.170.sha256`（198 B）放仓库根目录；169 三件核对大小与 SHA-256 不变后移入 `archive/apk/v1.0.169/`（release `a96eea34c744eb93d596f16053ddc555135a52de08c608d6ef720827518dcfd1`、debug `971e49d468f06cfd1f28d47964b086e5f438bf39ad2ac32972e83cb0bb9b6213`），165–168 归档不动。
+
+### 审查报告完结归档（2027-01-01，用户拍板）
+
+v1.0.170 交付后，用户对剩余项拍板原话：「**好了剩下的就不做了，审查报告完结**」。本报告自 2027-01-01 起正式结项关闭，最终账目如下：
+
+- **已落地实施**：`01–12`、`18`（v1.0.168）；`13（方案 B）`、`14`、`15`、`19`（v1.0.169）；`20.1`（方向图标 RTL 镜像）、`20.2`（三处长按拖拽边缘自动滚动）（v1.0.170，versionCode 320）。
+- **按本条报告自带结论保留现状（不另改代码）**：`20.3`（主 `HorizontalPager` 跨轴惯性接管，保留原生切页手感）、`20.4`（底栏线稿图标统一性）。
+- **按用户拍板明确不做、正式关闭**：**`16`**（搜索一键清空 / SearchBar / 排序气泡 backdrop / GlassDropdownPreference 试点）与 **`17`**（进程回收恢复路由栈与页内草稿快照），代码自始至终未改动这两项，后续不再作为待办主动推荐或推进。
+- 如未来需要重启 `16`、`17`、`20.3` 中任何一项，须由用户重新单独拍板。
